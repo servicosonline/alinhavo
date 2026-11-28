@@ -8,8 +8,12 @@ import {
   milestoneState,
   readCollectionPhase,
   readDay,
+  costCeilingExcessCents,
+  isProductMixTier,
+  parseMixTarget,
   readProductFilter,
   suggestApproved,
+  summarizeCollectionMix,
   todayInBrazil,
 } from "./collection";
 
@@ -80,5 +84,33 @@ describe("abas e filtros das coleções", () => {
     expect(readProductFilter("atrasados")).toBe("atrasados");
     expect(readProductFilter("aprovado")).toBe("aprovado");
     expect(readProductFilter("nada")).toBe("todos");
+  });
+});
+
+describe("pirâmide de mix, preço-alvo e teto de custo", () => {
+  it("valida a meta de mix da coleção (vazia ou somando 100%)", () => {
+    expect(parseMixTarget("", "", "")).toEqual({ basicPct: null, elaboratePct: null, fashionPct: null });
+    expect(parseMixTarget("50", "35", "15")).toEqual({ basicPct: 50, elaboratePct: 35, fashionPct: 15 });
+    expect(parseMixTarget("50", "30", "10")).toBeUndefined();
+    expect(parseMixTarget("50", "", "")).toBeUndefined();
+    expect(isProductMixTier("basico")).toBe(true);
+    expect(isProductMixTier("luxo")).toBe(false);
+  });
+
+  it("resume o mix realizado frente à meta e sinaliza excesso sobre o teto de custo", () => {
+    const summary = summarizeCollectionMix(["basico", "basico", "elaborado", "fashion", null], {
+      basicPct: 50,
+      elaboratePct: 30,
+      fashionPct: 20,
+    });
+    expect(summary.totalClassified).toBe(4);
+    expect(summary.unclassified).toBe(1);
+    expect(summary.byTier.basico).toEqual({ count: 2, actualPct: 50, targetPct: 50 });
+    expect(summary.byTier.elaborado).toEqual({ count: 1, actualPct: 25, targetPct: 30 });
+    expect(summary.byTier.fashion).toEqual({ count: 1, actualPct: 25, targetPct: 20 });
+
+    expect(costCeilingExcessCents(4200, null, 4500)).toBeNull();
+    expect(costCeilingExcessCents(4800, null, 4500)).toEqual({ ceilingCents: 4500, excessCents: 300 });
+    expect(costCeilingExcessCents(4800, 5000, 4500)).toBeNull();
   });
 });

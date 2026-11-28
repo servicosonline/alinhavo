@@ -9,14 +9,16 @@ import { moveProduct } from "../actions";
 
 export interface ProductCard {
   id: string;
-  /** Versão da miniatura (foto e data de edição): troca o endereço quando a foto muda. */
-  thumbVersion: string;
+  /** Versão da miniatura (foto e data de edição): troca o endereço quando a foto muda. */  thumbVersion: string;
   column: string;
   name: string;
   reference: string | null;
   href: string;
   patternName: string | null;
   due: { label: string; state: MilestoneState } | null;
+  mixLabel?: string | null;
+  targetPriceLabel?: string | null;
+  overCeilingLabel?: string | null;
 }
 
 const DUE_STYLE: Record<MilestoneState, string> = {
@@ -75,7 +77,16 @@ export function ProductsView({
                   {p.reference && <span className="font-mono text-xs text-tinta-suave">{p.reference} · </span>}
                   {p.name}
                 </Link>
-                <p className="truncate text-xs text-tinta-suave">{p.patternName ? `Molde: ${p.patternName}` : "Sem molde"}</p>
+                <p className="truncate text-xs text-tinta-suave">
+                  {p.patternName ? `Molde: ${p.patternName}` : "Sem molde"}
+                  {p.mixLabel ? ` · ${p.mixLabel}` : ""}
+                  {p.targetPriceLabel ? ` · alvo ${p.targetPriceLabel}` : ""}
+                </p>
+                {p.overCeilingLabel && (
+                  <p className="rounded bg-linha/10 px-1.5 py-0.5 font-mono text-[11px] text-linha" data-card-over-ceiling>
+                    {p.overCeilingLabel}
+                  </p>
+                )}
                 <DueChip due={p.due} />
               </div>
             </div>

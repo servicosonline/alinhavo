@@ -8,6 +8,9 @@ describe("registro de atividade na tela", () => {
     expect(activityText("produto_status", { de: "prova", para: "producao" })).toBe("mudou um produto de prova para produção");
     expect(activityText("aprovacao_decidida", { status: "aprovado" })).toBe("aprovou a peça pelo link");
     expect(activityText("aprovacao_decidida", { status: "ajustes" })).toBe("pediu ajustes pelo link");
+    expect(activityText("prova_registrada", { rodada: 2, resultado: "aprovada" })).toBe("registrou a 2ª prova de caimento (aprovada)");
+    expect(activityText("piloto_lacrada", { revisao: 1 })).toBe("lacrou a peça-piloto (revisão 1)");
+    expect(activityText("piloto_destravada", { revisao: 2 })).toBe("destravou a peça-piloto (revisão 2)");
     expect(activityText("acao_nova", {})).toBe("acao nova");
   });
 

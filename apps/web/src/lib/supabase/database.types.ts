@@ -229,6 +229,7 @@ export type PublicApproval = {
 };
 
 export type ProductStatus = "ideia" | "modelagem" | "prova" | "aprovado" | "producao";
+export type ProductMixTier = "basico" | "elaborado" | "fashion";
 /** Entrada do produto num estágio (só o banco escreve). */
 type ProductStatusEventRow = { id: number; org_id: string; product_id: string; status: ProductStatus; entered_at: string; backfilled: boolean };
 /** Tempo por estágio (production_stage_times): `stage` é um ProductStatus ou "total". Segundos. */
@@ -248,6 +249,10 @@ type CollectionRow = {
   starts_on: string | null;
   launch_on: string | null;
   archived_at: string | null;
+  mix_basic_pct: number | null;
+  mix_elaborate_pct: number | null;
+  mix_fashion_pct: number | null;
+  cost_ceiling_cents: number | null;
 } & Timestamps;
 type ProductRow = {
   id: string;
@@ -273,6 +278,14 @@ type ProductRow = {
   laundry_cents: number | null;
   /** Perda operacional/corte sobre o tecido (0 a 50%). */
   waste_pct: number | null;
+  /** Piloto lacrada em (só seal_product preenche e unseal_product limpa); com valor, a ficha fica travada. */
+  sealed_at: string | null;
+  /** Categoria na pirâmide de mix da coleção (basico | elaborado | fashion). */
+  mix_tier: ProductMixTier | null;
+  /** Preço-alvo de venda em centavos. */
+  target_price_cents: number | null;
+  /** Teto de custo industrial do produto em centavos (opcional; quando nulo, vale o teto da coleção). */
+  cost_ceiling_cents: number | null;
 } & Timestamps;
 type ApiKeyRow = {
   id: string;
@@ -401,6 +414,22 @@ type ProductTrimRow = {
   unit_price_cents: number | null;
   position: number;
 } & Timestamps;
+export type ProductColorwayRow = {
+  id: string;
+  org_id: string;
+  product_id: string;
+  name: string;
+  color_hex: string | null;
+  main_fabric: string | null;
+  lining: string | null;
+  zipper: string | null;
+  bias_tape: string | null;
+  thread: string | null;
+  care_warnings: string | null;
+  quantities: Json;
+  position: number;
+  created_at: string;
+};
 type TechPackRow = {
   id: string;
   org_id: string;
@@ -410,6 +439,41 @@ type TechPackRow = {
   pattern_version: number | null;
   /** TechPackData de @alinhavo/export/tech-pack (formato 1). */
   data: Json;
+  created_by: string | null;
+  created_at: string;
+};
+
+export type FittingResult = "aprovada" | "ajustar" | "descartar";
+/** Rodada de prova de caimento (1 a 3 por produto). Notas curtas por critério, até 300 caracteres. */
+export type ProductFittingRow = {
+  id: string;
+  org_id: string;
+  product_id: string;
+  number: number;
+  fitted_on: string;
+  fitted_by: string | null;
+  size: string | null;
+  grain_note: string | null;
+  hang_note: string | null;
+  line_note: string | null;
+  balance_note: string | null;
+  ease_note: string | null;
+  donning_note: string | null;
+  note: string | null;
+  result: FittingResult;
+  /** Caminhos no bucket privado `provas` (`<org>/<produto>/<rodada>/<nome>`), até 6. */
+  photos: string[];
+} & Timestamps;
+export type SealAction = "lacre" | "destrave";
+/** Histórico imutável do lacre da piloto. */
+export type ProductSealRow = {
+  id: string;
+  org_id: string;
+  product_id: string;
+  revision: number;
+  action: SealAction;
+  reason: string | null;
+  tech_pack_id: string | null;
   created_by: string | null;
   created_at: string;
 };
@@ -582,8 +646,28 @@ export type Database = {
       };
       collections: {
         Row: CollectionRow;
-        Insert: { org_id: string; name: string; season?: string | null; starts_on?: string | null; launch_on?: string | null };
-        Update: { name?: string; season?: string | null; starts_on?: string | null; launch_on?: string | null; archived_at?: string | null };
+        Insert: {
+          org_id: string;
+          name: string;
+          season?: string | null;
+          starts_on?: string | null;
+          launch_on?: string | null;
+          mix_basic_pct?: number | null;
+          mix_elaborate_pct?: number | null;
+          mix_fashion_pct?: number | null;
+          cost_ceiling_cents?: number | null;
+        };
+        Update: {
+          name?: string;
+          season?: string | null;
+          starts_on?: string | null;
+          launch_on?: string | null;
+          archived_at?: string | null;
+          mix_basic_pct?: number | null;
+          mix_elaborate_pct?: number | null;
+          mix_fashion_pct?: number | null;
+          cost_ceiling_cents?: number | null;
+        };
         Relationships: [Fk<"collections_org_id_fkey", "org_id", "orgs">];
       };
       product_status_events: {
@@ -607,6 +691,9 @@ export type Database = {
           sewing_cents?: number | null;
           laundry_cents?: number | null;
           waste_pct?: number | null;
+          mix_tier?: ProductMixTier | null;
+          target_price_cents?: number | null;
+          cost_ceiling_cents?: number | null;
         };
         Update: {
           due_on?: string | null;
@@ -623,6 +710,9 @@ export type Database = {
           sewing_cents?: number | null;
           laundry_cents?: number | null;
           waste_pct?: number | null;
+          mix_tier?: ProductMixTier | null;
+          target_price_cents?: number | null;
+          cost_ceiling_cents?: number | null;
         };
         Relationships: [
           Fk<"products_org_id_fkey", "org_id", "orgs">,
@@ -830,11 +920,81 @@ export type Database = {
         Update: { name?: string; quantity?: number; unit?: TrimUnit; unit_price_cents?: number | null; position?: number };
         Relationships: [OrgFk<"product_trims_product_id_org_id_fkey", "product_id", "products">];
       };
+      product_colorways: {
+        Row: ProductColorwayRow;
+        Insert: {
+          org_id: string;
+          product_id: string;
+          name: string;
+          color_hex?: string | null;
+          main_fabric?: string | null;
+          lining?: string | null;
+          zipper?: string | null;
+          bias_tape?: string | null;
+          thread?: string | null;
+          care_warnings?: string | null;
+          quantities?: Json;
+          position?: number;
+        };
+        Update: {
+          name?: string;
+          color_hex?: string | null;
+          main_fabric?: string | null;
+          lining?: string | null;
+          zipper?: string | null;
+          bias_tape?: string | null;
+          thread?: string | null;
+          care_warnings?: string | null;
+          quantities?: Json;
+          position?: number;
+        };
+        Relationships: [OrgFk<"product_colorways_product_fk", "product_id", "products">];
+      };
       tech_packs: {
         Row: TechPackRow;
         Insert: never;
         Update: never;
         Relationships: [OrgFk<"tech_packs_product_id_org_id_fkey", "product_id", "products">];
+      };
+      product_fittings: {
+        Row: ProductFittingRow;
+        Insert: {
+          org_id: string;
+          product_id: string;
+          number: number;
+          result: FittingResult;
+          fitted_on?: string;
+          fitted_by?: string | null;
+          size?: string | null;
+          grain_note?: string | null;
+          hang_note?: string | null;
+          line_note?: string | null;
+          balance_note?: string | null;
+          ease_note?: string | null;
+          donning_note?: string | null;
+          note?: string | null;
+          photos?: string[];
+        };
+        Update: {
+          result?: FittingResult;
+          fitted_on?: string;
+          size?: string | null;
+          grain_note?: string | null;
+          hang_note?: string | null;
+          line_note?: string | null;
+          balance_note?: string | null;
+          ease_note?: string | null;
+          donning_note?: string | null;
+          note?: string | null;
+          photos?: string[];
+        };
+        Relationships: [OrgFk<"product_fittings_product_id_org_id_fkey", "product_id", "products">];
+      };
+      product_seals: {
+        Row: ProductSealRow;
+        Insert: never;
+        Update: never;
+        Relationships: [OrgFk<"product_seals_product_id_org_id_fkey", "product_id", "products">];
       };
       markers: {
         Row: MarkerRow;
@@ -938,6 +1098,10 @@ export type Database = {
         Returns: { id: string; token: string; expires_at: string }[];
       };
       create_tech_pack: { Args: { p_product_id: string; p_pattern_version: number; p_data: Json }; Returns: TechPackRow };
+      /** Lacra a piloto (exige a última prova aprovada); devolve a revisão. */
+      seal_product: { Args: { p_product_id: string; p_tech_pack_id?: string | null }; Returns: number };
+      /** Destrava com motivo; devolve a revisão. */
+      unseal_product: { Args: { p_product_id: string; p_reason: string }; Returns: number };
       reserve_ai_generation: { Args: { p_product_id: string; p_kind?: AiGenerationKind }; Returns: string };
       create_catalog_photo: {
         Args: { p_generation_id: string; p_ext: "jpg" | "png" | "webp"; p_settings?: Json; p_model?: string | null };

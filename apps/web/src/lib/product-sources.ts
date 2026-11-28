@@ -13,13 +13,13 @@ type Supabase = Awaited<ReturnType<typeof createClient>>;
 export async function loadProductSources(supabase: Supabase, orgId: string, productId: string) {
   const { data: product } = await supabase
     .from("products")
-    .select("reference, name, status, pattern_id, fabric_id, size_chart_id, technical_description, sewing_cents, laundry_cents, waste_pct, collections(name)")
+    .select("reference, name, status, pattern_id, fabric_id, size_chart_id, technical_description, sewing_cents, laundry_cents, waste_pct, mix_tier, target_price_cents, cost_ceiling_cents, collections(name, cost_ceiling_cents)")
     .eq("id", productId)
     .eq("org_id", orgId)
     .maybeSingle();
   if (!product) return null;
 
-  const [patternRes, fabricRes, trimsRes] = await Promise.all([
+  const [patternRes, fabricRes, trimsRes, fittingsRes, sealsRes, colorwaysRes] = await Promise.all([
     product.pattern_id
       ? supabase.from("patterns").select("name, current_version, size_chart_id").eq("id", product.pattern_id).eq("org_id", orgId).maybeSingle()
       : Promise.resolve({ data: null }),
@@ -34,6 +34,25 @@ export async function loadProductSources(supabase: Supabase, orgId: string, prod
     supabase
       .from("product_trims")
       .select("name, quantity, unit, unit_price_cents")
+      .eq("product_id", productId)
+      .eq("org_id", orgId)
+      .order("position")
+      .order("created_at"),
+    supabase
+      .from("product_fittings")
+      .select("number, fitted_on, size, result, grain_note, hang_note, line_note, balance_note, ease_note, donning_note, note")
+      .eq("product_id", productId)
+      .eq("org_id", orgId)
+      .order("number"),
+    supabase
+      .from("product_seals")
+      .select("revision, action, reason, created_at")
+      .eq("product_id", productId)
+      .eq("org_id", orgId)
+      .order("revision"),
+    supabase
+      .from("product_colorways")
+      .select("name, color_hex, main_fabric, lining, zipper, bias_tape, thread, care_warnings, quantities")
       .eq("product_id", productId)
       .eq("org_id", orgId)
       .order("position")
@@ -87,13 +106,30 @@ export async function loadProductSources(supabase: Supabase, orgId: string, prod
     }
   }
 
+  const coll = product.collections as unknown as { name: string; cost_ceiling_cents: number | null } | null;
   return {
     product,
-    collection: (product.collections as unknown as { name: string } | null)?.name ?? null,
+    collection: coll?.name ?? null,
+    collectionCeilingCents: coll?.cost_ceiling_cents ?? null,
     pattern,
     doc,
     fabric: fabricRes.data,
     trims: (trimsRes.data ?? []).map((t) => ({ name: t.name, quantity: Number(t.quantity), unit: t.unit, unitPriceCents: t.unit_price_cents })),
     sizeChart,
+    fittings: fittingsRes.data ?? [],
+    seals: sealsRes.data ?? [],
+    colorways: (colorwaysRes.data ?? []).map((cw) => ({
+      name: cw.name,
+      colorHex: cw.color_hex,
+      mainFabric: cw.main_fabric,
+      lining: cw.lining,
+      zipper: cw.zipper,
+      biasTape: cw.bias_tape,
+      thread: cw.thread,
+      careWarnings: cw.care_warnings,
+      quantities: typeof cw.quantities === "object" && cw.quantities && !Array.isArray(cw.quantities)
+        ? Object.fromEntries(Object.entries(cw.quantities as Record<string, unknown>).map(([k, v]) => [k, Math.max(0, Math.trunc(Number(v) || 0))]))
+        : {},
+    })),
   };
 }

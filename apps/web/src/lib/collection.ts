@@ -1,6 +1,18 @@
-import type { ProductStatus } from "./supabase/database.types";
+import type { ProductMixTier, ProductStatus } from "./supabase/database.types";
 
-export type { ProductStatus };
+export type { ProductMixTier, ProductStatus };
+
+export const PRODUCT_MIX_TIERS: readonly ProductMixTier[] = ["basico", "elaborado", "fashion"];
+
+export const PRODUCT_MIX_LABEL: Record<ProductMixTier, string> = {
+  basico: "Básico",
+  elaborado: "Elaborado",
+  fashion: "Fashion",
+};
+
+export function isProductMixTier(v: unknown): v is ProductMixTier {
+  return typeof v === "string" && (PRODUCT_MIX_TIERS as readonly string[]).includes(v);
+}
 
 /** Regras da Coleção usadas nas telas. Puras, para testar sem banco. */
 
@@ -120,4 +132,77 @@ export function matchesProductFilter(p: { status: ProductStatus; due_on: string 
   if (filter === "todos") return true;
   if (filter === "atrasados") return productDueState(p.due_on, p.status, today) === "atrasada";
   return p.status === filter;
+}
+
+// ---------------------------------------------------------------------------
+// Fase 8.2 · Pirâmide de mix (básico / elaborado / fashion), preço-alvo e teto de custo
+// ---------------------------------------------------------------------------
+
+export type CollectionMixTarget = {
+  basicPct: number | null;
+  elaboratePct: number | null;
+  fashionPct: number | null;
+};
+
+/**
+ * Lê os 3 percentuais da pirâmide de mix do formulário.
+ * Se todos estiverem vazios, devolve os 3 como null (sem meta).
+ * Se algum estiver preenchido, exige 3 inteiros de 0 a 100 que somem 100; senão devolve undefined.
+ */
+export function parseMixTarget(basicRaw: unknown, elaborateRaw: unknown, fashionRaw: unknown): CollectionMixTarget | undefined {
+  const b = String(basicRaw ?? "").trim();
+  const e = String(elaborateRaw ?? "").trim();
+  const f = String(fashionRaw ?? "").trim();
+  if (!b && !e && !f) return { basicPct: null, elaboratePct: null, fashionPct: null };
+  if (!/^\d{1,3}$/.test(b) || !/^\d{1,3}$/.test(e) || !/^\d{1,3}$/.test(f)) return undefined;
+  const bn = Number(b);
+  const en = Number(e);
+  const fn = Number(f);
+  if (bn > 100 || en > 100 || fn > 100 || bn + en + fn !== 100) return undefined;
+  return { basicPct: bn, elaboratePct: en, fashionPct: fn };
+}
+
+export type MixSummary = {
+  totalClassified: number;
+  unclassified: number;
+  byTier: Record<ProductMixTier, { count: number; actualPct: number; targetPct: number | null }>;
+};
+
+/** Calcula o mix realizado dos produtos da coleção frente à meta definida pela estilista. */
+export function summarizeCollectionMix(
+  tiers: readonly (ProductMixTier | null)[],
+  target: CollectionMixTarget,
+): MixSummary {
+  const counts: Record<ProductMixTier, number> = { basico: 0, elaborado: 0, fashion: 0 };
+  let unclassified = 0;
+  for (const t of tiers) {
+    if (t && t in counts) counts[t] += 1;
+    else unclassified += 1;
+  }
+  const totalClassified = counts.basico + counts.elaborado + counts.fashion;
+  const pct = (n: number) => (totalClassified > 0 ? Math.round((n / totalClassified) * 100) : 0);
+  return {
+    totalClassified,
+    unclassified,
+    byTier: {
+      basico: { count: counts.basico, actualPct: pct(counts.basico), targetPct: target.basicPct },
+      elaborado: { count: counts.elaborado, actualPct: pct(counts.elaborado), targetPct: target.elaboratePct },
+      fashion: { count: counts.fashion, actualPct: pct(counts.fashion), targetPct: target.fashionPct },
+    },
+  };
+}
+
+/**
+ * Teto de custo aplicável ao produto: vale o teto do próprio produto; se nulo, o da coleção.
+ * Devolve o excesso em centavos quando o custo industrial calculado ultrapassa o teto (senão null).
+ */
+export function costCeilingExcessCents(
+  industrialCostCents: number | null | undefined,
+  productCeilingCents: number | null | undefined,
+  collectionCeilingCents: number | null | undefined,
+): { ceilingCents: number; excessCents: number } | null {
+  if (industrialCostCents == null) return null;
+  const ceiling = productCeilingCents ?? collectionCeilingCents ?? null;
+  if (ceiling == null || industrialCostCents <= ceiling) return null;
+  return { ceilingCents: ceiling, excessCents: industrialCostCents - ceiling };
 }

@@ -53,6 +53,12 @@ export function activityText(action: string, meta: Record<string, unknown>): str
       return "baixou uma ficha técnica";
     case "grade_aberta":
       return "provou a grade inteira";
+    case "prova_registrada":
+      return `registrou a ${String(meta.rodada ?? "")}ª prova de caimento (${str(meta.resultado) || "prova"})`;
+    case "piloto_lacrada":
+      return `lacrou a peça-piloto (revisão ${String(meta.revisao ?? "")})`.trim();
+    case "piloto_destravada":
+      return `destravou a peça-piloto (revisão ${String(meta.revisao ?? "")})`.trim();
     default:
       return action.replace(/_/g, " ");
   }

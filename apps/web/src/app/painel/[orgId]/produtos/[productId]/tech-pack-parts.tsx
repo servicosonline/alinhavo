@@ -5,7 +5,8 @@ import { useActionState, useState } from "react";
 import { ActionForm } from "@/components/action-form";
 import { SubmitButton } from "@/components/submit-button";
 import { ui } from "@/components/ui";
-import { addTrim, generateTechPack, updateProductOperations } from "../actions";
+import { addTrim, generateTechPack, updateProductMixPricing, updateProductOperations } from "../actions";
+import { PRODUCT_MIX_LABEL, PRODUCT_MIX_TIERS, type ProductMixTier } from "@/lib/collection";
 import { formatMoney } from "@/lib/money";
 
 function Feedback({ state }: { state: { error?: string; ok?: string } | undefined }) {
@@ -113,6 +114,67 @@ export function OperationsForm({
   );
 }
 
+export function MixPricingForm({
+  orgId,
+  productId,
+  mixTier,
+  targetPriceCents,
+  costCeilingCents,
+  collectionCeilingCents,
+}: {
+  orgId: string;
+  productId: string;
+  mixTier: ProductMixTier | null;
+  targetPriceCents: number | null;
+  costCeilingCents: number | null;
+  collectionCeilingCents: number | null;
+}) {
+  const [state, action, pending] = useActionState(updateProductMixPricing.bind(null, orgId, productId), undefined);
+  return (
+    <ActionForm action={action} state={state} pending={pending} resetOnOk={false} className="grid gap-2 sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-end" data-form="mix-preco-alvo">
+      <label className="block">
+        <span className={ui.label}>Categoria no mix</span>
+        <select name="mix_tier" defaultValue={mixTier ?? ""} className={ui.input}>
+          <option value="">Sem categoria</option>
+          {PRODUCT_MIX_TIERS.map((t) => (
+            <option key={t} value={t}>
+              {PRODUCT_MIX_LABEL[t]}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="block">
+        <span className={ui.label}>Preço-alvo de venda (R$)</span>
+        <input
+          name="target_price"
+          inputMode="decimal"
+          defaultValue={targetPriceCents == null ? "" : formatMoney(targetPriceCents).replace(/^R\$\s*/, "")}
+          placeholder="Ex.: 199,90"
+          className={ui.input}
+        />
+      </label>
+      <label className="block">
+        <span className={ui.label}>
+          Teto de custo (R$){collectionCeilingCents != null ? ` · coleção ${formatMoney(collectionCeilingCents)}` : ""}
+        </span>
+        <input
+          name="cost_ceiling"
+          inputMode="decimal"
+          defaultValue={costCeilingCents == null ? "" : formatMoney(costCeilingCents).replace(/^R\$\s*/, "")}
+          placeholder={collectionCeilingCents != null ? `Padrão: ${formatMoney(collectionCeilingCents).replace(/^R\$\s*/, "")}` : "Ex.: 45,00"}
+          className={ui.input}
+        />
+      </label>
+      <SubmitButton variant="ghost" pendingText="Salvando…">
+        Salvar metas
+      </SubmitButton>
+      <div className="sm:col-span-4">
+        <Feedback state={state} />
+      </div>
+    </ActionForm>
+  );
+}
+
 export function GenerateTechPack({ orgId, productId, disabledReason }: { orgId: string; productId: string; disabledReason: string | null }) {
   const [state, action, pending] = useActionState(generateTechPack.bind(null, orgId, productId), undefined);
   return (
@@ -127,19 +189,20 @@ export function GenerateTechPack({ orgId, productId, disabledReason }: { orgId: 
   );
 }
 
-/** Baixa o PDF da ficha (gerado no navegador, sem passar pelo servidor). */
+/** Baixa o PDF ou planilha .xlsx da ficha (gerados no navegador, sem passar pelo servidor). */
 export function DownloadTechPack({ data, number, fileName }: { data: TechPackData; number: number; fileName: string }) {
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"pdf" | "xlsx" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const xlsxName = fileName.replace(/\.pdf$/i, ".xlsx");
   return (
-    <span className="inline-flex items-center gap-2">
+    <span className="inline-flex flex-wrap items-center gap-2">
       <button
         type="button"
         className={ui.buttonGhost}
-        disabled={busy}
+        disabled={busy !== null}
         data-download-ficha={number}
         onClick={async () => {
-          setBusy(true);
+          setBusy("pdf");
           setError(null);
           try {
             const { exportTechPackPdf } = await import("@alinhavo/export/tech-pack-pdf");
@@ -153,11 +216,44 @@ export function DownloadTechPack({ data, number, fileName }: { data: TechPackDat
           } catch {
             setError("Não foi possível gerar o PDF.");
           } finally {
-            setBusy(false);
+            setBusy(null);
           }
         }}
       >
-        {busy ? "Gerando PDF…" : "Baixar PDF"}
+        {busy === "pdf" ? "Gerando PDF…" : "Baixar PDF"}
+      </button>
+      <button
+        type="button"
+        className={ui.buttonGhost}
+        disabled={busy !== null}
+        data-download-ficha-xlsx={number}
+        onClick={() => {
+          setBusy("xlsx");
+          setError(null);
+          try {
+            import("@alinhavo/export/tech-pack-xlsx")
+              .then(({ exportTechPackXlsx }) => {
+                const bytes = exportTechPackXlsx(data, { number });
+                const url = URL.createObjectURL(
+                  new Blob([bytes as BlobPart], {
+                    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                  }),
+                );
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = xlsxName;
+                a.click();
+                setTimeout(() => URL.revokeObjectURL(url), 10_000);
+              })
+              .catch(() => setError("Não foi possível gerar a planilha."))
+              .finally(() => setBusy(null));
+          } catch {
+            setError("Não foi possível gerar a planilha.");
+            setBusy(null);
+          }
+        }}
+      >
+        {busy === "xlsx" ? "Gerando planilha…" : "Baixar planilha (.xlsx)"}
       </button>
       {error && <span className="text-xs text-linha">{error}</span>}
     </span>

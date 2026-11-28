@@ -256,6 +256,22 @@ export async function exportTechPackPdf(data: TechPackData, opts: { number?: num
     text(ctx, `Total de aviamentos: ${money(data.trimsCents)}`, { bold: true, x: PAGE.w - MARGIN - 160 });
   }
 
+  if (data.product.mixTier || data.product.targetPriceCents != null || data.product.costCeilingCents != null) {
+    heading(ctx, "Mix, preço-alvo e teto de custo");
+    const tierLabel = data.product.mixTier === "basico" ? "Básico" : data.product.mixTier === "elaborado" ? "Elaborado" : data.product.mixTier === "fashion" ? "Fashion" : null;
+    text(
+      ctx,
+      [
+        tierLabel && `Categoria: ${tierLabel}`,
+        data.product.targetPriceCents != null && `Preço-alvo de venda: ${money(data.product.targetPriceCents)}`,
+        data.product.costCeilingCents != null && `Teto de custo industrial: ${money(data.product.costCeilingCents)}`,
+      ]
+        .filter(Boolean)
+        .join("   ·   "),
+      { color: SOFT },
+    );
+  }
+
   if (data.operations) {
     heading(ctx, "Custos operacionais e custo industrial");
     const op = data.operations;
@@ -279,6 +295,17 @@ export async function exportTechPackPdf(data: TechPackData, opts: { number?: num
       ],
       data.pattern.sizes.map((s) => [s, money(data.materialCentsBySize[s] ?? null), money(op.totalCentsBySize[s] ?? null)]),
     );
+    const ceiling = data.product.costCeilingCents;
+    if (ceiling != null) {
+      const baseCost = op.totalCentsBySize[data.pattern.baseSize] ?? null;
+      if (baseCost != null && baseCost > ceiling) {
+        text(
+          ctx,
+          `Atenção: o custo industrial no tamanho-base (${data.pattern.baseSize}: ${money(baseCost)}) passou em ${money(baseCost - ceiling)} o teto de custo (${money(ceiling)}).`,
+          { size: 9, bold: true },
+        );
+      }
+    }
   }
 
   if (data.sizeChart && data.sizeChart.rows.length > 0 && data.sizeChart.sizes.length > 0) {
@@ -297,6 +324,55 @@ export async function exportTechPackPdf(data: TechPackData, opts: { number?: num
         ...sizes.map((s) => (r.bySizeMm[s] != null ? cm(r.bySizeMm[s]!) : "—")),
       ]),
     );
+  }
+
+  if (f && (f.shrinkageWarpPct == null || f.shrinkageWeftPct == null)) {
+    heading(ctx, "Aviso de encolhimento");
+    text(
+      ctx,
+      `O tecido ${f.name} está sem encolhimento completo (urdume e trama). Confira o teste de lavanderia antes do corte.`,
+      { size: 9, color: SOFT },
+    );
+  }
+
+  if (data.colorways && data.colorways.length > 0) {
+    heading(ctx, "Variantes de cor");
+    for (const cw of data.colorways) {
+      const grade = data.pattern.sizes
+        .map((s) => `${s}: ${cw.quantities[s] ?? 0}`)
+        .join(" · ");
+      const totalPecas = data.pattern.sizes.reduce((sum, s) => sum + (cw.quantities[s] ?? 0), 0);
+      text(ctx, `${cw.name}${cw.colorHex ? ` (${cw.colorHex})` : ""} — ${totalPecas} pçs (${grade})`, { bold: true });
+      const details = [
+        cw.mainFabric && `Tecido: ${cw.mainFabric}`,
+        cw.lining && `Forro: ${cw.lining}`,
+        cw.zipper && `Zíper: ${cw.zipper}`,
+        cw.biasTape && `Viés: ${cw.biasTape}`,
+        cw.thread && `Linha: ${cw.thread}`,
+        cw.careWarnings && `Aviso: ${cw.careWarnings}`,
+      ]
+        .filter(Boolean)
+        .join("   ·   ");
+      if (details) paragraph(ctx, details);
+    }
+  }
+
+  if (data.fittings && data.fittings.length > 0) {
+    heading(ctx, "Diário de provas de caimento");
+    for (const ft of data.fittings) {
+      const res = ft.result === "aprovada" ? "Aprovada" : ft.result === "ajustar" ? "Ajustar" : "Descartar";
+      text(ctx, `${ft.number}a prova${ft.size ? ` (${ft.size})` : ""} · ${res} · ${ft.fittedOn}`, { bold: true });
+      const resumo = [...ft.notes.map((n) => `${n.label}: ${n.text}`), ft.note].filter(Boolean).join(" · ");
+      if (resumo) paragraph(ctx, resumo);
+    }
+  }
+
+  if (data.seals && data.seals.length > 0) {
+    heading(ctx, "Revisões do lacre da piloto");
+    for (const s of data.seals) {
+      const acao = s.action === "lacre" ? "Piloto lacrada" : "Piloto destravada";
+      text(ctx, `Revisão ${s.revision} · ${acao}${s.reason ? ` — ${s.reason}` : ""}`, { size: 9, color: SOFT });
+    }
   }
 
   return doc.save();

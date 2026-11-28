@@ -1,4 +1,14 @@
-import { PRODUCT_STATUS_LABEL, PRODUCT_STATUSES, type ProductStatus } from "@/lib/collection";
+import {
+  type CollectionMixTarget,
+  PRODUCT_MIX_LABEL,
+  PRODUCT_MIX_TIERS,
+  type ProductMixTier,
+  PRODUCT_STATUS_LABEL,
+  PRODUCT_STATUSES,
+  type ProductStatus,
+  summarizeCollectionMix,
+} from "@/lib/collection";
+import { formatMoney } from "@/lib/money";
 
 /** Cores do andamento por estágio, da ideia (clara) à produção (tinta). */
 export const STATUS_BAR: Record<ProductStatus, string> = {
@@ -29,6 +39,49 @@ export function CollectionProgress({ statuses, className = "" }: { statuses: rea
               </span>
             ))}
       </p>
+    </div>
+  );
+}
+
+/** Pirâmide de mix da coleção (realizado vs. meta) e teto de custo. */
+export function CollectionMixBar({
+  tiers,
+  target,
+  costCeilingCents,
+  overCeilingCount,
+}: {
+  tiers: readonly (ProductMixTier | null)[];
+  target: CollectionMixTarget;
+  costCeilingCents: number | null;
+  overCeilingCount: number;
+}) {
+  const summary = summarizeCollectionMix(tiers, target);
+  const hasTarget = target.basicPct != null && target.elaboratePct != null && target.fashionPct != null;
+  if (!hasTarget && summary.totalClassified === 0 && costCeilingCents == null) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 rounded-lg border border-tinta/10 bg-papel px-3.5 py-2.5 text-xs" data-collection-mix>
+      <span className="font-medium text-tinta">Mix da coleção:</span>
+      {PRODUCT_MIX_TIERS.map((t) => {
+        const b = summary.byTier[t];
+        return (
+          <span key={t} className="text-tinta-suave" data-mix-tier={t}>
+            <b className="text-tinta">{PRODUCT_MIX_LABEL[t]}</b>: {b.count} ({b.actualPct}%{b.targetPct != null ? ` · meta ${b.targetPct}%` : ""})
+          </span>
+        );
+      })}
+      {summary.unclassified > 0 && (
+        <span className="text-tinta-suave">{summary.unclassified} sem categoria</span>
+      )}
+      {costCeilingCents != null && (
+        <span className="font-mono text-tinta-suave" data-collection-ceiling>
+          teto {formatMoney(costCeilingCents)}/peça
+        </span>
+      )}
+      {overCeilingCount > 0 && (
+        <span className="rounded bg-linha/10 px-2 py-0.5 font-medium text-linha" data-over-ceiling-count={overCeilingCount}>
+          {overCeilingCount} {overCeilingCount === 1 ? "produto acima do teto" : "produtos acima do teto"}
+        </span>
+      )}
     </div>
   );
 }
