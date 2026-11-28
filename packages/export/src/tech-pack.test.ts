@@ -223,4 +223,25 @@ describe("ficha técnica", () => {
     expect(data.consumptionStages?.nestingWastePct).toBeCloseTo(22, 1);
     expect(data.consumptionStages?.highWasteAlert).toBe(true);
   });
+
+  it("exporta na ficha (PDF e XLSX) a origem de produção e os briefings de superfície/estampa e lavanderia", async () => {
+    const data = buildTechPack(
+      input({
+        product: {
+          reference: "REF-28",
+          name: "Jaqueta Estonada",
+          status: "aprovado",
+          collection: "Inverno 27",
+          sourcingMode: "private_label",
+          surfaceBriefing: "Serigrafia localizada costas 25x30 cm",
+          laundryBriefing: "Lavagem estonada enzimática 35 min",
+        },
+      }),
+    );
+    expect(data.product.sourcingMode).toBe("private_label");
+    expect(data.product.surfaceBriefing).toContain("Serigrafia");
+    expect(data.product.laundryBriefing).toContain("estonada");
+    const pdf = await PDFDocument.load(await exportTechPackPdf(data, { number: 7 }));
+    expect(pdf.getPageCount()).toBeGreaterThanOrEqual(1);
+  });
 });

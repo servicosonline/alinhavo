@@ -9,7 +9,7 @@ import { getOpenAiTextProvider } from "@/lib/ai/openai-client";
 import { productFacts, SALES_MAX, TECHNICAL_MAX } from "@/lib/ai/product-text";
 import { getCurrentUser } from "@/lib/auth";
 import { dbErrorMessage } from "@/lib/db-error";
-import { isProductMixTier } from "@/lib/collection";
+import { isProductMixTier, isSketchBoardDecision, isSourcingMode } from "@/lib/collection";
 import { loadProductSources } from "@/lib/product-sources";
 import { isUuid } from "@/lib/ids";
 import { parseMoneyToCents, parseQuantity } from "@/lib/money";
@@ -113,6 +113,34 @@ export async function updateProductReissueAndPilot(orgId: string, productId: str
   }
   revalidatePath(c.path);
   return { ok: "Reedição e consumo medido na piloto salvos." };
+}
+
+export async function updateProductBriefingAndBanca(orgId: string, productId: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  const c = await ctx(orgId, productId);
+  if (!c) return { error: "Sua sessão expirou ou o pedido é inválido." };
+  const sourcingRaw = String(formData.get("sourcing_mode") ?? "propria").trim();
+  const decisionRaw = String(formData.get("sketch_board_decision") ?? "pendente").trim();
+  const surfaceBriefing = String(formData.get("surface_briefing") ?? "").trim();
+  const laundryBriefing = String(formData.get("laundry_briefing") ?? "").trim();
+  if (!isSourcingMode(sourcingRaw)) return { error: "Escolha a origem de produção (própria ou private label)." };
+  if (!isSketchBoardDecision(decisionRaw)) return { error: "Escolha a situação na banca de croquis." };
+  if (surfaceBriefing.length > 3000) return { error: "O briefing de superfície/estampa pode ter até 3000 caracteres." };
+  if (laundryBriefing.length > 3000) return { error: "O briefing de lavanderia pode ter até 3000 caracteres." };
+  const { error } = await c.supabase
+    .from("products")
+    .update({
+      sourcing_mode: sourcingRaw,
+      sketch_board_decision: decisionRaw,
+      surface_briefing: surfaceBriefing || null,
+      laundry_briefing: laundryBriefing || null,
+    })
+    .eq("id", productId)
+    .eq("org_id", orgId);
+  if (error) {
+    return { error: dbErrorMessage(error, { noPermission: NO_PERMISSION, fallback: "Não foi possível salvar a banca de croquis e os briefings." }) };
+  }
+  revalidatePath(c.path);
+  return { ok: "Banca de croquis e briefings de superfície/lavanderia salvos." };
 }
 
 export async function addTrim(orgId: string, productId: string, _prev: FormState, formData: FormData): Promise<FormState> {
@@ -247,6 +275,9 @@ export async function generateTechPack(orgId: string, productId: string): Promis
       sealedAt: product.sealed_at,
       reissuedFrom: src.reissuedFrom,
       pilotConsumptionM: product.pilot_consumption_m != null ? Number(product.pilot_consumption_m) : null,
+      sourcingMode: product.sourcing_mode,
+      surfaceBriefing: product.surface_briefing,
+      laundryBriefing: product.laundry_briefing,
     },
     pattern: { name: pattern.name, version: pattern.current_version, document: doc },
     fabric: f

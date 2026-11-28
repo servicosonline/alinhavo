@@ -13,7 +13,7 @@ type Supabase = Awaited<ReturnType<typeof createClient>>;
 export async function loadProductSources(supabase: Supabase, orgId: string, productId: string) {
   const { data: product } = await supabase
     .from("products")
-    .select("reference, name, status, pattern_id, fabric_id, size_chart_id, technical_description, sewing_cents, laundry_cents, waste_pct, mix_tier, target_price_cents, cost_ceiling_cents, sealed_at, reissued_from_product_id, pilot_consumption_m, collections(name, cost_ceiling_cents)")
+    .select("reference, name, status, pattern_id, fabric_id, size_chart_id, technical_description, sewing_cents, laundry_cents, waste_pct, mix_tier, target_price_cents, cost_ceiling_cents, sealed_at, reissued_from_product_id, pilot_consumption_m, sourcing_mode, sketch_board_decision, surface_briefing, laundry_briefing, collections(name, cost_ceiling_cents)")
     .eq("id", productId)
     .eq("org_id", orgId)
     .maybeSingle();

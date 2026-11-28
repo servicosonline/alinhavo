@@ -206,3 +206,54 @@ export function costCeilingExcessCents(
   if (ceiling == null || industrialCostCents <= ceiling) return null;
   return { ceilingCents: ceiling, excessCents: industrialCostCents - ceiling };
 }
+
+// ---------------------------------------------------------------------------
+// Fase 8.5 · Cartela de cores e tecidos, moodboard (Gate 2) e banca de croquis (Gate 3)
+// ---------------------------------------------------------------------------
+
+export const SOURCING_MODES = ["propria", "private_label"] as const;
+export type ProductSourcingMode = (typeof SOURCING_MODES)[number];
+
+export const SOURCING_MODE_LABEL: Record<ProductSourcingMode, string> = {
+  propria: "Produção própria (insourcing)",
+  private_label: "Compra pronta / Private label (outsourcing)",
+};
+
+export function isSourcingMode(v: unknown): v is ProductSourcingMode {
+  return typeof v === "string" && (SOURCING_MODES as readonly string[]).includes(v);
+}
+
+export const SKETCH_BOARD_DECISIONS = ["pendente", "aprovado", "descartado"] as const;
+export type SketchBoardDecision = (typeof SKETCH_BOARD_DECISIONS)[number];
+
+export const SKETCH_BOARD_DECISION_LABEL: Record<SketchBoardDecision, string> = {
+  pendente: "Pendente na banca",
+  aprovado: "Aprovado na banca",
+  descartado: "Descartado na banca",
+};
+
+export function isSketchBoardDecision(v: unknown): v is SketchBoardDecision {
+  return typeof v === "string" && (SKETCH_BOARD_DECISIONS as readonly string[]).includes(v);
+}
+
+export type CollectionPaletteColor = {
+  name: string;
+  hex: string;
+  pantone: string | null;
+};
+
+export function normalizeColorPalette(raw: unknown): CollectionPaletteColor[] {
+  if (!Array.isArray(raw)) return [];
+  const out: CollectionPaletteColor[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const r = item as Record<string, unknown>;
+    const name = typeof r.name === "string" ? r.name.trim().slice(0, 60) : "";
+    const hexRaw = typeof r.hex === "string" ? r.hex.trim().toUpperCase() : "";
+    const hex = /^#[0-9A-F]{6}$/.test(hexRaw) ? hexRaw : "#1B2A4A";
+    const pantoneRaw = typeof r.pantone === "string" ? r.pantone.trim().slice(0, 40) : "";
+    if (!name) continue;
+    out.push({ name, hex, pantone: pantoneRaw || null });
+  }
+  return out.slice(0, 30);
+}

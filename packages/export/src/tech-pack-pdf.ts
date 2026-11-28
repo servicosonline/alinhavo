@@ -175,6 +175,7 @@ export async function exportTechPackPdf(data: TechPackData, opts: { number?: num
     [
       p.collection && `Coleção ${p.collection}`,
       `Status: ${PRODUCT_STATUS_PT[p.status] ?? p.status}`,
+      p.sourcingMode && (p.sourcingMode === "private_label" ? "Private label (outsourcing)" : "Produção própria (insourcing)"),
       `Molde ${data.pattern.name}, versão ${data.pattern.version}`,
       p.reissuedFrom && `Reedição de: ${p.reissuedFrom.reference ? `${p.reissuedFrom.reference} · ` : ""}${p.reissuedFrom.name}${p.reissuedFrom.fabricChanged ? " (troca de tecido)" : ""}`,
     ]
@@ -388,6 +389,18 @@ export async function exportTechPackPdf(data: TechPackData, opts: { number?: num
         .filter(Boolean)
         .join("   ·   ");
       if (details) paragraph(ctx, details);
+    }
+  }
+
+  if (p.surfaceBriefing?.trim() || p.laundryBriefing?.trim()) {
+    heading(ctx, "Briefing de estampa / superfície e lavanderia");
+    if (p.surfaceBriefing?.trim()) {
+      text(ctx, "Superfície / Estamparia / Bordado:", { bold: true });
+      paragraph(ctx, p.surfaceBriefing.trim());
+    }
+    if (p.laundryBriefing?.trim()) {
+      text(ctx, "Lavanderia / Beneficiamento:", { bold: true });
+      paragraph(ctx, p.laundryBriefing.trim());
     }
   }
 
