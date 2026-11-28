@@ -41,6 +41,7 @@ import {
   GenerateTechPack,
   MixPricingForm,
   OperationsForm,
+  ReissueAndPilotForm,
   TrimForm,
 } from "./tech-pack-parts";
 import { Comments } from "./comments";
@@ -53,6 +54,8 @@ import {
   consumptionSource,
   meters,
   money,
+  TECH_PACK_STAGE_PT,
+  techPackStage,
   type TechPackData,
 } from "@alinhavo/export/tech-pack";
 import { formatMoney } from "@/lib/money";
@@ -112,7 +115,7 @@ async function Produto({
     supabase
       .from("products")
       .select(
-        "id, reference, name, status, pattern_id, fabric_id, collection_id, sales_description, technical_description, due_on, photo_path, sewing_cents, laundry_cents, waste_pct, sealed_at, mix_tier, target_price_cents, cost_ceiling_cents, updated_at, collections(name, cost_ceiling_cents)",
+        "id, reference, name, status, pattern_id, fabric_id, collection_id, sales_description, technical_description, due_on, photo_path, sewing_cents, laundry_cents, waste_pct, sealed_at, mix_tier, target_price_cents, cost_ceiling_cents, reissued_from_product_id, pilot_consumption_m, updated_at, collections(name, cost_ceiling_cents)",
       )
       .eq("id", productId)
       .eq("org_id", orgId)
@@ -136,10 +139,18 @@ async function Produto({
 
   const { data: allLinks } = await supabase
     .from("products")
-    .select("id, pattern_id")
-    .eq("org_id", orgId)
-    .not("pattern_id", "is", null);
-  const takenBy = new Map((allLinks ?? []).map((x) => [x.pattern_id!, x.id]));
+    .select("id, reference, name, pattern_id, fabric_id")
+    .eq("org_id", orgId);
+  const takenBy = new Map(
+    (allLinks ?? [])
+      .filter((x) => x.pattern_id !== null)
+      .map((x) => [x.pattern_id!, x.id]),
+  );
+  const candidateReissueProducts = (allLinks ?? []).filter((x) => x.id !== p.id);
+  const originalProduct = p.reissued_from_product_id
+    ? (allLinks ?? []).find((x) => x.id === p.reissued_from_product_id) ?? null
+    : null;
+  const reissuedFabricChanged = Boolean(originalProduct && originalProduct.fabric_id !== p.fabric_id);
   const { data: last } = pattern
     ? await supabase
         .from("approvals")
@@ -802,6 +813,54 @@ async function Produto({
               </p>
             )}
           </section>
+          <section
+            className={`${ui.card} space-y-3`}
+            aria-labelledby="reedicao-piloto"
+            data-section="reedicao-piloto"
+          >
+            <h2 id="reedicao-piloto" className={ui.h2}>
+              Reedição de modelo (carryover) e consumo da piloto
+            </h2>
+            <p className="text-xs text-tinta-suave">
+              Vincule este modelo ao produto original quando for uma reedição de
+              coleção anterior e informe o consumo linear medido no corte da
+              peça-piloto para o comparativo em 3 estágios (estimado, piloto e
+              encaixe). Se o tecido mudar em relação ao modelo original, o
+              sistema exige ao menos 1 prova registrada antes de lacrar a piloto.
+            </p>
+            {reissuedFabricChanged && fittingsRaw.length === 0 && !sealed && (
+              <p className={`${ui.error} text-xs`} role="status" data-reissue-fabric-warning>
+                Este modelo é reedição de{" "}
+                <strong>
+                  {originalProduct?.reference ? `${originalProduct.reference} · ` : ""}
+                  {originalProduct?.name}
+                </strong>{" "}
+                com troca de tecido: registre ao menos 1 prova de caimento na aba
+                Provas antes de lacrar a piloto.
+              </p>
+            )}
+            {canEdit && !sealed ? (
+              <ReissueAndPilotForm
+                orgId={orgId}
+                productId={p.id}
+                reissuedFromProductId={p.reissued_from_product_id}
+                pilotConsumptionM={p.pilot_consumption_m != null ? Number(p.pilot_consumption_m) : null}
+                candidateProducts={candidateReissueProducts}
+              />
+            ) : (
+              <p className="text-sm text-tinta-suave">
+                {[
+                  originalProduct
+                    ? `Reedição de: ${originalProduct.reference ? `${originalProduct.reference} · ` : ""}${originalProduct.name}${reissuedFabricChanged ? " (troca de tecido)" : ""}`
+                    : "Modelo inédito",
+                  p.pilot_consumption_m != null &&
+                    `Consumo medido na piloto: ${String(Number(p.pilot_consumption_m)).replace(".", ",")} m/peça`,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
+            )}
+          </section>
           <ColorwaysSection {...colorwaySharedProps} />
         </>
       )}
@@ -862,14 +921,16 @@ async function Produto({
             aria-labelledby="ficha"
             data-section="ficha"
           >
-            <h2 id="ficha" className={ui.h2}>
-              Ficha técnica
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 id="ficha" className={ui.h2}>
+                Ficha técnica
+              </h2>
+              <span className="rounded bg-tinta/10 px-2 py-0.5 text-xs font-medium" data-tech-pack-stage={techPackStage(p.status, p.sealed_at)}>
+                {TECH_PACK_STAGE_PT[techPackStage(p.status, p.sealed_at)]}
+              </span>
+            </div>
             <p className="text-xs text-tinta-suave">
-              Gerada da versão atual do molde, do tecido e dos aviamentos. O
-              consumo de tecido vem do último risco do Encaixe nessa versão do
-              molde e na largura do tecido; sem risco, é uma estimativa pela
-              área das peças.
+              Ficha técnica progressiva em 3 estágios: <strong>Desenvolvimento</strong> (molde, tecido e consumo estimado), <strong>Piloto</strong> (diário de provas e consumo medido na piloto) e <strong>Definitiva</strong> (piloto lacrada, risco do encaixe e grade de corte).
             </p>
             {canEdit && (
               <GenerateTechPack
@@ -899,18 +960,42 @@ async function Produto({
                 p.cost_ceiling_cents,
                 collectionCeilingCents,
               );
-              return excess ? (
-                <p
-                  className={`${ui.error} text-xs`}
-                  role="alert"
-                  data-cost-ceiling-alert
-                >
-                  Custo industrial no tamanho-base ({baseSize}:{" "}
-                  {formatMoney(baseCost)}) estourou o teto de custo ({" "}
-                  {formatMoney(excess.ceilingCents)}) em{" "}
-                  <strong>{formatMoney(excess.excessCents)}</strong>.
-                </p>
-              ) : null;
+              const cs = latestData?.consumptionStages;
+              return (
+                <>
+                  {excess && (
+                    <p
+                      className={`${ui.error} text-xs`}
+                      role="alert"
+                      data-cost-ceiling-alert
+                    >
+                      Custo industrial no tamanho-base ({baseSize}:{" "}
+                      {formatMoney(baseCost)}) estourou o teto de custo ({" "}
+                      {formatMoney(excess.ceilingCents)}) em{" "}
+                      <strong>{formatMoney(excess.excessCents)}</strong>.
+                    </p>
+                  )}
+                  {cs && (cs.estimatedBaseMeters != null || cs.pilotMeters != null || cs.nestingBaseMeters != null) && (
+                    <div
+                      className="rounded-md border border-tinta/10 bg-papel/40 p-3 text-xs space-y-1"
+                      data-consumption-stages
+                    >
+                      <p className="font-medium">
+                        Consumo em 3 estágios (tamanho-base {baseSize})
+                      </p>
+                      <p className="text-tinta-suave">
+                        1. Estimado (80%): <strong>{meters(cs.estimatedBaseMeters)}</strong> · 2. Corte da piloto: <strong>{meters(cs.pilotMeters)}</strong> · 3. Encaixe real: <strong>{meters(cs.nestingBaseMeters)}</strong>
+                        {cs.nestingWastePct != null ? ` (desperdício no encaixe: ${String(cs.nestingWastePct).replace(".", ",")}% )` : ""}
+                      </p>
+                      {cs.highWasteAlert && (
+                        <p className={`${ui.error} text-xs`} role="alert" data-high-waste-alert>
+                          Alerta de desperdício: o encaixe teve <strong>{String(cs.nestingWastePct).replace(".", ",")}%</strong> de perda (acima do limite de 15%). Avalie revisar o encaixe ou a largura do tecido.
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </>
+              );
             })()}
             {(() => {
               // Desenho técnico da ficha mais recente (fichas antigas não têm).

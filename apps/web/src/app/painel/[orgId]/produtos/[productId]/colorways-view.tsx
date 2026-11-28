@@ -4,10 +4,25 @@ import type { CutOrderInput } from "@alinhavo/export/cut-order-pdf";
 import type { TechPackColorway, TechPackMarker } from "@alinhavo/export/tech-pack";
 import { useActionState, useState } from "react";
 import { ActionForm } from "@/components/action-form";
-import { Feedback } from "@/components/feedback";
 import { SubmitButton } from "@/components/submit-button";
 import { ui } from "@/components/ui";
 import { deleteColorway, saveColorway } from "../actions";
+
+function Feedback({ state }: { state: { error?: string; ok?: string } | undefined }) {
+  if (state?.error)
+    return (
+      <p className={`${ui.error} text-sm`} role="alert">
+        {state.error}
+      </p>
+    );
+  if (state?.ok)
+    return (
+      <p className={`${ui.success} text-sm`} role="status">
+        {state.ok}
+      </p>
+    );
+  return null;
+}
 
 export type ColorwayItem = TechPackColorway & {
   id: string;
@@ -56,7 +71,7 @@ export function DownloadCutOrderButton({
     <span className="inline-flex flex-wrap items-center gap-2">
       <button
         type="button"
-        className={ui.button}
+        className={ui.buttonGhost}
         disabled={busy || input.colorways.length === 0}
         data-download-ordem-corte
         onClick={async () => {
@@ -103,7 +118,6 @@ function ColorwayForm({
       action={action}
       state={state}
       pending={pending}
-      resetOnSuccess
       className="space-y-3 rounded border border-tinta/15 bg-papel/50 p-3"
       data-form="variante-cor"
     >

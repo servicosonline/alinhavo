@@ -1,18 +1,19 @@
 import { sketchPath, type FlatSketch, type SketchView } from "@alinhavo/export/flat-sketch";
 
-/** Uma vista do desenho técnico em SVG (mm), com o nome embaixo. */
+/** Uma vista do desenho técnico em SVG (mm), com o nome embaixo e cotas (callouts). */
 function View({ view }: { view: SketchView }) {
-  const pad = 20;
+  const pad = 32;
   const { minX, minY, maxX, maxY } = view.bounds;
   const w = maxX - minX + 2 * pad;
   const h = maxY - minY + 2 * pad;
+  const sideLabel = view.side === "frente" ? "Frente" : view.side === "costas" ? "Costas" : "Lateral";
   return (
     <figure className="flex flex-1 flex-col items-center" data-sketch-view={view.side}>
       <svg
         viewBox={`${minX - pad} ${minY - pad} ${w} ${h}`}
         className="h-64 w-full max-w-xs"
         role="img"
-        aria-label={`Desenho técnico: ${view.side === "frente" ? "frente" : "costas"}`}
+        aria-label={`Desenho técnico: ${sideLabel.toLowerCase()}`}
       >
         {view.pieces.map((p, i) => (
           <path key={`p${i}`} d={sketchPath(p, true)} fill="none" stroke="var(--tinta-suave)" strokeWidth={0.6} vectorEffect="non-scaling-stroke" />
@@ -89,8 +90,36 @@ function View({ view }: { view: SketchView }) {
             </g>
           );
         })}
+        {(view.callouts ?? []).map((c, i) => {
+          const mx = (c.from.x + c.to.x) / 2;
+          const my = (c.from.y + c.to.y) / 2;
+          return (
+            <g key={`c${i}`} data-sketch-callout={c.axis}>
+              <line
+                x1={c.from.x}
+                y1={c.from.y}
+                x2={c.to.x}
+                y2={c.to.y}
+                stroke="var(--tinta-suave)"
+                strokeWidth={0.7}
+                strokeDasharray="2 2"
+                vectorEffect="non-scaling-stroke"
+              />
+              <text
+                x={c.axis === "horizontal" ? mx : c.from.x + 4}
+                y={c.axis === "horizontal" ? my + Math.max(12, w / 32) : my}
+                textAnchor={c.axis === "horizontal" ? "middle" : "start"}
+                dominantBaseline="middle"
+                fontSize={Math.max(11, w / 34)}
+                fill="var(--tinta-suave)"
+              >
+                {c.label}
+              </text>
+            </g>
+          );
+        })}
       </svg>
-      <figcaption className="text-xs text-tinta-suave">{view.side === "frente" ? "Frente" : "Costas"}</figcaption>
+      <figcaption className="text-xs text-tinta-suave">{sideLabel}</figcaption>
     </figure>
   );
 }
@@ -106,7 +135,7 @@ export function FlatSketchView({ sketch }: { sketch: FlatSketch }) {
         ))}
       </div>
       {sketch.skipped.length > 0 && (
-        <p className="text-xs text-tinta-suave">Fora do desenho (partes laterais ou sem posição): {sketch.skipped.join(", ")}.</p>
+        <p className="text-xs text-tinta-suave">Fora do desenho (partes sem posição): {sketch.skipped.join(", ")}.</p>
       )}
     </div>
   );

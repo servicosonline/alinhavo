@@ -15,6 +15,30 @@ import { flatSketch, type FlatSketch } from "./flat-sketch";
 
 /** Aproveitamento estimado do tecido no corte (sem encaixe), de 0 a 1. */
 export const ESTIMATED_EFFICIENCY = 0.8;
+/** Limite de desperdício no encaixe (1 - aproveitamento) a partir do qual emitimos alerta (15%). */
+export const HIGH_WASTE_THRESHOLD = 0.15;
+
+export type TechPackStage = "desenvolvimento" | "piloto" | "definitiva";
+
+export type TechPackReissuedFrom = {
+  id: string;
+  reference: string | null;
+  name: string;
+  fabricChanged: boolean;
+};
+
+export type TechPackConsumptionStages = {
+  /** Consumo estimado pela área das peças no tamanho-base (aproveitamento de 80%), em m. */
+  estimatedBaseMeters: number | null;
+  /** Consumo medido no corte da peça-piloto (informado pela estilista/modelista), em m. */
+  pilotMeters: number | null;
+  /** Consumo medido no risco do encaixe no tamanho-base, em m. */
+  nestingBaseMeters: number | null;
+  /** Desperdício medido no risco do encaixe (1 - efficiency), em % (0 a 100); null sem encaixe. */
+  nestingWastePct: number | null;
+  /** True quando o desperdício no risco do encaixe passa de 15%. */
+  highWasteAlert: boolean;
+};
 
 export type TechPackInput = {
   generatedAt: string;
@@ -26,6 +50,9 @@ export type TechPackInput = {
     mixTier?: "basico" | "elaborado" | "fashion" | null;
     targetPriceCents?: number | null;
     costCeilingCents?: number | null;
+    sealedAt?: string | null;
+    reissuedFrom?: TechPackReissuedFrom | null;
+    pilotConsumptionM?: number | null;
   };
   pattern: { name: string; version: number; document: PatternDocument };
   fabric: {
@@ -147,6 +174,10 @@ export type TechPackData = {
   seals?: TechPackInput["seals"];
   /** Variantes de cor e grade por variante (opcional: fichas antigas não têm). */
   colorways?: TechPackColorway[];
+  /** Estágio progressivo da ficha conforme o status e o lacre do produto (Desenvolvimento, Piloto ou Definitiva). */
+  stage?: TechPackStage;
+  /** Comparativo de consumo linear no tamanho-base nos 3 estágios (estimado, piloto e encaixe) com alerta de desperdício > 15%. */
+  consumptionStages?: TechPackConsumptionStages;
 };
 
 const round1 = (v: number) => Math.round(v * 10) / 10;
@@ -160,6 +191,18 @@ function usableMarker(marker: TechPackMarker | null | undefined, fabricWidthMm: 
   if (!(marker.efficiency > 0 && marker.efficiency <= 1) || !(marker.lengthMm > 0)) return null;
   return { number: marker.number, widthMm: marker.widthMm, lengthMm: marker.lengthMm, efficiency: marker.efficiency };
 }
+
+export function techPackStage(status: string, sealedAt?: string | null): TechPackStage {
+  if (sealedAt || status === "aprovado" || status === "producao") return "definitiva";
+  if (status === "prova") return "piloto";
+  return "desenvolvimento";
+}
+
+export const TECH_PACK_STAGE_PT: Record<TechPackStage, string> = {
+  desenvolvimento: "Estágio 1 · Desenvolvimento",
+  piloto: "Estágio 2 · Piloto",
+  definitiva: "Estágio 3 · Definitiva",
+};
 
 export function buildTechPack(input: TechPackInput): TechPackData {
   const doc = input.pattern.document;
@@ -217,6 +260,27 @@ export function buildTechPack(input: TechPackInput): TechPackData {
       }
     : undefined;
 
+  const baseArea = consumption[doc.baseSize]?.areaMm2 ?? 0;
+  const fWidth = fabric?.widthMm ?? null;
+  const estimatedBaseMeters =
+    fWidth && baseArea > 0 ? Math.round((baseArea / ESTIMATED_EFFICIENCY / fWidth / 1000) * 1000) / 1000 : null;
+  const pilotMeters =
+    input.product.pilotConsumptionM != null && input.product.pilotConsumptionM > 0
+      ? Math.round(input.product.pilotConsumptionM * 1000) / 1000
+      : null;
+  const nestingBaseMeters =
+    marker && fWidth && baseArea > 0 ? Math.round((baseArea / marker.efficiency / fWidth / 1000) * 1000) / 1000 : null;
+  const nestingWastePct = marker ? Math.round((1 - marker.efficiency) * 1000) / 10 : null;
+  const highWasteAlert = marker ? 1 - marker.efficiency > HIGH_WASTE_THRESHOLD : false;
+  const consumptionStages: TechPackConsumptionStages = {
+    estimatedBaseMeters,
+    pilotMeters,
+    nestingBaseMeters,
+    nestingWastePct,
+    highWasteAlert,
+  };
+  const stage = techPackStage(input.product.status, input.product.sealedAt);
+
   return {
     schema: 1,
     generatedAt: input.generatedAt,
@@ -234,6 +298,8 @@ export function buildTechPack(input: TechPackInput): TechPackData {
     ...(input.fittings && input.fittings.length > 0 ? { fittings: input.fittings } : {}),
     ...(input.seals && input.seals.length > 0 ? { seals: input.seals } : {}),
     ...(input.colorways && input.colorways.length > 0 ? { colorways: input.colorways } : {}),
+    stage,
+    consumptionStages,
     sketch: flatSketch(doc),
   };
 }
