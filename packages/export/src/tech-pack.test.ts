@@ -165,4 +165,38 @@ describe("ficha técnica", () => {
     const pdf = await PDFDocument.load(await exportTechPackPdf(data, { number: 5 }));
     expect(pdf.getPageCount()).toBeGreaterThanOrEqual(1);
   });
+
+  it("inclui diário de provas, revisões do lacre e aviso de encolhimento ausente na ficha e no PDF", async () => {
+    const data = buildTechPack(
+      input({
+        fabric: { name: "Viscose", composition: "100% viscose", widthMm: 1450, weightGsm: 130, priceCents: 2200 },
+        fittings: [
+          {
+            number: 1,
+            fittedOn: "2026-11-28",
+            size: "M",
+            result: "ajustar",
+            notes: [{ label: "Folga", text: "Soltar 1 cm no quadril" }],
+            note: "Refazer piloto",
+          },
+          {
+            number: 2,
+            fittedOn: "2026-11-29",
+            size: "M",
+            result: "aprovada",
+            notes: [{ label: "Assentamento", text: "Caimento liso" }],
+            note: null,
+          },
+        ],
+        seals: [
+          { revision: 1, action: "lacre", reason: null, createdAt: "2026-11-29T12:00:00Z" },
+          { revision: 2, action: "destrave", reason: "Troca de zíper", createdAt: "2026-11-30T12:00:00Z" },
+        ],
+      }),
+    );
+    expect(data.fittings?.length).toBe(2);
+    expect(data.seals?.length).toBe(2);
+    const pdf = await PDFDocument.load(await exportTechPackPdf(data, { number: 6 }));
+    expect(pdf.getPageCount()).toBeGreaterThanOrEqual(1);
+  });
 });

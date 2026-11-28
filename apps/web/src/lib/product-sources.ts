@@ -19,7 +19,7 @@ export async function loadProductSources(supabase: Supabase, orgId: string, prod
     .maybeSingle();
   if (!product) return null;
 
-  const [patternRes, fabricRes, trimsRes] = await Promise.all([
+  const [patternRes, fabricRes, trimsRes, fittingsRes, sealsRes] = await Promise.all([
     product.pattern_id
       ? supabase.from("patterns").select("name, current_version, size_chart_id").eq("id", product.pattern_id).eq("org_id", orgId).maybeSingle()
       : Promise.resolve({ data: null }),
@@ -38,6 +38,18 @@ export async function loadProductSources(supabase: Supabase, orgId: string, prod
       .eq("org_id", orgId)
       .order("position")
       .order("created_at"),
+    supabase
+      .from("product_fittings")
+      .select("number, fitted_on, size, result, grain_note, hang_note, line_note, balance_note, ease_note, donning_note, note")
+      .eq("product_id", productId)
+      .eq("org_id", orgId)
+      .order("number"),
+    supabase
+      .from("product_seals")
+      .select("revision, action, reason, created_at")
+      .eq("product_id", productId)
+      .eq("org_id", orgId)
+      .order("revision"),
   ]);
   const pattern = patternRes.data && patternRes.data.current_version > 0 ? patternRes.data : null;
 
@@ -95,5 +107,7 @@ export async function loadProductSources(supabase: Supabase, orgId: string, prod
     fabric: fabricRes.data,
     trims: (trimsRes.data ?? []).map((t) => ({ name: t.name, quantity: Number(t.quantity), unit: t.unit, unitPriceCents: t.unit_price_cents })),
     sizeChart,
+    fittings: fittingsRes.data ?? [],
+    seals: sealsRes.data ?? [],
   };
 }

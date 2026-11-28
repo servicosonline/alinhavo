@@ -273,6 +273,8 @@ type ProductRow = {
   laundry_cents: number | null;
   /** Perda operacional/corte sobre o tecido (0 a 50%). */
   waste_pct: number | null;
+  /** Piloto lacrada em (só seal_product preenche e unseal_product limpa); com valor, a ficha fica travada. */
+  sealed_at: string | null;
 } & Timestamps;
 type ApiKeyRow = {
   id: string;
@@ -410,6 +412,41 @@ type TechPackRow = {
   pattern_version: number | null;
   /** TechPackData de @alinhavo/export/tech-pack (formato 1). */
   data: Json;
+  created_by: string | null;
+  created_at: string;
+};
+
+export type FittingResult = "aprovada" | "ajustar" | "descartar";
+/** Rodada de prova de caimento (1 a 3 por produto). Notas curtas por critério, até 300 caracteres. */
+export type ProductFittingRow = {
+  id: string;
+  org_id: string;
+  product_id: string;
+  number: number;
+  fitted_on: string;
+  fitted_by: string | null;
+  size: string | null;
+  grain_note: string | null;
+  hang_note: string | null;
+  line_note: string | null;
+  balance_note: string | null;
+  ease_note: string | null;
+  donning_note: string | null;
+  note: string | null;
+  result: FittingResult;
+  /** Caminhos no bucket privado `provas` (`<org>/<produto>/<rodada>/<nome>`), até 6. */
+  photos: string[];
+} & Timestamps;
+export type SealAction = "lacre" | "destrave";
+/** Histórico imutável do lacre da piloto. */
+export type ProductSealRow = {
+  id: string;
+  org_id: string;
+  product_id: string;
+  revision: number;
+  action: SealAction;
+  reason: string | null;
+  tech_pack_id: string | null;
   created_by: string | null;
   created_at: string;
 };
@@ -836,6 +873,46 @@ export type Database = {
         Update: never;
         Relationships: [OrgFk<"tech_packs_product_id_org_id_fkey", "product_id", "products">];
       };
+      product_fittings: {
+        Row: ProductFittingRow;
+        Insert: {
+          org_id: string;
+          product_id: string;
+          number: number;
+          result: FittingResult;
+          fitted_on?: string;
+          fitted_by?: string | null;
+          size?: string | null;
+          grain_note?: string | null;
+          hang_note?: string | null;
+          line_note?: string | null;
+          balance_note?: string | null;
+          ease_note?: string | null;
+          donning_note?: string | null;
+          note?: string | null;
+          photos?: string[];
+        };
+        Update: {
+          result?: FittingResult;
+          fitted_on?: string;
+          size?: string | null;
+          grain_note?: string | null;
+          hang_note?: string | null;
+          line_note?: string | null;
+          balance_note?: string | null;
+          ease_note?: string | null;
+          donning_note?: string | null;
+          note?: string | null;
+          photos?: string[];
+        };
+        Relationships: [OrgFk<"product_fittings_product_id_org_id_fkey", "product_id", "products">];
+      };
+      product_seals: {
+        Row: ProductSealRow;
+        Insert: never;
+        Update: never;
+        Relationships: [OrgFk<"product_seals_product_id_org_id_fkey", "product_id", "products">];
+      };
       markers: {
         Row: MarkerRow;
         Insert: never;
@@ -938,6 +1015,10 @@ export type Database = {
         Returns: { id: string; token: string; expires_at: string }[];
       };
       create_tech_pack: { Args: { p_product_id: string; p_pattern_version: number; p_data: Json }; Returns: TechPackRow };
+      /** Lacra a piloto (exige a última prova aprovada); devolve a revisão. */
+      seal_product: { Args: { p_product_id: string; p_tech_pack_id?: string | null }; Returns: number };
+      /** Destrava com motivo; devolve a revisão. */
+      unseal_product: { Args: { p_product_id: string; p_reason: string }; Returns: number };
       reserve_ai_generation: { Args: { p_product_id: string; p_kind?: AiGenerationKind }; Returns: string };
       create_catalog_photo: {
         Args: { p_generation_id: string; p_ext: "jpg" | "png" | "webp"; p_settings?: Json; p_model?: string | null };

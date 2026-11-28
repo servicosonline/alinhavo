@@ -63,12 +63,15 @@ import { formatDate } from "@/lib/prova/approval";
 import { ApprovalsList } from "../../moldes/[patternId]/approvals-list";
 import { TrackingShare } from "@/components/tracking-share";
 import { activeTrackingLinks } from "../../tracking-links";
+import { shrinkageWarning } from "@/lib/fittings";
+import { FittingsView } from "./fittings-view";
 
 type Props = PageProps<"/painel/[orgId]/produtos/[productId]">;
 
 /** Abas do produto: cada uma com endereço próprio (`?aba=`). */
 const TABS = [
   { id: "resumo", label: "Resumo" },
+  { id: "provas", label: "Provas" },
   { id: "materiais", label: "Materiais" },
   { id: "producao", label: "Produção" },
   { id: "aprovacoes", label: "Aprovações" },
@@ -105,7 +108,7 @@ async function Produto({
     supabase
       .from("products")
       .select(
-        "id, reference, name, status, pattern_id, fabric_id, collection_id, sales_description, technical_description, due_on, photo_path, sewing_cents, laundry_cents, waste_pct, updated_at, collections(name)",
+        "id, reference, name, status, pattern_id, fabric_id, collection_id, sales_description, technical_description, due_on, photo_path, sewing_cents, laundry_cents, waste_pct, sealed_at, updated_at, collections(name)",
       )
       .eq("id", productId)
       .eq("org_id", orgId)
@@ -161,10 +164,12 @@ async function Produto({
     photoUseRes,
     textLimitRes,
     photoLimitRes,
+    fittingsRes,
+    sealsRes,
   ] = await Promise.all([
     supabase
       .from("fabrics")
-      .select("id, name, width_mm, price_cents")
+      .select("id, name, width_mm, price_cents, shrinkage_warp_pct, shrinkage_weft_pct")
       .eq("org_id", orgId)
       .order("name"),
     supabase
@@ -205,6 +210,18 @@ async function Produto({
     }),
     supabase.rpc("ai_limit_for", { p_org_id: orgId, p_kind: "textos_produto" }),
     supabase.rpc("ai_limit_for", { p_org_id: orgId, p_kind: "foto_catalogo" }),
+    supabase
+      .from("product_fittings")
+      .select("*")
+      .eq("product_id", p.id)
+      .eq("org_id", orgId)
+      .order("number"),
+    supabase
+      .from("product_seals")
+      .select("*")
+      .eq("product_id", p.id)
+      .eq("org_id", orgId)
+      .order("revision"),
   ]);
   // Só a informação de que há chave (nunca a chave) vai para a tela.
   const route = aiTextRoute();
@@ -219,7 +236,28 @@ async function Produto({
   const fabrics = fabRes.data ?? [];
   const trims = trimRes.data ?? [];
   const packs = packRes.data ?? [];
+  const fittingsRaw = fittingsRes.data ?? [];
+  const seals = sealsRes.data ?? [];
   const fabric = fabrics.find((x) => x.id === p.fabric_id) ?? null;
+  const shrinkWarn = shrinkageWarning(fabric);
+  const sealed = Boolean(p.sealed_at);
+  const lastSealPack = seals.filter((s) => s.action === "lacre").slice(-1)[0]?.tech_pack_id ?? null;
+  const sealedPackVer = lastSealPack ? packs.find((pk) => pk.id === lastSealPack)?.pattern_version ?? null : null;
+  const patternChangedAfterSeal = Boolean(sealed && pattern && sealedPackVer !== null && pattern.current_version > sealedPackVer);
+  const fittings = await Promise.all(
+    fittingsRaw.map(async (f) => ({
+      ...f,
+      photoUrls:
+        tab === "provas" && f.photos.length > 0
+          ? await Promise.all(
+              f.photos.map(async (path) => {
+                const { data } = await supabase.storage.from("provas").createSignedUrl(path, 3600);
+                return { path, url: data?.signedUrl ?? null };
+              }),
+            )
+          : [],
+    })),
+  );
   const fileBase =
     (p.reference ?? p.name)
       .normalize("NFD")
@@ -249,6 +287,11 @@ async function Produto({
             <span className={ui.tag} data-product-status={p.status}>
               {PRODUCT_STATUS_LABEL[p.status]}
             </span>
+            {sealed && (
+              <span className={ui.tag} data-product-sealed>
+                Piloto lacrada
+              </span>
+            )}
             {p.due_on && (
               <DueChip
                 due={{
@@ -308,9 +351,11 @@ async function Produto({
           count:
             t.id === "comentarios"
               ? (commentRes.data ?? []).length
-              : t.id === "materiais"
-                ? trims.length + (fabric ? 1 : 0) || null
-                : null,
+              : t.id === "provas"
+                ? fittingsRaw.length || null
+                : t.id === "materiais"
+                  ? trims.length + (fabric ? 1 : 0) || null
+                  : null,
         }))}
       />
 
@@ -398,7 +443,7 @@ async function Produto({
                   </span>
                 )}
               </p>
-              {canEdit && (
+              {canEdit && !sealed && (
                 <form
                   key={`molde-${p.pattern_id ?? ""}`}
                   action={linkProductPattern}
@@ -458,6 +503,7 @@ async function Produto({
               sales={p.sales_description}
               technical={p.technical_description}
               canEdit={canEdit}
+              sealed={sealed}
               aiReady={aiReady}
               usedThisMonth={aiRes.data ?? 0}
               monthlyLimit={textLimitRes.data ?? undefined}
@@ -480,8 +526,32 @@ async function Produto({
         </>
       )}
 
+      {tab === "provas" && (
+        <FittingsView
+          orgId={orgId}
+          productId={p.id}
+          sealedAt={p.sealed_at}
+          fittings={fittings}
+          seals={seals}
+          names={names}
+          sizes={[]}
+          canEdit={canEdit}
+          patternChangedAfterSeal={patternChangedAfterSeal}
+        />
+      )}
+
       {tab === "materiais" && (
         <>
+          {sealed && (
+            <p className={`${ui.muted} text-xs`} data-sealed-notice>
+              Piloto lacrada: tecido, aviamentos e custos operacionais estão congelados. Para alterar, destrave na aba Provas.
+            </p>
+          )}
+          {shrinkWarn && (
+            <p className={`${ui.error} text-xs`} role="status" data-shrinkage-warning>
+              {shrinkWarn}
+            </p>
+          )}
           <section
             className={`${ui.card} space-y-3`}
             aria-labelledby="tecido"
@@ -505,7 +575,7 @@ async function Produto({
                 <span className="text-tinta-suave">Nenhum tecido ligado.</span>
               )}
             </p>
-            {canEdit && (
+            {canEdit && !sealed && (
               <form
                 key={`tecido-${p.fabric_id ?? ""}`}
                 action={setProductFabric}
@@ -567,7 +637,7 @@ async function Produto({
                         </span>
                       )}
                     </span>
-                    {canEdit && (
+                    {canEdit && !sealed && (
                       <form action={deleteTrim}>
                         <input type="hidden" name="orgId" value={orgId} />
                         <input type="hidden" name="productId" value={p.id} />
@@ -581,7 +651,7 @@ async function Produto({
                 ))}
               </ul>
             )}
-            {canEdit && <TrimForm orgId={orgId} productId={p.id} />}
+            {canEdit && !sealed && <TrimForm orgId={orgId} productId={p.id} />}
           </section>
 
           <section
@@ -597,7 +667,7 @@ async function Produto({
               tecido entram no cálculo do custo industrial total na ficha
               técnica.
             </p>
-            {canEdit ? (
+            {canEdit && !sealed ? (
               <OperationsForm
                 orgId={orgId}
                 productId={p.id}
@@ -625,6 +695,11 @@ async function Produto({
 
       {tab === "producao" && (
         <>
+          {shrinkWarn && (
+            <p className={`${ui.error} text-xs`} role="status" data-shrinkage-warning>
+              {shrinkWarn}
+            </p>
+          )}
           <section
             className={`${ui.card} space-y-3`}
             aria-labelledby="encaixe"

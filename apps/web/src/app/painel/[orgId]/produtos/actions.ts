@@ -146,6 +146,29 @@ export async function generateTechPack(orgId: string, productId: string): Promis
       ? { number: markerRow.number, widthMm: markerRow.width_mm, lengthMm: Number(markerRow.length_mm), efficiency: Number(markerRow.efficiency) }
       : null,
     technicalDescription: product.technical_description,
+    fittings: src.fittings.map((ft) => ({
+      number: ft.number,
+      fittedOn: ft.fitted_on,
+      size: ft.size,
+      result: ft.result,
+      notes: [
+        ["Fio", ft.grain_note],
+        ["Assentamento", ft.hang_note],
+        ["Linha", ft.line_note],
+        ["Equilíbrio", ft.balance_note],
+        ["Folga", ft.ease_note],
+        ["Vestir", ft.donning_note],
+      ]
+        .filter((x): x is [string, string] => Boolean(x[1]))
+        .map(([label, text]) => ({ label, text })),
+      note: ft.note,
+    })),
+    seals: src.seals.map((s) => ({
+      revision: s.revision,
+      action: s.action,
+      reason: s.reason,
+      createdAt: s.created_at,
+    })),
   });
 
   const { data: pack, error } = await c.supabase.rpc("create_tech_pack", {

@@ -11,6 +11,8 @@ type Props = {
   sales: string | null;
   technical: string | null;
   canEdit: boolean;
+  /** Piloto lacrada: o texto de venda continua livre, mas a descrição técnica fica travada até destravar. */
+  sealed?: boolean;
   /** A IA está configurada no servidor (ANTHROPIC_API_KEY). */
   aiReady: boolean;
   /** Limite do mês da organização (o superadmin pode mudar); sem ele, o padrão. */
@@ -26,7 +28,7 @@ type Note = { tone: "ok" | "error"; text: string } | null;
  * sugere a partir do tecido, aviamentos e molde; a sugestão só preenche os
  * campos, e nada é gravado até a pessoa salvar.
  */
-export function ProductTexts({ orgId, productId, sales, technical, canEdit, aiReady, usedThisMonth, monthlyLimit = AI_MONTHLY_LIMIT }: Props) {
+export function ProductTexts({ orgId, productId, sales, technical, canEdit, sealed = false, aiReady, usedThisMonth, monthlyLimit = AI_MONTHLY_LIMIT }: Props) {
   const [draft, setDraft] = useState({ sales: sales ?? "", technical: technical ?? "" });
   const [busy, setBusy] = useState<false | "ia" | "salvar">(false);
   const [note, setNote] = useState<Note>(null);
@@ -78,11 +80,12 @@ export function ProductTexts({ orgId, productId, sales, technical, canEdit, aiRe
         />
       </label>
       <label className="block">
-        <span className={ui.label}>Texto técnico (entra na ficha)</span>
+        <span className={ui.label}>Texto técnico (entra na ficha){sealed ? " · congelado pelo lacre" : ""}</span>
         <textarea
           className={`${ui.input} min-h-32 font-mono text-xs`}
           value={draft.technical}
           maxLength={TECHNICAL_MAX}
+          disabled={sealed}
           placeholder="Tecido e composição, construção, aviamentos, acabamentos, grade."
           onChange={(e) => setDraft({ ...draft, technical: e.target.value })}
           data-text="tecnica"

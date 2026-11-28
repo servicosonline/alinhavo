@@ -47,6 +47,22 @@ export type TechPackInput = {
   marker?: TechPackMarker | null;
   /** Texto técnico do produto (escrito pela equipe, com sugestão da IA); vazio fica de fora. */
   technicalDescription?: string | null;
+  /** Rodadas do diário de provas de caimento registradas até a emissão da ficha. */
+  fittings?: {
+    number: number;
+    fittedOn: string;
+    size: string | null;
+    result: "aprovada" | "ajustar" | "descartar";
+    notes: { label: string; text: string }[];
+    note: string | null;
+  }[];
+  /** Histórico de revisões do lacre da peça-piloto. */
+  seals?: {
+    revision: number;
+    action: "lacre" | "destrave";
+    reason: string | null;
+    createdAt: string;
+  }[];
 };
 
 export type TechPackMarker = { number: number; widthMm: number; lengthMm: number; efficiency: number };
@@ -103,6 +119,10 @@ export type TechPackData = {
   technicalDescription?: string;
   /** Desenho técnico plano do molde (opcional: fichas antigas não têm). */
   sketch?: FlatSketch;
+  /** Diário de provas de caimento (opcional: fichas antigas não têm). */
+  fittings?: TechPackInput["fittings"];
+  /** Histórico do lacre da piloto (opcional: fichas antigas não têm). */
+  seals?: TechPackInput["seals"];
 };
 
 const round1 = (v: number) => Math.round(v * 10) / 10;
@@ -187,6 +207,8 @@ export function buildTechPack(input: TechPackInput): TechPackData {
     ...(operations ? { operations } : {}),
     ...(input.sizeChart && input.sizeChart.rows.length > 0 ? { sizeChart: input.sizeChart } : {}),
     ...(input.technicalDescription?.trim() ? { technicalDescription: input.technicalDescription.trim() } : {}),
+    ...(input.fittings && input.fittings.length > 0 ? { fittings: input.fittings } : {}),
+    ...(input.seals && input.seals.length > 0 ? { seals: input.seals } : {}),
     sketch: flatSketch(doc),
   };
 }

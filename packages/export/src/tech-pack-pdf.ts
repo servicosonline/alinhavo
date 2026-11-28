@@ -299,5 +299,32 @@ export async function exportTechPackPdf(data: TechPackData, opts: { number?: num
     );
   }
 
+  if (f && (f.shrinkageWarpPct == null || f.shrinkageWeftPct == null)) {
+    heading(ctx, "Aviso de encolhimento");
+    text(
+      ctx,
+      `O tecido ${f.name} está sem encolhimento completo (urdume e trama). Confira o teste de lavanderia antes do corte.`,
+      { size: 9, color: SOFT },
+    );
+  }
+
+  if (data.fittings && data.fittings.length > 0) {
+    heading(ctx, "Diário de provas de caimento");
+    for (const ft of data.fittings) {
+      const res = ft.result === "aprovada" ? "Aprovada" : ft.result === "ajustar" ? "Ajustar" : "Descartar";
+      text(ctx, `${ft.number}a prova${ft.size ? ` (${ft.size})` : ""} · ${res} · ${ft.fittedOn}`, { bold: true });
+      const resumo = [...ft.notes.map((n) => `${n.label}: ${n.text}`), ft.note].filter(Boolean).join(" · ");
+      if (resumo) paragraph(ctx, resumo);
+    }
+  }
+
+  if (data.seals && data.seals.length > 0) {
+    heading(ctx, "Revisões do lacre da piloto");
+    for (const s of data.seals) {
+      const acao = s.action === "lacre" ? "Piloto lacrada" : "Piloto destravada";
+      text(ctx, `Revisão ${s.revision} · ${acao}${s.reason ? ` — ${s.reason}` : ""}`, { size: 9, color: SOFT });
+    }
+  }
+
   return doc.save();
 }
