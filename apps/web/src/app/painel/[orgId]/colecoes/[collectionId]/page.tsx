@@ -21,8 +21,13 @@ import {
   PRODUCT_STATUSES,
   productDueState,
   readProductFilter,
+  SKETCH_BOARD_DECISION_LABEL,
+  SKETCH_BOARD_DECISIONS,
+  SOURCING_MODE_LABEL,
+  SOURCING_MODES,
   suggestApproved,
   todayInBrazil,
+  normalizeColorPalette,
   type MilestoneState,
   type ProductFilter,
 } from "@/lib/collection";
@@ -32,13 +37,14 @@ import { canEditProducts, getMyRole, getOrgPlan } from "@/lib/org-access";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import { activeTrackingLinks } from "../../tracking-links";
-import { deleteMilestone, linkProductPattern, setCollectionArchived, setProductDue, setProductStatus, toggleMilestone } from "../actions";
+import { deleteMilestone, linkProductPattern, setCollectionArchived, setProductDue, setProductSketchBoard, setProductStatus, toggleMilestone } from "../actions";
 import { CreateMilestoneForm, CreateProductForm, EditCollectionForm } from "../forms";
 import { CollectionMixBar, CollectionProgress } from "../progress";
+import { MoodboardPaletteView } from "./moodboard-palette-view";
 import { DueChip, ProductsView, type ProductCard } from "./products-view";
 
 type Props = PageProps<"/painel/[orgId]/colecoes/[collectionId]">;
-type Tab = "produtos" | "cronograma";
+type Tab = "produtos" | "cartela" | "cronograma";
 
 export default function ColecaoPage({ params, searchParams }: Props) {
   if (!getSupabaseConfig()) return <NotConfigured />;
@@ -70,17 +76,17 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
   const { orgId, collectionId } = await params;
   if (!isUuid(orgId) || !isUuid(collectionId)) notFound();
   const sp = await searchParams;
-  const tab: Tab = sp.aba === "cronograma" ? "cronograma" : "produtos";
+  const tab: Tab = sp.aba === "cronograma" ? "cronograma" : sp.aba === "cartela" ? "cartela" : "produtos";
   const filter = readProductFilter(sp.filtro);
   const editing = sp.editar === "1";
   const base = `/painel/${orgId}/colecoes/${collectionId}`;
   const user = await requireUser(base);
   const supabase = await createClient();
 
-  const [colRes, role, plan, prodRes, msRes, patRes, teamRes] = await Promise.all([
+  const [colRes, role, plan, prodRes, msRes, patRes, teamRes, fabRes] = await Promise.all([
     supabase
       .from("collections")
-      .select("id, name, season, starts_on, launch_on, archived_at, mix_basic_pct, mix_elaborate_pct, mix_fashion_pct, cost_ceiling_cents")
+      .select("id, name, season, starts_on, launch_on, archived_at, mix_basic_pct, mix_elaborate_pct, mix_fashion_pct, cost_ceiling_cents, moodboard_notes, color_palette, fabric_palette_ids")
       .eq("id", collectionId)
       .eq("org_id", orgId)
       .maybeSingle(),
@@ -88,13 +94,14 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
     getOrgPlan(supabase, orgId),
     supabase
       .from("products")
-      .select("id, reference, name, status, pattern_id, due_on, photo_path, mix_tier, target_price_cents, cost_ceiling_cents, updated_at")
+      .select("id, reference, name, status, pattern_id, due_on, photo_path, mix_tier, target_price_cents, cost_ceiling_cents, sourcing_mode, sketch_board_decision, updated_at")
       .eq("collection_id", collectionId)
       .eq("org_id", orgId)
       .order("created_at"),
     supabase.from("milestones").select("id, title, due_on, assignee, done_at").eq("collection_id", collectionId).eq("org_id", orgId).order("due_on"),
     supabase.from("patterns").select("id, name, current_version").eq("org_id", orgId).is("archived_at", null).order("name"),
     supabase.rpc("org_team", { p_org_id: orgId }),
+    supabase.from("fabrics").select("id, name, composition, width_mm, weight_gsm").eq("org_id", orgId).order("name"),
   ]);
   const col = colRes.data;
   if (!col) notFound();
@@ -105,6 +112,15 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
     user_id: m.user_id,
     label: [m.first_name, m.last_name].filter(Boolean).join(" ") || m.email,
   }));
+  const allFabrics = (fabRes.data ?? []).map((f) => ({
+    id: f.id,
+    name: f.name,
+    composition: f.composition,
+    width_mm: f.width_mm,
+    weight_gsm: f.weight_gsm != null ? Number(f.weight_gsm) : null,
+  }));
+  const colorPalette = normalizeColorPalette(col.color_palette);
+  const fabricPaletteIds = col.fabric_palette_ids ?? [];
   const canEdit = canEditProducts(role, plan);
   const [tracking, { data: orgRow }] = await Promise.all([
     canEdit ? activeTrackingLinks(supabase, "colecao", collectionId) : Promise.resolve([]),
@@ -202,6 +218,8 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
                   {pattern ? `Molde: ${pattern.name} · v${pattern.current_version}` : "Sem molde ligado"}
                   {p.mix_tier && ` · ${PRODUCT_MIX_LABEL[p.mix_tier]}`}
                   {p.target_price_cents != null && ` · alvo ${formatMoney(p.target_price_cents)}`}
+                  {` · ${SKETCH_BOARD_DECISION_LABEL[p.sketch_board_decision]}`}
+                  {p.sourcing_mode === "private_label" && " · Private label"}
                   {approval && ` · ${APPROVAL_TEXT[approval]}`}
                 </p>
                 {(() => {
@@ -268,6 +286,32 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
                         </label>
                         <SubmitButton variant="ghost" pendingText="…">
                           Salvar
+                        </SubmitButton>
+                      </form>
+                      <form key={`banca-${p.sketch_board_decision}-${p.sourcing_mode}`} action={setProductSketchBoard} className="space-y-2 border-t border-tinta/10 pt-2">
+                        {hidden({ productId: p.id })}
+                        <label className="block">
+                          <span className={ui.label}>Banca de croquis (Gate 3)</span>
+                          <select name="sketch_board_decision" defaultValue={p.sketch_board_decision} className={`${ui.select} w-full`}>
+                            {SKETCH_BOARD_DECISIONS.map((d) => (
+                              <option key={d} value={d}>
+                                {SKETCH_BOARD_DECISION_LABEL[d]}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="block">
+                          <span className={ui.label}>Origem</span>
+                          <select name="sourcing_mode" defaultValue={p.sourcing_mode} className={`${ui.select} w-full`}>
+                            {SOURCING_MODES.map((m) => (
+                              <option key={m} value={m}>
+                                {SOURCING_MODE_LABEL[m]}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <SubmitButton variant="ghost" pendingText="…">
+                          Salvar banca
                         </SubmitButton>
                       </form>
                     </div>
@@ -364,6 +408,12 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
         tabs={[
           { id: "produtos", label: "Produtos", href: tabHref("produtos"), count: products.length },
           {
+            id: "cartela",
+            label: "Cartela e Moodboard",
+            href: tabHref("cartela"),
+            count: colorPalette.length + fabricPaletteIds.length || null,
+          },
+          {
             id: "cronograma",
             label: "Cronograma",
             href: tabHref("cronograma"),
@@ -373,7 +423,17 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
         ]}
       />
 
-      {tab === "produtos" ? (
+      {tab === "cartela" ? (
+        <MoodboardPaletteView
+          orgId={orgId}
+          collectionId={collectionId}
+          canEdit={canEdit}
+          moodboardNotes={col.moodboard_notes}
+          colorPalette={colorPalette}
+          fabricPaletteIds={fabricPaletteIds}
+          allFabrics={allFabrics}
+        />
+      ) : tab === "produtos" ? (
         <section aria-label="Produtos" className="space-y-4">
           {products.length === 0 ? (
             <EmptyState icon="colecoes" title="Nenhum produto nesta coleção ainda">

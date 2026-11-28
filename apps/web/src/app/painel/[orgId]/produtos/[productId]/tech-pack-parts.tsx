@@ -5,8 +5,8 @@ import { useActionState, useState } from "react";
 import { ActionForm } from "@/components/action-form";
 import { SubmitButton } from "@/components/submit-button";
 import { ui } from "@/components/ui";
-import { addTrim, generateTechPack, updateProductMixPricing, updateProductOperations, updateProductReissueAndPilot } from "../actions";
-import { PRODUCT_MIX_LABEL, PRODUCT_MIX_TIERS, type ProductMixTier } from "@/lib/collection";
+import { addTrim, generateTechPack, updateProductBriefingAndBanca, updateProductMixPricing, updateProductOperations, updateProductReissueAndPilot } from "../actions";
+import { PRODUCT_MIX_LABEL, PRODUCT_MIX_TIERS, SKETCH_BOARD_DECISION_LABEL, SKETCH_BOARD_DECISIONS, SOURCING_MODE_LABEL, SOURCING_MODES, type ProductMixTier, type ProductSourcingMode, type SketchBoardDecision } from "@/lib/collection";
 import { formatMoney } from "@/lib/money";
 
 function Feedback({ state }: { state: { error?: string; ok?: string } | undefined }) {
@@ -216,6 +216,80 @@ export function ReissueAndPilotForm({
         Salvar reedição e piloto
       </SubmitButton>
       <div className="sm:col-span-3">
+        <Feedback state={state} />
+      </div>
+    </ActionForm>
+  );
+}
+
+export function BriefingAndBancaForm({
+  orgId,
+  productId,
+  sourcingMode,
+  sketchBoardDecision,
+  surfaceBriefing,
+  laundryBriefing,
+}: {
+  orgId: string;
+  productId: string;
+  sourcingMode: ProductSourcingMode;
+  sketchBoardDecision: SketchBoardDecision;
+  surfaceBriefing: string | null;
+  laundryBriefing: string | null;
+}) {
+  const [state, action, pending] = useActionState(updateProductBriefingAndBanca.bind(null, orgId, productId), undefined);
+  return (
+    <ActionForm action={action} state={state} pending={pending} resetOnOk={false} className="space-y-3" data-form="briefing-banca">
+      <div className="grid gap-2 sm:grid-cols-2">
+        <label className="block">
+          <span className={ui.label}>Decisão na banca de croquis (Gate 3)</span>
+          <select name="sketch_board_decision" defaultValue={sketchBoardDecision} className={ui.input}>
+            {SKETCH_BOARD_DECISIONS.map((d) => (
+              <option key={d} value={d}>
+                {SKETCH_BOARD_DECISION_LABEL[d]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block">
+          <span className={ui.label}>Origem de produção (insourcing vs. outsourcing)</span>
+          <select name="sourcing_mode" defaultValue={sourcingMode} className={ui.input}>
+            {SOURCING_MODES.map((m) => (
+              <option key={m} value={m}>
+                {SOURCING_MODE_LABEL[m]}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <label className="block">
+          <span className={ui.label}>Briefing de estampa / superfície / bordado</span>
+          <textarea
+            name="surface_briefing"
+            rows={3}
+            maxLength={3000}
+            defaultValue={surfaceBriefing ?? ""}
+            placeholder="Ex.: Estampa localizada frente 22×28 cm a 7 cm do decote, serigrafia toque zero, Pantone 19-4052 TCX…"
+            className={ui.input}
+          />
+        </label>
+        <label className="block">
+          <span className={ui.label}>Briefing de lavanderia / beneficiamento</span>
+          <textarea
+            name="laundry_briefing"
+            rows={3}
+            maxLength={3000}
+            defaultValue={laundryBriefing ?? ""}
+            placeholder="Ex.: Lavagem estonada enzimática 35 min + amaciamento siliconado; bigode suave no quadril; proibido alvejar…"
+            className={ui.input}
+          />
+        </label>
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <SubmitButton variant="ghost" pendingText="Salvando…">
+          Salvar banca e briefings
+        </SubmitButton>
         <Feedback state={state} />
       </div>
     </ActionForm>

@@ -230,6 +230,8 @@ export type PublicApproval = {
 
 export type ProductStatus = "ideia" | "modelagem" | "prova" | "aprovado" | "producao";
 export type ProductMixTier = "basico" | "elaborado" | "fashion";
+export type ProductSourcingMode = "propria" | "private_label";
+export type SketchBoardDecision = "pendente" | "aprovado" | "descartado";
 /** Entrada do produto num estágio (só o banco escreve). */
 type ProductStatusEventRow = { id: number; org_id: string; product_id: string; status: ProductStatus; entered_at: string; backfilled: boolean };
 /** Tempo por estágio (production_stage_times): `stage` é um ProductStatus ou "total". Segundos. */
@@ -253,6 +255,9 @@ type CollectionRow = {
   mix_elaborate_pct: number | null;
   mix_fashion_pct: number | null;
   cost_ceiling_cents: number | null;
+  moodboard_notes: string | null;
+  color_palette: Json;
+  fabric_palette_ids: string[];
 } & Timestamps;
 type ProductRow = {
   id: string;
@@ -290,6 +295,14 @@ type ProductRow = {
   reissued_from_product_id: string | null;
   /** Consumo linear de tecido medido no corte da peça-piloto (metros por peça). */
   pilot_consumption_m: number | null;
+  /** Origem de produção na banca de croquis (propria = insourcing | private_label = outsourcing). */
+  sourcing_mode: ProductSourcingMode;
+  /** Decisão na banca de croquis (pendente | aprovado | descartado). */
+  sketch_board_decision: SketchBoardDecision;
+  /** Briefing de estampa, superfície ou bordado para o fornecedor. */
+  surface_briefing: string | null;
+  /** Briefing de lavanderia e beneficiamento para o fornecedor. */
+  laundry_briefing: string | null;
 } & Timestamps;
 type ApiKeyRow = {
   id: string;
@@ -660,6 +673,9 @@ export type Database = {
           mix_elaborate_pct?: number | null;
           mix_fashion_pct?: number | null;
           cost_ceiling_cents?: number | null;
+          moodboard_notes?: string | null;
+          color_palette?: Json;
+          fabric_palette_ids?: string[];
         };
         Update: {
           name?: string;
@@ -671,6 +687,9 @@ export type Database = {
           mix_elaborate_pct?: number | null;
           mix_fashion_pct?: number | null;
           cost_ceiling_cents?: number | null;
+          moodboard_notes?: string | null;
+          color_palette?: Json;
+          fabric_palette_ids?: string[];
         };
         Relationships: [Fk<"collections_org_id_fkey", "org_id", "orgs">];
       };
@@ -700,6 +719,10 @@ export type Database = {
           cost_ceiling_cents?: number | null;
           reissued_from_product_id?: string | null;
           pilot_consumption_m?: number | null;
+          sourcing_mode?: ProductSourcingMode;
+          sketch_board_decision?: SketchBoardDecision;
+          surface_briefing?: string | null;
+          laundry_briefing?: string | null;
         };
         Update: {
           due_on?: string | null;
@@ -721,6 +744,10 @@ export type Database = {
           cost_ceiling_cents?: number | null;
           reissued_from_product_id?: string | null;
           pilot_consumption_m?: number | null;
+          sourcing_mode?: ProductSourcingMode;
+          sketch_board_decision?: SketchBoardDecision;
+          surface_briefing?: string | null;
+          laundry_briefing?: string | null;
         };
         Relationships: [
           Fk<"products_org_id_fkey", "org_id", "orgs">,

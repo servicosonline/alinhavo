@@ -14,6 +14,8 @@ import {
   PRODUCT_STATUS_LABEL,
   PRODUCT_STATUSES,
   productDueState,
+  SKETCH_BOARD_DECISION_LABEL,
+  SOURCING_MODE_LABEL,
   suggestApproved,
   todayInBrazil,
 } from "@/lib/collection";
@@ -37,6 +39,7 @@ import {
 import { DueChip } from "../../colecoes/[collectionId]/products-view";
 import { deleteTrim, setProductFabric } from "../actions";
 import {
+  BriefingAndBancaForm,
   DownloadTechPack,
   GenerateTechPack,
   MixPricingForm,
@@ -115,7 +118,7 @@ async function Produto({
     supabase
       .from("products")
       .select(
-        "id, reference, name, status, pattern_id, fabric_id, collection_id, sales_description, technical_description, due_on, photo_path, sewing_cents, laundry_cents, waste_pct, sealed_at, mix_tier, target_price_cents, cost_ceiling_cents, reissued_from_product_id, pilot_consumption_m, updated_at, collections(name, cost_ceiling_cents)",
+        "id, reference, name, status, pattern_id, fabric_id, collection_id, sales_description, technical_description, due_on, photo_path, sewing_cents, laundry_cents, waste_pct, sealed_at, mix_tier, target_price_cents, cost_ceiling_cents, reissued_from_product_id, pilot_consumption_m, sourcing_mode, sketch_board_decision, surface_briefing, laundry_briefing, updated_at, collections(name, cost_ceiling_cents)",
       )
       .eq("id", productId)
       .eq("org_id", orgId)
@@ -859,6 +862,52 @@ async function Produto({
                   .filter(Boolean)
                   .join(" · ")}
               </p>
+            )}
+          </section>
+
+          <section
+            className={`${ui.card} space-y-3`}
+            aria-labelledby="briefing-banca"
+            data-section="briefing-banca"
+          >
+            <h2 id="briefing-banca" className={ui.h2}>
+              Banca de croquis (Gate 3) e briefings para fornecedor
+            </h2>
+            <p className="text-xs text-tinta-suave">
+              Registre a decisão da banca de croquis, se o modelo terá produção
+              própria (insourcing) ou compra pronta / private label (outsourcing),
+              e os briefings técnicos de superfície/estamparia e lavanderia que
+              entram na ficha técnica.
+            </p>
+            {canEdit && !sealed ? (
+              <BriefingAndBancaForm
+                orgId={orgId}
+                productId={p.id}
+                sourcingMode={p.sourcing_mode}
+                sketchBoardDecision={p.sketch_board_decision}
+                surfaceBriefing={p.surface_briefing}
+                laundryBriefing={p.laundry_briefing}
+              />
+            ) : (
+              <div className="space-y-1 text-sm text-tinta-suave">
+                <p>
+                  <strong>{SKETCH_BOARD_DECISION_LABEL[p.sketch_board_decision]}</strong>
+                  {" · "}
+                  {SOURCING_MODE_LABEL[p.sourcing_mode]}
+                </p>
+                {p.surface_briefing && (
+                  <p>
+                    <strong className="text-tinta">Estampa / superfície:</strong>{" "}
+                    {p.surface_briefing}
+                  </p>
+                )}
+                {p.laundry_briefing && (
+                  <p>
+                    <strong className="text-tinta">Lavanderia:</strong>{" "}
+                    {p.laundry_briefing}
+                  </p>
+                )}
+              </div>
             )}
           </section>
           <ColorwaysSection {...colorwaySharedProps} />

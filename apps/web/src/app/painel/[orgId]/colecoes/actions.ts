@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { FormState } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
-import { isProductMixTier, isProductStatus, parseMixTarget, readDay } from "@/lib/collection";
+import { isProductMixTier, isProductStatus, isSketchBoardDecision, isSourcingMode, normalizeColorPalette, parseMixTarget, readDay } from "@/lib/collection";
 import { isUuid } from "@/lib/ids";
 import { parseMoneyToCents } from "@/lib/money";
 import { getSupabaseConfig } from "@/lib/supabase/config";
@@ -246,5 +246,67 @@ export async function setCollectionArchived(formData: FormData) {
     .eq("id", id)
     .eq("org_id", ctx.orgId);
   revalidatePath(`/painel/${ctx.orgId}/colecoes`);
+  revalidatePath(ctx.back);
+}
+
+/** Atualiza o moodboard, a cartela de cores e a cartela de tecidos da coleção (Gate 2). */
+export async function updateCollectionMoodboardAndPalette(
+  orgId: string,
+  collectionId: string,
+  _prev: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  if (!isUuid(orgId) || !isUuid(collectionId)) return { error: "Coleção inválida." };
+  const path = `/painel/${orgId}/colecoes/${collectionId}`;
+  const supabase = await ready(path);
+  if (!supabase) return { error: NO_CONFIG };
+
+  const moodboardNotes = text(formData.get("moodboard_notes"), 4000);
+  if (moodboardNotes === null) return { error: "O texto do moodboard pode ter até 4000 caracteres." };
+
+  const names = formData.getAll("color_name");
+  const hexes = formData.getAll("color_hex");
+  const pantones = formData.getAll("color_pantone");
+  const rawColors = names.map((n, i) => ({
+    name: String(n ?? ""),
+    hex: String(hexes[i] ?? "#1B2A4A"),
+    pantone: String(pantones[i] ?? ""),
+  }));
+  const colorPalette = normalizeColorPalette(rawColors);
+
+  const fabricIds = formData
+    .getAll("fabric_palette_id")
+    .map((v) => String(v ?? "").trim())
+    .filter((id): id is string => isUuid(id));
+
+  const { data, error } = await supabase
+    .from("collections")
+    .update({
+      moodboard_notes: moodboardNotes || null,
+      color_palette: colorPalette,
+      fabric_palette_ids: fabricIds,
+    })
+    .eq("id", collectionId)
+    .eq("org_id", orgId)
+    .select("id");
+  if (error || !data?.length) {
+    return { error: error?.code === "42501" || !data?.length ? NO_PERMISSION : "Não foi possível salvar a cartela e o moodboard." };
+  }
+  revalidatePath(path);
+  return { ok: "Cartela e moodboard salvos." };
+}
+
+/** Atualiza a decisão da banca de croquis (Gate 3) e a origem (produção própria vs. private label) direto da coleção. */
+export async function setProductSketchBoard(formData: FormData) {
+  const ctx = await simple(formData);
+  const productId = formData.get("productId");
+  const decision = formData.get("sketch_board_decision");
+  const sourcing = formData.get("sourcing_mode");
+  if (!ctx || !isUuid(productId) || !isSketchBoardDecision(decision) || !isSourcingMode(sourcing)) return;
+  await ctx.supabase
+    .from("products")
+    .update({ sketch_board_decision: decision, sourcing_mode: sourcing })
+    .eq("id", productId)
+    .eq("org_id", ctx.orgId);
   revalidatePath(ctx.back);
 }

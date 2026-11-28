@@ -40,6 +40,13 @@ export type TechPackConsumptionStages = {
   highWasteAlert: boolean;
 };
 
+export type TechPackSourcingMode = "propria" | "private_label";
+
+export const SOURCING_MODE_PT: Record<TechPackSourcingMode, string> = {
+  propria: "Produção própria (insourcing)",
+  private_label: "Compra pronta / Private label (outsourcing)",
+};
+
 export type TechPackInput = {
   generatedAt: string;
   product: {
@@ -53,6 +60,9 @@ export type TechPackInput = {
     sealedAt?: string | null;
     reissuedFrom?: TechPackReissuedFrom | null;
     pilotConsumptionM?: number | null;
+    sourcingMode?: TechPackSourcingMode | null;
+    surfaceBriefing?: string | null;
+    laundryBriefing?: string | null;
   };
   pattern: { name: string; version: number; document: PatternDocument };
   fabric: {
