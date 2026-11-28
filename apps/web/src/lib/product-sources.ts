@@ -13,13 +13,13 @@ type Supabase = Awaited<ReturnType<typeof createClient>>;
 export async function loadProductSources(supabase: Supabase, orgId: string, productId: string) {
   const { data: product } = await supabase
     .from("products")
-    .select("reference, name, status, pattern_id, fabric_id, size_chart_id, technical_description, sewing_cents, laundry_cents, waste_pct, mix_tier, target_price_cents, cost_ceiling_cents, collections(name, cost_ceiling_cents)")
+    .select("reference, name, status, pattern_id, fabric_id, size_chart_id, technical_description, sewing_cents, laundry_cents, waste_pct, mix_tier, target_price_cents, cost_ceiling_cents, sealed_at, reissued_from_product_id, pilot_consumption_m, collections(name, cost_ceiling_cents)")
     .eq("id", productId)
     .eq("org_id", orgId)
     .maybeSingle();
   if (!product) return null;
 
-  const [patternRes, fabricRes, trimsRes, fittingsRes, sealsRes, colorwaysRes] = await Promise.all([
+  const [patternRes, fabricRes, trimsRes, fittingsRes, sealsRes, colorwaysRes, origProdRes] = await Promise.all([
     product.pattern_id
       ? supabase.from("patterns").select("name, current_version, size_chart_id").eq("id", product.pattern_id).eq("org_id", orgId).maybeSingle()
       : Promise.resolve({ data: null }),
@@ -57,6 +57,14 @@ export async function loadProductSources(supabase: Supabase, orgId: string, prod
       .eq("org_id", orgId)
       .order("position")
       .order("created_at"),
+    product.reissued_from_product_id
+      ? supabase
+          .from("products")
+          .select("id, reference, name, fabric_id")
+          .eq("id", product.reissued_from_product_id)
+          .eq("org_id", orgId)
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
   ]);
   const pattern = patternRes.data && patternRes.data.current_version > 0 ? patternRes.data : null;
 
@@ -107,8 +115,18 @@ export async function loadProductSources(supabase: Supabase, orgId: string, prod
   }
 
   const coll = product.collections as unknown as { name: string; cost_ceiling_cents: number | null } | null;
+  const orig = origProdRes.data;
+  const reissuedFrom = orig
+    ? {
+        id: orig.id,
+        reference: orig.reference,
+        name: orig.name,
+        fabricChanged: orig.fabric_id !== product.fabric_id,
+      }
+    : null;
   return {
     product,
+    reissuedFrom,
     collection: coll?.name ?? null,
     collectionCeilingCents: coll?.cost_ceiling_cents ?? null,
     pattern,

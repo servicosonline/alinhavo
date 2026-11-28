@@ -199,4 +199,28 @@ describe("ficha técnica", () => {
     const pdf = await PDFDocument.load(await exportTechPackPdf(data, { number: 6 }));
     expect(pdf.getPageCount()).toBeGreaterThanOrEqual(1);
   });
+
+  it("calcula estágio progressivo da ficha, reedição e comparativo de consumo em 3 estágios com alerta > 15%", () => {
+    const data = buildTechPack(
+      input({
+        product: {
+          reference: "REF-27",
+          name: "Saia Reedição",
+          status: "prova",
+          collection: "Inverno 27",
+          sealedAt: null,
+          pilotConsumptionM: 1.42,
+          reissuedFrom: { id: "orig-1", reference: "REF-26", name: "Saia Original", fabricChanged: true },
+        },
+        marker: { number: 2, widthMm: 1500, lengthMm: 1800, efficiency: 0.78 },
+      }),
+    );
+    expect(data.stage).toBe("piloto");
+    expect(data.product.reissuedFrom?.fabricChanged).toBe(true);
+    expect(data.consumptionStages?.pilotMeters).toBe(1.42);
+    expect(data.consumptionStages?.estimatedBaseMeters).toBeGreaterThan(0);
+    expect(data.consumptionStages?.nestingBaseMeters).toBeGreaterThan(0);
+    expect(data.consumptionStages?.nestingWastePct).toBeCloseTo(22, 1);
+    expect(data.consumptionStages?.highWasteAlert).toBe(true);
+  });
 });

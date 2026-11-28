@@ -33,7 +33,15 @@ import { FillRule, intersect, union, type Path64 } from "clipper2-ts";
 /** Quanto cada referência fica abaixo do alto do ombro, em mm (corpo padrão de 1,65 m). */
 export const SKETCH_ANCHOR_DROP: Record<BodyAnchor, number> = { ombro: 0, busto: 220, cintura: 380, quadril: 570 };
 
-export type SketchSide = "frente" | "costas";
+export type SketchSide = "frente" | "costas" | "lateral";
+
+export type SketchCallout = {
+  /** Rótulo da cota em cm, ex.: "46 cm" ou "Comprimento 60 cm". */
+  label: string;
+  from: Point;
+  to: Point;
+  axis: "horizontal" | "vertical";
+};
 
 export type SketchMark =
   | { kind: "pesponto"; lines: Point[][] }
@@ -49,6 +57,8 @@ export type SketchView = {
   pieces: Point[][];
   marks: SketchMark[];
   bounds: { minX: number; minY: number; maxX: number; maxY: number };
+  /** Cotas de largura e comprimento da vista no tamanho-base (mm). */
+  callouts?: SketchCallout[];
 };
 
 export type FlatSketch = {
@@ -137,20 +147,22 @@ function mapShape(shape: FinishShape, fn: (p: Point) => Point, labels: Map<strin
   return { kind: shape.kind, corners: line(shape.corners), label: labels.get(shape.id) ?? fallback };
 }
 
-/** O desenho plano do molde (no tamanho base). Sem parte de frente nem de costas, sem vistas. */
+/** O desenho plano do molde (no tamanho base). Inclui frente, costas e vista lateral (esquerda/direita), além de cotas. */
 export function flatSketch(doc: PatternDocument): FlatSketch {
   const skipped: string[] = [];
   const bySide: Record<SketchSide, { outlines: Point[][]; marks: SketchMark[] }> = {
     frente: { outlines: [], marks: [] },
     costas: { outlines: [], marks: [] },
+    lateral: { outlines: [], marks: [] },
   };
 
   for (const piece of doc.pieces) {
-    const side = piece.placement?.side;
-    if (side !== "frente" && side !== "costas") {
+    const rawSide = piece.placement?.side;
+    if (!rawSide) {
       skipped.push(piece.name || piece.id);
       continue;
     }
+    const side: SketchSide = rawSide === "frente" || rawSide === "costas" ? rawSide : "lateral";
     const top = Math.min(...Object.values(piece.points).map((p) => p.y));
     const drop = SKETCH_ANCHOR_DROP[piece.placement!.anchor] - piece.placement!.offset;
     const labels = new Map(
@@ -177,7 +189,7 @@ export function flatSketch(doc: PatternDocument): FlatSketch {
         target.marks.push(mapShape(s, at, labels));
         if (s.kind === "pesponto" || s.kind === "ziper" || (s.kind === "pedraria" && s.edge)) target.marks.push(mapShape(s, mirror, labels));
       }
-    } else if (piece.cutPair) {
+    } else if (piece.cutPair && side !== "lateral") {
       // A parte e o espelho, encontrando-se na linha do centro. O que passa do
       // centro (a ponta do gancho) fica escondido na vista plana: a parte é
       // cortada pela linha do centro e, na perna, abaixo do gancho, pela
@@ -201,8 +213,9 @@ export function flatSketch(doc: PatternDocument): FlatSketch {
     }
   }
 
+  const fmtCm = (mm: number) => `${(Math.round(mm) / 10).toFixed(1).replace(/\.0$/, "").replace(".", ",")} cm`;
   const views: SketchView[] = [];
-  for (const side of ["frente", "costas"] as const) {
+  for (const side of ["frente", "costas", "lateral"] as const) {
     const { outlines, marks } = bySide[side];
     if (outlines.length === 0) continue;
     // União em décimos de mm (inteiros para o clipper).
@@ -210,12 +223,30 @@ export function flatSketch(doc: PatternDocument): FlatSketch {
     const all = [...outlines.flat(), ...merged.flat()];
     const xs = all.map((p) => p.x);
     const ys = all.map((p) => p.y);
+    const bounds = { minX: Math.min(...xs), minY: Math.min(...ys), maxX: Math.max(...xs), maxY: Math.max(...ys) };
+    const widthMm = bounds.maxX - bounds.minX;
+    const heightMm = bounds.maxY - bounds.minY;
+    const callouts: SketchCallout[] = [
+      {
+        label: `Largura ${fmtCm(widthMm)}`,
+        from: { x: r1(bounds.minX), y: r1(bounds.maxY + 12) },
+        to: { x: r1(bounds.maxX), y: r1(bounds.maxY + 12) },
+        axis: "horizontal",
+      },
+      {
+        label: `Altura ${fmtCm(heightMm)}`,
+        from: { x: r1(bounds.maxX + 12), y: r1(bounds.minY) },
+        to: { x: r1(bounds.maxX + 12), y: r1(bounds.maxY) },
+        axis: "vertical",
+      },
+    ];
     views.push({
       side,
       outline: merged,
       pieces: outlines,
       marks,
-      bounds: { minX: Math.min(...xs), minY: Math.min(...ys), maxX: Math.max(...xs), maxY: Math.max(...ys) },
+      bounds,
+      callouts,
     });
   }
   return { schema: 1, views, skipped };

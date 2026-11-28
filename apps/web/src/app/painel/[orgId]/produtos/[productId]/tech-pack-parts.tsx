@@ -5,7 +5,7 @@ import { useActionState, useState } from "react";
 import { ActionForm } from "@/components/action-form";
 import { SubmitButton } from "@/components/submit-button";
 import { ui } from "@/components/ui";
-import { addTrim, generateTechPack, updateProductMixPricing, updateProductOperations } from "../actions";
+import { addTrim, generateTechPack, updateProductMixPricing, updateProductOperations, updateProductReissueAndPilot } from "../actions";
 import { PRODUCT_MIX_LABEL, PRODUCT_MIX_TIERS, type ProductMixTier } from "@/lib/collection";
 import { formatMoney } from "@/lib/money";
 
@@ -169,6 +169,53 @@ export function MixPricingForm({
         Salvar metas
       </SubmitButton>
       <div className="sm:col-span-4">
+        <Feedback state={state} />
+      </div>
+    </ActionForm>
+  );
+}
+
+export function ReissueAndPilotForm({
+  orgId,
+  productId,
+  reissuedFromProductId,
+  pilotConsumptionM,
+  candidateProducts,
+}: {
+  orgId: string;
+  productId: string;
+  reissuedFromProductId: string | null;
+  pilotConsumptionM: number | null;
+  candidateProducts: { id: string; reference: string | null; name: string }[];
+}) {
+  const [state, action, pending] = useActionState(updateProductReissueAndPilot.bind(null, orgId, productId), undefined);
+  return (
+    <ActionForm action={action} state={state} pending={pending} resetOnOk={false} className="grid gap-2 sm:grid-cols-[2fr_1fr_auto] sm:items-end" data-form="reedicao-piloto">
+      <label className="block">
+        <span className={ui.label}>Reedição de modelo (carryover)</span>
+        <select name="reissued_from_product_id" defaultValue={reissuedFromProductId ?? ""} className={ui.input}>
+          <option value="">Modelo inédito (não é reedição)</option>
+          {candidateProducts.map((cp) => (
+            <option key={cp.id} value={cp.id}>
+              {cp.reference ? `${cp.reference} · ` : ""}{cp.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="block">
+        <span className={ui.label}>Consumo medido na piloto (m/peça)</span>
+        <input
+          name="pilot_consumption_m"
+          inputMode="decimal"
+          defaultValue={pilotConsumptionM == null ? "" : String(Number(pilotConsumptionM)).replace(".", ",")}
+          placeholder="Ex.: 1,38"
+          className={ui.input}
+        />
+      </label>
+      <SubmitButton variant="ghost" pendingText="Salvando…">
+        Salvar reedição e piloto
+      </SubmitButton>
+      <div className="sm:col-span-3">
         <Feedback state={state} />
       </div>
     </ActionForm>

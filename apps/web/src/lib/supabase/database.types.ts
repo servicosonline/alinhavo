@@ -286,6 +286,10 @@ type ProductRow = {
   target_price_cents: number | null;
   /** Teto de custo industrial do produto em centavos (opcional; quando nulo, vale o teto da coleção). */
   cost_ceiling_cents: number | null;
+  /** Produto original do qual este modelo é uma reedição (carryover). */
+  reissued_from_product_id: string | null;
+  /** Consumo linear de tecido medido no corte da peça-piloto (metros por peça). */
+  pilot_consumption_m: number | null;
 } & Timestamps;
 type ApiKeyRow = {
   id: string;
@@ -694,6 +698,8 @@ export type Database = {
           mix_tier?: ProductMixTier | null;
           target_price_cents?: number | null;
           cost_ceiling_cents?: number | null;
+          reissued_from_product_id?: string | null;
+          pilot_consumption_m?: number | null;
         };
         Update: {
           due_on?: string | null;
@@ -713,6 +719,8 @@ export type Database = {
           mix_tier?: ProductMixTier | null;
           target_price_cents?: number | null;
           cost_ceiling_cents?: number | null;
+          reissued_from_product_id?: string | null;
+          pilot_consumption_m?: number | null;
         };
         Relationships: [
           Fk<"products_org_id_fkey", "org_id", "orgs">,

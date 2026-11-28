@@ -87,6 +87,34 @@ export async function updateProductMixPricing(orgId: string, productId: string, 
   return { ok: "Mix, preço-alvo e teto de custo salvos." };
 }
 
+export async function updateProductReissueAndPilot(orgId: string, productId: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  const c = await ctx(orgId, productId);
+  if (!c) return { error: "Sua sessão expirou ou o pedido é inválido." };
+  const reissuedRaw = String(formData.get("reissued_from_product_id") ?? "").trim();
+  const reissuedFromProductId = reissuedRaw === "" ? null : isUuid(reissuedRaw) ? reissuedRaw : undefined;
+  if (reissuedFromProductId === undefined || reissuedFromProductId === productId) {
+    return { error: "Modelo de origem inválido." };
+  }
+  const pilotRaw = String(formData.get("pilot_consumption_m") ?? "").trim().replace(",", ".");
+  const pilotConsumptionM = pilotRaw === "" ? null : /^\d+(\.\d+)?$/.test(pilotRaw) ? Number(pilotRaw) : Number.NaN;
+  if (pilotConsumptionM !== null && (!Number.isFinite(pilotConsumptionM) || pilotConsumptionM <= 0 || pilotConsumptionM > 50)) {
+    return { error: "Consumo da piloto inválido (informe metros entre 0,01 e 50, ex.: 1,35)." };
+  }
+  const { error } = await c.supabase
+    .from("products")
+    .update({
+      reissued_from_product_id: reissuedFromProductId,
+      pilot_consumption_m: pilotConsumptionM === null ? null : Math.round(pilotConsumptionM * 1000) / 1000,
+    })
+    .eq("id", productId)
+    .eq("org_id", orgId);
+  if (error) {
+    return { error: dbErrorMessage(error, { noPermission: NO_PERMISSION, fallback: "Não foi possível salvar a reedição e o consumo da piloto." }) };
+  }
+  revalidatePath(c.path);
+  return { ok: "Reedição e consumo medido na piloto salvos." };
+}
+
 export async function addTrim(orgId: string, productId: string, _prev: FormState, formData: FormData): Promise<FormState> {
   const c = await ctx(orgId, productId);
   if (!c) return { error: "Sua sessão expirou ou o pedido é inválido." };
@@ -216,6 +244,9 @@ export async function generateTechPack(orgId: string, productId: string): Promis
       mixTier: product.mix_tier,
       targetPriceCents: product.target_price_cents,
       costCeilingCents: product.cost_ceiling_cents ?? src.collectionCeilingCents,
+      sealedAt: product.sealed_at,
+      reissuedFrom: src.reissuedFrom,
+      pilotConsumptionM: product.pilot_consumption_m != null ? Number(product.pilot_consumption_m) : null,
     },
     pattern: { name: pattern.name, version: pattern.current_version, document: doc },
     fabric: f

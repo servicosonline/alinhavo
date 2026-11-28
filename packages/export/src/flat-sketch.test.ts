@@ -92,7 +92,7 @@ describe("flatSketch", () => {
     expect(v.bounds.minX).toBeCloseTo(-240);
   });
 
-  it("partes laterais ou sem posição ficam de fora, avisadas; sem frente nem costas, sem vistas", () => {
+  it("partes laterais geram a vista lateral com cotas; partes sem posição ficam em skipped", () => {
     const manga: Piece = {
       ...saiaFrente(),
       id: "manga",
@@ -102,8 +102,9 @@ describe("flatSketch", () => {
     };
     const solta: Piece = { ...saiaFrente(), id: "solta", name: "Bolso", fold: undefined, placement: undefined };
     const s = flatSketch(doc([manga, solta]));
-    expect(s.views).toEqual([]);
-    expect(s.skipped).toEqual(["Manga", "Bolso"]);
+    expect(s.views.map((v) => v.side)).toEqual(["lateral"]);
+    expect(s.views[0]!.callouts?.map((c) => c.label)).toEqual(["Largura 23 cm", "Altura 60 cm"]);
+    expect(s.skipped).toEqual(["Bolso"]);
   });
 
   it("altura pela referência: o que fica no ombro vem acima do que fica na cintura", () => {

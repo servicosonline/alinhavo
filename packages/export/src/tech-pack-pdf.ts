@@ -107,10 +107,24 @@ function sketch(ctx: Ctx, views: SketchView[]) {
         ctx.page.drawText(label, { x: at.x + cx * scale - ctx.font.widthOfTextAtSize(label, size) / 2, y: at.y - cy * scale - size / 2, size, font: ctx.font, color: SOFT });
       }
     }
-    const name = v.side === "frente" ? "Frente" : "Costas";
-    ctx.page.drawText(name, { x: MARGIN + i * (slot + gap) + slot / 2 - ctx.font.widthOfTextAtSize(name, 8) / 2, y: top - height - 12, size: 8, font: ctx.font, color: SOFT });
+    for (const c of v.callouts ?? []) {
+      ctx.page.drawSvgPath(sketchPath([c.from, c.to], false), { ...at, scale, borderColor: SOFT, borderWidth: pt(0.4), borderDashArray: [pt(1.5), pt(1.5)] });
+      const mx = (c.from.x + c.to.x) / 2;
+      const my = (c.from.y + c.to.y) / 2;
+      const lbl = winAnsiSafe(c.label);
+      const sz = 6;
+      ctx.page.drawText(lbl, {
+        x: c.axis === "horizontal" ? at.x + mx * scale - ctx.font.widthOfTextAtSize(lbl, sz) / 2 : at.x + c.from.x * scale + 3,
+        y: c.axis === "horizontal" ? at.y - my * scale - sz - 2 : at.y - my * scale - sz / 2,
+        size: sz,
+        font: ctx.font,
+        color: SOFT,
+      });
+    }
+    const name = v.side === "frente" ? "Frente" : v.side === "costas" ? "Costas" : "Lateral";
+    ctx.page.drawText(name, { x: MARGIN + i * (slot + gap) + slot / 2 - ctx.font.widthOfTextAtSize(name, 8) / 2, y: top - height - 20, size: 8, font: ctx.font, color: SOFT });
   });
-  ctx.y = top - height - 18;
+  ctx.y = top - height - 26;
 }
 
 /** Tabela simples: larguras em fração da área útil. */
@@ -147,11 +161,23 @@ export async function exportTechPackPdf(data: TechPackData, opts: { number?: num
   };
 
   const p = data.product;
-  text(ctx, "FICHA TÉCNICA" + (opts.number ? ` Nº ${opts.number}` : ""), { size: 9, color: SOFT });
+  const stageLabel = data.stage
+    ? data.stage === "definitiva"
+      ? "Estágio 3 · Definitiva"
+      : data.stage === "piloto"
+        ? "Estágio 2 · Piloto"
+        : "Estágio 1 · Desenvolvimento"
+    : null;
+  text(ctx, "FICHA TÉCNICA" + (opts.number ? ` Nº ${opts.number}` : "") + (stageLabel ? `   ·   ${stageLabel.toUpperCase()}` : ""), { size: 9, color: SOFT });
   text(ctx, `${p.reference ? `${p.reference} · ` : ""}${p.name}`, { size: 18, bold: true });
   text(
     ctx,
-    [p.collection && `Coleção ${p.collection}`, `Status: ${PRODUCT_STATUS_PT[p.status] ?? p.status}`, `Molde ${data.pattern.name}, versão ${data.pattern.version}`]
+    [
+      p.collection && `Coleção ${p.collection}`,
+      `Status: ${PRODUCT_STATUS_PT[p.status] ?? p.status}`,
+      `Molde ${data.pattern.name}, versão ${data.pattern.version}`,
+      p.reissuedFrom && `Reedição de: ${p.reissuedFrom.reference ? `${p.reissuedFrom.reference} · ` : ""}${p.reissuedFrom.name}${p.reissuedFrom.fabricChanged ? " (troca de tecido)" : ""}`,
+    ]
       .filter(Boolean)
       .join("   ·   "),
     { color: SOFT },
@@ -239,6 +265,14 @@ export async function exportTechPackPdf(data: TechPackData, opts: { number?: num
     consumptionNote(data.consumption),
     { size: 8, color: SOFT },
   );
+  if (data.consumptionStages && (data.consumptionStages.estimatedBaseMeters != null || data.consumptionStages.pilotMeters != null || data.consumptionStages.nestingBaseMeters != null)) {
+    const cs = data.consumptionStages;
+    text(
+      ctx,
+      `Comparativo em 3 estágios (base ${data.pattern.baseSize}): Estimado ${meters(cs.estimatedBaseMeters)} · Piloto ${meters(cs.pilotMeters)} · Encaixe ${meters(cs.nestingBaseMeters)}${cs.nestingWastePct != null ? ` (desperdício ${String(cs.nestingWastePct).replace(".", ",")}%${cs.highWasteAlert ? " - ALERTA > 15%" : ""})` : ""}`,
+      { size: 8, bold: cs.highWasteAlert, color: cs.highWasteAlert ? INK : SOFT },
+    );
+  }
 
   heading(ctx, "Aviamentos");
   if (data.trims.length === 0) text(ctx, "Nenhum aviamento cadastrado.", { color: SOFT });
