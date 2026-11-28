@@ -9,6 +9,7 @@ import { getOpenAiTextProvider } from "@/lib/ai/openai-client";
 import { productFacts, SALES_MAX, TECHNICAL_MAX } from "@/lib/ai/product-text";
 import { getCurrentUser } from "@/lib/auth";
 import { dbErrorMessage } from "@/lib/db-error";
+import { isProductMixTier } from "@/lib/collection";
 import { loadProductSources } from "@/lib/product-sources";
 import { isUuid } from "@/lib/ids";
 import { parseMoneyToCents, parseQuantity } from "@/lib/money";
@@ -62,6 +63,30 @@ export async function updateProductOperations(orgId: string, productId: string, 
   return { ok: "Custos operacionais salvos para a próxima ficha técnica." };
 }
 
+export async function updateProductMixPricing(orgId: string, productId: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  const c = await ctx(orgId, productId);
+  if (!c) return { error: "Sua sessão expirou ou o pedido é inválido." };
+  const mixRaw = String(formData.get("mix_tier") ?? "").trim();
+  const mixTier = !mixRaw ? null : isProductMixTier(mixRaw) ? mixRaw : undefined;
+  const targetPriceCents = parseMoneyToCents(formData.get("target_price"));
+  const costCeilingCents = parseMoneyToCents(formData.get("cost_ceiling"));
+  if (mixTier === undefined) return { error: "Categoria de mix inválida." };
+  if (targetPriceCents === undefined) return { error: "Preço-alvo inválido. Use, por exemplo, 199,90." };
+  if (costCeilingCents === undefined) return { error: "Teto de custo inválido. Use, por exemplo, 45,00." };
+  const { error } = await c.supabase
+    .from("products")
+    .update({
+      mix_tier: mixTier,
+      target_price_cents: targetPriceCents,
+      cost_ceiling_cents: costCeilingCents,
+    })
+    .eq("id", productId)
+    .eq("org_id", orgId);
+  if (error) return { error: dbErrorMessage(error, { noPermission: NO_PERMISSION, fallback: "Não foi possível salvar o mix e o preço-alvo." }) };
+  revalidatePath(c.path);
+  return { ok: "Mix, preço-alvo e teto de custo salvos." };
+}
+
 export async function addTrim(orgId: string, productId: string, _prev: FormState, formData: FormData): Promise<FormState> {
   const c = await ctx(orgId, productId);
   if (!c) return { error: "Sua sessão expirou ou o pedido é inválido." };
@@ -86,6 +111,68 @@ export async function deleteTrim(formData: FormData) {
   const trimId = formData.get("trimId");
   if (!c || !isUuid(trimId)) return;
   await c.supabase.from("product_trims").delete().eq("id", trimId).eq("org_id", c.orgId);
+  revalidatePath(c.path);
+}
+
+export async function saveColorway(orgId: string, productId: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  const c = await ctx(orgId, productId);
+  if (!c) return { error: "Sua sessão expirou ou o pedido é inválido." };
+  const colorwayId = String(formData.get("colorwayId") ?? "").trim();
+  const name = String(formData.get("name") ?? "").trim();
+  if (name.length < 1 || name.length > 80) return { error: "Informe o nome da cor (até 80 caracteres)." };
+  const rawHex = String(formData.get("colorHex") ?? "").trim();
+  const colorHex = rawHex ? rawHex.toUpperCase() : null;
+  if (colorHex && !/^#[0-9A-F]{6}$/.test(colorHex)) return { error: "Cor inválida (use formato #RRGGBB)." };
+
+  const clean = (key: string, max = 160) => {
+    const v = String(formData.get(key) ?? "").trim();
+    return v ? v.slice(0, max) : null;
+  };
+  const mainFabric = clean("mainFabric");
+  const lining = clean("lining");
+  const zipper = clean("zipper");
+  const biasTape = clean("biasTape");
+  const thread = clean("thread");
+  const careWarnings = clean("careWarnings", 400);
+
+  const quantities: Record<string, number> = {};
+  for (const [key, val] of formData.entries()) {
+    if (!key.startsWith("qty_")) continue;
+    const size = key.slice(4).trim();
+    if (!size) continue;
+    const n = Math.trunc(Number(String(val).trim()) || 0);
+    if (n < 0 || n > 100000) return { error: `Quantidade inválida para o tamanho ${size}.` };
+    quantities[size] = n;
+  }
+
+  const payload = {
+    name,
+    color_hex: colorHex,
+    main_fabric: mainFabric,
+    lining,
+    zipper,
+    bias_tape: biasTape,
+    thread,
+    care_warnings: careWarnings,
+    quantities: quantities as unknown as Json,
+  };
+
+  const { error } = isUuid(colorwayId)
+    ? await c.supabase.from("product_colorways").update(payload).eq("id", colorwayId).eq("org_id", orgId).eq("product_id", productId)
+    : await c.supabase.from("product_colorways").insert({ org_id: orgId, product_id: productId, ...payload });
+
+  if (error) {
+    return { error: dbErrorMessage(error, { noPermission: NO_PERMISSION, fallback: "Não foi possível salvar a variante de cor." }) };
+  }
+  revalidatePath(c.path);
+  return { ok: `Variante "${name}" salva.` };
+}
+
+export async function deleteColorway(formData: FormData) {
+  const c = await ctx(formData.get("orgId"), formData.get("productId"));
+  const colorwayId = formData.get("colorwayId");
+  if (!c || !isUuid(colorwayId)) return;
+  await c.supabase.from("product_colorways").delete().eq("id", colorwayId).eq("org_id", c.orgId);
   revalidatePath(c.path);
 }
 
@@ -121,7 +208,15 @@ export async function generateTechPack(orgId: string, productId: string): Promis
     : { data: null };
   const data = buildTechPack({
     generatedAt: new Date().toISOString(),
-    product: { reference: product.reference, name: product.name, status: product.status, collection: src.collection },
+    product: {
+      reference: product.reference,
+      name: product.name,
+      status: product.status,
+      collection: src.collection,
+      mixTier: product.mix_tier,
+      targetPriceCents: product.target_price_cents,
+      costCeilingCents: product.cost_ceiling_cents ?? src.collectionCeilingCents,
+    },
     pattern: { name: pattern.name, version: pattern.current_version, document: doc },
     fabric: f
       ? {
@@ -169,6 +264,7 @@ export async function generateTechPack(orgId: string, productId: string): Promis
       reason: s.reason,
       createdAt: s.created_at,
     })),
+    colorways: src.colorways,
   });
 
   const { data: pack, error } = await c.supabase.rpc("create_tech_pack", {

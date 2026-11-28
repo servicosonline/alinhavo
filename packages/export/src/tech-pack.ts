@@ -18,7 +18,15 @@ export const ESTIMATED_EFFICIENCY = 0.8;
 
 export type TechPackInput = {
   generatedAt: string;
-  product: { reference: string | null; name: string; status: string; collection: string | null };
+  product: {
+    reference: string | null;
+    name: string;
+    status: string;
+    collection: string | null;
+    mixTier?: "basico" | "elaborado" | "fashion" | null;
+    targetPriceCents?: number | null;
+    costCeilingCents?: number | null;
+  };
   pattern: { name: string; version: number; document: PatternDocument };
   fabric: {
     name: string;
@@ -63,6 +71,20 @@ export type TechPackInput = {
     reason: string | null;
     createdAt: string;
   }[];
+  /** Variantes de cor (colorways) com insumos por cor, avisos em destaque e grade de corte. */
+  colorways?: TechPackColorway[];
+};
+
+export type TechPackColorway = {
+  name: string;
+  colorHex: string | null;
+  mainFabric: string | null;
+  lining: string | null;
+  zipper: string | null;
+  biasTape: string | null;
+  thread: string | null;
+  careWarnings: string | null;
+  quantities: Record<string, number>;
 };
 
 export type TechPackMarker = { number: number; widthMm: number; lengthMm: number; efficiency: number };
@@ -123,6 +145,8 @@ export type TechPackData = {
   fittings?: TechPackInput["fittings"];
   /** Histórico do lacre da piloto (opcional: fichas antigas não têm). */
   seals?: TechPackInput["seals"];
+  /** Variantes de cor e grade por variante (opcional: fichas antigas não têm). */
+  colorways?: TechPackColorway[];
 };
 
 const round1 = (v: number) => Math.round(v * 10) / 10;
@@ -209,6 +233,7 @@ export function buildTechPack(input: TechPackInput): TechPackData {
     ...(input.technicalDescription?.trim() ? { technicalDescription: input.technicalDescription.trim() } : {}),
     ...(input.fittings && input.fittings.length > 0 ? { fittings: input.fittings } : {}),
     ...(input.seals && input.seals.length > 0 ? { seals: input.seals } : {}),
+    ...(input.colorways && input.colorways.length > 0 ? { colorways: input.colorways } : {}),
     sketch: flatSketch(doc),
   };
 }

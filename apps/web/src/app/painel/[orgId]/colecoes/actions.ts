@@ -4,8 +4,9 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { FormState } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
-import { isProductStatus, readDay } from "@/lib/collection";
+import { isProductMixTier, isProductStatus, parseMixTarget, readDay } from "@/lib/collection";
 import { isUuid } from "@/lib/ids";
+import { parseMoneyToCents } from "@/lib/money";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 
@@ -35,14 +36,28 @@ export async function createCollection(orgId: string, _prev: FormState, formData
   const season = text(formData.get("season"), 60);
   const startsOn = readDay(formData.get("starts_on"));
   const launchOn = readDay(formData.get("launch_on"));
+  const mix = parseMixTarget(formData.get("mix_basic_pct"), formData.get("mix_elaborate_pct"), formData.get("mix_fashion_pct"));
+  const ceilingCents = parseMoneyToCents(formData.get("cost_ceiling"));
   if (!name) return { error: "Dê um nome à coleção (até 120 caracteres)." };
   if (season === null) return { error: "Temporada com até 60 caracteres." };
   if (startsOn === undefined || launchOn === undefined) return { error: "Data inválida." };
   if (startsOn && launchOn && launchOn < startsOn) return { error: "O lançamento não pode vir antes do início." };
+  if (!mix) return { error: "A pirâmide de mix (básico, elaborado e fashion) precisa ter os 3 percentuais somando 100%." };
+  if (ceilingCents === undefined) return { error: "Teto de custo inválido (ex.: 45,00)." };
 
   const { data, error } = await supabase
     .from("collections")
-    .insert({ org_id: orgId, name, season: season || null, starts_on: startsOn, launch_on: launchOn })
+    .insert({
+      org_id: orgId,
+      name,
+      season: season || null,
+      starts_on: startsOn,
+      launch_on: launchOn,
+      mix_basic_pct: mix.basicPct,
+      mix_elaborate_pct: mix.elaboratePct,
+      mix_fashion_pct: mix.fashionPct,
+      cost_ceiling_cents: ceilingCents,
+    })
     .select("id")
     .single();
   if (error || !data) return { error: error?.code === "42501" ? NO_PERMISSION : "Não foi possível criar a coleção." };
@@ -61,10 +76,23 @@ export async function createProduct(orgId: string, collectionId: string, _prev: 
   if (reference === null) return { error: "Referência com até 40 caracteres." };
   const dueOn = readDay(formData.get("due_on"));
   if (dueOn === undefined) return { error: "Data de entrega inválida." };
+  const mixTierRaw = String(formData.get("mix_tier") ?? "").trim();
+  const mixTier = !mixTierRaw ? null : isProductMixTier(mixTierRaw) ? mixTierRaw : undefined;
+  if (mixTier === undefined) return { error: "Categoria de mix inválida." };
+  const targetPriceCents = parseMoneyToCents(formData.get("target_price"));
+  if (targetPriceCents === undefined) return { error: "Preço-alvo inválido (ex.: 199,90)." };
 
   const { error } = await supabase
     .from("products")
-    .insert({ org_id: orgId, collection_id: collectionId, name, reference: reference || null, due_on: dueOn });
+    .insert({
+      org_id: orgId,
+      collection_id: collectionId,
+      name,
+      reference: reference || null,
+      due_on: dueOn,
+      mix_tier: mixTier,
+      target_price_cents: targetPriceCents,
+    });
   if (error) {
     if (error.code === "23505") return { error: "Já existe um produto com essa referência." };
     return { error: error.code === "42501" ? NO_PERMISSION : "Não foi possível criar o produto." };
@@ -176,14 +204,27 @@ export async function updateCollection(orgId: string, collectionId: string, _pre
   const season = text(formData.get("season"), 60);
   const startsOn = readDay(formData.get("starts_on"));
   const launchOn = readDay(formData.get("launch_on"));
+  const mix = parseMixTarget(formData.get("mix_basic_pct"), formData.get("mix_elaborate_pct"), formData.get("mix_fashion_pct"));
+  const ceilingCents = parseMoneyToCents(formData.get("cost_ceiling"));
   if (!name) return { error: "Dê um nome à coleção (até 120 caracteres)." };
   if (season === null) return { error: "Temporada com até 60 caracteres." };
   if (startsOn === undefined || launchOn === undefined) return { error: "Data inválida." };
   if (startsOn && launchOn && launchOn < startsOn) return { error: "O lançamento não pode vir antes do início." };
+  if (!mix) return { error: "A pirâmide de mix (básico, elaborado e fashion) precisa ter os 3 percentuais somando 100%." };
+  if (ceilingCents === undefined) return { error: "Teto de custo inválido (ex.: 45,00)." };
 
   const { data, error } = await supabase
     .from("collections")
-    .update({ name, season: season || null, starts_on: startsOn, launch_on: launchOn })
+    .update({
+      name,
+      season: season || null,
+      starts_on: startsOn,
+      launch_on: launchOn,
+      mix_basic_pct: mix.basicPct,
+      mix_elaborate_pct: mix.elaboratePct,
+      mix_fashion_pct: mix.fashionPct,
+      cost_ceiling_cents: ceilingCents,
+    })
     .eq("id", collectionId)
     .eq("org_id", orgId)
     .select("id");

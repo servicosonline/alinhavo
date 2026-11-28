@@ -4,6 +4,8 @@ import { useActionState } from "react";
 import { ActionForm } from "@/components/action-form";
 import { SubmitButton } from "@/components/submit-button";
 import { ui } from "@/components/ui";
+import { PRODUCT_MIX_LABEL, PRODUCT_MIX_TIERS } from "@/lib/collection";
+import { formatMoney } from "@/lib/money";
 import { createCollection, createMilestone, createProduct, updateCollection } from "./actions";
 
 function Feedback({ state }: { state: { error?: string; ok?: string } | undefined }) {
@@ -66,6 +68,21 @@ export function CreateProductForm({ orgId, collectionId }: { orgId: string; coll
         <span className={ui.label}>Nome do produto</span>
         <input name="name" required maxLength={120} placeholder="Ex.: Calça pantalona" className={ui.input} />
       </label>
+      <label className="block">
+        <span className={ui.label}>Categoria no mix (opcional)</span>
+        <select name="mix_tier" defaultValue="" className={ui.input}>
+          <option value="">Sem categoria</option>
+          {PRODUCT_MIX_TIERS.map((t) => (
+            <option key={t} value={t}>
+              {PRODUCT_MIX_LABEL[t]}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="block">
+        <span className={ui.label}>Preço-alvo (R$, opcional)</span>
+        <input name="target_price" inputMode="decimal" placeholder="Ex.: 199,90" className={ui.input} />
+      </label>
       <div className="sm:col-span-2">
         <SubmitButton pendingText="Criando…">Adicionar produto</SubmitButton>
       </div>
@@ -121,7 +138,17 @@ export function EditCollectionForm({
   collection,
 }: {
   orgId: string;
-  collection: { id: string; name: string; season: string | null; starts_on: string | null; launch_on: string | null };
+  collection: {
+    id: string;
+    name: string;
+    season: string | null;
+    starts_on: string | null;
+    launch_on: string | null;
+    mix_basic_pct?: number | null;
+    mix_elaborate_pct?: number | null;
+    mix_fashion_pct?: number | null;
+    cost_ceiling_cents?: number | null;
+  };
 }) {
   const [state, action, pending] = useActionState(updateCollection.bind(null, orgId, collection.id), undefined);
   return (
@@ -141,6 +168,31 @@ export function EditCollectionForm({
       <label className="block">
         <span className={ui.label}>Lançamento</span>
         <input name="launch_on" type="date" defaultValue={collection.launch_on ?? ""} className={ui.input} />
+      </label>
+      <fieldset className="grid grid-cols-3 gap-2 sm:col-span-2">
+        <legend className={ui.label}>Pirâmide de mix (% que somam 100)</legend>
+        <label className="block">
+          <span className="text-xs text-tinta-suave">Básico %</span>
+          <input name="mix_basic_pct" inputMode="numeric" defaultValue={collection.mix_basic_pct ?? ""} placeholder="50" className={ui.input} />
+        </label>
+        <label className="block">
+          <span className="text-xs text-tinta-suave">Elaborado %</span>
+          <input name="mix_elaborate_pct" inputMode="numeric" defaultValue={collection.mix_elaborate_pct ?? ""} placeholder="35" className={ui.input} />
+        </label>
+        <label className="block">
+          <span className="text-xs text-tinta-suave">Fashion %</span>
+          <input name="mix_fashion_pct" inputMode="numeric" defaultValue={collection.mix_fashion_pct ?? ""} placeholder="15" className={ui.input} />
+        </label>
+      </fieldset>
+      <label className="block sm:col-span-2">
+        <span className={ui.label}>Teto de custo industrial (R$/peça, opcional)</span>
+        <input
+          name="cost_ceiling"
+          inputMode="decimal"
+          defaultValue={collection.cost_ceiling_cents == null ? "" : formatMoney(collection.cost_ceiling_cents).replace(/^R\$\s*/, "")}
+          placeholder="Ex.: 45,00"
+          className={ui.input}
+        />
       </label>
       <div className="sm:col-span-2">
         <SubmitButton pendingText="Salvando…">Salvar coleção</SubmitButton>

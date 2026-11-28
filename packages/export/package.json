@@ -9,6 +9,8 @@
     "./tech-pack": "./src/tech-pack.ts",
     "./flat-sketch": "./src/flat-sketch.ts",
     "./tech-pack-pdf": "./src/tech-pack-pdf.ts",
+    "./tech-pack-xlsx": "./src/tech-pack-xlsx.ts",
+    "./cut-order-pdf": "./src/cut-order-pdf.ts",
     "./marker-dxf": "./src/marker-dxf.ts",
     "./marker-plt": "./src/marker-plt.ts",
     "./scan-sheet-pdf": "./src/scan-sheet-pdf.ts"

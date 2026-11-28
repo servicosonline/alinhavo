@@ -8,7 +8,9 @@ import { SubmitButton } from "@/components/submit-button";
 import { ui } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import {
+  costCeilingExcessCents,
   formatDay,
+  PRODUCT_MIX_LABEL,
   PRODUCT_STATUS_LABEL,
   PRODUCT_STATUSES,
   productDueState,
@@ -37,6 +39,7 @@ import { deleteTrim, setProductFabric } from "../actions";
 import {
   DownloadTechPack,
   GenerateTechPack,
+  MixPricingForm,
   OperationsForm,
   TrimForm,
 } from "./tech-pack-parts";
@@ -65,6 +68,7 @@ import { TrackingShare } from "@/components/tracking-share";
 import { activeTrackingLinks } from "../../tracking-links";
 import { shrinkageWarning } from "@/lib/fittings";
 import { FittingsView } from "./fittings-view";
+import { ColorwaysSection } from "./colorways-view";
 
 type Props = PageProps<"/painel/[orgId]/produtos/[productId]">;
 
@@ -108,7 +112,7 @@ async function Produto({
     supabase
       .from("products")
       .select(
-        "id, reference, name, status, pattern_id, fabric_id, collection_id, sales_description, technical_description, due_on, photo_path, sewing_cents, laundry_cents, waste_pct, sealed_at, updated_at, collections(name)",
+        "id, reference, name, status, pattern_id, fabric_id, collection_id, sales_description, technical_description, due_on, photo_path, sewing_cents, laundry_cents, waste_pct, sealed_at, mix_tier, target_price_cents, cost_ceiling_cents, updated_at, collections(name, cost_ceiling_cents)",
       )
       .eq("id", productId)
       .eq("org_id", orgId)
@@ -127,7 +131,8 @@ async function Produto({
   const patterns = patRes.data ?? [];
   const pattern = patterns.find((m) => m.id === p.pattern_id) ?? null;
   const canEdit = canEditProducts(role, plan);
-  const collection = p.collections as unknown as { name: string } | null;
+  const collection = p.collections as unknown as { name: string; cost_ceiling_cents: number | null } | null;
+  const collectionCeilingCents = collection?.cost_ceiling_cents ?? null;
 
   const { data: allLinks } = await supabase
     .from("products")
@@ -166,10 +171,11 @@ async function Produto({
     photoLimitRes,
     fittingsRes,
     sealsRes,
+    colorwaysRes,
   ] = await Promise.all([
     supabase
       .from("fabrics")
-      .select("id, name, width_mm, price_cents, shrinkage_warp_pct, shrinkage_weft_pct")
+      .select("id, name, composition, width_mm, weight_gsm, price_cents, shrinkage_warp_pct, shrinkage_weft_pct")
       .eq("org_id", orgId)
       .order("name"),
     supabase
@@ -222,6 +228,13 @@ async function Produto({
       .eq("product_id", p.id)
       .eq("org_id", orgId)
       .order("revision"),
+    supabase
+      .from("product_colorways")
+      .select("id, name, color_hex, main_fabric, lining, zipper, bias_tape, thread, care_warnings, quantities")
+      .eq("product_id", p.id)
+      .eq("org_id", orgId)
+      .order("position")
+      .order("created_at"),
   ]);
   // Só a informação de que há chave (nunca a chave) vai para a tela.
   const route = aiTextRoute();
@@ -238,6 +251,21 @@ async function Produto({
   const packs = packRes.data ?? [];
   const fittingsRaw = fittingsRes.data ?? [];
   const seals = sealsRes.data ?? [];
+  const colorways = (colorwaysRes.data ?? []).map((cw) => ({
+    id: cw.id,
+    name: cw.name,
+    colorHex: cw.color_hex,
+    mainFabric: cw.main_fabric,
+    lining: cw.lining,
+    zipper: cw.zipper,
+    biasTape: cw.bias_tape,
+    thread: cw.thread,
+    careWarnings: cw.care_warnings,
+    quantities:
+      typeof cw.quantities === "object" && cw.quantities && !Array.isArray(cw.quantities)
+        ? Object.fromEntries(Object.entries(cw.quantities as Record<string, unknown>).map(([k, v]) => [k, Math.max(0, Math.trunc(Number(v) || 0))]))
+        : {},
+  }));
   const fabric = fabrics.find((x) => x.id === p.fabric_id) ?? null;
   const shrinkWarn = shrinkageWarning(fabric);
   const sealed = Boolean(p.sealed_at);
@@ -265,6 +293,43 @@ async function Produto({
       .replace(/-+/g, "-")
       .replace(/^-|-$/g, "")
       .toLowerCase() || "produto";
+  const packSizes = (packs[0]?.data as unknown as TechPackData | undefined)?.pattern?.sizes;
+  const markerDemandSizes = lastMarker ? Object.keys((lastMarker.demand as Record<string, number>) ?? {}) : [];
+  const variantSizes = packSizes && packSizes.length > 0 ? packSizes : markerDemandSizes.length > 0 ? markerDemandSizes : ["PP", "P", "M", "G", "GG"];
+  const colorwaySharedProps = {
+    orgId,
+    productId: p.id,
+    canEdit,
+    sealed,
+    sizes: variantSizes,
+    colorways,
+    productMeta: {
+      reference: p.reference,
+      name: p.name,
+      collection: collection?.name ?? null,
+      sealedAt: p.sealed_at,
+      fileBase,
+    },
+    patternMeta: pattern ? { name: pattern.name, version: pattern.current_version, sizes: variantSizes } : null,
+    fabricMeta: fabric
+      ? {
+          name: fabric.name,
+          composition: fabric.composition ?? null,
+          widthMm: fabric.width_mm,
+          weightGsm: fabric.weight_gsm ?? null,
+          shrinkageWarpPct: fabric.shrinkage_warp_pct != null ? Number(fabric.shrinkage_warp_pct) : null,
+          shrinkageWeftPct: fabric.shrinkage_weft_pct != null ? Number(fabric.shrinkage_weft_pct) : null,
+        }
+      : null,
+    markerMeta: lastMarker
+      ? {
+          number: lastMarker.number,
+          widthMm: lastMarker.width_mm,
+          lengthMm: Number(lastMarker.length_mm),
+          efficiency: Number(lastMarker.efficiency),
+        }
+      : null,
+  };
 
   return (
     <div className="space-y-8">
@@ -290,6 +355,16 @@ async function Produto({
             {sealed && (
               <span className={ui.tag} data-product-sealed>
                 Piloto lacrada
+              </span>
+            )}
+            {p.mix_tier && (
+              <span className={ui.tag} data-product-mix={p.mix_tier}>
+                {PRODUCT_MIX_LABEL[p.mix_tier]}
+              </span>
+            )}
+            {p.target_price_cents != null && (
+              <span className="font-mono text-xs text-tinta-suave" data-product-target-price>
+                alvo {formatMoney(p.target_price_cents)}
               </span>
             )}
             {p.due_on && (
@@ -690,6 +765,44 @@ async function Produto({
               </p>
             )}
           </section>
+
+          <section
+            className={`${ui.card} space-y-3`}
+            aria-labelledby="mix-preco-alvo"
+            data-section="mix-preco-alvo"
+          >
+            <h2 id="mix-preco-alvo" className={ui.h2}>
+              Mix, preço-alvo e teto de custo
+            </h2>
+            <p className="text-xs text-tinta-suave">
+              Classifique a peça na pirâmide da coleção (básico, elaborado ou
+              fashion) e defina o preço-alvo de venda e o teto de custo
+              industrial. Se deixar o teto em branco, vale o teto da coleção.
+            </p>
+            {canEdit ? (
+              <MixPricingForm
+                orgId={orgId}
+                productId={p.id}
+                mixTier={p.mix_tier}
+                targetPriceCents={p.target_price_cents}
+                costCeilingCents={p.cost_ceiling_cents}
+                collectionCeilingCents={collectionCeilingCents}
+              />
+            ) : (
+              <p className="text-sm text-tinta-suave">
+                {[
+                  p.mix_tier && `Categoria: ${PRODUCT_MIX_LABEL[p.mix_tier]}`,
+                  p.target_price_cents != null &&
+                    `Preço-alvo: ${formatMoney(p.target_price_cents)}`,
+                  (p.cost_ceiling_cents ?? collectionCeilingCents) != null &&
+                    `Teto de custo: ${formatMoney((p.cost_ceiling_cents ?? collectionCeilingCents)!)}`,
+                ]
+                  .filter(Boolean)
+                  .join(" · ") || "Nenhuma meta de mix ou preço-alvo informada."}
+              </p>
+            )}
+          </section>
+          <ColorwaysSection {...colorwaySharedProps} />
         </>
       )}
 
@@ -700,6 +813,7 @@ async function Produto({
               {shrinkWarn}
             </p>
           )}
+          <ColorwaysSection {...colorwaySharedProps} />
           <section
             className={`${ui.card} space-y-3`}
             aria-labelledby="encaixe"
@@ -770,6 +884,34 @@ async function Produto({
                 }
               />
             )}
+            {(() => {
+              const latestData = packs[0]
+                ? (packs[0].data as unknown as TechPackData)
+                : null;
+              const baseSize = latestData?.pattern?.baseSize;
+              const baseCost = baseSize
+                ? (latestData?.operations?.totalCentsBySize?.[baseSize] ??
+                  latestData?.materialCentsBySize?.[baseSize] ??
+                  null)
+                : null;
+              const excess = costCeilingExcessCents(
+                baseCost,
+                p.cost_ceiling_cents,
+                collectionCeilingCents,
+              );
+              return excess ? (
+                <p
+                  className={`${ui.error} text-xs`}
+                  role="alert"
+                  data-cost-ceiling-alert
+                >
+                  Custo industrial no tamanho-base ({baseSize}:{" "}
+                  {formatMoney(baseCost)}) estourou o teto de custo ({" "}
+                  {formatMoney(excess.ceilingCents)}) em{" "}
+                  <strong>{formatMoney(excess.excessCents)}</strong>.
+                </p>
+              ) : null;
+            })()}
             {(() => {
               // Desenho técnico da ficha mais recente (fichas antigas não têm).
               const latestSketch = packs[0]
