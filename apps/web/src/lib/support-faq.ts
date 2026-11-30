@@ -62,6 +62,16 @@ export const SUPPORT_FAQ: FaqItem[] = [
     tags: "encaixe risco aproveitamento tecido corte",
   },
   {
+    q: "Como registro a prova da piloto e lacro a peça para produção?",
+    a: "Na página do produto, aba Aprovações, registre as provas de caimento no Diário de provas. Quando a piloto estiver aprovada e com ficha gerada, clique em Lacrar peça-piloto para liberar a mudança para Produção.",
+    tags: "diario prova caimento piloto lacre lacrar liberar produção",
+  },
+  {
+    q: "Como cadastro variantes de cor (SKU) e baixo a Ordem de Corte ou Excel?",
+    a: "Na página do produto, aba Produção, adicione cada variante de cor com tecido, aviamentos e grade, e clique em Baixar Ordem de Corte (PDF). Na ficha técnica, use Baixar Excel (.xlsx) para a planilha editável.",
+    tags: "variante cor cartela sku ordem de corte facção excel xlsx planilha ficha",
+  },
+  {
     q: "Esqueci a senha.",
     a: "Na tela de entrar, clique em Esqueci minha senha. Chega um link no e-mail para criar a nova.",
     tags: "senha esqueci entrar login",

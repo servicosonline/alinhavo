@@ -10,6 +10,8 @@ describe("perguntas frequentes", () => {
     expect(searchFaq("aprovacao")[0]!.q).toMatch(/aprovação/);
     expect(searchFaq("PLOTTER")[0]!.q).toMatch(/plotter/);
     expect(searchFaq("lento").map((i) => i.q)).toEqual(["A Prova está lenta ou travando."]);
+    expect(searchFaq("lacre piloto")[0]!.q).toMatch(/lacro a peça/);
+    expect(searchFaq("ordem de corte sku")[0]!.q).toMatch(/variantes de cor/);
   });
 
   it("todas as palavras precisam combinar", () => {

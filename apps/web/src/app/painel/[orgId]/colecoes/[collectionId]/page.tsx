@@ -40,11 +40,12 @@ import { activeTrackingLinks } from "../../tracking-links";
 import { deleteMilestone, linkProductPattern, setCollectionArchived, setProductDue, setProductSketchBoard, setProductStatus, toggleMilestone } from "../actions";
 import { CreateMilestoneForm, CreateProductForm, EditCollectionForm } from "../forms";
 import { CollectionMixBar, CollectionProgress } from "../progress";
+import { CollectionDossierView } from "./dossier-view";
 import { MoodboardPaletteView } from "./moodboard-palette-view";
 import { DueChip, ProductsView, type ProductCard } from "./products-view";
 
 type Props = PageProps<"/painel/[orgId]/colecoes/[collectionId]">;
-type Tab = "produtos" | "cartela" | "cronograma";
+type Tab = "produtos" | "cartela" | "cronograma" | "dossie";
 
 export default function ColecaoPage({ params, searchParams }: Props) {
   if (!getSupabaseConfig()) return <NotConfigured />;
@@ -76,7 +77,14 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
   const { orgId, collectionId } = await params;
   if (!isUuid(orgId) || !isUuid(collectionId)) notFound();
   const sp = await searchParams;
-  const tab: Tab = sp.aba === "cronograma" ? "cronograma" : sp.aba === "cartela" ? "cartela" : "produtos";
+  const tab: Tab =
+    sp.aba === "cronograma"
+      ? "cronograma"
+      : sp.aba === "cartela"
+        ? "cartela"
+        : sp.aba === "dossie"
+          ? "dossie"
+          : "produtos";
   const filter = readProductFilter(sp.filtro);
   const editing = sp.editar === "1";
   const base = `/painel/${orgId}/colecoes/${collectionId}`;
@@ -94,7 +102,7 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
     getOrgPlan(supabase, orgId),
     supabase
       .from("products")
-      .select("id, reference, name, status, pattern_id, due_on, photo_path, mix_tier, target_price_cents, cost_ceiling_cents, sourcing_mode, sketch_board_decision, updated_at")
+      .select("id, reference, name, status, pattern_id, due_on, photo_path, mix_tier, target_price_cents, cost_ceiling_cents, sourcing_mode, sketch_board_decision, sealed_at, reissued_from_product_id, updated_at")
       .eq("collection_id", collectionId)
       .eq("org_id", orgId)
       .order("created_at"),
@@ -420,10 +428,42 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
             count: lateMilestones > 0 ? lateMilestones : milestones.length ? milestones.length - doneMilestones : null,
             alert: lateMilestones > 0,
           },
+          {
+            id: "dossie",
+            label: "Dossiê da Coleção",
+            href: tabHref("dossie"),
+            count: products.filter((p) => p.sealed_at !== null).length || null,
+          },
         ]}
       />
 
-      {tab === "cartela" ? (
+      {tab === "dossie" ? (
+        <CollectionDossierView
+          orgId={orgId}
+          collectionName={col.name}
+          season={col.season}
+          products={products.map((p) => ({
+            id: p.id,
+            reference: p.reference,
+            name: p.name,
+            status: p.status,
+            mix_tier: p.mix_tier,
+            sourcing_mode: p.sourcing_mode,
+            sketch_board_decision: p.sketch_board_decision,
+            target_price_cents: p.target_price_cents,
+            cost_ceiling_cents: p.cost_ceiling_cents,
+            industrial_cost_cents: latestCostCents(p.id),
+            sealed_at: p.sealed_at,
+            reissued_from_product_id: p.reissued_from_product_id,
+          }))}
+          mixTarget={{
+            basicPct: col.mix_basic_pct,
+            elaboratePct: col.mix_elaborate_pct,
+            fashionPct: col.mix_fashion_pct,
+          }}
+          costCeilingCents={col.cost_ceiling_cents}
+        />
+      ) : tab === "cartela" ? (
         <MoodboardPaletteView
           orgId={orgId}
           collectionId={collectionId}

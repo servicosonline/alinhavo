@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildCollectionDossier,
   collectionPhase,
   daysLate,
   formatDay,
+  isHomologationStatus,
   isProductStatus,
   matchesProductFilter,
   milestoneState,
@@ -112,5 +114,70 @@ describe("pirâmide de mix, preço-alvo e teto de custo", () => {
     expect(costCeilingExcessCents(4200, null, 4500)).toBeNull();
     expect(costCeilingExcessCents(4800, null, 4500)).toEqual({ ceilingCents: 4500, excessCents: 300 });
     expect(costCeilingExcessCents(4800, 5000, 4500)).toBeNull();
+  });
+
+  it("consolida o Dossiê da Coleção (banca, sourcing, lacres, carryover e mix ativo)", () => {
+    expect(isHomologationStatus("aprovado")).toBe(true);
+    expect(isHomologationStatus("outro")).toBe(false);
+
+    const dossier = buildCollectionDossier(
+      [
+        {
+          id: "1",
+          reference: "BL-01",
+          name: "Blusa Linho",
+          status: "producao",
+          mix_tier: "basico",
+          sourcing_mode: "propria",
+          sketch_board_decision: "aprovado",
+          sealed_at: "2026-11-28T10:00:00Z",
+          reissued_from_product_id: "0",
+          target_price_cents: 19900,
+          cost_ceiling_cents: null,
+          industrial_cost_cents: 4200,
+        },
+        {
+          id: "2",
+          reference: "JA-02",
+          name: "Jaqueta Concept",
+          status: "prova",
+          mix_tier: "fashion",
+          sourcing_mode: "private_label",
+          sketch_board_decision: "aprovado",
+          sealed_at: null,
+          reissued_from_product_id: null,
+          target_price_cents: 39900,
+          cost_ceiling_cents: null,
+          industrial_cost_cents: 5200,
+        },
+        {
+          id: "3",
+          reference: "SA-03",
+          name: "Saia Descartada",
+          status: "ideia",
+          mix_tier: "elaborado",
+          sourcing_mode: "propria",
+          sketch_board_decision: "descartado",
+          sealed_at: null,
+          reissued_from_product_id: null,
+          target_price_cents: null,
+          cost_ceiling_cents: null,
+          industrial_cost_cents: null,
+        },
+      ],
+      { basicPct: 50, elaboratePct: 30, fashionPct: 20 },
+      4500,
+    );
+
+    expect(dossier.totalProducts).toBe(3);
+    expect(dossier.activeProducts).toBe(2);
+    expect(dossier.sketchBoard).toEqual({ pendente: 0, aprovado: 2, descartado: 1 });
+    expect(dossier.sourcing).toEqual({ propria: 2, private_label: 1 });
+    expect(dossier.sealedCount).toBe(1);
+    expect(dossier.carryoverCount).toBe(1);
+    expect(dossier.overCeilingCount).toBe(1);
+    expect(dossier.avgTargetPriceCents).toBe(29900);
+    expect(dossier.avgIndustrialCostCents).toBe(4700);
+    expect(dossier.mix.totalClassified).toBe(2);
   });
 });

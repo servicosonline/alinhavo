@@ -1,11 +1,11 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useState, useTransition } from "react";
 import { ActionForm } from "@/components/action-form";
 import { SubmitButton } from "@/components/submit-button";
 import { ui } from "@/components/ui";
 import type { CollectionPaletteColor } from "@/lib/collection";
-import { updateCollectionMoodboardAndPalette } from "../actions";
+import { suggestCollectionMoodboardAndPalette, updateCollectionMoodboardAndPalette } from "../actions";
 
 type FabricOption = {
   id: string;
@@ -32,6 +32,7 @@ export function MoodboardPaletteView({
   fabricPaletteIds: string[];
   allFabrics: FabricOption[];
 }) {
+  const [notes, setNotes] = useState(moodboardNotes ?? "");
   const [colors, setColors] = useState<CollectionPaletteColor[]>(
     colorPalette.length > 0
       ? colorPalette
@@ -40,11 +41,26 @@ export function MoodboardPaletteView({
           { name: "Azul Noite", hex: "#1B2A4A", pantone: "19-4024 TCX" },
         ],
   );
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [aiPending, startAi] = useTransition();
   const [state, action, pending] = useActionState(
     updateCollectionMoodboardAndPalette.bind(null, orgId, collectionId),
     undefined,
   );
   const selectedFabrics = allFabrics.filter((f) => fabricPaletteIds.includes(f.id));
+
+  const handleAiSuggest = () => {
+    setAiError(null);
+    startAi(async () => {
+      const res = await suggestCollectionMoodboardAndPalette(orgId, collectionId, notes);
+      if (!res.ok) {
+        setAiError(res.error);
+        return;
+      }
+      setNotes(res.suggestion.moodboardNotes);
+      setColors(res.suggestion.colors);
+    });
+  };
 
   return (
     <div className="space-y-6" data-section="cartela-moodboard">
@@ -111,17 +127,37 @@ export function MoodboardPaletteView({
           </div>
         ) : (
           <ActionForm action={action} state={state} pending={pending} resetOnOk={false} className="space-y-5" data-form="cartela-moodboard">
-            <label className="block">
-              <span className={ui.label}>Conceito, tema, referências visuais e direção criativa (moodboard)</span>
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label htmlFor="moodboard-notes-input" className={ui.label}>
+                  Conceito, tema, referências visuais e direção criativa (moodboard)
+                </label>
+                <button
+                  type="button"
+                  disabled={aiPending}
+                  onClick={handleAiSuggest}
+                  className={ui.buttonGhost}
+                  data-action="sugerir-moodboard-ia"
+                >
+                  {aiPending ? "Consultando IA…" : "Sugerir direção e cartela com IA"}
+                </button>
+              </div>
               <textarea
+                id="moodboard-notes-input"
                 name="moodboard_notes"
                 rows={4}
                 maxLength={4000}
-                defaultValue={moodboardNotes ?? ""}
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
                 placeholder="Descreva a inspiração da coleção, silhuetas-chave, texturas, acabamentos e links de referências visuais…"
                 className={ui.input}
               />
-            </label>
+              {aiError && (
+                <p className={`${ui.error} text-xs`} role="alert">
+                  {aiError}
+                </p>
+              )}
+            </div>
 
             <div className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">

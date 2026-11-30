@@ -236,6 +236,20 @@ export function isSketchBoardDecision(v: unknown): v is SketchBoardDecision {
   return typeof v === "string" && (SKETCH_BOARD_DECISIONS as readonly string[]).includes(v);
 }
 
+export const HOMOLOGATION_STATUSES = ["pendente", "aprovado", "reprovado", "dispensado"] as const;
+export type HomologationStatus = (typeof HOMOLOGATION_STATUSES)[number];
+
+export const HOMOLOGATION_STATUS_LABEL: Record<HomologationStatus, string> = {
+  pendente: "Pendente",
+  aprovado: "Aprovado",
+  reprovado: "Reprovado",
+  dispensado: "Dispensado",
+};
+
+export function isHomologationStatus(v: unknown): v is HomologationStatus {
+  return typeof v === "string" && (HOMOLOGATION_STATUSES as readonly string[]).includes(v);
+}
+
 export type CollectionPaletteColor = {
   name: string;
   hex: string;
@@ -256,4 +270,85 @@ export function normalizeColorPalette(raw: unknown): CollectionPaletteColor[] {
     out.push({ name, hex, pantone: pantoneRaw || null });
   }
   return out.slice(0, 30);
+}
+
+// ---------------------------------------------------------------------------
+// Fase 8.6 · Dossiê da Coleção (Etapa 10 / Gate 5)
+// ---------------------------------------------------------------------------
+
+export type CollectionDossierProductInput = {
+  id: string;
+  reference: string | null;
+  name: string;
+  status: ProductStatus;
+  mix_tier: ProductMixTier | null;
+  sourcing_mode: ProductSourcingMode;
+  sketch_board_decision: SketchBoardDecision;
+  sealed_at: string | null;
+  reissued_from_product_id: string | null;
+  target_price_cents: number | null;
+  cost_ceiling_cents: number | null;
+  industrial_cost_cents: number | null;
+};
+
+export type CollectionDossier = {
+  totalProducts: number;
+  activeProducts: number; // não descartados na banca
+  sketchBoard: Record<SketchBoardDecision, number>;
+  sourcing: Record<ProductSourcingMode, number>;
+  statusCounts: Record<ProductStatus, number>;
+  sealedCount: number;
+  carryoverCount: number;
+  overCeilingCount: number;
+  avgTargetPriceCents: number | null;
+  avgIndustrialCostCents: number | null;
+  mix: MixSummary;
+};
+
+export function buildCollectionDossier(
+  products: readonly CollectionDossierProductInput[],
+  mixTarget: CollectionMixTarget,
+  collectionCeilingCents: number | null,
+): CollectionDossier {
+  const sketchBoard: Record<SketchBoardDecision, number> = { pendente: 0, aprovado: 0, descartado: 0 };
+  const sourcing: Record<ProductSourcingMode, number> = { propria: 0, private_label: 0 };
+  const statusCounts: Record<ProductStatus, number> = { ideia: 0, modelagem: 0, prova: 0, aprovado: 0, producao: 0 };
+  let sealedCount = 0;
+  let carryoverCount = 0;
+  let overCeilingCount = 0;
+  const prices: number[] = [];
+  const costs: number[] = [];
+
+  for (const p of products) {
+    sketchBoard[p.sketch_board_decision] = (sketchBoard[p.sketch_board_decision] ?? 0) + 1;
+    sourcing[p.sourcing_mode] = (sourcing[p.sourcing_mode] ?? 0) + 1;
+    statusCounts[p.status] = (statusCounts[p.status] ?? 0) + 1;
+    if (p.sealed_at) sealedCount += 1;
+    if (p.reissued_from_product_id) carryoverCount += 1;
+    if (costCeilingExcessCents(p.industrial_cost_cents, p.cost_ceiling_cents, collectionCeilingCents) !== null) {
+      overCeilingCount += 1;
+    }
+    if (p.target_price_cents != null) prices.push(p.target_price_cents);
+    if (p.industrial_cost_cents != null) costs.push(p.industrial_cost_cents);
+  }
+
+  const avg = (arr: number[]) => (arr.length > 0 ? Math.round(arr.reduce((a, b) => a + b, 0) / arr.length) : null);
+  const active = products.filter((p) => p.sketch_board_decision !== "descartado");
+
+  return {
+    totalProducts: products.length,
+    activeProducts: active.length,
+    sketchBoard,
+    sourcing,
+    statusCounts,
+    sealedCount,
+    carryoverCount,
+    overCeilingCount,
+    avgTargetPriceCents: avg(prices),
+    avgIndustrialCostCents: avg(costs),
+    mix: summarizeCollectionMix(
+      active.map((p) => p.mix_tier),
+      mixTarget,
+    ),
+  };
 }

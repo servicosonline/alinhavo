@@ -1,4 +1,4 @@
-import { pieceAtSize, type PatternDocument, type Point } from "@alinhavo/geometry";
+import { dartShapes, notchMarks, pieceAtSize, type PatternDocument, type Point } from "@alinhavo/geometry";
 import { DxfWriter, dxfBegin, dxfLine, dxfPoint, dxfPolyline, dxfText, flipY } from "./dxf-writer";
 import { ascii, bounds, pieceOutlines, type Outline } from "./outlines";
 
@@ -9,7 +9,9 @@ import { ascii, bounds, pieceOutlines, type Outline } from "./outlines";
  * Convenção usada (camadas fixas, numeradas):
  *   1  linha de corte (contorno com margem) e textos do molde/peça
  *   2  pontos de quina      3  pontos de curva
- *   7  fio                  14 linha de costura (sem margem)
+ *   4  piques (notches)     7  fio
+ *   8  linhas internas (pences)
+ *   14 linha de costura (sem margem)
  * Uma BLOCK por peça e por tamanho ("Frente_M"), inserida na origem.
  * Medidas em mm ("Units: METRIC"). O eixo Y do DXF cresce para cima; o do
  * editor cresce para baixo, então todo Y é invertido aqui (sem isso a peça
@@ -27,7 +29,7 @@ export type DxfOptions = {
   date?: Date;
 };
 
-const LAYERS = ["0", "1", "2", "3", "7", "14"] as const;
+const LAYERS = ["0", "1", "2", "3", "4", "7", "8", "14"] as const;
 const TEXT_HEIGHT = 5; // mm
 
 function polyline(w: DxfWriter, layer: string, outline: Outline) {
@@ -90,6 +92,13 @@ export function exportDxfAama(doc: PatternDocument, options: DxfOptions): string
         points(w, sew);
       }
       if (graded.grainline) line(w, "7", flipY(graded.grainline.from), flipY(graded.grainline.to));
+      for (const mark of notchMarks(graded)) {
+        for (const [p0, p1] of mark.ticks) line(w, "4", flipY(p0), flipY(p1));
+      }
+      for (const dart of dartShapes(graded)) {
+        line(w, "8", flipY(dart.left), flipY(dart.apex));
+        line(w, "8", flipY(dart.right), flipY(dart.apex));
+      }
 
       // Textos da peça, perto do centro.
       const b = bounds(sew.points.map(flipY));

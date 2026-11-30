@@ -4,11 +4,23 @@ Data: 27/11/2026. Persona: `estilista-producao-moda`, perfil **"Eu-Equipe" de PM
 Método: leitura do código em `apps/web/src`, `packages/export/src` e `supabase/migrations` (branch `bases-e-manequim`, commit `470767b`). **Não houve uso do app com login.** A usabilidade visual não foi avaliada.
 Os critérios vêm da própria skill: as 14 tarefas, os 5 gates e as 5 regras de ouro para o Alinhavo. Itens marcados *a confirmar* não foram verificados no código.
 
-## Veredito da estilista
+## Status das lacunas (atualizado após a Fase 8 — 8.1 a 8.6)
+
+As **10 lacunas** mapeadas nesta auditoria (mais os fechamentos dos 5 Gates e 5 Regras de Ouro) foram entregues entre as etapas **8.1 e 8.6** (`docs/05-roadmap.md`):
+- **8.1:** Diário de provas de caimento (`product_fittings`), lacre da peça-piloto (`sealed_at`, `seal_revision`, `product_seal_events`) e trava de encolhimento na mudança para `producao`.
+- **8.2:** Mix da coleção (`mix_basic_pct`, `mix_elaborate_pct`, `mix_fashion_pct` + `cost_ceiling_cents`), categoria (`mix_tier`) e preço-alvo/teto por produto (`target_price_cents`, `cost_ceiling_cents`), além da exportação da Ficha Técnica em `.xlsx` (`tech-pack-xlsx.ts`).
+- **8.3:** Variantes de cor / SKU (`product_colorways`) e Ordem de Corte visual em PDF (`cut-order-pdf.ts`).
+- **8.4:** Modelo reeditado / carryover (`reissued_from_product_id` com trava no banco em `seal_product` se o tecido mudar), ficha progressiva em 3 estágios (`techPackStage`), desenho técnico com cotas (`callouts`) + vista lateral, e texografia em 3 estágios (`pilot_consumption_m` e alerta de desperdício > 15%).
+- **8.5:** Cartela de cores Pantone/HEX, cartela de tecidos e moodboard (`moodboard-palette-view.tsx`), briefing de superfície e lavanderia (`surface_briefing`, `laundry_briefing`) e banca de croquis (`sketch_board_decision`, `sourcing_mode`).
+- **8.6:** Homologação de Lab-Dip (`lab_dip_status`) e Strike-Off (`strike_off_status`) por variante de cor, sugestão cirúrgica por IA no Gate 2 para Moodboard e Cartela (`collection-moodboard.ts` + `reserve_collection_ai_generation`) e Dossiê Técnico/Comercial de fechamento da coleção na Etapa 10 (`dossier-view.tsx`).
+
+---
+
+## Veredito original da estilista (27/11/2026 — pré-Fase 8)
 
 > "Para a parte de molde, prova 3D e aprovação por link, o Alinhavo já me serve melhor que papel e WhatsApp. Mas ainda não contrato como **sistema da minha coleção**. Não consigo registrar as provas da piloto nem lacrar a peça. Não monto as variantes de cor que vão para a facção. E não tenho a coleção amarrada a mix e preço-alvo. Hoje ele é uma ferramenta da modelista que eu uso de carona."
 
-Hoje ela **contrataria como complemento**, não como ferramenta principal. Os três bloqueios de compra estão no topo da lista de lacunas abaixo.
+Antes da Fase 8 ela **contrataria como complemento**, não como ferramenta principal. Os três bloqueios de compra estavam no topo da lista de lacunas abaixo.
 
 ## O que já resolve (confirmado no código)
 

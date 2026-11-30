@@ -1,6 +1,7 @@
 import { flattenOutline, type CubicSegment, type PatternDocument, type Piece, type PiecePlacement, type Segment } from "./pattern";
 import { distance, signedArea, type Point } from "./polygon";
 import { dropFinishesAt, remapFinishes } from "./finishes";
+import { remapNotchesAndDarts } from "./notches-darts";
 import { dropPieceSeams, remapSeams } from "./seams";
 
 /**
@@ -330,8 +331,8 @@ export function splitSegment(
   });
   if (next === doc) return { doc, pointId: null };
   const map = (i: number) => (i < index ? i : i === index ? null : i + 1);
-  // Dobra, acabamentos e costuras acompanham a nova numeração (o segmento dividido os desfaz).
-  const withFold = updatePiece(next, pieceId, (p) => remapFinishes(remapFold(p, map), map));
+  // Dobra, acabamentos, piques, pences e costuras acompanham a nova numeração (o segmento dividido os desfaz).
+  const withFold = updatePiece(next, pieceId, (p) => remapNotchesAndDarts(remapFinishes(remapFold(p, map), map), map));
   return { doc: remapSeams(withFold, pieceId, map), pointId: created };
 }
 
@@ -391,7 +392,7 @@ export function removePoint(doc: PatternDocument, pieceId: string, pointId: stri
   if (next === doc || !segmentMap) return next;
   const map = segmentMap;
   return remapSeams(
-    updatePiece(next, pieceId, (p) => remapFinishes(remapFold(p, map), map)),
+    updatePiece(next, pieceId, (p) => remapNotchesAndDarts(remapFinishes(remapFold(p, map), map), map)),
     pieceId,
     map,
   );

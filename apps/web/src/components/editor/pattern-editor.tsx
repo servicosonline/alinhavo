@@ -1,7 +1,10 @@
 "use client";
 
 import {
+  addDart,
   addFinish,
+  addJeansBalanceNotches,
+  addNotch,
   addRectPiece,
   addSeam,
   applyGrade,
@@ -10,11 +13,15 @@ import {
   BODY_SIDES,
   flipSeam,
   linearStep,
+  removeDart,
   removeFinish,
+  removeNotch,
   removeSeam,
   seamAt,
   seamIssuesAcrossSizes,
+  updateDart,
   updateFinish,
+  updateNotch,
   seamLengths,
   setCutPair,
   setFold,
@@ -24,6 +31,8 @@ import {
   type BodyAnchor,
   type BodyLeg,
   type BodySide,
+  type NewDart,
+  type NewNotch,
   type PiecePlacement,
   type Seam,
   moveHandle,
@@ -56,6 +65,7 @@ import { ui } from "../ui";
 import { PatternCanvas, type DragTarget, type Selection } from "./canvas";
 import { ExportMenu } from "./export-menu";
 import { FinishesPanel } from "./finishes-panel";
+import { SegmentNotchesAndDartsPanel } from "./notches-darts-panel";
 import { GradePresetChips, SeamPresetChips } from "./presets";
 import { ProvaSide, type SideProva } from "./prova-side";
 import { CmField, TextField } from "../fields";
@@ -622,6 +632,28 @@ export function PatternEditor({ initialDocument, title, subtitle, readOnly = fal
                   }}
                   onSeam={(mm) => apply(setEdgeSeamAllowance(doc, piece.id, sel.index, mm))}
                   onLength={(mm) => apply(setSegmentLength(doc, piece.id, sel.index, mm))}
+                  onAddNotch={(n) => {
+                    const r = addNotch(doc, piece.id, n);
+                    if (r.notchId) apply(r.doc);
+                  }}
+                  onUpdateNotch={(id, patch) => {
+                    const next = updateNotch(doc, piece.id, id, patch);
+                    if (next !== doc) apply(next);
+                  }}
+                  onRemoveNotch={(id) => apply(removeNotch(doc, piece.id, id))}
+                  onAddJeansNotches={() => {
+                    const next = addJeansBalanceNotches(doc, piece.id, sel.index);
+                    if (next !== doc) apply(next);
+                  }}
+                  onAddDart={(d) => {
+                    const r = addDart(doc, piece.id, d);
+                    if (r.dartId) apply(r.doc);
+                  }}
+                  onUpdateDart={(id, patch) => {
+                    const next = updateDart(doc, piece.id, id, patch);
+                    if (next !== doc) apply(next);
+                  }}
+                  onRemoveDart={(id) => apply(removeDart(doc, piece.id, id))}
                 />
               )}
             </div>
@@ -1060,6 +1092,13 @@ function SegmentInspector({
   onUnsew,
   onFlip,
   onFold,
+  onAddNotch,
+  onUpdateNotch,
+  onRemoveNotch,
+  onAddJeansNotches,
+  onAddDart,
+  onUpdateDart,
+  onRemoveDart,
 }: {
   doc: PatternDocument;
   piece: Piece;
@@ -1076,6 +1115,13 @@ function SegmentInspector({
   onUnsew: (seamId: string) => void;
   onFlip: (seamId: string) => void;
   onFold: (on: boolean) => void;
+  onAddNotch: (n: NewNotch) => void;
+  onUpdateNotch: (id: string, patch: Partial<NewNotch>) => void;
+  onRemoveNotch: (id: string) => void;
+  onAddJeansNotches: () => void;
+  onAddDart: (d: NewDart) => void;
+  onUpdateDart: (id: string, patch: Partial<NewDart>) => void;
+  onRemoveDart: (id: string) => void;
 }) {
   const seg = piece.outline[index]!;
   const len = segmentLengths(piece)[index] ?? 0;
@@ -1147,6 +1193,19 @@ function SegmentInspector({
         onCommit={onSeam}
       />
       <SeamPresetChips valueMm={own ?? undefined} disabled={readOnly} onPick={onSeam} />
+      <SegmentNotchesAndDartsPanel
+        piece={piece}
+        segment={index}
+        segmentLength={len}
+        readOnly={readOnly || !viewingBase}
+        onAddNotch={onAddNotch}
+        onUpdateNotch={onUpdateNotch}
+        onRemoveNotch={onRemoveNotch}
+        onAddJeansNotches={onAddJeansNotches}
+        onAddDart={onAddDart}
+        onUpdateDart={onUpdateDart}
+        onRemoveDart={onRemoveDart}
+      />
       {seg.kind === "cubic" && !readOnly && <p className="text-xs text-tinta-suave">Arraste os quadradinhos vermelhos para ajustar a curva.</p>}
     </div>
   );

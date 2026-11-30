@@ -6,6 +6,7 @@ import { useActionState, useState } from "react";
 import { ActionForm } from "@/components/action-form";
 import { SubmitButton } from "@/components/submit-button";
 import { ui } from "@/components/ui";
+import { HOMOLOGATION_STATUS_LABEL, HOMOLOGATION_STATUSES } from "@/lib/collection";
 import { deleteColorway, saveColorway } from "../actions";
 
 function Feedback({ state }: { state: { error?: string; ok?: string } | undefined }) {
@@ -155,6 +156,37 @@ function ColorwayForm({
         </label>
       </div>
       <div className="grid gap-2 sm:grid-cols-4">
+        <label className="block">
+          <span className={ui.label}>Lab-dip (homologação de cor)</span>
+          <select name="labDipStatus" defaultValue="pendente" className={ui.select}>
+            {HOMOLOGATION_STATUSES.map((st) => (
+              <option key={st} value={st}>
+                {HOMOLOGATION_STATUS_LABEL[st]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block">
+          <span className={ui.label}>Strike-off (prova de estampa)</span>
+          <select name="strikeOffStatus" defaultValue="dispensado" className={ui.select}>
+            {HOMOLOGATION_STATUSES.map((st) => (
+              <option key={st} value={st}>
+                {HOMOLOGATION_STATUS_LABEL[st]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block sm:col-span-2">
+          <span className={ui.label}>Notas de homologação (lote, Pantone, lavanderia)</span>
+          <input
+            name="homologationNotes"
+            maxLength={1000}
+            placeholder="Ex.: Lab-dip #2 aprovado sob luz D65 · Lote tinturaria 442"
+            className={ui.input}
+          />
+        </label>
+      </div>
+      <div className="grid gap-2 sm:grid-cols-4">
         <label className="block sm:col-span-4">
           <span className={ui.label}>Aviso em destaque na Ordem de Corte (opcional)</span>
           <input
@@ -255,7 +287,20 @@ function ColorwayCard({
             <dt className="text-tinta-suave">Viés / Linha</dt>
             <dd className="font-medium text-tinta">{[cw.biasTape, cw.thread].filter(Boolean).join(" · ") || "No tom"}</dd>
           </div>
+          <div>
+            <dt className="text-tinta-suave">Lab-dip (cor)</dt>
+            <dd className="font-medium text-tinta">{HOMOLOGATION_STATUS_LABEL[cw.labDipStatus ?? "pendente"]}</dd>
+          </div>
+          <div>
+            <dt className="text-tinta-suave">Strike-off (estampa)</dt>
+            <dd className="font-medium text-tinta">{HOMOLOGATION_STATUS_LABEL[cw.strikeOffStatus ?? "dispensado"]}</dd>
+          </div>
         </dl>
+        {cw.homologationNotes && (
+          <p className="text-xs text-tinta-suave" data-colorway-homologation>
+            Homologação: <span className="text-tinta">{cw.homologationNotes}</span>
+          </p>
+        )}
         <div className="flex flex-wrap gap-1.5 pt-1" data-colorway-grade>
           {sizes.map((s) => (
             <span key={s} className="rounded border border-tinta/15 bg-papel px-2 py-0.5 font-mono text-xs">

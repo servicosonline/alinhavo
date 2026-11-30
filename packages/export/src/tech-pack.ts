@@ -112,6 +112,15 @@ export type TechPackInput = {
   colorways?: TechPackColorway[];
 };
 
+export type TechPackHomologationStatus = "pendente" | "aprovado" | "reprovado" | "dispensado";
+
+export const HOMOLOGATION_STATUS_PT: Record<TechPackHomologationStatus, string> = {
+  pendente: "Pendente",
+  aprovado: "Aprovado",
+  reprovado: "Reprovado",
+  dispensado: "Dispensado",
+};
+
 export type TechPackColorway = {
   name: string;
   colorHex: string | null;
@@ -122,6 +131,9 @@ export type TechPackColorway = {
   thread: string | null;
   careWarnings: string | null;
   quantities: Record<string, number>;
+  labDipStatus?: TechPackHomologationStatus;
+  strikeOffStatus?: TechPackHomologationStatus;
+  homologationNotes?: string | null;
 };
 
 export type TechPackMarker = { number: number; widthMm: number; lengthMm: number; efficiency: number };

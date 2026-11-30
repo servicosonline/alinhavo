@@ -244,7 +244,7 @@ async function Produto({
       .order("revision"),
     supabase
       .from("product_colorways")
-      .select("id, name, color_hex, main_fabric, lining, zipper, bias_tape, thread, care_warnings, quantities")
+      .select("id, name, color_hex, main_fabric, lining, zipper, bias_tape, thread, care_warnings, quantities, lab_dip_status, strike_off_status, homologation_notes")
       .eq("product_id", p.id)
       .eq("org_id", orgId)
       .order("position")
@@ -275,6 +275,9 @@ async function Produto({
     biasTape: cw.bias_tape,
     thread: cw.thread,
     careWarnings: cw.care_warnings,
+    labDipStatus: cw.lab_dip_status,
+    strikeOffStatus: cw.strike_off_status,
+    homologationNotes: cw.homologation_notes,
     quantities:
       typeof cw.quantities === "object" && cw.quantities && !Array.isArray(cw.quantities)
         ? Object.fromEntries(Object.entries(cw.quantities as Record<string, unknown>).map(([k, v]) => [k, Math.max(0, Math.trunc(Number(v) || 0))]))

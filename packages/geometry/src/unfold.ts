@@ -114,6 +114,31 @@ export function unfoldPiece(piece: Piece): UnfoldedPiece {
     unfolded.grading = grading;
   }
 
+  if (piece.notches?.length) {
+    unfolded.notches = origin.flatMap((o, i) =>
+      (piece.notches ?? [])
+        .filter((n) => n.segment === o.segment)
+        .map((n) => ({
+          ...n,
+          id: o.mirrored ? `${n.id}~` : n.id,
+          segment: i,
+          t: o.mirrored ? Math.round((1 - n.t) * 1000) / 1000 : n.t,
+        })),
+    );
+  }
+  if (piece.darts?.length) {
+    unfolded.darts = origin.flatMap((o, i) =>
+      (piece.darts ?? [])
+        .filter((d) => d.segment === o.segment)
+        .map((d) => ({
+          ...d,
+          id: o.mirrored ? `${d.id}~` : d.id,
+          segment: i,
+          t: o.mirrored ? Math.round((1 - d.t) * 1000) / 1000 : d.t,
+        })),
+    );
+  }
+
   return { piece: unfolded, origin, reflect, fold: { from: { ...P }, to: { ...Q } } };
 }
 
@@ -185,6 +210,28 @@ export function pairCopy(piece: Piece): UnfoldedPiece {
     );
   }
   if (piece.grainline) copy.grainline = { from: reflect(piece.grainline.to), to: reflect(piece.grainline.from) };
+  if (piece.notches?.length) {
+    copy.notches = origin.flatMap((o, i) =>
+      (piece.notches ?? [])
+        .filter((n) => n.segment === o.segment)
+        .map((n) => ({
+          ...n,
+          segment: i,
+          t: Math.round((1 - n.t) * 1000) / 1000,
+        })),
+    );
+  }
+  if (piece.darts?.length) {
+    copy.darts = origin.flatMap((o, i) =>
+      (piece.darts ?? [])
+        .filter((d) => d.segment === o.segment)
+        .map((d) => ({
+          ...d,
+          segment: i,
+          t: Math.round((1 - d.t) * 1000) / 1000,
+        })),
+    );
+  }
   const other = (side: "esquerda" | "direita") => (side === "esquerda" ? "direita" : "esquerda");
   if (piece.placement?.leg) copy.placement = { ...piece.placement, leg: other(piece.placement.leg) };
   if (piece.placement?.arm) copy.placement = { ...(copy.placement ?? piece.placement), arm: other(piece.placement.arm) };

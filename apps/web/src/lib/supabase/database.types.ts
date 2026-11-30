@@ -356,7 +356,7 @@ type CatalogPhotoRow = {
 type AiGenerationRow = {
   id: string;
   org_id: string;
-  product_id: string;
+  product_id: string | null;
   kind: AiGenerationKind;
   status: AiGenerationStatus;
   model: string | null;
@@ -431,6 +431,7 @@ type ProductTrimRow = {
   unit_price_cents: number | null;
   position: number;
 } & Timestamps;
+export type HomologationStatus = "pendente" | "aprovado" | "reprovado" | "dispensado";
 export type ProductColorwayRow = {
   id: string;
   org_id: string;
@@ -444,6 +445,9 @@ export type ProductColorwayRow = {
   thread: string | null;
   care_warnings: string | null;
   quantities: Json;
+  lab_dip_status: HomologationStatus;
+  strike_off_status: HomologationStatus;
+  homologation_notes: string | null;
   position: number;
   created_at: string;
 };
@@ -969,6 +973,9 @@ export type Database = {
           thread?: string | null;
           care_warnings?: string | null;
           quantities?: Json;
+          lab_dip_status?: HomologationStatus;
+          strike_off_status?: HomologationStatus;
+          homologation_notes?: string | null;
           position?: number;
         };
         Update: {
@@ -981,6 +988,9 @@ export type Database = {
           thread?: string | null;
           care_warnings?: string | null;
           quantities?: Json;
+          lab_dip_status?: HomologationStatus;
+          strike_off_status?: HomologationStatus;
+          homologation_notes?: string | null;
           position?: number;
         };
         Relationships: [OrgFk<"product_colorways_product_fk", "product_id", "products">];
@@ -1138,6 +1148,7 @@ export type Database = {
       /** Destrava com motivo; devolve a revisão. */
       unseal_product: { Args: { p_product_id: string; p_reason: string }; Returns: number };
       reserve_ai_generation: { Args: { p_product_id: string; p_kind?: AiGenerationKind }; Returns: string };
+      reserve_collection_ai_generation: { Args: { p_collection_id: string }; Returns: string };
       create_catalog_photo: {
         Args: { p_generation_id: string; p_ext: "jpg" | "png" | "webp"; p_settings?: Json; p_model?: string | null };
         Returns: CatalogPhotoRow;

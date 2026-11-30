@@ -9,7 +9,7 @@ import { getOpenAiTextProvider } from "@/lib/ai/openai-client";
 import { productFacts, SALES_MAX, TECHNICAL_MAX } from "@/lib/ai/product-text";
 import { getCurrentUser } from "@/lib/auth";
 import { dbErrorMessage } from "@/lib/db-error";
-import { isProductMixTier, isSketchBoardDecision, isSourcingMode } from "@/lib/collection";
+import { isHomologationStatus, isProductMixTier, isSketchBoardDecision, isSourcingMode, type ProductMixTier } from "@/lib/collection";
 import { loadProductSources } from "@/lib/product-sources";
 import { isUuid } from "@/lib/ids";
 import { parseMoneyToCents, parseQuantity } from "@/lib/money";
@@ -100,19 +100,75 @@ export async function updateProductReissueAndPilot(orgId: string, productId: str
   if (pilotConsumptionM !== null && (!Number.isFinite(pilotConsumptionM) || pilotConsumptionM <= 0 || pilotConsumptionM > 50)) {
     return { error: "Consumo da piloto inválido (informe metros entre 0,01 e 50, ex.: 1,35)." };
   }
+  const inheritBox = formData.get("inherit_box") === "1" && reissuedFromProductId !== null;
+  let inheritedNote = "";
+  const updatePayload: {
+    reissued_from_product_id: string | null;
+    pilot_consumption_m: number | null;
+    sewing_cents?: number | null;
+    laundry_cents?: number | null;
+    waste_pct?: number | null;
+    mix_tier?: ProductMixTier | null;
+  } = {
+    reissued_from_product_id: reissuedFromProductId,
+    pilot_consumption_m: pilotConsumptionM === null ? null : Math.round(pilotConsumptionM * 1000) / 1000,
+  };
+
+  if (inheritBox && reissuedFromProductId) {
+    const [srcProdRes, srcTrimsRes, curTrimsRes] = await Promise.all([
+      c.supabase
+        .from("products")
+        .select("sewing_cents, laundry_cents, waste_pct, mix_tier")
+        .eq("id", reissuedFromProductId)
+        .eq("org_id", orgId)
+        .maybeSingle(),
+      c.supabase
+        .from("product_trims")
+        .select("name, quantity, unit, unit_price_cents, position")
+        .eq("product_id", reissuedFromProductId)
+        .eq("org_id", orgId)
+        .order("position"),
+      c.supabase
+        .from("product_trims")
+        .select("name")
+        .eq("product_id", productId)
+        .eq("org_id", orgId),
+    ]);
+    const sp = srcProdRes.data;
+    if (sp) {
+      if (sp.sewing_cents !== null) updatePayload.sewing_cents = sp.sewing_cents;
+      if (sp.laundry_cents !== null) updatePayload.laundry_cents = sp.laundry_cents;
+      if (sp.waste_pct !== null) updatePayload.waste_pct = sp.waste_pct;
+      if (sp.mix_tier !== null) updatePayload.mix_tier = sp.mix_tier;
+    }
+    const existingNames = new Set((curTrimsRes.data ?? []).map((t) => t.name.toLowerCase()));
+    const toInsert = (srcTrimsRes.data ?? [])
+      .filter((t) => !existingNames.has(t.name.toLowerCase()))
+      .map((t) => ({
+        org_id: orgId,
+        product_id: productId,
+        name: t.name,
+        quantity: Number(t.quantity),
+        unit: t.unit,
+        unit_price_cents: t.unit_price_cents,
+        position: t.position,
+      }));
+    if (toInsert.length > 0) {
+      await c.supabase.from("product_trims").insert(toInsert);
+    }
+    inheritedNote = ` Herdados da caixa: custos operacionais${toInsert.length > 0 ? ` e ${toInsert.length} aviamento(s)` : ""}.`;
+  }
+
   const { error } = await c.supabase
     .from("products")
-    .update({
-      reissued_from_product_id: reissuedFromProductId,
-      pilot_consumption_m: pilotConsumptionM === null ? null : Math.round(pilotConsumptionM * 1000) / 1000,
-    })
+    .update(updatePayload)
     .eq("id", productId)
     .eq("org_id", orgId);
   if (error) {
     return { error: dbErrorMessage(error, { noPermission: NO_PERMISSION, fallback: "Não foi possível salvar a reedição e o consumo da piloto." }) };
   }
   revalidatePath(c.path);
-  return { ok: "Reedição e consumo medido na piloto salvos." };
+  return { ok: `Reedição e consumo medido na piloto salvos.${inheritedNote}` };
 }
 
 export async function updateProductBriefingAndBanca(orgId: string, productId: string, _prev: FormState, formData: FormData): Promise<FormState> {
@@ -190,6 +246,12 @@ export async function saveColorway(orgId: string, productId: string, _prev: Form
   const biasTape = clean("biasTape");
   const thread = clean("thread");
   const careWarnings = clean("careWarnings", 400);
+  const labDipRaw = String(formData.get("labDipStatus") ?? "pendente").trim();
+  const strikeOffRaw = String(formData.get("strikeOffStatus") ?? "dispensado").trim();
+  const homologationNotes = clean("homologationNotes", 1000);
+  if (!isHomologationStatus(labDipRaw) || !isHomologationStatus(strikeOffRaw)) {
+    return { error: "Situação de homologação (lab-dip / strike-off) inválida." };
+  }
 
   const quantities: Record<string, number> = {};
   for (const [key, val] of formData.entries()) {
@@ -210,6 +272,9 @@ export async function saveColorway(orgId: string, productId: string, _prev: Form
     bias_tape: biasTape,
     thread,
     care_warnings: careWarnings,
+    lab_dip_status: labDipRaw,
+    strike_off_status: strikeOffRaw,
+    homologation_notes: homologationNotes,
     quantities: quantities as unknown as Json,
   };
 

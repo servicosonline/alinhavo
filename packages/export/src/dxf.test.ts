@@ -30,7 +30,7 @@ describe("DXF-AAMA", () => {
   const parsed = ler(dxf);
 
   it("abre num leitor DXF independente, com as camadas numeradas", () => {
-    expect(Object.keys(parsed.tables.layer.layers).sort()).toEqual(["0", "1", "14", "2", "3", "7"]);
+    expect(Object.keys(parsed.tables.layer.layers).sort()).toEqual(["0", "1", "14", "2", "3", "4", "7", "8"]);
     expect(dxf.startsWith("0\r\nSECTION\r\n")).toBe(true);
     expect(dxf.trimEnd().endsWith("EOF")).toBe(true);
   });
@@ -113,5 +113,15 @@ describe("DXF-AAMA", () => {
     expect(Object.keys(um.blocks).sort()).toEqual(["Calca_frente_G", "Costas_da_saia_G"]);
     expect(um.entities.find((e) => e.type === "TEXT")?.text).toBe("Style Name: Colecao verao");
     expect(() => exportDxfAama(doc, { styleName: "x", sizes: ["XG"] })).toThrow(/Nenhum tamanho/);
+  });
+
+  it("exporta piques na camada 4 e pences na camada 8", () => {
+    const doc = saia();
+    doc.pieces[0]!.notches = [{ id: "K1", segment: 1, t: 0.5, count: 2 }];
+    doc.pieces[0]!.darts = [{ id: "P1", segment: 0, t: 0.5, width: 20, depth: 80 }];
+    const com = ler(exportDxfAama(doc, { styleName: "Saia com pence", sizes: ["M"], date: FIXED }));
+    const ents = com.blocks.Frente_M!.entities!;
+    expect(ents.filter((e) => e.type === "LINE" && e.layer === "4")).toHaveLength(2);
+    expect(ents.filter((e) => e.type === "LINE" && e.layer === "8")).toHaveLength(2);
   });
 });

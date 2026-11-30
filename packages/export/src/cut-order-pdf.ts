@@ -1,6 +1,6 @@
 import { PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib";
 import { winAnsiSafe } from "./tech-pack-pdf";
-import type { TechPackColorway, TechPackMarker } from "./tech-pack";
+import { HOMOLOGATION_STATUS_PT, type TechPackColorway, type TechPackMarker } from "./tech-pack";
 
 /**
  * Ordem de Corte visual em PDF (A4 retrato), feita para a sala de corte e para
@@ -163,7 +163,10 @@ export async function exportCutOrderPdf(input: CutOrderInput): Promise<Uint8Arra
   for (let idx = 0; idx < input.colorways.length; idx++) {
     const cw = input.colorways[idx]!;
     const hasWarning = Boolean(cw.careWarnings && cw.careWarnings.trim().length > 0);
-    const cardHeight = hasWarning ? 132 : 104;
+    const labStatus = cw.labDipStatus ?? "pendente";
+    const strikeStatus = cw.strikeOffStatus ?? "dispensado";
+    const hasPendingHomologation = labStatus === "pendente" || labStatus === "reprovado" || strikeStatus === "pendente" || strikeStatus === "reprovado";
+    const cardHeight = (hasWarning ? 132 : 104) + 15;
     ensureSpace(ctx, cardHeight + 12);
 
     const cardTop = ctx.y;
@@ -214,6 +217,16 @@ export async function exportCutOrderPdf(input: CutOrderInput): Promise<Uint8Arra
     cy -= 13;
     const l2 = `Zíper: ${cw.zipper || "—"}   ·   Viés: ${cw.biasTape || "—"}   ·   Linha: ${cw.thread || "No tom do tecido"}`;
     ctx.page.drawText(winAnsiSafe(l2.slice(0, 108)), { x: innerX, y: cy, size: 9, font, color: SOFT });
+
+    cy -= 14;
+    const homLine = `Homologação · Lab-dip (cor): ${HOMOLOGATION_STATUS_PT[labStatus]}   ·   Strike-off (estampa): ${HOMOLOGATION_STATUS_PT[strikeStatus]}${cw.homologationNotes ? ` · ${cw.homologationNotes}` : ""}`;
+    ctx.page.drawText(winAnsiSafe(homLine.slice(0, 108)), {
+      x: innerX,
+      y: cy,
+      size: 8.5,
+      font: hasPendingHomologation ? bold : font,
+      color: hasPendingHomologation ? WARN_TEXT : SOFT,
+    });
 
     cy -= 18;
     const gradeLine = `Grade desta cor:   ${sizes.map((s) => `${s}: ${cw.quantities[s] ?? 0}`).join("     |     ")}`;

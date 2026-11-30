@@ -3,7 +3,11 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { FormState } from "@/components/ui";
+import { getAiClient } from "@/lib/ai/client";
+import { generateCollectionMoodboard, type CollectionMoodboardSuggestion } from "@/lib/ai/collection-moodboard";
+import { getOpenAiTextProvider } from "@/lib/ai/openai-client";
 import { getCurrentUser } from "@/lib/auth";
+import { dbErrorMessage } from "@/lib/db-error";
 import { isProductMixTier, isProductStatus, isSketchBoardDecision, isSourcingMode, normalizeColorPalette, parseMixTarget, readDay } from "@/lib/collection";
 import { isUuid } from "@/lib/ids";
 import { parseMoneyToCents } from "@/lib/money";
@@ -309,4 +313,77 @@ export async function setProductSketchBoard(formData: FormData) {
     .eq("id", productId)
     .eq("org_id", ctx.orgId);
   revalidatePath(ctx.back);
+}
+
+export type SuggestMoodboardResult =
+  | { ok: true; suggestion: CollectionMoodboardSuggestion }
+  | { ok: false; error: string };
+
+/**
+ * Gate 2 · Sugere direção criativa (moodboard) e cartela de cores com Pantone/HEX
+ * usando a reserva de IA da organização (reserve_collection_ai_generation).
+ */
+export async function suggestCollectionMoodboardAndPalette(
+  orgId: string,
+  collectionId: string,
+  draftNotes?: string,
+): Promise<SuggestMoodboardResult> {
+  if (!isUuid(orgId) || !isUuid(collectionId)) return { ok: false, error: "Coleção inválida." };
+  const path = `/painel/${orgId}/colecoes/${collectionId}`;
+  const supabase = await ready(path);
+  if (!supabase) return { ok: false, error: NO_CONFIG };
+
+  const providers = { claude: getAiClient(), openai: getOpenAiTextProvider() };
+  if (!providers.claude && !providers.openai) {
+    return { ok: false, error: "A IA ainda não foi configurada neste ambiente." };
+  }
+
+  const [colRes, fabRes] = await Promise.all([
+    supabase
+      .from("collections")
+      .select("id, name, season, moodboard_notes, fabric_palette_ids")
+      .eq("id", collectionId)
+      .eq("org_id", orgId)
+      .maybeSingle(),
+    supabase.from("fabrics").select("id, name, composition, weight_gsm").eq("org_id", orgId),
+  ]);
+  const col = colRes.data;
+  if (!col) return { ok: false, error: "Coleção não encontrada." };
+
+  const { data: generationId, error: reserveError } = await supabase.rpc("reserve_collection_ai_generation", {
+    p_collection_id: collectionId,
+  });
+  if (reserveError || !generationId) {
+    return {
+      ok: false,
+      error: dbErrorMessage(reserveError, { noPermission: NO_PERMISSION, fallback: "Não foi possível reservar a geração de IA agora." }),
+    };
+  }
+
+  const allFabrics = fabRes.data ?? [];
+  const selectedIds = new Set(col.fabric_palette_ids ?? []);
+  const fabricsForAi = (selectedIds.size > 0 ? allFabrics.filter((f) => selectedIds.has(f.id)) : allFabrics.slice(0, 8)).map((f) => ({
+    nome: f.name,
+    composicao: f.composition,
+    gramaturaGm2: f.weight_gsm != null ? Number(f.weight_gsm) : null,
+  }));
+
+  const result = await generateCollectionMoodboard(providers, {
+    colecao: {
+      nome: col.name,
+      temporada: col.season,
+      rascunhoAtual: (draftNotes ?? col.moodboard_notes)?.trim() || null,
+    },
+    tecidos: fabricsForAi,
+  });
+
+  await supabase.rpc("finish_ai_generation", {
+    p_id: generationId,
+    p_ok: result.ok,
+    p_model: result.model,
+    p_input_tokens: result.inputTokens,
+    p_output_tokens: result.outputTokens,
+  });
+  revalidatePath(path);
+  return result.ok ? { ok: true, suggestion: result.suggestion } : { ok: false, error: result.error };
 }

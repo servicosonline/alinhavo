@@ -1,5 +1,6 @@
 import { cubicLength, flattenCubic } from "./bezier";
 import { validateFinishes } from "./finishes";
+import { validateNotchesAndDarts, type Dart, type Notch } from "./notches-darts";
 import { distance, type Point } from "./polygon";
 
 /**
@@ -57,6 +58,10 @@ export type Piece = {
   cutPair?: true;
   /** Acabamentos desenhados na parte (pesponto, zíper, etiqueta, estampa). */
   finishes?: Finish[];
+  /** Piques (notches) ao longo dos segmentos do contorno (simples ou duplo). */
+  notches?: Notch[];
+  /** Pences (darts) cunha em V nos segmentos do contorno (boca e profundidade em mm). */
+  darts?: Dart[];
 };
 
 /**
@@ -304,6 +309,7 @@ export function validatePattern(doc: PatternDocument): string[] {
       }
     }
     erros.push(...validateFinishes(piece));
+    erros.push(...validateNotchesAndDarts(piece));
   }
   erros.push(...validateSeams(doc));
   return erros;

@@ -190,32 +190,40 @@ export function ReissueAndPilotForm({
 }) {
   const [state, action, pending] = useActionState(updateProductReissueAndPilot.bind(null, orgId, productId), undefined);
   return (
-    <ActionForm action={action} state={state} pending={pending} resetOnOk={false} className="grid gap-2 sm:grid-cols-[2fr_1fr_auto] sm:items-end" data-form="reedicao-piloto">
-      <label className="block">
-        <span className={ui.label}>Reedição de modelo (carryover)</span>
-        <select name="reissued_from_product_id" defaultValue={reissuedFromProductId ?? ""} className={ui.input}>
-          <option value="">Modelo inédito (não é reedição)</option>
-          {candidateProducts.map((cp) => (
-            <option key={cp.id} value={cp.id}>
-              {cp.reference ? `${cp.reference} · ` : ""}{cp.name}
-            </option>
-          ))}
-        </select>
+    <ActionForm action={action} state={state} pending={pending} resetOnOk={false} className="space-y-2.5" data-form="reedicao-piloto">
+      <div className="grid gap-2 sm:grid-cols-[2fr_1fr_auto] sm:items-end">
+        <label className="block">
+          <span className={ui.label}>Base (&ldquo;caixa&rdquo;) / Reedição de modelo (carryover)</span>
+          <select name="reissued_from_product_id" defaultValue={reissuedFromProductId ?? ""} className={ui.input}>
+            <option value="">Modelo inédito (não é reedição)</option>
+            {candidateProducts.map((cp) => (
+              <option key={cp.id} value={cp.id}>
+                {cp.reference ? `${cp.reference} · ` : ""}{cp.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block">
+          <span className={ui.label}>Consumo medido na piloto (m/peça)</span>
+          <input
+            name="pilot_consumption_m"
+            inputMode="decimal"
+            defaultValue={pilotConsumptionM == null ? "" : String(Number(pilotConsumptionM)).replace(".", ",")}
+            placeholder="Ex.: 1,38"
+            className={ui.input}
+          />
+        </label>
+        <SubmitButton variant="ghost" pendingText="Salvando…">
+          Salvar reedição e piloto
+        </SubmitButton>
+      </div>
+      <label className="flex cursor-pointer items-center gap-2 text-xs text-tinta-suave">
+        <input type="checkbox" name="inherit_box" value="1" className="h-4 w-4 accent-tinta" />
+        <span>
+          Herdar da &ldquo;caixa&rdquo; selecionada os aviamentos-padrão e os custos operacionais (costura, lavanderia e perda) para pré-custo rápido
+        </span>
       </label>
-      <label className="block">
-        <span className={ui.label}>Consumo medido na piloto (m/peça)</span>
-        <input
-          name="pilot_consumption_m"
-          inputMode="decimal"
-          defaultValue={pilotConsumptionM == null ? "" : String(Number(pilotConsumptionM)).replace(".", ",")}
-          placeholder="Ex.: 1,38"
-          className={ui.input}
-        />
-      </label>
-      <SubmitButton variant="ghost" pendingText="Salvando…">
-        Salvar reedição e piloto
-      </SubmitButton>
-      <div className="sm:col-span-3">
+      <div>
         <Feedback state={state} />
       </div>
     </ActionForm>

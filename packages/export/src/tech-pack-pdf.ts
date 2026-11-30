@@ -384,6 +384,9 @@ export async function exportTechPackPdf(data: TechPackData, opts: { number?: num
         cw.zipper && `Zíper: ${cw.zipper}`,
         cw.biasTape && `Viés: ${cw.biasTape}`,
         cw.thread && `Linha: ${cw.thread}`,
+        cw.labDipStatus && `Lab-dip: ${cw.labDipStatus}`,
+        cw.strikeOffStatus && cw.strikeOffStatus !== "dispensado" && `Strike-off: ${cw.strikeOffStatus}`,
+        cw.homologationNotes && `Homologação: ${cw.homologationNotes}`,
         cw.careWarnings && `Aviso: ${cw.careWarnings}`,
       ]
         .filter(Boolean)

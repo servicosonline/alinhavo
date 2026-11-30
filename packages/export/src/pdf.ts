@@ -1,4 +1,4 @@
-import { pieceAtSize, type PatternDocument, type Point } from "@alinhavo/geometry";
+import { dartShapes, notchMarks, pieceAtSize, type PatternDocument, type Point } from "@alinhavo/geometry";
 import {
   clip,
   degrees,
@@ -148,6 +148,26 @@ export async function exportPdf(doc: PatternDocument, options: PdfOptions): Prom
       if (piece.grainline) {
         const { from, to } = piece.grainline;
         page.drawSvgPath(`M${from.x} ${from.y}L${to.x} ${to.y}${arrowHead(from, to)}${arrowHead(to, from)}`, {
+          x: origin.x,
+          y: origin.y,
+          scale: MM_TO_PT,
+          borderColor: INK,
+          borderWidth: 0.3,
+        });
+      }
+      for (const mark of notchMarks(piece)) {
+        for (const [p0, p1] of mark.ticks) {
+          page.drawSvgPath(`M${p0.x} ${p0.y}L${p1.x} ${p1.y}`, {
+            x: origin.x,
+            y: origin.y,
+            scale: MM_TO_PT,
+            borderColor: INK,
+            borderWidth: 0.45,
+          });
+        }
+      }
+      for (const dart of dartShapes(piece)) {
+        page.drawSvgPath(`M${dart.left.x} ${dart.left.y}L${dart.apex.x} ${dart.apex.y}L${dart.right.x} ${dart.right.y}`, {
           x: origin.x,
           y: origin.y,
           scale: MM_TO_PT,
