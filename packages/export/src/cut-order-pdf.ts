@@ -83,6 +83,84 @@ function drawLine(ctx: Ctx, text: string, opts: { size?: number; bold?: boolean;
   ctx.y -= 4;
 }
 
+/** Ponta de enfesto padrão (30 mm = 3 cm: 1,5 cm de cada lado da mesa). */
+export const SPREAD_END_ALLOWANCE_MM = 30;
+
+export type SpreadPlan = {
+  /** Comprimento de 1 folha na mesa (comprimento do risco + 3 cm de pontas de enfesto), em mm. */
+  sheetLengthMm: number;
+  /** Consumo linear médio por peça no risco (já com ponta de enfesto), em m. */
+  metersPerGarment: number;
+  /** Total de metros estimados para toda a Ordem de Corte. */
+  totalMeters: number;
+  /** Peso total estimado em kg (quando há largura e gramatura do tecido); null sem eles. */
+  totalKg: number | null;
+  /** Alerta Poka-Yoke quando a largura útil do tecido diverge da largura do risco (> 5 mm). */
+  widthMismatchWarning: string | null;
+  /** Prescrição de descanso de malha/elastano (24h–48h) antes do corte. */
+  relaxationNotice: string | null;
+};
+
+/**
+ * Calcula o plano de enfesto e os alertas Poka-Yoke de sala de corte a partir
+ * do tecido, do risco e do total de peças da Ordem de Corte.
+ */
+export function computeSpreadPlan(input: CutOrderInput, totalGarments: number): SpreadPlan | null {
+  const comp = (input.fabric?.composition ?? "")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase();
+  const name = (input.fabric?.name ?? "")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase();
+  const needsRelaxation = /\b(elastano|lycra|spandex|malha|ribana|moletom|suplex|poliamida)\b/.test(`${comp} ${name}`);
+  const relaxationNotice = needsRelaxation
+    ? "DESCANSO DE MALHA / ELASTANO: Desenrolar ou enfestar sem tensão e aguardar 24h a 48h de relaxamento antes de passar a faca."
+    : null;
+
+  const m = input.marker;
+  if (!m || m.lengthMm <= 0) {
+    return relaxationNotice
+      ? {
+          sheetLengthMm: 0,
+          metersPerGarment: 0,
+          totalMeters: 0,
+          totalKg: null,
+          widthMismatchWarning: null,
+          relaxationNotice,
+        }
+      : null;
+  }
+
+  const sheetLengthMm = m.lengthMm + SPREAD_END_ALLOWANCE_MM;
+  const garmentsInMarker = Math.max(1, input.pattern?.sizes.length ?? 1);
+  const metersPerGarment = Math.round(((sheetLengthMm / 1000) / garmentsInMarker) * 1000) / 1000;
+  const totalMeters = Math.round(metersPerGarment * Math.max(0, totalGarments) * 100) / 100;
+  const fWidth = input.fabric?.widthMm ?? m.widthMm;
+  const gsm = input.fabric?.weightGsm ?? null;
+  const totalKg =
+    gsm && fWidth > 0 && totalMeters > 0
+      ? Math.round(((totalMeters * (fWidth / 1000) * gsm) / 1000) * 100) / 100
+      : null;
+
+  let widthMismatchWarning: string | null = null;
+  if (input.fabric?.widthMm != null && Math.abs(input.fabric.widthMm - m.widthMm) > 5) {
+    const fabCm = (input.fabric.widthMm / 10).toFixed(1).replace(".", ",");
+    const mrkCm = (m.widthMm / 10).toFixed(1).replace(".", ",");
+    widthMismatchWarning = `POKA-YOKE DE LARGURA DO ROLO: O tecido cadastrado tem ${fabCm} cm úteis, mas o risco nº ${m.number} foi encaixado em ${mrkCm} cm. Confira o rolo ourela a ourela antes de enfestar!`;
+  }
+
+  return {
+    sheetLengthMm,
+    metersPerGarment,
+    totalMeters,
+    totalKg,
+    widthMismatchWarning,
+    relaxationNotice,
+  };
+}
+
 function inferSizes(input: CutOrderInput): string[] {
   if (input.pattern && input.pattern.sizes.length > 0) return input.pattern.sizes;
   const seen = new Set<string>();
@@ -157,6 +235,27 @@ export async function exportCutOrderPdf(input: CutOrderInput): Promise<Uint8Arra
     size: 10,
     bold: true,
   });
+
+  const spreadPlan = computeSpreadPlan(input, grandTotal);
+  if (spreadPlan) {
+    if (spreadPlan.sheetLengthMm > 0) {
+      const sheetM = (spreadPlan.sheetLengthMm / 1000).toFixed(2).replace(".", ",");
+      const perGarmentM = spreadPlan.metersPerGarment.toFixed(2).replace(".", ",");
+      const totalM = spreadPlan.totalMeters.toFixed(1).replace(".", ",");
+      const kgPart = spreadPlan.totalKg != null ? ` (~${String(spreadPlan.totalKg).replace(".", ",")} kg)` : "";
+      drawLine(
+        ctx,
+        `Plano de enfesto: folha na mesa ${sheetM} m (risco + 3 cm de pontas) · ~${perGarmentM} m/pç · consumo total estimado ${totalM} m${kgPart}`,
+        { size: 9, color: SOFT },
+      );
+    }
+    if (spreadPlan.relaxationNotice) {
+      drawLine(ctx, spreadPlan.relaxationNotice, { size: 8.5, bold: true, color: WARN_TEXT });
+    }
+    if (spreadPlan.widthMismatchWarning) {
+      drawLine(ctx, spreadPlan.widthMismatchWarning, { size: 8.5, bold: true, color: WARN_TEXT });
+    }
+  }
   ctx.y -= 6;
 
   // Um card colorido por variante

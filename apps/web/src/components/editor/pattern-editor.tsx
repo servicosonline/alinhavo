@@ -9,6 +9,7 @@ import {
   addSeam,
   applyGrade,
   applyShrinkageCompensation,
+  blockBreakWarning,
   BODY_ANCHORS,
   BODY_SIDES,
   flipSeam,
@@ -1344,6 +1345,14 @@ function GradePanel({
       <p className="text-xs text-tinta-suave">
         Trocar o base não muda nenhum tamanho: só passa a desenhar a partir dele.
       </p>
+      {(() => {
+        const warn = blockBreakWarning(doc.sizes);
+        return warn ? (
+          <p className="rounded-md border border-linha/30 bg-linha/5 px-3 py-2 text-xs text-linha" data-block-break-warning>
+            {warn}
+          </p>
+        ) : null;
+      })()}
     </div>
   );
 }

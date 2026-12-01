@@ -69,9 +69,14 @@ function expectValid(pieces: readonly NestPiece[], options: NestOptions, result:
     const t = { ...pl.transform, tx: 0, ty: 0 };
     const g = applyAffine(t, piece.grain);
     const len = Math.hypot(piece.grain.x, piece.grain.y);
-    expect(Math.abs(g.y) / len).toBeLessThan(1e-9);
-    expect(Math.sign(g.x)).toBe(pl.rotation === 0 ? 1 : -1);
-    if (options.oneWay) expect(pl.rotation).toBe(0);
+    if (pl.rotation === 0 || pl.rotation === 180) {
+      expect(Math.abs(g.y) / len).toBeLessThan(1e-9);
+      expect(Math.sign(g.x)).toBe(pl.rotation === 0 ? 1 : -1);
+    } else {
+      expect(Math.abs(g.x) / len).toBeLessThan(1e-9);
+      expect(Math.sign(g.y)).toBe(pl.rotation === 90 ? 1 : -1);
+    }
+    if (options.oneWay || options.rotationMode === "one_way") expect(pl.rotation).toBe(0);
     const det = pl.transform.a * pl.transform.d - pl.transform.b * pl.transform.c;
     expect(det).toBeCloseTo(pl.mirrored ? -1 : 1, 9);
     expect(pl.mirrored).toBe(piece.mirrored === true);
@@ -145,6 +150,17 @@ describe("nest", () => {
     expectValid(pieces, { widthMm: 205, oneWay: true }, oneWay);
     expect(twoWay.efficiency).toBeGreaterThan(oneWay.efficiency);
     expect(twoWay.placements.some((p) => p.rotation === 180)).toBe(true);
+  });
+
+  it("permite girar 90° na contrafita quando rotationMode = cross_grain", () => {
+    // Peça com 100 mm no fio e 400 mm atravessada só cabe num tecido de 150 mm se girar 90°.
+    const pieces: NestPiece[] = [{ id: "forro", outline: rect(100, 400), grain: { x: 1, y: 0 }, quantity: 2 }];
+    const normal = nest(pieces, { widthMm: 150, rotationMode: "two_way" });
+    expect(normal.unplaced).toHaveLength(2);
+    const cross = nest(pieces, { widthMm: 150, rotationMode: "cross_grain" });
+    expectValid(pieces, { widthMm: 150, rotationMode: "cross_grain" }, cross);
+    expect(cross.unplaced).toEqual([]);
+    expect(cross.placements.every((p) => p.rotation === 90 || p.rotation === 270)).toBe(true);
   });
 
   it("peça mais larga que o tecido fica de fora, sem travar as outras", () => {

@@ -1,0 +1,391 @@
+"use client";
+
+import { useActionState, useState } from "react";
+import {
+  exportSubcontractNotePdf,
+  SUBCONTRACT_STATUS_PT,
+  summarizeSubcontractLot,
+  type SubcontractNoteStatus,
+} from "@alinhavo/export/subcontract-pdf";
+import { ActionForm } from "@/components/action-form";
+import { SubmitButton } from "@/components/submit-button";
+import { ui } from "@/components/ui";
+import { formatMoney } from "@/lib/money";
+import { createSubcontractLot, deleteSubcontractLot, updateSubcontractReturn } from "../subcontract-actions";
+
+function Feedback({ state }: { state: { error?: string; ok?: string } | undefined }) {
+  if (state?.error)
+    return (
+      <p className={`${ui.error} text-sm`} role="alert">
+        {state.error}
+      </p>
+    );
+  if (state?.ok)
+    return (
+      <p className={`${ui.success} text-sm`} role="status">
+        {state.ok}
+      </p>
+    );
+  return null;
+}
+
+export type SubcontractLotItem = {
+  id: string;
+  number: number;
+  contractorName: string;
+  contractorContact: string | null;
+  colorwayName: string | null;
+  sentOn: string;
+  dueOn: string | null;
+  returnedOn: string | null;
+  status: SubcontractNoteStatus;
+  rateCents: number;
+  sentQuantities: Record<string, number>;
+  returnedFirstQty: number;
+  returnedSecondQty: number;
+  lostQty: number;
+  seamNotes: string | null;
+  returnNotes: string | null;
+};
+
+type Props = {
+  orgId: string;
+  productId: string;
+  canEdit: boolean;
+  sizes: string[];
+  colorwayNames: string[];
+  defaultRateCents: number | null;
+  lots: SubcontractLotItem[];
+  productMeta: {
+    reference: string | null;
+    name: string;
+    collection: string | null;
+    fileBase: string;
+  };
+};
+
+function DownloadSubcontractPdfButton({
+  productMeta,
+  sizes,
+  lot,
+}: {
+  productMeta: Props["productMeta"];
+  sizes: string[];
+  lot: SubcontractLotItem;
+}) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <button
+      type="button"
+      className={ui.buttonGhost}
+      disabled={busy}
+      data-download-subcontract-pdf={lot.number}
+      onClick={async () => {
+        setBusy(true);
+        try {
+          const bytes = await exportSubcontractNotePdf({
+            generatedAt: new Date().toISOString(),
+            product: {
+              reference: productMeta.reference,
+              name: productMeta.name,
+              collection: productMeta.collection,
+            },
+            sizes,
+            lot: {
+              number: lot.number,
+              contractorName: lot.contractorName,
+              contractorContact: lot.contractorContact,
+              colorwayName: lot.colorwayName,
+              sentOn: lot.sentOn,
+              dueOn: lot.dueOn,
+              returnedOn: lot.returnedOn,
+              status: lot.status,
+              rateCents: lot.rateCents,
+              sentQuantities: lot.sentQuantities,
+              returnedFirstQty: lot.returnedFirstQty,
+              returnedSecondQty: lot.returnedSecondQty,
+              lostQty: lot.lostQty,
+              seamNotes: lot.seamNotes,
+              returnNotes: lot.returnNotes,
+            },
+          });
+          const blob = new Blob([bytes as unknown as BlobPart], { type: "application/pdf" });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = `romaneio-faccao-${productMeta.fileBase}-${lot.number}.pdf`;
+          a.click();
+          URL.revokeObjectURL(url);
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      {busy ? "Gerando PDF…" : "Baixar Romaneio (PDF)"}
+    </button>
+  );
+}
+
+function NewSubcontractLotForm({
+  orgId,
+  productId,
+  sizes,
+  colorwayNames,
+  defaultRateCents,
+}: {
+  orgId: string;
+  productId: string;
+  sizes: string[];
+  colorwayNames: string[];
+  defaultRateCents: number | null;
+}) {
+  const [state, action, pending] = useActionState(createSubcontractLot.bind(null, orgId, productId), undefined);
+  const defaultRateStr = defaultRateCents != null ? (defaultRateCents / 100).toFixed(2).replace(".", ",") : "";
+  return (
+    <ActionForm
+      action={action}
+      state={state}
+      pending={pending}
+      className="space-y-3 rounded border border-tinta/15 bg-papel/40 p-3"
+      data-new-subcontract-form
+    >
+      <p className="text-xs font-semibold text-tinta">Nova remessa para facção</p>
+      <div className="grid gap-2 sm:grid-cols-4">
+        <label className="block sm:col-span-2">
+          <span className={ui.label}>Facção destinatária</span>
+          <input name="contractorName" required maxLength={120} placeholder="Ex.: Facção Costura Certa" className={ui.input} />
+        </label>
+        <label className="block">
+          <span className={ui.label}>Contato / WhatsApp</span>
+          <input name="contractorContact" maxLength={120} placeholder="(47) 99999-0000" className={ui.input} />
+        </label>
+        <label className="block">
+          <span className={ui.label}>Variante / Cor (opcional)</span>
+          <input
+            name="colorwayName"
+            list={`cw-list-${productId}`}
+            maxLength={80}
+            placeholder="Ex.: Azul Marinho"
+            className={ui.input}
+          />
+          {colorwayNames.length > 0 && (
+            <datalist id={`cw-list-${productId}`}>
+              {colorwayNames.map((n) => (
+                <option key={n} value={n} />
+              ))}
+            </datalist>
+          )}
+        </label>
+      </div>
+      <div className="grid gap-2 sm:grid-cols-3">
+        <label className="block">
+          <span className={ui.label}>Valor por peça 1ª escolha (R$)</span>
+          <input name="rate" inputMode="decimal" defaultValue={defaultRateStr} placeholder="Ex.: 8,50" className={ui.input} />
+        </label>
+        <label className="block">
+          <span className={ui.label}>Prazo acordado de retorno</span>
+          <input name="dueOn" type="date" className={ui.input} />
+        </label>
+        <label className="block">
+          <span className={ui.label}>Instruções de costura / margens</span>
+          <input
+            name="seamNotes"
+            maxLength={600}
+            placeholder="Ex.: Overloque 0,7 cm sem comer margem; casar piques"
+            className={ui.input}
+          />
+        </label>
+      </div>
+      <div>
+        <span className={ui.label}>Grade de peças remetidas por tamanho</span>
+        <div className="mt-1 grid grid-cols-3 gap-2 sm:grid-cols-6">
+          {sizes.map((s) => (
+            <label key={s} className="block">
+              <span className="text-xs text-tinta-suave">{s}</span>
+              <input name={`qty_${s}`} type="number" min={0} max={100000} defaultValue={0} className={ui.input} />
+            </label>
+          ))}
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Feedback state={state} />
+        <SubmitButton variant="ghost" pendingText="Registrando…">
+          Registrar remessa
+        </SubmitButton>
+      </div>
+    </ActionForm>
+  );
+}
+
+function SubcontractLotCard({
+  lot,
+  sizes,
+  canEdit,
+  orgId,
+  productId,
+  productMeta,
+}: {
+  lot: SubcontractLotItem;
+  sizes: string[];
+  canEdit: boolean;
+  orgId: string;
+  productId: string;
+  productMeta: Props["productMeta"];
+}) {
+  const summary = summarizeSubcontractLot(lot);
+  const [updateState, updateAction, updatePending] = useActionState(
+    updateSubcontractReturn.bind(null, orgId, productId),
+    undefined,
+  );
+  return (
+    <div className="rounded border border-tinta/15 bg-papel/60 p-3 space-y-2 text-sm" data-subcontract-lot={lot.number}>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <span className="font-semibold text-tinta">
+            Romaneio nº {lot.number} · {lot.contractorName}
+          </span>
+          {lot.contractorContact && <span className="ml-2 text-xs text-tinta-suave">({lot.contractorContact})</span>}
+          {lot.colorwayName && <span className="ml-2 rounded bg-tinta/10 px-1.5 py-0.5 text-xs">{lot.colorwayName}</span>}
+          <span className="ml-2 rounded border border-tinta/20 px-1.5 py-0.5 text-xs font-medium" data-subcontract-status={lot.status}>
+            {SUBCONTRACT_STATUS_PT[lot.status]}
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <DownloadSubcontractPdfButton productMeta={productMeta} sizes={sizes} lot={lot} />
+          {canEdit && (
+            <form action={deleteSubcontractLot}>
+              <input type="hidden" name="orgId" value={orgId} />
+              <input type="hidden" name="productId" value={productId} />
+              <input type="hidden" name="lotId" value={lot.id} />
+              <SubmitButton variant="ghost" pendingText="…">
+                Apagar
+              </SubmitButton>
+            </form>
+          )}
+        </div>
+      </div>
+      <p className="text-xs text-tinta-suave">
+        Enviado em <strong>{lot.sentOn}</strong>
+        {lot.dueOn ? ` · Prazo: ${lot.dueOn}` : ""}
+        {lot.returnedOn ? ` · Retorno: ${lot.returnedOn}` : ""}
+        {" · "}Valor/peça 1ª escolha: <strong>{formatMoney(lot.rateCents)}</strong>
+        {" · "}Remessa: <strong>{summary.sentTotal} pçs</strong>
+        {" · "}Líquido a pagar (1ª escolha): <strong>{formatMoney(summary.netPayableCents)}</strong>
+      </p>
+      <div className="flex flex-wrap gap-1.5" data-subcontract-grade>
+        {sizes.map((s) => (
+          <span key={s} className="rounded border border-tinta/15 bg-papel px-2 py-0.5 font-mono text-xs">
+            {s}: <strong>{lot.sentQuantities[s] ?? 0}</strong>
+          </span>
+        ))}
+      </div>
+      {lot.seamNotes && (
+        <p className="text-xs text-tinta-suave">
+          Costura/margens: <span className="text-tinta">{lot.seamNotes}</span>
+        </p>
+      )}
+      {summary.highLossAlert && (
+        <p className="rounded border border-erro/40 bg-erro/10 px-2.5 py-1 text-xs font-semibold text-erro" data-subcontract-loss-alert>
+          Alerta de qualidade na facção: {String(summary.lossPct).replace(".", ",")}% de não-conformidade (2ª escolha + extravios acima de 3%).
+        </p>
+      )}
+      {canEdit ? (
+        <ActionForm
+          action={updateAction}
+          state={updateState}
+          pending={updatePending}
+          resetOnOk={false}
+          className="grid gap-2 border-t border-tinta/10 pt-2 sm:grid-cols-6"
+        >
+          <input type="hidden" name="lotId" value={lot.id} />
+          <label className="block">
+            <span className="text-xs text-tinta-suave">Situação</span>
+            <select name="status" defaultValue={lot.status} className={ui.input}>
+              <option value="enviado">Enviado</option>
+              <option value="parcial">Retorno parcial</option>
+              <option value="concluido">Concluído</option>
+              <option value="cancelado">Cancelado</option>
+            </select>
+          </label>
+          <label className="block">
+            <span className="text-xs text-tinta-suave">1ª escolha (ok)</span>
+            <input name="returnedFirstQty" type="number" min={0} defaultValue={lot.returnedFirstQty} className={ui.input} />
+          </label>
+          <label className="block">
+            <span className="text-xs text-tinta-suave">2ª escolha</span>
+            <input name="returnedSecondQty" type="number" min={0} defaultValue={lot.returnedSecondQty} className={ui.input} />
+          </label>
+          <label className="block">
+            <span className="text-xs text-tinta-suave">Perda/extravio</span>
+            <input name="lostQty" type="number" min={0} defaultValue={lot.lostQty} className={ui.input} />
+          </label>
+          <label className="block sm:col-span-2">
+            <span className="text-xs text-tinta-suave">Observações da revisão</span>
+            <input name="returnNotes" maxLength={600} defaultValue={lot.returnNotes ?? ""} placeholder="Ex.: 2 pçs com costura franzida" className={ui.input} />
+          </label>
+          <div className="flex items-center justify-between gap-2 sm:col-span-6">
+            <Feedback state={updateState} />
+            <SubmitButton variant="ghost" pendingText="Salvando…">
+              Salvar conferência
+            </SubmitButton>
+          </div>
+        </ActionForm>
+      ) : (
+        <p className="text-xs text-tinta-suave">
+          1ª escolha: <strong>{lot.returnedFirstQty}</strong> · 2ª escolha: <strong>{lot.returnedSecondQty}</strong> · Perdas: <strong>{lot.lostQty}</strong> · Pendente: <strong>{summary.pendingQty}</strong>
+          {lot.returnNotes ? ` · ${lot.returnNotes}` : ""}
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function SubcontractLotsSection({
+  orgId,
+  productId,
+  canEdit,
+  sizes,
+  colorwayNames,
+  defaultRateCents,
+  lots,
+  productMeta,
+}: Props) {
+  return (
+    <section className={`${ui.card} space-y-4`} aria-labelledby="romaneio-faccao" data-section="romaneio-faccao">
+      <div>
+        <h2 id="romaneio-faccao" className={ui.h2}>
+          Romaneio de remessa e retorno de facção
+        </h2>
+        <p className="text-xs text-tinta-suave">
+          Controle os pacotes cortados enviados para costura externa, emita o romaneio em PDF com grade e instruções de máquina e confira o retorno separando 1ª escolha, 2ª escolha e extravios.
+        </p>
+      </div>
+      {lots.length === 0 ? (
+        <p className={ui.muted}>Nenhuma remessa para facção registrada ainda.</p>
+      ) : (
+        <div className="space-y-2.5" data-subcontract-list>
+          {lots.map((lot) => (
+            <SubcontractLotCard
+              key={lot.id}
+              lot={lot}
+              sizes={sizes}
+              canEdit={canEdit}
+              orgId={orgId}
+              productId={productId}
+              productMeta={productMeta}
+            />
+          ))}
+        </div>
+      )}
+      {canEdit && (
+        <NewSubcontractLotForm
+          orgId={orgId}
+          productId={productId}
+          sizes={sizes}
+          colorwayNames={colorwayNames}
+          defaultRateCents={defaultRateCents}
+        />
+      )}
+    </section>
+  );
+}

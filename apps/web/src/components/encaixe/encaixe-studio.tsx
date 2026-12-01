@@ -1,12 +1,12 @@
 "use client";
 
 import type { PatternDocument } from "@alinhavo/geometry";
-import type { MarkerLayout, NestPlacement } from "@alinhavo/nesting";
+import type { MarkerLayout, NestPlacement, NestRotationMode } from "@alinhavo/nesting";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { ui } from "@/components/ui";
 import { saveMarker } from "@/app/painel/[orgId]/produtos/[productId]/encaixe/actions";
-import { formatEfficiency, formatMeters, formatPerGarment, layoutFromRun, readMarkerInput, type MarkerInput } from "@/lib/encaixe/marker";
+import { formatEfficiency, formatMeters, formatPerGarment, isRotationMode, layoutFromRun, readMarkerInput, ROTATION_MODES, type MarkerInput } from "@/lib/encaixe/marker";
 import { createNestRunner, NestCancelled, type NestRunner } from "@/lib/encaixe/nest-runner";
 import { enqueueNestJob } from "@/app/painel/[orgId]/encaixes/actions";
 import { formatCm } from "@/lib/units";
@@ -40,7 +40,7 @@ export function EncaixeStudio({
   const [demand, setDemand] = useState<Record<string, string>>(() => Object.fromEntries(doc.sizes.map((s) => [s, "1"])));
   const [width, setWidth] = useState(() => formatCm(defaultWidthMm));
   const [gap, setGap] = useState("0");
-  const [oneWay, setOneWay] = useState(false);
+  const [rotationMode, setRotationMode] = useState<NestRotationMode>("two_way");
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const [saved, setSaved] = useState<{ error?: string; ok?: string; number?: number } | null>(null);
   const [saving, startSaving] = useTransition();
@@ -62,7 +62,7 @@ export function EncaixeStudio({
     if (status.kind !== "running") setStatus({ kind: "idle" });
   };
 
-  const read = () => readMarkerInput(doc.sizes, { demand, width, gap, oneWay }, piecesPerGarment);
+  const read = () => readMarkerInput(doc.sizes, { demand, width, gap, oneWay: rotationMode === "one_way", rotationMode }, piecesPerGarment);
 
   const run = async () => {
     const r = read();
@@ -169,13 +169,31 @@ export function EncaixeStudio({
               className={ui.input}
             />
           </label>
-          <label className="flex items-center gap-2 pb-2 text-sm">
+          <label className="block">
+            <span className={ui.label}>Giro e sentido do fio</span>
+            <select
+              name="giro"
+              value={rotationMode}
+              onChange={(e) => {
+                if (isRotationMode(e.target.value)) setRotationMode(e.target.value);
+                changed();
+              }}
+              className={ui.input}
+            >
+              {ROTATION_MODES.map((m) => (
+                <option key={m.value} value={m.value}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex items-center gap-2 pb-2 text-sm sm:col-span-3">
             <input
               type="checkbox"
               name="sentido"
-              checked={oneWay}
+              checked={rotationMode === "one_way"}
               onChange={(e) => {
-                setOneWay(e.target.checked);
+                setRotationMode(e.target.checked ? "one_way" : "two_way");
                 changed();
               }}
             />

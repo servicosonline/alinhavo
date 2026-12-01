@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PDFDocument } from "pdf-lib";
-import { exportCutOrderPdf } from "./cut-order-pdf";
+import { computeSpreadPlan, exportCutOrderPdf } from "./cut-order-pdf";
 
 describe("exportCutOrderPdf", () => {
   it("gera a Ordem de Corte em PDF para produto com 3 cores, grade por variante e avisos em destaque", async () => {
@@ -71,5 +71,49 @@ describe("exportCutOrderPdf", () => {
     expect(bytes.byteLength).toBeGreaterThan(1000);
     const loaded = await PDFDocument.load(bytes);
     expect(loaded.getPageCount()).toBeGreaterThanOrEqual(1);
+  });
+
+  it("calcula o plano de enfesto (ponta de 3 cm, kg estimado, descanso de elastano/malha e Poka-Yoke de largura)", () => {
+    const plan = computeSpreadPlan(
+      {
+        generatedAt: "2026-11-28T15:00:00Z",
+        product: { reference: "REF-400", name: "Top Fitness", collection: "Verão 27" },
+        pattern: { name: "Molde Top", version: 1, sizes: ["P", "M", "G"] },
+        fabric: {
+          name: "Suplex Light",
+          composition: "90% poliamida 10% elastano",
+          widthMm: 1420,
+          weightGsm: 240,
+        },
+        marker: {
+          number: 3,
+          widthMm: 1500,
+          lengthMm: 2970,
+          efficiency: 0.84,
+        },
+        colorways: [
+          {
+            name: "Preto",
+            colorHex: "#111111",
+            mainFabric: null,
+            lining: null,
+            zipper: null,
+            biasTape: null,
+            thread: null,
+            careWarnings: null,
+            quantities: { P: 10, M: 20, G: 10 },
+          },
+        ],
+      },
+      40,
+    );
+
+    expect(plan).not.toBeNull();
+    expect(plan?.sheetLengthMm).toBe(3000);
+    expect(plan?.metersPerGarment).toBe(1);
+    expect(plan?.totalMeters).toBe(40);
+    expect(plan?.totalKg).toBeCloseTo(13.63, 2);
+    expect(plan?.relaxationNotice).toContain("24h a 48h");
+    expect(plan?.widthMismatchWarning).toContain("POKA-YOKE DE LARGURA DO ROLO");
   });
 });

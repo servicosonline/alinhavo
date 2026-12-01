@@ -11,6 +11,7 @@
     "./tech-pack-pdf": "./src/tech-pack-pdf.ts",
     "./tech-pack-xlsx": "./src/tech-pack-xlsx.ts",
     "./cut-order-pdf": "./src/cut-order-pdf.ts",
+    "./subcontract-pdf": "./src/subcontract-pdf.ts",
     "./marker-dxf": "./src/marker-dxf.ts",
     "./marker-plt": "./src/marker-plt.ts",
     "./scan-sheet-pdf": "./src/scan-sheet-pdf.ts"

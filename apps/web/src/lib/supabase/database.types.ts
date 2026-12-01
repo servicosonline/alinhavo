@@ -451,6 +451,32 @@ export type ProductColorwayRow = {
   position: number;
   created_at: string;
 };
+
+export type SubcontractLotStatus = "enviado" | "parcial" | "concluido" | "cancelado";
+
+export type ProductSubcontractLotRow = {
+  id: string;
+  org_id: string;
+  product_id: string;
+  number: number;
+  contractor_name: string;
+  contractor_contact: string | null;
+  colorway_name: string | null;
+  sent_on: string;
+  due_on: string | null;
+  returned_on: string | null;
+  status: SubcontractLotStatus;
+  rate_cents: number;
+  /** Objeto JSON `{ "P": 20, "M": 40 }` com peças enviadas por tamanho. */
+  sent_quantities: Json;
+  returned_first_qty: number;
+  returned_second_qty: number;
+  lost_qty: number;
+  seam_notes: string | null;
+  return_notes: string | null;
+  created_at: string;
+  updated_at: string;
+};
 type TechPackRow = {
   id: string;
   org_id: string;
@@ -994,6 +1020,37 @@ export type Database = {
           position?: number;
         };
         Relationships: [OrgFk<"product_colorways_product_fk", "product_id", "products">];
+      };
+      product_subcontract_lots: {
+        Row: ProductSubcontractLotRow;
+        Insert: {
+          org_id: string;
+          product_id: string;
+          number: number;
+          contractor_name: string;
+          contractor_contact?: string | null;
+          colorway_name?: string | null;
+          sent_on?: string;
+          due_on?: string | null;
+          rate_cents?: number;
+          sent_quantities?: Json;
+          seam_notes?: string | null;
+        };
+        Update: {
+          contractor_name?: string;
+          contractor_contact?: string | null;
+          colorway_name?: string | null;
+          due_on?: string | null;
+          returned_on?: string | null;
+          status?: SubcontractLotStatus;
+          rate_cents?: number;
+          returned_first_qty?: number;
+          returned_second_qty?: number;
+          lost_qty?: number;
+          seam_notes?: string | null;
+          return_notes?: string | null;
+        };
+        Relationships: [OrgFk<"product_subcontract_lots_product_fk", "product_id", "products">];
       };
       tech_packs: {
         Row: TechPackRow;

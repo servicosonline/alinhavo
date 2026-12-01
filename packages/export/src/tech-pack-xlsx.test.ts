@@ -64,6 +64,10 @@ describe("exportTechPackXlsx", () => {
     expect(resumoFlat).toContain("Categoria no mix: Elaborado");
     expect(resumoFlat).toContain("Preço-alvo de venda (R$): 299.9");
     expect(resumoFlat).toContain("Teto de custo industrial (R$): 65");
+
+    const medidasSheet = sheets.find((s) => s.name === "Tabela de Medidas")!;
+    expect(medidasSheet.rows[0]).toEqual(["Medida (cm)", "Tolerância ± (cm)", "P", "M"]);
+    expect(medidasSheet.rows[1]).toEqual(["Busto", 1, 88, 92]);
   });
 
   it("empacota um arquivo .xlsx (ZIP OOXML) válido com workbook.xml e worksheets", () => {

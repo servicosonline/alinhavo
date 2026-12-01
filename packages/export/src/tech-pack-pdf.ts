@@ -1,6 +1,6 @@
 import { PDFDocument, type PDFFont, type PDFPage, rgb, StandardFonts } from "pdf-lib";
 import { readFlatSketch, sketchPath, type SketchView } from "./flat-sketch";
-import { cm, consumptionNote, consumptionSource, grams, meters, money, PRODUCT_STATUS_PT, squareMeters, type TechPackData } from "./tech-pack";
+import { cm, consumptionNote, consumptionSource, defaultMeasurementToleranceMm, grams, meters, money, PRODUCT_STATUS_PT, squareMeters, toleranceCm, type TechPackData } from "./tech-pack";
 
 /**
  * PDF da ficha técnica (A4 retrato). Fontes padrão do PDF (WinAnsi): o que
@@ -344,18 +344,21 @@ export async function exportTechPackPdf(data: TechPackData, opts: { number?: num
   }
 
   if (data.sizeChart && data.sizeChart.rows.length > 0 && data.sizeChart.sizes.length > 0) {
-    heading(ctx, `Tabela de medidas (${data.sizeChart.name})`);
+    heading(ctx, `Tabela de medidas e tolerâncias de auditoria (${data.sizeChart.name})`);
     const sizes = data.sizeChart.sizes;
-    const sizeWidth = Math.min(0.14, 0.64 / sizes.length);
-    const firstWidth = 1 - sizeWidth * sizes.length;
+    const tolWidth = 0.14;
+    const sizeWidth = Math.min(0.12, (0.62 - tolWidth) / sizes.length);
+    const firstWidth = 1 - tolWidth - sizeWidth * sizes.length;
     table(
       ctx,
       [
         { title: "Medida", width: firstWidth },
+        { title: "Tolerância (±)", width: tolWidth, align: "right" as const },
         ...sizes.map((s) => ({ title: s, width: sizeWidth, align: "right" as const })),
       ],
       data.sizeChart.rows.map((r) => [
         r.name,
+        toleranceCm(defaultMeasurementToleranceMm(r.name, r.toleranceMm)),
         ...sizes.map((s) => (r.bySizeMm[s] != null ? cm(r.bySizeMm[s]!) : "—")),
       ]),
     );

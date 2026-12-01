@@ -1,5 +1,5 @@
 import { polygonArea, type Point } from "@alinhavo/geometry";
-import { applyAffine, type Affine } from "./nest";
+import { applyAffine, rotationsForMode, type Affine, type NestRotation, type NestRotationMode } from "./nest";
 import type { PatternNestPiece, SizeDemand } from "./pattern";
 
 /**
@@ -17,6 +17,7 @@ export type MarkerSettings = {
   widthMm: number;
   gapMm: number;
   oneWay: boolean;
+  rotationMode?: NestRotationMode;
   demand: SizeDemand;
 };
 
@@ -33,7 +34,7 @@ export type MarkerPiece = {
 export type MarkerPlacement = {
   pieceId: string;
   copy: number;
-  rotation: 0 | 180;
+  rotation: NestRotation;
   mirrored: boolean;
   /** [a, b, c, d, tx, ty] da transformação afim (ver `Affine`). */
   transform: [number, number, number, number, number, number];
@@ -99,8 +100,12 @@ export function buildMarkerLayout(pieces: readonly PatternNestPiece[], placement
     seen.add(key);
 
     const rotation = pl.rotation;
-    if (rotation !== 0 && rotation !== 180) fail("Giro inválido.");
-    if (settings.oneWay && rotation !== 0) fail("Tecido com sentido não aceita peça girada.");
+    if (rotation !== 0 && rotation !== 90 && rotation !== 180 && rotation !== 270) fail("Giro inválido.");
+    const allowedRotations = rotationsForMode(settings.rotationMode, settings.oneWay);
+    if (!allowedRotations.includes(rotation)) {
+      if (settings.oneWay || settings.rotationMode === "one_way") fail("Tecido com sentido não aceita peça girada.");
+      fail(`Giro de ${rotation}° não permitido neste modo de encaixe.`);
+    }
     const mirrored = piece.mirrored === true;
     if (pl.mirrored !== mirrored) fail(`Espelho errado em "${piece.name}".`);
 
@@ -113,7 +118,11 @@ export function buildMarkerLayout(pieces: readonly PatternNestPiece[], placement
     const len = Math.hypot(piece.grain.x, piece.grain.y);
     const gx = (t.a * piece.grain.x + t.c * piece.grain.y) / len;
     const gy = (t.b * piece.grain.x + t.d * piece.grain.y) / len;
-    if (Math.abs(gy) > 1e-6 || Math.sign(gx) !== (rotation === 0 ? 1 : -1)) fail(`"${piece.name}" está fora do fio.`);
+    if (rotation === 0 || rotation === 180) {
+      if (Math.abs(gy) > 1e-6 || Math.sign(gx) !== (rotation === 0 ? 1 : -1)) fail(`"${piece.name}" está fora do fio.`);
+    } else {
+      if (Math.abs(gx) > 1e-6 || Math.sign(gy) !== (rotation === 90 ? 1 : -1)) fail(`"${piece.name}" está fora do fio.`);
+    }
 
     for (const p of piece.outline) {
       const q = applyAffine(t, p);
@@ -127,11 +136,13 @@ export function buildMarkerLayout(pieces: readonly PatternNestPiece[], placement
   const efficiency = area / (lengthMm * widthMm);
   if (!(efficiency > 0 && efficiency <= 1 + 1e-9)) fail("Aproveitamento impossível: confira as peças.");
 
+  const mode: NestRotationMode = settings.rotationMode ?? (settings.oneWay ? "one_way" : "two_way");
   return {
     schema: 1,
     widthMm,
     gapMm: settings.gapMm,
-    oneWay: settings.oneWay,
+    oneWay: mode === "one_way",
+    rotationMode: mode,
     demand: { ...settings.demand },
     pieces: pieces
       .filter((p) => p.quantity > 0)

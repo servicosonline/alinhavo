@@ -82,11 +82,11 @@ export type TechPackInput = {
     laundryCents?: number | null;
     wastePct?: number | null;
   } | null;
-  /** Tabela de medidas de referência ligada ao produto ou ao molde (medidas em mm por tamanho). */
+  /** Tabela de medidas de referência ligada ao produto ou ao molde (medidas em mm por tamanho e tolerância opcional ± mm). */
   sizeChart?: {
     name: string;
     sizes: string[];
-    rows: { name: string; bySizeMm: Record<string, number> }[];
+    rows: { name: string; toleranceMm?: number | null; bySizeMm: Record<string, number> }[];
   } | null;
   /** Último risco salvo para esta versão do molde (o app escolhe; aqui só se confere a largura). */
   marker?: TechPackMarker | null;
@@ -180,11 +180,11 @@ export type TechPackData = {
     wastePct: number | null;
     totalCentsBySize: Record<string, number | null>;
   };
-  /** Tabela de medidas de referência vinculada ao produto/molde. */
+  /** Tabela de medidas de referência vinculada ao produto/molde (com tolerância de auditoria ± em mm). */
   sizeChart?: {
     name: string;
     sizes: string[];
-    rows: { name: string; bySizeMm: Record<string, number> }[];
+    rows: { name: string; toleranceMm?: number | null; bySizeMm: Record<string, number> }[];
   };
   /** Texto técnico do produto (opcional: fichas antigas não têm). */
   technicalDescription?: string;
@@ -357,6 +357,26 @@ export function consumptionNote(c: Pick<TechPackData["consumption"], "method" | 
     return `Pelo risco nº ${c.marker.number} do Encaixe: aproveitamento medido de ${pct.format(c.efficiency * 100)}% em ${cm(c.marker.widthMm)} de largura, aplicado à área das peças com margem de cada tamanho.`;
   return `Estimativa pela área das peças com margem, com aproveitamento de ${Math.round(c.efficiency * 100)}%. O consumo real vem do Encaixe (encaixe o produto na largura do tecido e gere a ficha de novo).`;
 }
+
+/**
+ * Tolerância padrão de auditoria de qualidade (Portão 2 / ABNT) por zona anatômica, em mm:
+ * - Gola, colarinho, decote, punho, cós (alta precisão): ± 2 mm (± 0,2 cm)
+ * - Contornos totais (busto, tórax, cintura, quadril, barra): ± 10 mm (± 1,0 cm)
+ * - Ombro, cava, manga, gancho, entrepernas e comprimentos gerais: ± 5 mm (± 0,5 cm)
+ */
+export function defaultMeasurementToleranceMm(name: string, explicitToleranceMm?: number | null): number {
+  if (explicitToleranceMm != null && explicitToleranceMm > 0) return explicitToleranceMm;
+  const n = name
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase();
+  if (/\b(gola|colarinho|decote|pescoco|punho|abertura de punho)\b/.test(n)) return 2;
+  if (/\b(busto|torax|peito|cintura|quadril|barra|roda|circunferencia|contorno)\b/.test(n)) return 10;
+  return 5;
+}
+
+/** Formata tolerância em mm como "± 0,5 cm" */
+export const toleranceCm = (mm: number) => `± ${dec(1, 1).format(mm / 10)} cm`;
 
 export const PRODUCT_STATUS_PT: Record<string, string> = {
   ideia: "Ideia",

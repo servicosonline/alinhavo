@@ -46,6 +46,9 @@ export type NestPiece = {
   quantity: number;
 };
 
+export type NestRotation = 0 | 90 | 180 | 270;
+export type NestRotationMode = "two_way" | "one_way" | "cross_grain";
+
 export type NestOptions = {
   /** Largura útil do tecido, mm. */
   widthMm: number;
@@ -53,6 +56,13 @@ export type NestOptions = {
   gapMm?: number;
   /** Tecido com sentido (pelo, estampa direcional): todas as peças no mesmo sentido, sem girar 180°. */
   oneWay?: boolean;
+  /**
+   * Modo explícito de giro no risco:
+   * - "two_way" (padrão): 0° e 180° (fio longitudinal nos dois sentidos).
+   * - "one_way": apenas 0° (tecido com sentido/pé, veludo, estampa direcional).
+   * - "cross_grain": 0°, 90°, 180° e 270° (permite 90° na contrafita para entretela/forro sem sentido).
+   */
+  rotationMode?: NestRotationMode;
   /**
    * Erro máximo da simplificação do contorno, mm (sempre para fora). Padrão
    * 1: no conjunto calça + top, 0,5 mm leva ~4× mais tempo pelo mesmo
@@ -71,7 +81,7 @@ export type NestPlacement = {
   /** Cópia da peça, de 0 a quantity − 1. */
   copy: number;
   /** Giro extra além do alinhamento ao fio. */
-  rotation: 0 | 180;
+  rotation: NestRotation;
   mirrored: boolean;
   transform: Affine;
 };
@@ -94,7 +104,7 @@ const SCALE = 10;
 
 type Variant = {
   key: string;
-  rotation: 0 | 180;
+  rotation: NestRotation;
   /** Do molde para o risco, sem a translação. */
   linear: Affine;
   /** Forma inchada, na escala interna, já transformada. */
@@ -118,20 +128,36 @@ export function placedOutline(piece: Pick<NestPiece, "outline">, placement: Pick
   return piece.outline.map((p) => applyAffine(placement.transform, p));
 }
 
-/** Giro (e espelho pelo fio) que leva o fio da peça para +X. */
-function linearFor(grain: Point, rotation: 0 | 180, mirrored: boolean): Affine {
+/** Giro (e espelho pelo fio) que leva o fio da peça para +X (e aplica o giro extra 0/90/180/270). */
+function linearFor(grain: Point, rotation: NestRotation, mirrored: boolean): Affine {
   const len = Math.hypot(grain.x, grain.y);
   if (!(len > 0)) throw new Error("Fio da peça sem direção.");
-  // Rotação que leva o fio para +X (mais 180° se pedido).
-  let cos = grain.x / len;
-  let sin = -grain.y / len;
+  // Rotação que leva o fio para +X, mais o giro extra (0, 90, 180 ou 270).
+  const baseCos = grain.x / len;
+  const baseSin = -grain.y / len;
+  let cos = baseCos;
+  let sin = baseSin;
   if (rotation === 180) {
-    cos = -cos;
-    sin = -sin;
+    cos = -baseCos;
+    sin = -baseSin;
+  } else if (rotation === 90) {
+    cos = -baseSin;
+    sin = baseCos;
+  } else if (rotation === 270) {
+    cos = baseSin;
+    sin = -baseCos;
   }
-  // R = [cos −sin; sin cos]; espelho pelo fio (agora em X) = inverte Y depois.
+  // R = [cos −sin; sin cos]; espelho pelo fio (eixo antes do giro extra).
+  // Primeiro alinha ao fio + espelha, depois gira pelo ângulo extra.
   const m = mirrored ? -1 : 1;
-  return { a: cos, b: m * sin, c: -sin, d: m * cos, tx: 0, ty: 0 };
+  const a0 = baseCos;
+  const b0 = m * baseSin;
+  const c0 = -baseSin;
+  const d0 = m * baseCos;
+  if (rotation === 0) return { a: a0, b: b0, c: c0, d: d0, tx: 0, ty: 0 };
+  if (rotation === 180) return { a: -a0, b: -b0, c: -c0, d: -d0, tx: 0, ty: 0 };
+  if (rotation === 90) return { a: -b0, b: a0, c: -d0, d: c0, tx: 0, ty: 0 };
+  return { a: b0, b: -a0, c: d0, d: -c0, tx: 0, ty: 0 };
 }
 
 function toPath(points: readonly Point[], t: Affine): Path64 {
@@ -155,7 +181,7 @@ function outerPath(paths: Paths64): Path64 | null {
   return area(best) < 0 ? [...best].reverse() : best;
 }
 
-function makeVariant(piece: NestPiece, rotation: 0 | 180, inflate: number, tolerance: number): Variant {
+function makeVariant(piece: NestPiece, rotation: NestRotation, inflate: number, tolerance: number): Variant {
   const linear = linearFor(piece.grain, rotation, piece.mirrored === true);
   let path = toPath(piece.outline, linear);
   if (area(path) < 0) path = [...path].reverse();
@@ -272,13 +298,19 @@ function noFitPolygon(fixed: Variant, moving: Variant): Path64 {
   return nfp;
 }
 
+export function rotationsForMode(mode?: NestRotationMode, oneWay?: boolean): NestRotation[] {
+  if (mode === "cross_grain") return [0, 180, 90, 270];
+  if (mode === "one_way" || (mode === undefined && oneWay)) return [0];
+  return [0, 180];
+}
+
 export function nest(pieces: readonly NestPiece[], options: NestOptions): NestResult {
   const widthMm = options.widthMm;
   if (!(widthMm > 0)) throw new Error("Largura do tecido inválida.");
   const gap = Math.max(0, options.gapMm ?? 0);
   const tolerance = Math.max(0.01, options.toleranceMm ?? 1) * SCALE;
   const inflate = tolerance + (gap / 2) * SCALE;
-  const rotations: (0 | 180)[] = options.oneWay ? [0] : [0, 180];
+  const rotations = rotationsForMode(options.rotationMode, options.oneWay);
   const W = Math.round(widthMm * SCALE);
 
   const instances: Instance[] = [];

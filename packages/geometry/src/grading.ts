@@ -179,3 +179,23 @@ export function applyGrade(
   }
   return { doc: next };
 }
+
+const REGULAR_SIZES = new Set(["PP", "P", "M", "G", "34", "36", "38", "40", "42", "44"]);
+const PLUS_SIZES = new Set(["GG", "XG", "XGG", "EG", "EGG", "G1", "G2", "G3", "G4", "G5", "46", "48", "50", "52", "54", "56", "58", "60", "62"]);
+
+/**
+ * Alerta de Quebra de Bloco (Block Break): avisa quando uma mesma grade cruza
+ * da faixa regular (PP–G ou 34–44) para a faixa plus size (GG/XG/G1+ ou 46+).
+ * Acima do 44/G o crescimento humano é alométrico (cintura e abdômen crescem
+ * muito mais que ombro e cava), exigindo quebra de bloco ou revisão de cava/gancho.
+ */
+export function blockBreakWarning(sizes: readonly string[]): string | null {
+  const normalized = sizes.map((s) => s.trim().toUpperCase()).filter(Boolean);
+  const regulars = normalized.filter((s) => REGULAR_SIZES.has(s));
+  const plus = normalized.filter((s) => PLUS_SIZES.has(s));
+  if (regulars.length === 0 || plus.length === 0) return null;
+  // Só dispara quando há pelo menos 2 tamanhos regulares e o salto chega a 46+/GG+.
+  const hasDeepPlus = plus.some((s) => s !== "GG" && s !== "46") || (regulars.length >= 3 && plus.length >= 1);
+  if (!hasDeepPlus) return null;
+  return `Quebra de bloco recomendada: a grade cruza do regular (${regulars[0]}–${regulars[regulars.length - 1]}) para o plus size (${plus.join(", ")}). Acima do 44/G o corpo cresce de forma alométrica; revise ângulos de cava, ombro e gancho traseiro ou separe em dois blocos.`;
+}

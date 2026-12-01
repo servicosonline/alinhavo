@@ -1,5 +1,5 @@
 import type { PatternDocument } from "@alinhavo/geometry";
-import type { NestResult, PatternNestPiece, SizeDemand } from "@alinhavo/nesting";
+import type { NestResult, NestRotationMode, PatternNestPiece, SizeDemand } from "@alinhavo/nesting";
 
 /** Mensagens entre a tela do Encaixe e o Worker. Só dados serializáveis. */
 
@@ -12,6 +12,7 @@ export type NestRequest = {
   widthMm: number;
   gapMm: number;
   oneWay: boolean;
+  rotationMode?: NestRotationMode;
 };
 
 export type FromNestWorker =

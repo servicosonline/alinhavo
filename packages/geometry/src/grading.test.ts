@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { documento, saiaCurva, saiaReta } from "./fixtures";
-import { applyGrade, linearStep, setBaseSize, setPointGrading, setPointStepGrading, setSizes } from "./grading";
+import { applyGrade, blockBreakWarning, linearStep, setBaseSize, setPointGrading, setPointStepGrading, setSizes } from "./grading";
 import { pieceAtSize, validatePattern, type PatternDocument, type Piece } from "./pattern";
 
 const peca = (doc: PatternDocument) => doc.pieces[0]!;
@@ -120,3 +120,17 @@ describe("applyGrade", () => {
     expect(applyGrade(documento(), ["P", "P"], "P")).toEqual({ error: "A tabela não tem uma grade válida." });
   });
 });
+
+describe("blockBreakWarning", () => {
+  it("não avisa em grade só regular ou só plus size", () => {
+    expect(blockBreakWarning(["PP", "P", "M", "G"])).toBeNull();
+    expect(blockBreakWarning(["36", "38", "40", "42", "44"])).toBeNull();
+    expect(blockBreakWarning(["46", "48", "50", "52"])).toBeNull();
+  });
+
+  it("avisa quando a mesma grade cruza da faixa regular para o plus size", () => {
+    expect(blockBreakWarning(["PP", "P", "M", "G", "GG", "XG"])).toContain("Quebra de bloco recomendada");
+    expect(blockBreakWarning(["36", "38", "40", "42", "44", "46", "48", "50"])).toContain("alométrica");
+  });
+});
+

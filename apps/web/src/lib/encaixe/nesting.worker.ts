@@ -20,6 +20,7 @@ scope.onmessage = (e: MessageEvent<NestRequest>) => {
       widthMm: req.widthMm,
       gapMm: req.gapMm,
       oneWay: req.oneWay,
+      rotationMode: req.rotationMode,
       onProgress: (done, total) => post({ type: "progress", id: req.id, done, total }),
     });
     post({ type: "done", id: req.id, pieces, result });

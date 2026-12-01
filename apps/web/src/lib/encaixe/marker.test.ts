@@ -9,6 +9,9 @@ describe("readMarkerInput", () => {
     expect(readMarkerInput(sizes, raw({ P: "2", M: "3", G: "0" }, "152,5", "0,2", true), 3)).toEqual({
       input: { demand: { P: 2, M: 3 }, widthMm: 1525, gapMm: 2, oneWay: true },
     });
+    expect(readMarkerInput(sizes, { demand: { P: "1" }, width: "150", gap: "0", rotationMode: "cross_grain" }, 3)).toEqual({
+      input: { demand: { P: 1 }, widthMm: 1500, gapMm: 0, oneWay: false, rotationMode: "cross_grain" },
+    });
   });
 
   it("recusa demanda vazia, quebrada ou grande demais", () => {

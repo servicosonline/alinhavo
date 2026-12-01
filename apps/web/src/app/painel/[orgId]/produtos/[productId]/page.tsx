@@ -75,6 +75,7 @@ import { activeTrackingLinks } from "../../tracking-links";
 import { shrinkageWarning } from "@/lib/fittings";
 import { FittingsView } from "./fittings-view";
 import { ColorwaysSection } from "./colorways-view";
+import { SubcontractLotsSection } from "./subcontract-view";
 
 type Props = PageProps<"/painel/[orgId]/produtos/[productId]">;
 
@@ -186,6 +187,7 @@ async function Produto({
     fittingsRes,
     sealsRes,
     colorwaysRes,
+    subcontractRes,
   ] = await Promise.all([
     supabase
       .from("fabrics")
@@ -249,6 +251,12 @@ async function Produto({
       .eq("org_id", orgId)
       .order("position")
       .order("created_at"),
+    supabase
+      .from("product_subcontract_lots")
+      .select("id, number, contractor_name, contractor_contact, colorway_name, sent_on, due_on, returned_on, status, rate_cents, sent_quantities, returned_first_qty, returned_second_qty, lost_qty, seam_notes, return_notes")
+      .eq("product_id", p.id)
+      .eq("org_id", orgId)
+      .order("number", { ascending: false }),
   ]);
   // Só a informação de que há chave (nunca a chave) vai para a tela.
   const route = aiTextRoute();
@@ -265,6 +273,27 @@ async function Produto({
   const packs = packRes.data ?? [];
   const fittingsRaw = fittingsRes.data ?? [];
   const seals = sealsRes.data ?? [];
+  const subcontractLots = (subcontractRes.data ?? []).map((lot) => ({
+    id: lot.id,
+    number: lot.number,
+    contractorName: lot.contractor_name,
+    contractorContact: lot.contractor_contact,
+    colorwayName: lot.colorway_name,
+    sentOn: lot.sent_on,
+    dueOn: lot.due_on,
+    returnedOn: lot.returned_on,
+    status: lot.status,
+    rateCents: lot.rate_cents,
+    sentQuantities:
+      typeof lot.sent_quantities === "object" && lot.sent_quantities && !Array.isArray(lot.sent_quantities)
+        ? Object.fromEntries(Object.entries(lot.sent_quantities as Record<string, unknown>).map(([k, v]) => [k, Math.max(0, Math.trunc(Number(v) || 0))]))
+        : {},
+    returnedFirstQty: lot.returned_first_qty,
+    returnedSecondQty: lot.returned_second_qty,
+    lostQty: lot.lost_qty,
+    seamNotes: lot.seam_notes,
+    returnNotes: lot.return_notes,
+  }));
   const colorways = (colorwaysRes.data ?? []).map((cw) => ({
     id: cw.id,
     name: cw.name,
@@ -925,6 +954,21 @@ async function Produto({
             </p>
           )}
           <ColorwaysSection {...colorwaySharedProps} />
+          <SubcontractLotsSection
+            orgId={orgId}
+            productId={p.id}
+            canEdit={canEdit}
+            sizes={variantSizes}
+            colorwayNames={colorways.map((c) => c.name)}
+            defaultRateCents={p.sewing_cents}
+            lots={subcontractLots}
+            productMeta={{
+              reference: p.reference,
+              name: p.name,
+              collection: collection?.name ?? null,
+              fileBase,
+            }}
+          />
           <section
             className={`${ui.card} space-y-3`}
             aria-labelledby="encaixe"

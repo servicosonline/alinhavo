@@ -1,4 +1,4 @@
-import type { TechPackData } from "./tech-pack";
+import { defaultMeasurementToleranceMm, type TechPackData } from "./tech-pack";
 
 // ---------------------------------------------------------------------------
 // Exportação da Ficha Técnica em planilha Excel (.xlsx — OOXML SpreadsheetML)
@@ -311,8 +311,12 @@ export function techPackSheets(data: TechPackData, opts: { number?: number } = {
     sheets.push({
       name: "Tabela de Medidas",
       rows: [
-        ["Medida (cm)", ...sc.sizes],
-        ...sc.rows.map((r) => [r.name, ...sc.sizes.map((s) => (r.bySizeMm[s] != null ? Math.round((r.bySizeMm[s]! / 10) * 10) / 10 : null))]),
+        ["Medida (cm)", "Tolerância ± (cm)", ...sc.sizes],
+        ...sc.rows.map((r) => [
+          r.name,
+          Math.round((defaultMeasurementToleranceMm(r.name, r.toleranceMm) / 10) * 10) / 10,
+          ...sc.sizes.map((s) => (r.bySizeMm[s] != null ? Math.round((r.bySizeMm[s]! / 10) * 10) / 10 : null)),
+        ]),
       ],
     });
   }

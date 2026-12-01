@@ -71,6 +71,15 @@ describe("buildMarkerLayout", () => {
     expect(buildMarkerLayout(one.pieces, wire(one.result.placements), { ...settings, oneWay: true }).oneWay).toBe(true);
   });
 
+  it("aceita giro 90° quando rotationMode = cross_grain e recusa no modo padrão", () => {
+    const pieces = [{ id: "forro@M", patternPieceId: "forro", name: "Forro", size: "M", pairCopy: false, outline: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 400 }, { x: 0, y: 400 }], grain: { x: 1, y: 0 }, quantity: 1 }];
+    const crossSettings: MarkerSettings = { widthMm: 150, gapMm: 0, oneWay: false, rotationMode: "cross_grain", demand: { M: 1 } };
+    const res = nest(pieces, { widthMm: 150, rotationMode: "cross_grain" });
+    const layout = buildMarkerLayout(pieces, wire(res.placements), crossSettings);
+    expect(layout.rotationMode).toBe("cross_grain");
+    expect(() => buildMarkerLayout(pieces, wire(res.placements), { ...crossSettings, rotationMode: "two_way" })).toThrow(/não permitido/);
+  });
+
   it("readMarkerLayout recusa o que não é formato 1", () => {
     expect(readMarkerLayout(null)).toBeNull();
     expect(readMarkerLayout({ schema: 2 })).toBeNull();

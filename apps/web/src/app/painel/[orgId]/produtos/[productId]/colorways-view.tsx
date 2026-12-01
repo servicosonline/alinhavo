@@ -1,6 +1,6 @@
 "use client";
 
-import type { CutOrderInput } from "@alinhavo/export/cut-order-pdf";
+import { computeSpreadPlan, type CutOrderInput } from "@alinhavo/export/cut-order-pdf";
 import type { TechPackColorway, TechPackMarker } from "@alinhavo/export/tech-pack";
 import { useActionState, useState } from "react";
 import { ActionForm } from "@/components/action-form";
@@ -346,6 +346,10 @@ export function ColorwaysSection({
     marker: markerMeta,
     colorways,
   };
+  const spreadPlan = computeSpreadPlan(
+    { ...cutOrderInput, generatedAt: "" },
+    totalPecas,
+  );
 
   return (
     <section className={`${ui.card} space-y-4`} aria-labelledby="variantes-cor" data-section="variantes-cor">
@@ -374,6 +378,28 @@ export function ColorwaysSection({
             Total programado: <strong className="text-tinta">{totalPecas} peças</strong> em {colorways.length}{" "}
             {colorways.length === 1 ? "cor" : "cores"}
           </p>
+          {spreadPlan && (
+            <div className="space-y-1.5 rounded border border-tinta/15 bg-papel/50 p-3 text-xs" data-spread-plan>
+              {spreadPlan.sheetLengthMm > 0 && (
+                <p className="text-tinta">
+                  <strong>Plano de enfesto:</strong> folha na mesa{" "}
+                  <strong>{(spreadPlan.sheetLengthMm / 1000).toFixed(2).replace(".", ",")} m</strong> (risco + 3 cm de pontas) · ~{spreadPlan.metersPerGarment.toFixed(2).replace(".", ",")} m/pç · consumo total estimado{" "}
+                  <strong>{spreadPlan.totalMeters.toFixed(1).replace(".", ",")} m</strong>
+                  {spreadPlan.totalKg != null ? ` (~${String(spreadPlan.totalKg).replace(".", ",")} kg)` : ""}
+                </p>
+              )}
+              {spreadPlan.relaxationNotice && (
+                <p className="font-semibold text-linha" role="status" data-relaxation-notice>
+                  {spreadPlan.relaxationNotice}
+                </p>
+              )}
+              {spreadPlan.widthMismatchWarning && (
+                <p className={`${ui.error} text-xs`} role="alert" data-width-mismatch-warning>
+                  {spreadPlan.widthMismatchWarning}
+                </p>
+              )}
+            </div>
+          )}
           <div className="grid gap-3 md:grid-cols-2">
             {colorways.map((cw) => (
               <ColorwayCard
