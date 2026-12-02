@@ -1,4 +1,4 @@
-import { flattenOutline, pieceAtSize, type PatternDocument } from "./pattern";
+import { flattenOutline, pieceAtSize, type FabricRole, type PatternDocument } from "./pattern";
 import { polygonArea } from "./polygon";
 import { seamAllowanceOutline } from "./seam-allowance";
 import { unfoldPiece } from "./unfold";
@@ -7,6 +7,8 @@ import { unfoldPiece } from "./unfold";
 export type CutPiece = {
   pieceId: string;
   name: string;
+  /** Matéria-prima da parte (padrão: "principal"). */
+  fabricRole: FabricRole;
   /** Quantas vezes é cortada (cortar par = 2, a segunda espelhada). */
   quantity: number;
   /** Cortada no tecido dobrado. */
@@ -34,6 +36,7 @@ export function cutPieces(doc: PatternDocument, size: string = doc.baseSize): Cu
     return {
       pieceId: p.id,
       name: p.name,
+      fabricRole: p.fabricRole ?? "principal",
       quantity: p.cutPair ? 2 : 1,
       onFold: p.fold !== undefined,
       cutArea: polygonArea(cut),

@@ -1,4 +1,4 @@
-import { buildMarkerLayout, type MarkerLayout, type NestResult, type NestRotationMode, type PatternNestPiece, type SizeDemand } from "@alinhavo/nesting";
+import { buildMarkerLayout, isNestFabricFilter, type MarkerLayout, type NestFabricFilter, type NestResult, type NestRotationMode, type PatternNestPiece, type SizeDemand } from "@alinhavo/nesting";
 import { parseCmToMm } from "../units";
 
 /**
@@ -28,7 +28,14 @@ export function isRotationMode(v: unknown): v is NestRotationMode {
   return v === "two_way" || v === "one_way" || v === "cross_grain";
 }
 
-export type MarkerInput = { demand: SizeDemand; widthMm: number; gapMm: number; oneWay: boolean; rotationMode?: NestRotationMode };
+export type MarkerInput = {
+  demand: SizeDemand;
+  widthMm: number;
+  gapMm: number;
+  oneWay: boolean;
+  rotationMode?: NestRotationMode;
+  fabricRole?: NestFabricFilter;
+};
 
 /**
  * Confere demanda e medidas digitadas. `piecesPerGarment` = cópias de
@@ -36,7 +43,14 @@ export type MarkerInput = { demand: SizeDemand; widthMm: number; gapMm: number; 
  */
 export function readMarkerInput(
   sizes: readonly string[],
-  raw: { demand: Record<string, string>; width: string; gap: string; oneWay?: boolean; rotationMode?: NestRotationMode },
+  raw: {
+    demand: Record<string, string>;
+    width: string;
+    gap: string;
+    oneWay?: boolean;
+    rotationMode?: NestRotationMode;
+    fabricRole?: NestFabricFilter;
+  },
   piecesPerGarment: number,
 ): { input: MarkerInput } | { error: string } {
   const demand: SizeDemand = {};
@@ -56,6 +70,7 @@ export function readMarkerInput(
   const gapMm = raw.gap.trim() === "" ? 0 : parseCmToMm(raw.gap);
   if (gapMm === null || gapMm < 0 || gapMm > GAP_MAX) return { error: `Folga entre peças: de 0 a ${GAP_MAX / 10} cm.` };
   const mode: NestRotationMode = raw.rotationMode ?? (raw.oneWay ? "one_way" : "two_way");
+  const role: NestFabricFilter = raw.fabricRole && isNestFabricFilter(raw.fabricRole) ? raw.fabricRole : "principal";
   return {
     input: {
       demand,
@@ -63,6 +78,7 @@ export function readMarkerInput(
       gapMm,
       oneWay: mode === "one_way",
       ...(raw.rotationMode !== undefined ? { rotationMode: mode } : {}),
+      ...(role !== "principal" ? { fabricRole: role } : {}),
     },
   };
 }
@@ -78,17 +94,19 @@ export function checkMarkerInput(sizes: readonly string[], input: unknown): Mark
     demand[size] = q as number;
   }
   if (garmentCount(demand) === 0) return null;
-  const { widthMm, gapMm, oneWay, rotationMode } = i;
+  const { widthMm, gapMm, oneWay, rotationMode, fabricRole } = i;
   if (!Number.isInteger(widthMm) || (widthMm as number) < WIDTH_MIN || (widthMm as number) > WIDTH_MAX) return null;
   if (typeof gapMm !== "number" || !(gapMm >= 0 && gapMm <= GAP_MAX)) return null;
   if (typeof oneWay !== "boolean") return null;
   if (rotationMode !== undefined && !isRotationMode(rotationMode)) return null;
+  if (fabricRole !== undefined && !isNestFabricFilter(fabricRole)) return null;
   return {
     demand,
     widthMm: widthMm as number,
     gapMm,
     oneWay: rotationMode ? rotationMode === "one_way" : oneWay,
     ...(rotationMode !== undefined ? { rotationMode } : {}),
+    ...(fabricRole !== undefined && fabricRole !== "principal" ? { fabricRole } : {}),
   };
 }
 

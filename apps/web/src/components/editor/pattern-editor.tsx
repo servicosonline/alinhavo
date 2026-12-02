@@ -12,6 +12,8 @@ import {
   blockBreakWarning,
   BODY_ANCHORS,
   BODY_SIDES,
+  FABRIC_ROLES,
+  FABRIC_ROLE_PT,
   flipSeam,
   linearStep,
   removeDart,
@@ -27,11 +29,13 @@ import {
   setCutPair,
   setFold,
   setGrainlineAngle,
+  setPieceFabricRole,
   setPlacement,
   setSegmentLength,
   type BodyAnchor,
   type BodyLeg,
   type BodySide,
+  type FabricRole,
   type NewDart,
   type NewNotch,
   type PiecePlacement,
@@ -557,6 +561,7 @@ export function PatternEditor({ initialDocument, title, subtitle, readOnly = fal
                   readOnly={readOnly}
                   onRename={(n) => apply(renamePiece(doc, piece.id, n))}
                   onSeam={(mm) => apply(setSeamAllowance(doc, piece.id, mm))}
+                  onFabricRole={(role) => apply(setPieceFabricRole(doc, piece.id, role))}
                   onPlacement={(p) => apply(setPlacement(doc, piece.id, p))}
                   onCutPair={(on) => apply(setCutPair(doc, piece.id, on))}
                   onGrainAngle={(deg) => apply(setGrainlineAngle(doc, piece.id, deg))}
@@ -791,6 +796,7 @@ function PieceInspector({
   readOnly,
   onRename,
   onSeam,
+  onFabricRole,
   onPlacement,
   onCutPair,
   onGrainAngle,
@@ -803,6 +809,7 @@ function PieceInspector({
   readOnly: boolean;
   onRename: (n: string) => void;
   onSeam: (mm: number) => void;
+  onFabricRole: (role: FabricRole) => void;
   onPlacement: (p: PiecePlacement | null) => void;
   onCutPair: (on: boolean) => void;
   /** Fio em graus a partir do urdume (0° urdume, 90° trama, 45° viés); null tira o fio. */
@@ -819,6 +826,22 @@ function PieceInspector({
   return (
     <div className="space-y-4">
       <TextField key={`nome-${piece.id}-${piece.name}`} label="Nome da parte" value={piece.name} disabled={readOnly} onCommit={onRename} />
+      <label className="block text-xs">
+        <span className="font-medium">Matéria-prima da parte</span>
+        <select
+          className={`${ui.input} text-sm`}
+          value={piece.fabricRole ?? "principal"}
+          disabled={readOnly}
+          onChange={(e) => onFabricRole(e.target.value as FabricRole)}
+          data-fabric-role
+        >
+          {FABRIC_ROLES.map((r) => (
+            <option key={r} value={r}>
+              {FABRIC_ROLE_PT[r]}
+            </option>
+          ))}
+        </select>
+      </label>
       <CmField
         key={`margem-${piece.id}-${piece.seamAllowance}`}
         label="Margem de costura padrão"

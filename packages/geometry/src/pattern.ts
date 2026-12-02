@@ -30,6 +30,21 @@ export type LineSegment = { kind: "line"; to: string };
 export type CubicSegment = { kind: "cubic"; c1: Point; c2: Point; to: string };
 export type Segment = LineSegment | CubicSegment;
 
+export type FabricRole = "principal" | "forro" | "contraste" | "entretela";
+
+export const FABRIC_ROLES: readonly FabricRole[] = ["principal", "forro", "contraste", "entretela"];
+
+export const FABRIC_ROLE_PT: Record<FabricRole, string> = {
+  principal: "Tecido 1 · Principal",
+  forro: "Tecido 2 · Forro",
+  contraste: "Tecido 3 · Contraste / Ribana",
+  entretela: "Entretela termocolante",
+};
+
+export function isFabricRole(v: unknown): v is FabricRole {
+  return typeof v === "string" && (FABRIC_ROLES as readonly string[]).includes(v);
+}
+
 export type Piece = {
   id: string;
   name: string;
@@ -56,6 +71,8 @@ export type Piece = {
    * Não combina com dobra.
    */
   cutPair?: true;
+  /** Matéria-prima da parte no corte (padrão: "principal"). */
+  fabricRole?: FabricRole;
   /** Acabamentos desenhados na parte (pesponto, zíper, etiqueta, estampa). */
   finishes?: Finish[];
   /** Piques (notches) ao longo dos segmentos do contorno (simples ou duplo). */
@@ -284,6 +301,9 @@ export function validatePattern(doc: PatternDocument): string[] {
     if (piece.cutPair !== undefined) {
       if (piece.cutPair !== true) erros.push(`${nome}: cortar par inválido.`);
       else if (piece.fold !== undefined) erros.push(`${nome}: cortar par não combina com dobra.`);
+    }
+    if (piece.fabricRole !== undefined && !isFabricRole(piece.fabricRole)) {
+      erros.push(`${nome}: matéria-prima inválida (${String(piece.fabricRole)}).`);
     }
     if (piece.placement !== undefined) {
       const { side, anchor, offset, leg, arm } = piece.placement;

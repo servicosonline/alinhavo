@@ -55,7 +55,8 @@ export async function saveMarker(
 
   let layout;
   try {
-    layout = buildMarkerLayout(patternNestPieces(doc, settings.demand), placements, settings);
+    const pieces = patternNestPieces(doc, settings.demand, settings.fabricRole ? { fabricRole: settings.fabricRole } : undefined);
+    layout = buildMarkerLayout(pieces, placements, settings);
   } catch (err) {
     if (err instanceof MarkerLayoutError) return { error: `O risco não confere com o molde: ${err.message}` };
     return { error: "Não foi possível conferir o risco." };

@@ -213,7 +213,7 @@ export async function exportTechPackPdf(data: TechPackData, opts: { number?: num
     data.pieces.map((pc) => {
       const m = pc.bySize[base];
       return [
-        pc.name,
+        pc.fabricRole && pc.fabricRole !== "principal" ? `${pc.name} (${pc.fabricRole})` : pc.name,
         `${pc.quantity}×${pc.quantity === 2 ? " (par)" : ""}${pc.onFold ? " na dobra" : ""}`,
         m ? cm(m.widthMm) : "—",
         m ? cm(m.lengthMm) : "—",

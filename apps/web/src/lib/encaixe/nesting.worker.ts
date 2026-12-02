@@ -15,7 +15,7 @@ scope.onmessage = (e: MessageEvent<NestRequest>) => {
   const req = e.data;
   if (req.type !== "run") return;
   try {
-    const pieces = patternNestPieces(req.doc, req.demand);
+    const pieces = patternNestPieces(req.doc, req.demand, req.fabricRole ? { fabricRole: req.fabricRole } : undefined);
     const result = nest(pieces, {
       widthMm: req.widthMm,
       gapMm: req.gapMm,

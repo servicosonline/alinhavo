@@ -1,4 +1,4 @@
-import { dartShapes, notchMarks, pieceAtSize, type PatternDocument, type Point } from "@alinhavo/geometry";
+import { dartShapes, FABRIC_ROLE_PT, notchMarks, pieceAtSize, type PatternDocument, type Point } from "@alinhavo/geometry";
 import { DxfWriter, dxfBegin, dxfLine, dxfPoint, dxfPolyline, dxfText, flipY } from "./dxf-writer";
 import { ascii, bounds, pieceOutlines, type Outline } from "./outlines";
 
@@ -28,6 +28,8 @@ export type DxfOptions = {
   author?: string;
   date?: Date;
 };
+
+export { importDxfAama, type DxfImportResult } from "./dxf-import";
 
 const LAYERS = ["0", "1", "2", "3", "4", "7", "8", "14"] as const;
 const TEXT_HEIGHT = 5; // mm
@@ -104,7 +106,11 @@ export function exportDxfAama(doc: PatternDocument, options: DxfOptions): string
       const b = bounds(sew.points.map(flipY));
       const at = { x: b.minX + (b.maxX - b.minX) * 0.15, y: (b.minY + b.maxY) / 2 };
       // Cortar par: duas peças (a segunda espelhada), como no papel.
-      [`Piece Name: ${piece.name}`, `Size: ${size}`, `Quantity: ${piece.cutPair ? 2 : 1}`].forEach((t, i) =>
+      const pieceLines = [`Piece Name: ${piece.name}`, `Size: ${size}`, `Quantity: ${piece.cutPair ? 2 : 1}`];
+      if (piece.fabricRole && piece.fabricRole !== "principal") {
+        pieceLines.push(`Material: ${FABRIC_ROLE_PT[piece.fabricRole]}`);
+      }
+      pieceLines.forEach((t, i) =>
         text(w, "1", { x: at.x, y: at.y - i * TEXT_HEIGHT * 1.6 }, t),
       );
 

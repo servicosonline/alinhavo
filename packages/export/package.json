@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     "./dxf": "./src/dxf.ts",
+    "./dxf-import": "./src/dxf-import.ts",
     "./pdf": "./src/pdf.ts",
     "./tech-pack": "./src/tech-pack.ts",
     "./flat-sketch": "./src/flat-sketch.ts",

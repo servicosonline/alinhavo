@@ -1,7 +1,7 @@
 "use client";
 
-import type { PatternDocument } from "@alinhavo/geometry";
-import type { MarkerLayout, NestPlacement, NestRotationMode } from "@alinhavo/nesting";
+import { FABRIC_ROLES, FABRIC_ROLE_PT, type PatternDocument } from "@alinhavo/geometry";
+import { isNestFabricFilter, type MarkerLayout, type NestFabricFilter, type NestPlacement, type NestRotationMode } from "@alinhavo/nesting";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { ui } from "@/components/ui";
@@ -59,6 +59,7 @@ export function EncaixeStudio({
   const [width, setWidth] = useState(() => formatCm(defaultWidthMm));
   const [gap, setGap] = useState("0");
   const [rotationMode, setRotationMode] = useState<NestRotationMode>("two_way");
+  const [fabricRole, setFabricRole] = useState<NestFabricFilter>("principal");
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const [saved, setSaved] = useState<{ error?: string; ok?: string; number?: number } | null>(null);
   const [saving, startSaving] = useTransition();
@@ -66,7 +67,27 @@ export function EncaixeStudio({
   const [queued, setQueued] = useState<{ error?: string; ok?: string } | null>(null);
   const [queuing, startQueuing] = useTransition();
 
-  const piecesPerGarment = useMemo(() => doc.pieces.reduce((s, p) => s + (p.cutPair ? 2 : 1), 0), [doc]);
+  const roleCounts = useMemo(() => {
+    const counts: Record<string, number> = { principal: 0, forro: 0, contraste: 0, entretela: 0, all: 0 };
+    for (const p of doc.pieces) {
+      const r = p.fabricRole ?? "principal";
+      const q = p.cutPair ? 2 : 1;
+      counts[r] = (counts[r] ?? 0) + q;
+      counts.all = (counts.all ?? 0) + q;
+    }
+    return counts;
+  }, [doc]);
+  const hasMultipleFabrics = useMemo(
+    () => doc.pieces.some((p) => p.fabricRole && p.fabricRole !== "principal"),
+    [doc],
+  );
+  const piecesPerGarment = useMemo(
+    () =>
+      doc.pieces
+        .filter((p) => fabricRole === "all" || (p.fabricRole ?? "principal") === fabricRole)
+        .reduce((s, p) => s + (p.cutPair ? 2 : 1), 0),
+    [doc, fabricRole],
+  );
   const unpairedSymmetricNames = useMemo(() => findUnpairedSymmetricPieces(doc.pieces), [doc]);
   const typedWidthMm = parseCmToMm(width);
   const rollWidthWarning =
@@ -86,7 +107,7 @@ export function EncaixeStudio({
     if (status.kind !== "running") setStatus({ kind: "idle" });
   };
 
-  const read = () => readMarkerInput(doc.sizes, { demand, width, gap, oneWay: rotationMode === "one_way", rotationMode }, piecesPerGarment);
+  const read = () => readMarkerInput(doc.sizes, { demand, width, gap, oneWay: rotationMode === "one_way", rotationMode, fabricRole }, piecesPerGarment);
 
   const run = async () => {
     const r = read();
@@ -262,6 +283,28 @@ export function EncaixeStudio({
               ))}
             </select>
           </label>
+          {hasMultipleFabrics && (
+            <label className="block sm:col-span-3">
+              <span className={ui.label}>Matéria-prima deste risco (separação por tecido)</span>
+              <select
+                name="materia_prima"
+                value={fabricRole}
+                onChange={(e) => {
+                  if (isNestFabricFilter(e.target.value)) setFabricRole(e.target.value);
+                  changed();
+                }}
+                className={ui.input}
+                data-nest-fabric-role
+              >
+                {FABRIC_ROLES.map((r) => (
+                  <option key={r} value={r} disabled={(roleCounts[r] ?? 0) === 0}>
+                    {FABRIC_ROLE_PT[r]} ({roleCounts[r] ?? 0} peça(s)/tam.)
+                  </option>
+                ))}
+                <option value="all">Todas as matérias-primas juntas ({roleCounts.all ?? 0} peça(s)/tam.)</option>
+              </select>
+            </label>
+          )}
           <label className="flex items-center gap-2 pb-2 text-sm sm:col-span-3">
             <input
               type="checkbox"

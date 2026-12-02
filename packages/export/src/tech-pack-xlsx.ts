@@ -222,9 +222,10 @@ export function techPackSheets(data: TechPackData, opts: { number?: number } = {
   ];
 
   const pecasRows: CellValue[][] = [
-    ["Peça", "Quantidade", "Dobra", ...data.pattern.sizes.map((s) => `Área ${s} (cm²)`)],
+    ["Peça", "Matéria-prima", "Quantidade", "Dobra", ...data.pattern.sizes.map((s) => `Área ${s} (cm²)`)],
     ...data.pieces.map((pc) => [
       pc.name,
+      pc.fabricRole ?? "principal",
       pc.quantity,
       pc.onFold ? "Na dobra" : "Simples",
       ...data.pattern.sizes.map((s) => (pc.bySize[s] ? Math.round(pc.bySize[s]!.cutAreaMm2 / 100) : null)),

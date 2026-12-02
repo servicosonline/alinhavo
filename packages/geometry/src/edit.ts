@@ -1,4 +1,4 @@
-import { flattenOutline, type CubicSegment, type PatternDocument, type Piece, type PiecePlacement, type Segment } from "./pattern";
+import { flattenOutline, isFabricRole, type CubicSegment, type FabricRole, type PatternDocument, type Piece, type PiecePlacement, type Segment } from "./pattern";
 import { distance, signedArea, type Point } from "./polygon";
 import { dropFinishesAt, remapFinishes } from "./finishes";
 import { remapNotchesAndDarts } from "./notches-darts";
@@ -217,6 +217,21 @@ export function setPlacement(doc: PatternDocument, pieceId: string, placement: P
     }
     if (!Number.isFinite(placement.offset) || Math.abs(placement.offset) > 1000) return null;
     return { ...p, placement: { ...placement, offset: round(placement.offset) } };
+  });
+}
+
+/** Define a matéria-prima da parte no corte (`principal`, `forro`, `contraste` ou `entretela`). */
+export function setPieceFabricRole(doc: PatternDocument, pieceId: string, role: FabricRole): PatternDocument {
+  if (!isFabricRole(role)) return doc;
+  return updatePiece(doc, pieceId, (p) => {
+    const current = p.fabricRole ?? "principal";
+    if (current === role) return null;
+    if (role === "principal") {
+      const next = { ...p };
+      delete next.fabricRole;
+      return next;
+    }
+    return { ...p, fabricRole: role };
   });
 }
 

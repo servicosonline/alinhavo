@@ -1,4 +1,4 @@
-import { cutPieces, type PatternDocument } from "@alinhavo/geometry";
+import { cutPieces, FABRIC_ROLE_PT, type FabricRole, type PatternDocument } from "@alinhavo/geometry";
 import { flatSketch, type FlatSketch } from "./flat-sketch";
 
 /**
@@ -235,6 +235,7 @@ export type TechPackMarker = { number: number; widthMm: number; lengthMm: number
 
 export type TechPackPiece = {
   name: string;
+  fabricRole?: FabricRole;
   quantity: number;
   onFold: boolean;
   bySize: Record<string, { widthMm: number; lengthMm: number; cutAreaMm2: number }>;
@@ -327,7 +328,13 @@ export const TECH_PACK_STAGE_PT: Record<TechPackStage, string> = {
 export function buildTechPack(input: TechPackInput): TechPackData {
   const doc = input.pattern.document;
   const fabric = input.fabric;
-  const pieces: TechPackPiece[] = doc.pieces.map((p) => ({ name: p.name, quantity: p.cutPair ? 2 : 1, onFold: p.fold !== undefined, bySize: {} }));
+  const pieces: TechPackPiece[] = doc.pieces.map((p) => ({
+    name: p.name,
+    ...(p.fabricRole && p.fabricRole !== "principal" ? { fabricRole: p.fabricRole } : {}),
+    quantity: p.cutPair ? 2 : 1,
+    onFold: p.fold !== undefined,
+    bySize: {},
+  }));
   const consumption: Record<string, TechPackConsumption> = {};
   const marker = usableMarker(input.marker, fabric?.widthMm ?? null);
   const efficiency = marker ? marker.efficiency : ESTIMATED_EFFICIENCY;

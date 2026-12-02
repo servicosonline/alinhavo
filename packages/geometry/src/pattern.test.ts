@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { setPieceFabricRole } from "./edit";
 import { documento, saiaCurva, saiaReta, SIZES } from "./fixtures";
 import { flattenOutline, pieceAtSize, segmentLengths, stepGrading, validatePattern } from "./pattern";
 import { polygonArea } from "./polygon";
@@ -35,6 +36,17 @@ describe("validatePattern", () => {
     const p = saiaReta();
     p.points.A = { x: Number.NaN, y: 0 };
     expect(validatePattern(documento([p]))).toContain("Frente: o ponto A tem coordenada inválida.");
+  });
+
+  it("aceita e edita matéria-prima da parte (fabricRole) e recusa valor desconhecido", () => {
+    const doc0 = documento([saiaReta()]);
+    const docForro = setPieceFabricRole(doc0, "frente", "forro");
+    expect(docForro.pieces[0]?.fabricRole).toBe("forro");
+    expect(validatePattern(docForro)).toEqual([]);
+    const docBack = setPieceFabricRole(docForro, "frente", "principal");
+    expect(docBack.pieces[0]?.fabricRole).toBeUndefined();
+    const invalido = documento([{ ...saiaReta(), fabricRole: "couro" as never }]);
+    expect(validatePattern(invalido)).toContain("Frente: matéria-prima inválida (couro).");
   });
 });
 

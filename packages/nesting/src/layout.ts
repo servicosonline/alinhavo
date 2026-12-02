@@ -1,6 +1,6 @@
 import { polygonArea, type Point } from "@alinhavo/geometry";
 import { applyAffine, rotationsForMode, type Affine, type NestRotation, type NestRotationMode } from "./nest";
-import type { PatternNestPiece, SizeDemand } from "./pattern";
+import type { NestFabricFilter, PatternNestPiece, SizeDemand } from "./pattern";
 
 /**
  * Layout do risco salvo (formato 1, o que fica em markers.layout): as peças
@@ -18,6 +18,7 @@ export type MarkerSettings = {
   gapMm: number;
   oneWay: boolean;
   rotationMode?: NestRotationMode;
+  fabricRole?: NestFabricFilter;
   demand: SizeDemand;
 };
 
@@ -143,6 +144,7 @@ export function buildMarkerLayout(pieces: readonly PatternNestPiece[], placement
     gapMm: settings.gapMm,
     oneWay: mode === "one_way",
     rotationMode: mode,
+    ...(settings.fabricRole && settings.fabricRole !== "principal" ? { fabricRole: settings.fabricRole } : {}),
     demand: { ...settings.demand },
     pieces: pieces
       .filter((p) => p.quantity > 0)

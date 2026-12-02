@@ -252,4 +252,15 @@ describe("patternNestPieces", () => {
     // Peças de saia num risco largo: bem acima de metade de aproveitamento.
     expect(r.efficiency).toBeGreaterThan(0.6);
   });
+
+  it("separa as peças por matéria-prima (fabricRole) e permite encaixar só o forro ou todas juntas", () => {
+    const doc = saia();
+    doc.pieces[1] = { ...doc.pieces[1]!, fabricRole: "forro" };
+    const principal = patternNestPieces(doc, { M: 1 });
+    expect(principal.map((p) => p.id)).toEqual(["frente@M"]);
+    const forro = patternNestPieces(doc, { M: 1 }, { fabricRole: "forro" });
+    expect(forro.map((p) => p.id)).toEqual(["costas@M", "costas@M~par"]);
+    const todas = patternNestPieces(doc, { M: 1 }, { fabricRole: "all" });
+    expect(todas.map((p) => p.id)).toEqual(["frente@M", "costas@M", "costas@M~par"]);
+  });
 });
