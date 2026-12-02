@@ -55,6 +55,8 @@ type Props = {
   sizes: string[];
   colorwayNames: string[];
   defaultRateCents: number | null;
+  totalSewingMinutes?: number | null;
+  minuteCostCents?: number | null;
   lots: SubcontractLotItem[];
   productMeta: {
     reference: string | null;
@@ -67,10 +69,14 @@ type Props = {
 function DownloadSubcontractPdfButton({
   productMeta,
   sizes,
+  totalSewingMinutes,
+  minuteCostCents,
   lot,
 }: {
   productMeta: Props["productMeta"];
   sizes: string[];
+  totalSewingMinutes?: number | null;
+  minuteCostCents?: number | null;
   lot: SubcontractLotItem;
 }) {
   const [busy, setBusy] = useState(false);
@@ -91,6 +97,8 @@ function DownloadSubcontractPdfButton({
               collection: productMeta.collection,
             },
             sizes,
+            totalSewingMinutes,
+            minuteCostCents,
             lot: {
               number: lot.number,
               contractorName: lot.contractorName,
@@ -223,6 +231,8 @@ function SubcontractLotCard({
   canEdit,
   orgId,
   productId,
+  totalSewingMinutes,
+  minuteCostCents,
   productMeta,
 }: {
   lot: SubcontractLotItem;
@@ -230,9 +240,11 @@ function SubcontractLotCard({
   canEdit: boolean;
   orgId: string;
   productId: string;
+  totalSewingMinutes?: number | null;
+  minuteCostCents?: number | null;
   productMeta: Props["productMeta"];
 }) {
-  const summary = summarizeSubcontractLot(lot);
+  const summary = summarizeSubcontractLot(lot, { totalSewingMinutes, minuteCostCents });
   const [updateState, updateAction, updatePending] = useActionState(
     updateSubcontractReturn.bind(null, orgId, productId),
     undefined,
@@ -251,7 +263,13 @@ function SubcontractLotCard({
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <DownloadSubcontractPdfButton productMeta={productMeta} sizes={sizes} lot={lot} />
+          <DownloadSubcontractPdfButton
+            productMeta={productMeta}
+            sizes={sizes}
+            totalSewingMinutes={totalSewingMinutes}
+            minuteCostCents={minuteCostCents}
+            lot={lot}
+          />
           {canEdit && (
             <form action={deleteSubcontractLot}>
               <input type="hidden" name="orgId" value={orgId} />
@@ -287,6 +305,11 @@ function SubcontractLotCard({
       {summary.highLossAlert && (
         <p className="rounded border border-erro/40 bg-erro/10 px-2.5 py-1 text-xs font-semibold text-erro" data-subcontract-loss-alert>
           Alerta de qualidade na facção: {String(summary.lossPct).replace(".", ",")}% de não-conformidade (2ª escolha + extravios acima de 3%).
+        </p>
+      )}
+      {summary.belowMinuteCostAlert && summary.calculatedMinuteCostCents !== null && (
+        <p className="rounded border border-erro/40 bg-erro/10 px-2.5 py-1 text-xs font-semibold text-erro" data-subcontract-minute-cost-alert>
+          Alerta de Custo-Minuto (Poka-Yoke): o valor pago neste lote ({formatMoney(lot.rateCents)}/peça) está {formatMoney(summary.minuteCostDeficitPerPieceCents)} abaixo do custo-minuto da sequência operacional ({formatMoney(summary.calculatedMinuteCostCents)}/peça).
         </p>
       )}
       {canEdit ? (
@@ -347,6 +370,8 @@ export function SubcontractLotsSection({
   sizes,
   colorwayNames,
   defaultRateCents,
+  totalSewingMinutes,
+  minuteCostCents,
   lots,
   productMeta,
 }: Props) {
@@ -372,6 +397,8 @@ export function SubcontractLotsSection({
               canEdit={canEdit}
               orgId={orgId}
               productId={productId}
+              totalSewingMinutes={totalSewingMinutes}
+              minuteCostCents={minuteCostCents}
               productMeta={productMeta}
             />
           ))}

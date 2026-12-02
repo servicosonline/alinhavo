@@ -57,7 +57,9 @@ async function Encaixe({ params, searchParams }: Pick<Props, "params" | "searchP
     p.pattern_id
       ? supabase.from("patterns").select("id, name, current_version").eq("id", p.pattern_id).eq("org_id", orgId).maybeSingle()
       : Promise.resolve({ data: null }),
-    p.fabric_id ? supabase.from("fabrics").select("name, width_mm").eq("id", p.fabric_id).eq("org_id", orgId).maybeSingle() : Promise.resolve({ data: null }),
+    p.fabric_id
+      ? supabase.from("fabrics").select("name, width_mm, price_cents").eq("id", p.fabric_id).eq("org_id", orgId).maybeSingle()
+      : Promise.resolve({ data: null }),
     supabase
       .from("markers")
       .select("id, number, pattern_version, width_mm, demand, length_mm, efficiency, created_at")
@@ -132,6 +134,8 @@ async function Encaixe({ params, searchParams }: Pick<Props, "params" | "searchP
           version={pattern.current_version}
           doc={doc}
           defaultWidthMm={fabric?.width_mm ?? DEFAULT_WIDTH_MM}
+          fabricWidthMm={fabric?.width_mm ?? null}
+          fabricPriceCents={fabric?.price_cents ?? null}
           canSave={canEdit}
         />
       )}

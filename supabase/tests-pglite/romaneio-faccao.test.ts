@@ -126,4 +126,40 @@ describe("Frente 5 · Romaneio de remessa e retorno de facção (product_subcont
     );
     expect(anon).toHaveLength(0);
   });
+
+  it("persiste custo-minuto na organização (minute_cost_cents) e sequência operacional no produto (operational_sequence)", async () => {
+    const c = await cenario();
+
+    // Dono define custo-minuto da fábrica (ex.: R$ 0,85/min = 85 centavos)
+    await as(db, c.dono, async (q) => {
+      await q.query("update public.orgs set minute_cost_cents = 85 where id = $1", [c.orgId]);
+    });
+
+    // Modelista cadastra sequência operacional no produto (antes do lacre)
+    const steps = [
+      { order: 1, operation: "Fechar ombros", machine: "Overloque 4 fios (Ponto cadeia)", timeMinutes: 1.5, seamAllowanceCm: 0.7 },
+      { order: 2, operation: "Bainha barra", machine: "Galoneira / Cobertura", timeMinutes: 2.0, seamAllowanceCm: 2.0 },
+    ];
+    await as(db, c.modelista, async (q) => {
+      await q.query(
+        "update public.products set operational_sequence = $1::jsonb where id = $2",
+        [JSON.stringify(steps), c.productId],
+      );
+    });
+
+    const res = await as(db, c.leitura, async (q) => {
+      const orgRow = (await q.query<{ minute_cost_cents: number }>("select minute_cost_cents from public.orgs where id = $1", [c.orgId])).rows[0]!;
+      const prodRow = (await q.query<{ operational_sequence: unknown }>("select operational_sequence from public.products where id = $1", [c.productId])).rows[0]!;
+      return { minuteCostCents: orgRow.minute_cost_cents, operationalSequence: prodRow.operational_sequence };
+    });
+    expect(res.minuteCostCents).toBe(85);
+    expect(res.operationalSequence).toEqual(steps);
+
+    // Constraint de objeto JSON inválido na sequência operacional
+    await expect(
+      as(db, c.modelista, (q) =>
+        q.query("update public.products set operational_sequence = '{\"invalido\": true}'::jsonb where id = $1", [c.productId]),
+      ),
+    ).rejects.toThrow(/products_operational_sequence_check/);
+  });
 });

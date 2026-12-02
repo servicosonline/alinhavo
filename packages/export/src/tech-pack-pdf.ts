@@ -343,6 +343,48 @@ export async function exportTechPackPdf(data: TechPackData, opts: { number?: num
     }
   }
 
+  if (data.operationalSequence && data.operationalSequence.length > 0) {
+    heading(ctx, "Sequência operacional de costura e minuto costurado");
+    const ms = data.minuteCostSummary;
+    if (ms) {
+      text(
+        ctx,
+        [
+          `Tempo padrão total: ${String(ms.totalMinutes).replace(".", ",")} min`,
+          ms.minuteCostCents != null && `Custo-minuto da fábrica: ${money(ms.minuteCostCents)}/min`,
+          ms.calculatedSewingCents != null && `Custo pelo minuto costurado: ${money(ms.calculatedSewingCents)}/peça`,
+        ]
+          .filter(Boolean)
+          .join("   ·   "),
+        { color: SOFT },
+      );
+      if (ms.belowMinuteCostAlert) {
+        text(
+          ctx,
+          `Atenção (Poka-Yoke de Custo-Minuto): o valor de costura informado (${money(data.operations?.sewingCents ?? 0)}/peça) está ${money(ms.deficitPerPieceCents)} abaixo do custo-minuto para ${String(ms.totalMinutes).replace(".", ",")} min de costura (${money(ms.calculatedSewingCents)}/peça).`,
+          { size: 9, bold: true },
+        );
+      }
+    }
+    table(
+      ctx,
+      [
+        { title: "#", width: 0.08 },
+        { title: "Operação de costura", width: 0.42 },
+        { title: "Máquina", width: 0.24 },
+        { title: "Margem", width: 0.13, align: "right" },
+        { title: "Tempo (min)", width: 0.13, align: "right" },
+      ],
+      data.operationalSequence.map((st) => [
+        String(st.order),
+        st.notes ? `${st.operation} (${st.notes})` : st.operation,
+        st.machine,
+        st.seamAllowanceCm != null ? `${String(st.seamAllowanceCm).replace(".", ",")} cm` : "—",
+        String(st.timeMinutes).replace(".", ","),
+      ]),
+    );
+  }
+
   if (data.sizeChart && data.sizeChart.rows.length > 0 && data.sizeChart.sizes.length > 0) {
     heading(ctx, `Tabela de medidas e tolerâncias de auditoria (${data.sizeChart.name})`);
     const sizes = data.sizeChart.sizes;

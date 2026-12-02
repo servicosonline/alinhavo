@@ -20,7 +20,26 @@ describe("subcontract-pdf", () => {
       grossPayableCents: 68000,
       netPayableCents: 64600,
       highLossAlert: true,
+      calculatedMinuteCostCents: null,
+      belowMinuteCostAlert: false,
+      minuteCostDeficitPerPieceCents: 0,
     });
+  });
+
+  it("dispara alerta quando o valor pago por peça na facção é inferior ao custo-minuto da sequência operacional", () => {
+    const summary = summarizeSubcontractLot(
+      {
+        rateCents: 650,
+        sentQuantities: { P: 10, M: 20 },
+        returnedFirstQty: 30,
+        returnedSecondQty: 0,
+        lostQty: 0,
+      },
+      { totalSewingMinutes: 10, minuteCostCents: 80 },
+    );
+    expect(summary.calculatedMinuteCostCents).toBe(800);
+    expect(summary.belowMinuteCostAlert).toBe(true);
+    expect(summary.minuteCostDeficitPerPieceCents).toBe(150);
   });
 
   it("gera PDF válido do Romaneio de Facção", async () => {

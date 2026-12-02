@@ -211,6 +211,10 @@ export function techPackSheets(data: TechPackData, opts: { number?: number } = {
     ["Encolhimento urdume (%)", f?.shrinkageWarpPct ?? null],
     ["Encolhimento trama (%)", f?.shrinkageWeftPct ?? null],
     ["Costura / facção (R$/peça)", centsToReais(op?.sewingCents)],
+    ["Tempo padrão de costura (min)", data.minuteCostSummary?.totalMinutes ?? null],
+    ["Custo-minuto da fábrica (R$/min)", centsToReais(data.minuteCostSummary?.minuteCostCents)],
+    ["Custo calculado pelo minuto costurado (R$/peça)", centsToReais(data.minuteCostSummary?.calculatedSewingCents)],
+    ["Alerta abaixo do custo-minuto", data.minuteCostSummary ? (data.minuteCostSummary.belowMinuteCostAlert ? "Sim" : "Não") : "—"],
     ["Lavanderia / beneficiamento (R$/peça)", centsToReais(op?.laundryCents)],
     ["Perda operacional de corte (%)", op?.wastePct ?? null],
     ["Total de aviamentos (R$/peça)", centsToReais(data.trimsCents)],
@@ -317,6 +321,33 @@ export function techPackSheets(data: TechPackData, opts: { number?: number } = {
           Math.round((defaultMeasurementToleranceMm(r.name, r.toleranceMm) / 10) * 10) / 10,
           ...sc.sizes.map((s) => (r.bySizeMm[s] != null ? Math.round((r.bySizeMm[s]! / 10) * 10) / 10 : null)),
         ]),
+      ],
+    });
+  }
+
+  if (data.operationalSequence && data.operationalSequence.length > 0) {
+    sheets.push({
+      name: "Sequencia Operacional",
+      rows: [
+        ["Ordem", "Operação de costura", "Máquina", "Margem de costura (cm)", "Tempo padrão (min)", "Observações"],
+        ...data.operationalSequence.map((st) => [
+          st.order,
+          st.operation,
+          st.machine,
+          st.seamAllowanceCm ?? null,
+          st.timeMinutes,
+          st.notes ?? "—",
+        ]),
+        [
+          null,
+          "TOTAL",
+          null,
+          null,
+          data.minuteCostSummary?.totalMinutes ?? data.operationalSequence.reduce((s, st) => s + st.timeMinutes, 0),
+          data.minuteCostSummary?.calculatedSewingCents != null
+            ? `Custo pelo minuto costurado: R$ ${(data.minuteCostSummary.calculatedSewingCents / 100).toFixed(2).replace(".", ",")}`
+            : null,
+        ],
       ],
     });
   }

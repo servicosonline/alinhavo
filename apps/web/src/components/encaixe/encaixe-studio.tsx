@@ -6,10 +6,24 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { ui } from "@/components/ui";
 import { saveMarker } from "@/app/painel/[orgId]/produtos/[productId]/encaixe/actions";
-import { formatEfficiency, formatMeters, formatPerGarment, isRotationMode, layoutFromRun, readMarkerInput, ROTATION_MODES, type MarkerInput } from "@/lib/encaixe/marker";
+import {
+  COMMON_FABRIC_WIDTHS_CM,
+  COMMON_GRADE_RATIOS,
+  computeMarkerSavings,
+  findUnpairedSymmetricPieces,
+  formatEfficiency,
+  formatMeters,
+  formatPerGarment,
+  isRotationMode,
+  layoutFromRun,
+  readMarkerInput,
+  ROTATION_MODES,
+  type MarkerInput,
+} from "@/lib/encaixe/marker";
 import { createNestRunner, NestCancelled, type NestRunner } from "@/lib/encaixe/nest-runner";
 import { enqueueNestJob } from "@/app/painel/[orgId]/encaixes/actions";
-import { formatCm } from "@/lib/units";
+import { formatMoney } from "@/lib/money";
+import { formatCm, parseCmToMm } from "@/lib/units";
 import { MarkerView } from "./marker-view";
 
 type Status =
@@ -28,6 +42,8 @@ export function EncaixeStudio({
   version,
   doc,
   defaultWidthMm,
+  fabricWidthMm = null,
+  fabricPriceCents = null,
   canSave,
 }: {
   orgId: string;
@@ -35,6 +51,8 @@ export function EncaixeStudio({
   version: number;
   doc: PatternDocument;
   defaultWidthMm: number;
+  fabricWidthMm?: number | null;
+  fabricPriceCents?: number | null;
   canSave: boolean;
 }) {
   const [demand, setDemand] = useState<Record<string, string>>(() => Object.fromEntries(doc.sizes.map((s) => [s, "1"])));
@@ -49,6 +67,12 @@ export function EncaixeStudio({
   const [queuing, startQueuing] = useTransition();
 
   const piecesPerGarment = useMemo(() => doc.pieces.reduce((s, p) => s + (p.cutPair ? 2 : 1), 0), [doc]);
+  const unpairedSymmetricNames = useMemo(() => findUnpairedSymmetricPieces(doc.pieces), [doc]);
+  const typedWidthMm = parseCmToMm(width);
+  const rollWidthWarning =
+    fabricWidthMm != null && typedWidthMm != null && Math.abs(typedWidthMm - fabricWidthMm) > 5
+      ? `Atenção (Poka-Yoke de Largura do Rolo): o tecido da ficha técnica tem ${formatCm(fabricWidthMm)} cm úteis, mas o risco está sendo configurado em ${width} cm. Confira a largura ourela a ourela no rolo real antes de enfestar.`
+      : null;
 
   useEffect(() => {
     const runner = createNestRunner();
@@ -115,6 +139,16 @@ export function EncaixeStudio({
       <h2 id="novo-encaixe" className={ui.h2}>
         Novo encaixe
       </h2>
+      {unpairedSymmetricNames.length > 0 && (
+        <p className="rounded border border-erro/40 bg-erro/10 px-3 py-2 text-xs text-erro" role="alert" data-unpaired-pieces-warning>
+          <strong>Atenção (Poka-Yoke de Sala de Corte):</strong> {unpairedSymmetricNames.join(", ")} está(ão) marcada(s) como 1x sem dobra e sem par espelhado (`cutPair`). Se for par esquerdo/direito, ative o corte em par no molde para não faltar metade das peças na mesa.
+        </p>
+      )}
+      {rollWidthWarning && (
+        <p className="rounded border border-erro/40 bg-erro/10 px-3 py-2 text-xs text-erro" role="status" data-roll-width-warning>
+          {rollWidthWarning}
+        </p>
+      )}
       <form
         className="space-y-4"
         onSubmit={(e) => {
@@ -123,7 +157,30 @@ export function EncaixeStudio({
         }}
       >
         <fieldset className="space-y-2" disabled={running}>
-          <legend className={ui.label}>Peças por tamanho</legend>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <legend className={ui.label}>Peças por tamanho</legend>
+            <div className="flex flex-wrap items-center gap-1.5" data-grade-presets>
+              <span className="text-xs text-tinta-suave">Proporção comercial:</span>
+              {COMMON_GRADE_RATIOS.map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  className="rounded border border-tinta/20 bg-papel px-2 py-0.5 text-xs text-tinta hover:bg-tinta/5"
+                  data-grade-preset={preset.label}
+                  onClick={() => {
+                    setDemand(
+                      Object.fromEntries(
+                        doc.sizes.map((s, idx) => [s, String(preset.ratio[idx] ?? 1)]),
+                      ),
+                    );
+                    changed();
+                  }}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+          </div>
           <div className="flex flex-wrap gap-2">
             {doc.sizes.map((s) => (
               <label key={s} className="block w-20">
@@ -143,19 +200,37 @@ export function EncaixeStudio({
           </div>
         </fieldset>
         <fieldset className="grid gap-3 sm:grid-cols-3 sm:items-end" disabled={running}>
-          <label className="block">
-            <span className={ui.label}>Largura útil do tecido (cm)</span>
-            <input
-              name="largura"
-              inputMode="decimal"
-              value={width}
-              onChange={(e) => {
-                setWidth(e.target.value);
-                changed();
-              }}
-              className={ui.input}
-            />
-          </label>
+          <div className="space-y-1">
+            <label className="block">
+              <span className={ui.label}>Largura útil do tecido (cm)</span>
+              <input
+                name="largura"
+                inputMode="decimal"
+                value={width}
+                onChange={(e) => {
+                  setWidth(e.target.value);
+                  changed();
+                }}
+                className={ui.input}
+              />
+            </label>
+            <div className="flex flex-wrap gap-1" data-width-presets>
+              {COMMON_FABRIC_WIDTHS_CM.map((w) => (
+                <button
+                  key={w.cm}
+                  type="button"
+                  className="rounded border border-tinta/15 bg-papel px-1.5 py-0.5 text-[11px] text-tinta-suave hover:bg-tinta/5 hover:text-tinta"
+                  data-width-preset={w.cm}
+                  onClick={() => {
+                    setWidth(String(w.cm));
+                    changed();
+                  }}
+                >
+                  {w.label}
+                </button>
+              ))}
+            </div>
+          </div>
           <label className="block">
             <span className={ui.label}>Folga entre peças (cm)</span>
             <input
@@ -242,55 +317,73 @@ export function EncaixeStudio({
         </p>
       )}
 
-      {status.kind === "done" && (
-        <div className="space-y-3" data-result>
-          <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
-            <div>
-              <dt className="text-tinta-suave">Comprimento</dt>
-              <dd className="font-semibold" data-length>
-                {formatMeters(status.layout.lengthMm)}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-tinta-suave">Aproveitamento</dt>
-              <dd className="font-semibold" data-efficiency>
-                {formatEfficiency(status.layout.efficiency)}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-tinta-suave">Por peça pronta</dt>
-              <dd className="font-semibold">{formatPerGarment(status.layout.lengthMm, status.layout.demand)}</dd>
-            </div>
-            <div>
-              <dt className="text-tinta-suave">Peças cortadas</dt>
-              <dd className="font-semibold">{status.layout.placements.length}</dd>
-            </div>
-          </dl>
-          <MarkerView layout={status.layout} sizes={doc.sizes} />
-          {canSave ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <button type="button" className={ui.buttonPrimary} onClick={save} disabled={saving || saved?.ok !== undefined}>
-                {saving ? "Salvando…" : "Salvar encaixe"}
-              </button>
-              {saved?.error && (
-                <p className={`${ui.error} text-sm`} role="alert">
-                  {saved.error}
-                </p>
-              )}
-              {saved?.ok && (
-                <p className={`${ui.success} text-sm`} role="status">
-                  {saved.ok}{" "}
-                  <Link href={`/painel/${orgId}/produtos/${productId}/encaixe?risco=${saved.number}`} className="underline">
-                    Abrir
-                  </Link>
-                </p>
+      {status.kind === "done" && (() => {
+        const savings = computeMarkerSavings(status.layout, fabricPriceCents);
+        return (
+          <div className="space-y-3" data-result>
+            <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+              <div>
+                <dt className="text-tinta-suave">Comprimento</dt>
+                <dd className="font-semibold" data-length>
+                  {formatMeters(status.layout.lengthMm)}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-tinta-suave">Aproveitamento</dt>
+                <dd className="font-semibold" data-efficiency>
+                  {formatEfficiency(status.layout.efficiency)}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-tinta-suave">Por peça pronta</dt>
+                <dd className="font-semibold">{formatPerGarment(status.layout.lengthMm, status.layout.demand)}</dd>
+              </div>
+              <div>
+                <dt className="text-tinta-suave">Peças cortadas</dt>
+                <dd className="font-semibold">{status.layout.placements.length}</dd>
+              </div>
+            </dl>
+            <div className="rounded border border-tinta/15 bg-papel/60 px-3 py-2 text-xs text-tinta" data-marker-savings>
+              <strong>Comparativo com mesa manual (80% de aproveitamento):</strong>{" "}
+              {savings.savedMeters >= 0 ? (
+                <span>
+                  economia de <strong>{String(savings.savedMeters.toFixed(2)).replace(".", ",")} m</strong> neste risco
+                  {savings.savedCents !== null && savings.savedPerGarmentCents !== null
+                    ? ` (${formatMoney(savings.savedCents)} no enfesto · ${formatMoney(savings.savedPerGarmentCents)}/peça)`
+                    : ""}
+                </span>
+              ) : (
+                <span>
+                  consumo <strong>{String(Math.abs(savings.savedMeters).toFixed(2)).replace(".", ",")} m</strong> acima da referência de 80%
+                </span>
               )}
             </div>
-          ) : (
-            <p className={ui.muted}>Você pode encaixar para conferir, mas só donos, admins e modelistas salvam.</p>
-          )}
-        </div>
-      )}
+            <MarkerView layout={status.layout} sizes={doc.sizes} />
+            {canSave ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <button type="button" className={ui.buttonPrimary} onClick={save} disabled={saving || saved?.ok !== undefined}>
+                  {saving ? "Salvando…" : "Salvar encaixe"}
+                </button>
+                {saved?.error && (
+                  <p className={`${ui.error} text-sm`} role="alert">
+                    {saved.error}
+                  </p>
+                )}
+                {saved?.ok && (
+                  <p className={`${ui.success} text-sm`} role="status">
+                    {saved.ok}{" "}
+                    <Link href={`/painel/${orgId}/produtos/${productId}/encaixe?risco=${saved.number}`} className="underline">
+                      Abrir
+                    </Link>
+                  </p>
+                )}
+              </div>
+            ) : (
+              <p className={ui.muted}>Você pode encaixar para conferir, mas só donos, admins e modelistas salvam.</p>
+            )}
+          </div>
+        );
+      })()}
     </section>
   );
 }

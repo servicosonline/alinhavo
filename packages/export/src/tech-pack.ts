@@ -47,6 +47,98 @@ export const SOURCING_MODE_PT: Record<TechPackSourcingMode, string> = {
   private_label: "Compra pronta / Private label (outsourcing)",
 };
 
+export const SEWING_MACHINES = [
+  "Reta 1 agulha",
+  "Reta 2 agulhas",
+  "Overloque 3 fios",
+  "Overloque 4 fios (Ponto cadeia)",
+  "Overloque 5 fios (Interloque)",
+  "Galoneira / Cobertura",
+  "Travete",
+  "Caseadeira",
+  "Botoneira",
+  "Fechadeira de braço",
+  "Elastiqueira",
+  "Manual / Passadoria / Acabamento",
+] as const;
+
+export type OperationalStep = {
+  order: number;
+  operation: string;
+  machine: string;
+  timeMinutes: number;
+  seamAllowanceCm?: number | null;
+  notes?: string | null;
+};
+
+export type MinuteCostSummary = {
+  totalMinutes: number;
+  minuteCostCents: number | null;
+  /** Custo de costura calculado pelo tempo padrão × custo-minuto (centavos/peça); null se faltar tempo ou custo-minuto. */
+  calculatedSewingCents: number | null;
+  /** True quando o valor pago/cobrado por peça (`rateCents`) está abaixo do custo calculado pelo minuto costurado. */
+  belowMinuteCostAlert: boolean;
+  /** Prejuízo estimado por peça em centavos quando `belowMinuteCostAlert` é true; 0 caso contrário. */
+  deficitPerPieceCents: number;
+};
+
+/** Normaliza e valida um array de etapas da sequência operacional (vindo do banco ou formulário). */
+export function readOperationalSequence(raw: unknown): OperationalStep[] {
+  if (!Array.isArray(raw)) return [];
+  const out: OperationalStep[] = [];
+  for (const item of raw) {
+    if (typeof item !== "object" || item === null) continue;
+    const rec = item as Record<string, unknown>;
+    const operation = typeof rec.operation === "string" ? rec.operation.trim().slice(0, 160) : "";
+    if (!operation) continue;
+    const machine = typeof rec.machine === "string" && rec.machine.trim() ? rec.machine.trim().slice(0, 80) : "Reta 1 agulha";
+    const rawTime = Number(rec.timeMinutes);
+    const timeMinutes = Number.isFinite(rawTime) && rawTime >= 0 && rawTime <= 600 ? Math.round(rawTime * 100) / 100 : 0;
+    const rawSeam = rec.seamAllowanceCm == null || rec.seamAllowanceCm === "" ? null : Number(rec.seamAllowanceCm);
+    const seamAllowanceCm =
+      rawSeam !== null && Number.isFinite(rawSeam) && rawSeam >= 0 && rawSeam <= 20 ? Math.round(rawSeam * 100) / 100 : null;
+    const notes = typeof rec.notes === "string" && rec.notes.trim() ? rec.notes.trim().slice(0, 240) : null;
+    out.push({
+      order: out.length + 1,
+      operation,
+      machine,
+      timeMinutes,
+      ...(seamAllowanceCm !== null ? { seamAllowanceCm } : {}),
+      ...(notes ? { notes } : {}),
+    });
+    if (out.length >= 60) break;
+  }
+  return out;
+}
+
+/**
+ * Calcula o tempo padrão total (min), o custo de mão de obra pelo minuto costurado
+ * e o alerta Poka-Yoke caso o valor pago/cobrado por peça esteja abaixo do custo-minuto.
+ */
+export function summarizeOperationalCost(
+  steps: OperationalStep[],
+  minuteCostCents: number | null | undefined,
+  rateCents?: number | null,
+): MinuteCostSummary {
+  const totalMinutes = Math.round(steps.reduce((s, st) => s + (Number.isFinite(st.timeMinutes) && st.timeMinutes > 0 ? st.timeMinutes : 0), 0) * 100) / 100;
+  const validMinuteCost =
+    minuteCostCents != null && Number.isFinite(minuteCostCents) && minuteCostCents > 0 ? Math.trunc(minuteCostCents) : null;
+  const calculatedSewingCents =
+    totalMinutes > 0 && validMinuteCost !== null ? Math.round((totalMinutes * validMinuteCost)) : null;
+  const validRate = rateCents != null && Number.isFinite(rateCents) && rateCents >= 0 ? Math.trunc(rateCents) : null;
+  const deficitPerPieceCents =
+    calculatedSewingCents !== null && validRate !== null && validRate < calculatedSewingCents
+      ? calculatedSewingCents - validRate
+      : 0;
+  return {
+    totalMinutes,
+    minuteCostCents: validMinuteCost,
+    calculatedSewingCents,
+    belowMinuteCostAlert: deficitPerPieceCents > 0,
+    deficitPerPieceCents,
+  };
+}
+
 export type TechPackInput = {
   generatedAt: string;
   product: {
@@ -110,6 +202,9 @@ export type TechPackInput = {
   }[];
   /** Variantes de cor (colorways) com insumos por cor, avisos em destaque e grade de corte. */
   colorways?: TechPackColorway[];
+  /** Sequência operacional de costura (etapas, máquinas, tempos padrão e margens) e custo-minuto da fábrica. */
+  operationalSequence?: OperationalStep[];
+  minuteCostCents?: number | null;
 };
 
 export type TechPackHomologationStatus = "pendente" | "aprovado" | "reprovado" | "dispensado";
@@ -200,6 +295,9 @@ export type TechPackData = {
   stage?: TechPackStage;
   /** Comparativo de consumo linear no tamanho-base nos 3 estágios (estimado, piloto e encaixe) com alerta de desperdício > 15%. */
   consumptionStages?: TechPackConsumptionStages;
+  /** Sequência operacional de costura com tempo padrão total e custo calculado pelo minuto costurado (opcional). */
+  operationalSequence?: OperationalStep[];
+  minuteCostSummary?: MinuteCostSummary;
 };
 
 const round1 = (v: number) => Math.round(v * 10) / 10;
@@ -302,6 +400,11 @@ export function buildTechPack(input: TechPackInput): TechPackData {
     highWasteAlert,
   };
   const stage = techPackStage(input.product.status, input.product.sealedAt);
+  const opSeq = input.operationalSequence ? readOperationalSequence(input.operationalSequence) : [];
+  const minSummary =
+    opSeq.length > 0 || (input.minuteCostCents != null && input.minuteCostCents > 0)
+      ? summarizeOperationalCost(opSeq, input.minuteCostCents ?? null, sewingCents)
+      : undefined;
 
   return {
     schema: 1,
@@ -320,6 +423,8 @@ export function buildTechPack(input: TechPackInput): TechPackData {
     ...(input.fittings && input.fittings.length > 0 ? { fittings: input.fittings } : {}),
     ...(input.seals && input.seals.length > 0 ? { seals: input.seals } : {}),
     ...(input.colorways && input.colorways.length > 0 ? { colorways: input.colorways } : {}),
+    ...(opSeq.length > 0 ? { operationalSequence: opSeq } : {}),
+    ...(minSummary ? { minuteCostSummary: minSummary } : {}),
     stage,
     consumptionStages,
     sketch: flatSketch(doc),

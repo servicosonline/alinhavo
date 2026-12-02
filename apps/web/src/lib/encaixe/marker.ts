@@ -135,6 +135,83 @@ export const formatDemand = (sizes: readonly string[], demand: Record<string, nu
     .map((s) => `${s} ${demand[s]}`)
     .join(" · ");
 
+/** Larguras úteis de rolo mais comuns nas confecções brasileiras (cm). */
+export const COMMON_FABRIC_WIDTHS_CM: readonly { cm: string; label: string }[] = [
+  { cm: "120", label: "120 cm (Renda / Tule)" },
+  { cm: "140", label: "140 cm (Plano / Viscose)" },
+  { cm: "150", label: "150 cm (Sarja / Crepe / Tricoline)" },
+  { cm: "160", label: "160 cm (Jeans / Moletom)" },
+  { cm: "180", label: "180 cm (Malha aberta / Suplex)" },
+];
+
+/** Grades comerciais padrão para preenchimento em 1 clique no encaixe. */
+export const COMMON_GRADE_RATIOS: readonly { label: string; ratio: readonly number[] }[] = [
+  { label: "1 por tam.", ratio: [1, 1, 1, 1, 1, 1] },
+  { label: "Curva 1-2-2-1", ratio: [1, 2, 2, 1, 1, 1] },
+  { label: "Curva 2-4-4-2", ratio: [2, 4, 4, 2, 1, 1] },
+];
+
+export type MarkerSavingsSummary = {
+  /** Comprimento estimado na mesa convencional com 80% de aproveitamento (mm). */
+  baseline80LengthMm: number;
+  /** Metros economizados (positivo) ou excedentes (negativo) frente à referência de 80% de aproveitamento. */
+  savedMeters: number;
+  /** Economia financeira estimada neste risco (em centavos) quando o tecido tem preço/metro; null sem preço. */
+  savedCents: number | null;
+  /** Economia financeira estimada por peça pronta (em centavos); null sem preço. */
+  savedPerGarmentCents: number | null;
+};
+
+/**
+ * Calcula o ganho (ou perda) de tecido em metros e reais do risco calculado
+ * frente à estimativa de corte manual/convencional (80% de aproveitamento).
+ */
+export function computeMarkerSavings(
+  layout: Pick<MarkerLayout, "lengthMm" | "efficiency" | "demand">,
+  fabricPriceCentsPerMeter?: number | null,
+): MarkerSavingsSummary {
+  const eff = Number.isFinite(layout.efficiency) && layout.efficiency > 0 ? layout.efficiency : 0.8;
+  const baseline80LengthMm = Math.round(layout.lengthMm * (eff / 0.8));
+  const savedMm = baseline80LengthMm - layout.lengthMm;
+  const savedMeters = Math.round((savedMm / 1000) * 100) / 100;
+  const validPrice =
+    fabricPriceCentsPerMeter != null && Number.isFinite(fabricPriceCentsPerMeter) && fabricPriceCentsPerMeter > 0
+      ? Math.trunc(fabricPriceCentsPerMeter)
+      : null;
+  const savedCents = validPrice !== null ? Math.round((savedMm / 1000) * validPrice) : null;
+  const garments = Math.max(1, garmentCount(layout.demand));
+  const savedPerGarmentCents = savedCents !== null ? Math.round(savedCents / garments) : null;
+  return {
+    baseline80LengthMm,
+    savedMeters,
+    savedCents,
+    savedPerGarmentCents,
+  };
+}
+
+/**
+ * Poka-Yoke de sala de corte: identifica peças tipicamente simétricas/pares
+ * (manga, perna, frente/costas de calça, punho, bolso lateral) que estão
+ * configuradas como 1x sem dobra (`fold`) e sem `cutPair` (cortar par espelhado).
+ */
+export function findUnpairedSymmetricPieces(
+  pieces: readonly { id: string; name: string; fold?: number; cutPair?: true; placement?: { leg?: string; arm?: string } }[],
+): string[] {
+  const out: string[] = [];
+  for (const p of pieces) {
+    if (p.fold !== undefined || p.cutPair) continue;
+    const norm = p.name
+      .normalize("NFD")
+      .replace(/[̀-ͯ]/g, "")
+      .toLowerCase();
+    const looksPaired =
+      Boolean(p.placement?.arm || p.placement?.leg) ||
+      /\b(manga|punho|perna|gancho|bolso\s+lateral|frente\s+calca|costas\s+calca|recorte\s+lateral)\b/.test(norm);
+    if (looksPaired) out.push(p.name);
+  }
+  return out;
+}
+
 /** Cor de cada tamanho no risco (pela posição na grade). */
 const SIZE_COLORS = ["#c9d8e8", "#f1d7b8", "#cfe3c7", "#e8cde0", "#f3e6a8", "#d5d0ec", "#bfe1df", "#efc9c3"];
 export const sizeColor = (sizes: readonly string[], size: string) => SIZE_COLORS[Math.max(0, sizes.indexOf(size)) % SIZE_COLORS.length]!;

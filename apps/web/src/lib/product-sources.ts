@@ -1,5 +1,6 @@
 import "server-only";
 import { migratePattern, validatePattern, type PatternDocument } from "@alinhavo/geometry";
+import { readOperationalSequence } from "@alinhavo/export/tech-pack";
 import type { createClient } from "@/lib/supabase/server";
 
 type Supabase = Awaited<ReturnType<typeof createClient>>;
@@ -11,12 +12,15 @@ type Supabase = Awaited<ReturnType<typeof createClient>>;
  * `doc` é null também quando a versão não lê ou não valida.
  */
 export async function loadProductSources(supabase: Supabase, orgId: string, productId: string) {
-  const { data: product } = await supabase
-    .from("products")
-    .select("reference, name, status, pattern_id, fabric_id, size_chart_id, technical_description, sewing_cents, laundry_cents, waste_pct, mix_tier, target_price_cents, cost_ceiling_cents, sealed_at, reissued_from_product_id, pilot_consumption_m, sourcing_mode, sketch_board_decision, surface_briefing, laundry_briefing, collections(name, cost_ceiling_cents)")
-    .eq("id", productId)
-    .eq("org_id", orgId)
-    .maybeSingle();
+  const [{ data: product }, { data: orgRow }] = await Promise.all([
+    supabase
+      .from("products")
+      .select("reference, name, status, pattern_id, fabric_id, size_chart_id, technical_description, sewing_cents, laundry_cents, waste_pct, mix_tier, target_price_cents, cost_ceiling_cents, sealed_at, reissued_from_product_id, pilot_consumption_m, sourcing_mode, sketch_board_decision, surface_briefing, laundry_briefing, operational_sequence, collections(name, cost_ceiling_cents)")
+      .eq("id", productId)
+      .eq("org_id", orgId)
+      .maybeSingle(),
+    supabase.from("orgs").select("minute_cost_cents").eq("id", orgId).maybeSingle(),
+  ]);
   if (!product) return null;
 
   const [patternRes, fabricRes, trimsRes, fittingsRes, sealsRes, colorwaysRes, origProdRes] = await Promise.all([
@@ -124,12 +128,14 @@ export async function loadProductSources(supabase: Supabase, orgId: string, prod
         fabricChanged: orig.fabric_id !== product.fabric_id,
       }
     : null;
-  return {
-    product,
-    reissuedFrom,
-    collection: coll?.name ?? null,
-    collectionCeilingCents: coll?.cost_ceiling_cents ?? null,
-    pattern,
+    return {
+      product,
+      reissuedFrom,
+      collection: coll?.name ?? null,
+      collectionCeilingCents: coll?.cost_ceiling_cents ?? null,
+      minuteCostCents: orgRow?.minute_cost_cents ?? null,
+      operationalSequence: readOperationalSequence(product.operational_sequence),
+      pattern,
     doc,
     fabric: fabricRes.data,
     trims: (trimsRes.data ?? []).map((t) => ({ name: t.name, quantity: Number(t.quantity), unit: t.unit, unitPriceCents: t.unit_price_cents })),

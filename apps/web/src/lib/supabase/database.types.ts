@@ -15,6 +15,8 @@ type OrgRow = {
   plan: string;
   /** Capa (bucket público org-capas, caminho <org_id>/...). */
   thumbnail_path: string | null;
+  /** Custo-minuto da fábrica/facção em centavos por minuto costurado. */
+  minute_cost_cents: number | null;
   created_by: string | null;
   created_at: string;
   updated_at: string;
@@ -303,6 +305,8 @@ type ProductRow = {
   surface_briefing: string | null;
   /** Briefing de lavanderia e beneficiamento para o fornecedor. */
   laundry_briefing: string | null;
+  /** Sequência operacional de costura estruturada (etapas com operação, máquina, tempo padrão e margem). */
+  operational_sequence: Json;
 } & Timestamps;
 type ApiKeyRow = {
   id: string;
@@ -618,7 +622,7 @@ export type Database = {
       orgs: {
         Row: OrgRow;
         Insert: never;
-        Update: { name?: string; thumbnail_path?: string | null };
+        Update: { name?: string; thumbnail_path?: string | null; minute_cost_cents?: number | null };
         Relationships: [];
       };
       org_members: {
@@ -753,6 +757,7 @@ export type Database = {
           sketch_board_decision?: SketchBoardDecision;
           surface_briefing?: string | null;
           laundry_briefing?: string | null;
+          operational_sequence?: Json;
         };
         Update: {
           due_on?: string | null;
@@ -778,6 +783,7 @@ export type Database = {
           sketch_board_decision?: SketchBoardDecision;
           surface_briefing?: string | null;
           laundry_briefing?: string | null;
+          operational_sequence?: Json;
         };
         Relationships: [
           Fk<"products_org_id_fkey", "org_id", "orgs">,

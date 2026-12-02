@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkMarkerInput, formatDemand, formatEfficiency, formatMeters, formatPerGarment, readMarkerInput } from "./marker";
+import { checkMarkerInput, computeMarkerSavings, findUnpairedSymmetricPieces, formatDemand, formatEfficiency, formatMeters, formatPerGarment, readMarkerInput } from "./marker";
 
 const sizes = ["P", "M", "G"];
 const raw = (demand: Record<string, string>, width = "150", gap = "", oneWay = false) => ({ demand, width, gap, oneWay });
@@ -48,5 +48,29 @@ describe("formatação", () => {
     expect(formatMeters(3148.6)).toBe("3,15 m");
     expect(formatPerGarment(3000, { P: 2, M: 4 })).toBe("0,50 m");
     expect(formatDemand(sizes, { G: 1, P: 2 })).toBe("P 2 · G 1");
+  });
+});
+
+describe("ganho na mesa de corte e Poka-Yoke de peças pares", () => {
+  it("calcula economia em metros e reais frente ao aproveitamento convencional de 80%", () => {
+    const s = computeMarkerSavings(
+      { lengthMm: 2000, efficiency: 0.88, demand: { P: 1, M: 2, G: 1 } },
+      4000,
+    );
+    expect(s.baseline80LengthMm).toBe(2200);
+    expect(s.savedMeters).toBe(0.2);
+    expect(s.savedCents).toBe(800);
+    expect(s.savedPerGarmentCents).toBe(200);
+  });
+
+  it("alerta quando manga, punho ou perna estão cadastrados como 1x sem dobra e sem cortar par", () => {
+    expect(
+      findUnpairedSymmetricPieces([
+        { id: "p1", name: "Frente", fold: 0 },
+        { id: "p2", name: "Manga Longa" },
+        { id: "p3", name: "Perna Direita", placement: { leg: "direita" } },
+        { id: "p4", name: "Manga Curta", cutPair: true },
+      ]),
+    ).toEqual(["Manga Longa", "Perna Direita"]);
   });
 });

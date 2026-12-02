@@ -5,6 +5,7 @@ import type { FormState } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
 import { dbErrorMessage } from "@/lib/db-error";
 import { isUuid } from "@/lib/ids";
+import { parseMoneyToCents } from "@/lib/money";
 import { createClient } from "@/lib/supabase/server";
 
 // A permissão de verdade é a RLS (só dono e admin mexem na organização e na equipe; a organização nunca
@@ -29,6 +30,25 @@ export async function renameOrg(orgId: string, _prev: FormState, formData: FormD
   revalidatePath(`/painel/${orgId}`, "layout");
   revalidatePath("/painel");
   return { ok: "Nome salvo." };
+}
+
+export async function updateOrgMinuteCost(orgId: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  if (!(await getCurrentUser())) return { error: "Entre de novo para continuar." };
+  if (!isUuid(orgId)) return { error: "Organização inválida." };
+  const minuteCostCents = parseMoneyToCents(formData.get("minuteCost"));
+  if (minuteCostCents === undefined || (minuteCostCents !== null && (minuteCostCents < 0 || minuteCostCents > 100000))) {
+    return { error: "Custo-minuto inválido. Use, por exemplo, 0,85 (para R$ 0,85/min)." };
+  }
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("orgs")
+    .update({ minute_cost_cents: minuteCostCents })
+    .eq("id", orgId)
+    .select("id");
+  if (error) return { error: dbErrorMessage(error, TEXTS) };
+  if (!data?.length) return { error: TEXTS.noPermission };
+  revalidatePath(`/painel/${orgId}`, "layout");
+  return { ok: "Custo-minuto da fábrica salvo." };
 }
 
 /** Liga a capa já enviada pelo navegador (bucket `org-capas`, pasta da organização) e apaga a anterior. */

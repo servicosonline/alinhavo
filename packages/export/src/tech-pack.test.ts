@@ -244,4 +244,27 @@ describe("ficha técnica", () => {
     const pdf = await PDFDocument.load(await exportTechPackPdf(data, { number: 7 }));
     expect(pdf.getPageCount()).toBeGreaterThanOrEqual(1);
   });
+
+  it("calcula custo-minuto pela sequência operacional e dispara alerta Poka-Yoke quando o valor pago por peça está abaixo", async () => {
+    const data = buildTechPack(
+      input({
+        operations: { sewingCents: 600, laundryCents: null, wastePct: null },
+        minuteCostCents: 80,
+        operationalSequence: [
+          { order: 1, operation: "Fechar ombros e laterais", machine: "Overloque 4 fios (Ponto cadeia)", timeMinutes: 4.5, seamAllowanceCm: 1 },
+          { order: 2, operation: "Bainha barra e mangas", machine: "Galoneira / Cobertura", timeMinutes: 3.5, seamAllowanceCm: 2, notes: "Agulha dupla" },
+          { order: 3, operation: "Pregar etiqueta e travetar", machine: "Travete", timeMinutes: 2.0 },
+        ],
+      }),
+    );
+    // Total = 10 min × R$ 0,80/min = R$ 8,00 (800 centavos). Valor pago = R$ 6,00 (600 centavos) → alerta Poka-Yoke com déficit de R$ 2,00 (200 centavos).
+    expect(data.operationalSequence?.length).toBe(3);
+    expect(data.minuteCostSummary?.totalMinutes).toBe(10);
+    expect(data.minuteCostSummary?.minuteCostCents).toBe(80);
+    expect(data.minuteCostSummary?.calculatedSewingCents).toBe(800);
+    expect(data.minuteCostSummary?.belowMinuteCostAlert).toBe(true);
+    expect(data.minuteCostSummary?.deficitPerPieceCents).toBe(200);
+    const pdf = await PDFDocument.load(await exportTechPackPdf(data, { number: 8 }));
+    expect(pdf.getPageCount()).toBeGreaterThanOrEqual(1);
+  });
 });

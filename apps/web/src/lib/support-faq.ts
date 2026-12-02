@@ -72,6 +72,26 @@ export const SUPPORT_FAQ: FaqItem[] = [
     tags: "variante cor cartela sku ordem de corte facção excel xlsx planilha ficha",
   },
   {
+    q: "Como emito o Romaneio de Facção e confiro o retorno de 1ª e 2ª escolha?",
+    a: "Na página do produto, aba Produção, em Romaneio de Facção (Remessa e Retorno), cadastre a facção, o valor por peça e a grade enviada. Baixe o PDF para assinar na entrega e, quando o lote voltar, preencha 1ª escolha, 2ª escolha e extravios para calcular o líquido a pagar.",
+    tags: "romaneio facção remessa retorno lote primeira segunda escolha perda extravio pdf costura",
+  },
+  {
+    q: "Como monto a Cartela de Cores, Moodboard e Dossiê da coleção?",
+    a: "Na página da coleção, abra a aba Cartela e Moodboard para definir o conceito, cores HEX/Pantone e tecidos (ou clique em Sugerir conceito e cartela com IA). Na aba Dossiê você acompanha o funil da banca de croquis, a pirâmide de mix e o teto de custo.",
+    tags: "cartela cores pantone moodboard dossie coleção mix banca croquis ia",
+  },
+  {
+    q: "Como adiciono piques, pences ou compenso o encolhimento no molde?",
+    a: "No editor 2D, selecione uma borda para inserir piques (ou os 5 piques do jeans) e pences. Com uma parte selecionada, use Compensar encolhimento (urdume e trama %) para ampliar o molde antes do corte.",
+    tags: "pique piques pence pences encolhimento lavanderia jeans molde editor",
+  },
+  {
+    q: "Como calculo o custo-minuto de costura e monto a sequência operacional?",
+    a: "Em Configurações › Geral, informe o Custo-minuto da fábrica (R$/min). Depois, na aba Materiais e Custos do produto, adicione as etapas de costura com máquina e tempo padrão em minutos para calcular o custo pelo minuto costurado e receber o alerta Poka-Yoke se o valor pago na facção ficar abaixo.",
+    tags: "custo minuto costurado sequencia operacional costura maquina overloque galoneira faccao poka yoke",
+  },
+  {
     q: "Esqueci a senha.",
     a: "Na tela de entrar, clique em Esqueci minha senha. Chega um link no e-mail para criar a nova.",
     tags: "senha esqueci entrar login",

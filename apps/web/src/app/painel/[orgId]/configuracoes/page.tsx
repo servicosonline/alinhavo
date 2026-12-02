@@ -19,7 +19,7 @@ import { cancelInvite } from "../actions";
 import { CopyLink } from "../copy-link";
 import { InviteForm } from "../invite-form";
 import { changeMemberRole, removeMember, setMemberCanCreateOrgs } from "./actions";
-import { OrgCoverCropper, RenameOrgForm } from "./settings-forms";
+import { MinuteCostForm, OrgCoverCropper, RenameOrgForm } from "./settings-forms";
 import { SettingsTabs, type SettingsTab } from "./settings-tabs";
 
 export const metadata: Metadata = { title: "Configurações · Alinhavo" };
@@ -46,7 +46,7 @@ async function Configuracoes({ params, searchParams }: Pick<Props, "params" | "s
   const user = await requireUser(`/painel/${orgId}/configuracoes`);
   const supabase = await createClient();
   const [orgRes, teamRes, planRes, creationRes] = await Promise.all([
-    supabase.from("orgs").select("id, name, thumbnail_path").eq("id", orgId).maybeSingle(),
+    supabase.from("orgs").select("id, name, thumbnail_path, minute_cost_cents").eq("id", orgId).maybeSingle(),
     supabase.rpc("org_team", { p_org_id: orgId }),
     supabase.rpc("org_plan_status", { p_org_id: orgId }),
     supabase.from("org_members").select("user_id, can_create_orgs").eq("org_id", orgId),
@@ -86,6 +86,12 @@ async function Configuracoes({ params, searchParams }: Pick<Props, "params" | "s
                   Nome
                 </h2>
                 <RenameOrgForm orgId={orgId} name={org.name} />
+              </section>
+              <section className={`${ui.card} space-y-4`} aria-labelledby="custo-minuto">
+                <h2 id="custo-minuto" className={ui.eyebrow}>
+                  Custo-minuto industrial
+                </h2>
+                <MinuteCostForm orgId={orgId} minuteCostCents={org.minute_cost_cents} />
               </section>
               {plan && (
                 <section className={`${ui.card} space-y-2`} aria-labelledby="plano">

@@ -1,6 +1,6 @@
 "use server";
 
-import { buildTechPack } from "@alinhavo/export/tech-pack";
+import { buildTechPack, readOperationalSequence } from "@alinhavo/export/tech-pack";
 import { revalidatePath } from "next/cache";
 import type { FormState } from "@/components/ui";
 import { generateProductTexts } from "@/lib/ai/generate-texts";
@@ -195,8 +195,44 @@ export async function updateProductBriefingAndBanca(orgId: string, productId: st
   if (error) {
     return { error: dbErrorMessage(error, { noPermission: NO_PERMISSION, fallback: "Não foi possível salvar a banca de croquis e os briefings." }) };
   }
+    revalidatePath(c.path);
+    return { ok: "Banca de croquis e briefings de superfície/lavanderia salvos." };
+}
+
+export async function updateOperationalSequence(orgId: string, productId: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  const c = await ctx(orgId, productId);
+  if (!c) return { error: "Sua sessão expirou ou o pedido é inválido." };
+  const rawJson = String(formData.get("steps_json") ?? "[]").trim();
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {
+    return { error: "Não foi possível ler as etapas da sequência operacional." };
+  }
+  const steps = readOperationalSequence(parsed);
+  const applySuggested = formData.get("apply_suggested_sewing") === "1";
+  const suggestedRaw = formData.get("suggested_sewing_cents");
+  const suggestedCents =
+    applySuggested && suggestedRaw !== null && /^\d+$/.test(String(suggestedRaw).trim())
+      ? Math.trunc(Number(suggestedRaw))
+      : undefined;
+
+  const payload: { operational_sequence: Json; sewing_cents?: number } = {
+    operational_sequence: steps as unknown as Json,
+    ...(suggestedCents !== undefined && suggestedCents >= 0 && suggestedCents <= 10000000 ? { sewing_cents: suggestedCents } : {}),
+  };
+  const { error } = await c.supabase
+    .from("products")
+    .update(payload)
+    .eq("id", productId)
+    .eq("org_id", orgId);
+  if (error) {
+    return { error: dbErrorMessage(error, { noPermission: NO_PERMISSION, fallback: "Não foi possível salvar a sequência operacional." }) };
+  }
   revalidatePath(c.path);
-  return { ok: "Banca de croquis e briefings de superfície/lavanderia salvos." };
+  return {
+    ok: `Sequência operacional salva (${steps.length} ${steps.length === 1 ? "etapa" : "etapas"})${suggestedCents !== undefined ? " e custo de costura atualizado pelo minuto costurado" : ""}.`,
+  };
 }
 
 export async function addTrim(orgId: string, productId: string, _prev: FormState, formData: FormData): Promise<FormState> {
@@ -392,6 +428,8 @@ export async function generateTechPack(orgId: string, productId: string): Promis
       createdAt: s.created_at,
     })),
     colorways: src.colorways,
+    operationalSequence: src.operationalSequence,
+    minuteCostCents: src.minuteCostCents,
   });
 
   const { data: pack, error } = await c.supabase.rpc("create_tech_pack", {

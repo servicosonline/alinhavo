@@ -1,11 +1,11 @@
 "use client";
 
-import type { TechPackData } from "@alinhavo/export/tech-pack";
+import { SEWING_MACHINES, summarizeOperationalCost, type OperationalStep, type TechPackData } from "@alinhavo/export/tech-pack";
 import { useActionState, useState } from "react";
 import { ActionForm } from "@/components/action-form";
 import { SubmitButton } from "@/components/submit-button";
 import { ui } from "@/components/ui";
-import { addTrim, generateTechPack, updateProductBriefingAndBanca, updateProductMixPricing, updateProductOperations, updateProductReissueAndPilot } from "../actions";
+import { addTrim, generateTechPack, updateOperationalSequence, updateProductBriefingAndBanca, updateProductMixPricing, updateProductOperations, updateProductReissueAndPilot } from "../actions";
 import { PRODUCT_MIX_LABEL, PRODUCT_MIX_TIERS, SKETCH_BOARD_DECISION_LABEL, SKETCH_BOARD_DECISIONS, SOURCING_MODE_LABEL, SOURCING_MODES, type ProductMixTier, type ProductSourcingMode, type SketchBoardDecision } from "@/lib/collection";
 import { formatMoney } from "@/lib/money";
 
@@ -111,6 +111,164 @@ export function OperationsForm({
         <Feedback state={state} />
       </div>
     </ActionForm>
+  );
+}
+
+export function OperationalSequenceForm({
+  orgId,
+  productId,
+  initialSteps,
+  minuteCostCents,
+  sewingCents,
+}: {
+  orgId: string;
+  productId: string;
+  initialSteps: OperationalStep[];
+  minuteCostCents: number | null;
+  sewingCents: number | null;
+}) {
+  const [state, action, pending] = useActionState(updateOperationalSequence.bind(null, orgId, productId), undefined);
+  const [steps, setSteps] = useState<OperationalStep[]>(initialSteps);
+  const [newOp, setNewOp] = useState("");
+  const [newMachine, setNewMachine] = useState<string>(SEWING_MACHINES[0]);
+  const [newTime, setNewTime] = useState("1,5");
+  const [newSeam, setNewSeam] = useState("1,0");
+  const [newNotes, setNewNotes] = useState("");
+
+  const summary = summarizeOperationalCost(steps, minuteCostCents, sewingCents);
+
+  function addStep() {
+    const op = newOp.trim();
+    if (!op) return;
+    const t = Number(newTime.replace(",", "."));
+    const timeMinutes = Number.isFinite(t) && t >= 0 ? Math.round(t * 100) / 100 : 1;
+    const s = newSeam.trim() ? Number(newSeam.replace(",", ".")) : null;
+    const seamAllowanceCm = s !== null && Number.isFinite(s) && s >= 0 ? Math.round(s * 100) / 100 : null;
+    const next: OperationalStep[] = [
+      ...steps,
+      {
+        order: steps.length + 1,
+        operation: op,
+        machine: newMachine,
+        timeMinutes,
+        ...(seamAllowanceCm !== null ? { seamAllowanceCm } : {}),
+        ...(newNotes.trim() ? { notes: newNotes.trim() } : {}),
+      },
+    ];
+    setSteps(next);
+    setNewOp("");
+    setNewNotes("");
+  }
+
+  function removeStep(idx: number) {
+    const next = steps.filter((_, i) => i !== idx).map((st, i) => ({ ...st, order: i + 1 }));
+    setSteps(next);
+  }
+
+  return (
+    <div className="space-y-3" data-operational-sequence>
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-tinta/10 bg-papel/50 px-3 py-2 text-xs">
+        <span>
+          Tempo padrão total: <strong>{String(summary.totalMinutes).replace(".", ",")} min</strong>
+          {summary.minuteCostCents != null ? ` · Custo-minuto da fábrica: ${formatMoney(summary.minuteCostCents)}/min` : " · Configure o custo-minuto em Configurações › Geral"}
+          {summary.calculatedSewingCents != null && (
+            <>
+              {" · "}Custo pelo minuto costurado: <strong className="text-tinta">{formatMoney(summary.calculatedSewingCents)}/peça</strong>
+            </>
+          )}
+        </span>
+      </div>
+
+      {summary.belowMinuteCostAlert && (
+        <p className={`${ui.error} text-xs`} role="alert" data-minute-cost-alert>
+          Atenção (Poka-Yoke de Custo-Minuto): o valor de costura/facção cadastrado ({formatMoney(sewingCents ?? 0)}/peça) está{" "}
+          <strong>{formatMoney(summary.deficitPerPieceCents)} abaixo</strong> do seu custo-minuto para {String(summary.totalMinutes).replace(".", ",")} min de costura ({formatMoney(summary.calculatedSewingCents!)}/peça).
+        </p>
+      )}
+
+      {steps.length === 0 ? (
+        <p className={ui.muted}>Nenhuma etapa de costura adicionada ainda.</p>
+      ) : (
+        <ul className="divide-y divide-tinta/10 rounded border border-tinta/10 bg-papel/40 text-xs" data-operational-steps>
+          {steps.map((st, idx) => (
+            <li key={`${st.order}-${idx}`} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+              <span>
+                <strong>{st.order}.</strong> {st.operation} · <span className="text-tinta-suave">{st.machine}</span>
+                {st.seamAllowanceCm != null && <span className="text-tinta-suave"> · margem {String(st.seamAllowanceCm).replace(".", ",")} cm</span>}
+                {" · "}<strong>{String(st.timeMinutes).replace(".", ",")} min</strong>
+                {st.notes && <span className="text-tinta-suave"> ({st.notes})</span>}
+              </span>
+              <button
+                type="button"
+                className="text-xs text-linha underline"
+                onClick={() => removeStep(idx)}
+                data-remove-step={st.order}
+              >
+                Remover
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <div className="grid gap-2 rounded border border-tinta/10 bg-papel/30 p-2.5 sm:grid-cols-[2fr_1.4fr_0.8fr_0.8fr_1.2fr_auto] sm:items-end">
+        <label className="block">
+          <span className={ui.label}>Operação de costura</span>
+          <input
+            value={newOp}
+            onChange={(e) => setNewOp(e.target.value)}
+            maxLength={160}
+            placeholder="Ex.: Unir ombros e fechar laterais"
+            className={ui.input}
+            data-step-op
+          />
+        </label>
+        <label className="block">
+          <span className={ui.label}>Máquina</span>
+          <select value={newMachine} onChange={(e) => setNewMachine(e.target.value)} className={ui.input} data-step-machine>
+            {SEWING_MACHINES.map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block">
+          <span className={ui.label}>Tempo (min)</span>
+          <input value={newTime} onChange={(e) => setNewTime(e.target.value)} inputMode="decimal" placeholder="1,5" className={ui.input} data-step-time />
+        </label>
+        <label className="block">
+          <span className={ui.label}>Margem (cm)</span>
+          <input value={newSeam} onChange={(e) => setNewSeam(e.target.value)} inputMode="decimal" placeholder="0,7" className={ui.input} data-step-seam />
+        </label>
+        <label className="block">
+          <span className={ui.label}>Observação / Bitola</span>
+          <input value={newNotes} onChange={(e) => setNewNotes(e.target.value)} maxLength={240} placeholder="Ex.: Fio 120, casar piques" className={ui.input} data-step-notes />
+        </label>
+        <button type="button" className={ui.buttonGhost} onClick={addStep} data-add-step>
+          + Etapa
+        </button>
+      </div>
+
+      <ActionForm action={action} state={state} pending={pending} resetOnOk={false} className="space-y-2" data-form="sequencia-operacional">
+        <input type="hidden" name="steps_json" value={JSON.stringify(steps)} />
+        <input type="hidden" name="suggested_sewing_cents" value={summary.calculatedSewingCents ?? ""} />
+        {summary.calculatedSewingCents != null && (
+          <label className="flex cursor-pointer items-center gap-2 text-xs text-tinta-suave">
+            <input type="checkbox" name="apply_suggested_sewing" value="1" className="h-4 w-4 accent-tinta" />
+            <span>
+              Atualizar também o custo de Costura / facção da peça para <strong>{formatMoney(summary.calculatedSewingCents)}</strong> (calculado pelo minuto costurado)
+            </span>
+          </label>
+        )}
+        <div className="flex flex-wrap items-center gap-3">
+          <SubmitButton variant="ghost" pendingText="Salvando…">
+            Salvar sequência operacional
+          </SubmitButton>
+          <Feedback state={state} />
+        </div>
+      </ActionForm>
+    </div>
   );
 }
 

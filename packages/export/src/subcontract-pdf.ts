@@ -27,6 +27,12 @@ export type SubcontractLotSummary = {
   grossPayableCents: number;
   netPayableCents: number;
   highLossAlert: boolean;
+  /** Custo por peça calculado pelo minuto costurado (tempo padrão × custo-minuto); null sem os dois dados. */
+  calculatedMinuteCostCents: number | null;
+  /** True quando o valor pago por peça (`rateCents`) está abaixo do custo-minuto calculado para a sequência operacional. */
+  belowMinuteCostAlert: boolean;
+  /** Diferença por peça (em centavos) abaixo do custo-minuto; 0 quando cobre. */
+  minuteCostDeficitPerPieceCents: number;
 };
 
 export type SubcontractNoteInput = {
@@ -37,6 +43,9 @@ export type SubcontractNoteInput = {
     collection: string | null;
   };
   sizes: string[];
+  /** Tempo padrão total da sequência operacional (min) e custo-minuto (centavos/min), opcionais para auditoria de viabilidade. */
+  totalSewingMinutes?: number | null;
+  minuteCostCents?: number | null;
   lot: {
     number: number;
     contractorName: string;
@@ -56,14 +65,17 @@ export type SubcontractNoteInput = {
   };
 };
 
-/** Calcula totais de envio, saldo pendente, percentual de quebra/2ª escolha e valor líquido a pagar. */
-export function summarizeSubcontractLot(lot: {
-  rateCents: number;
-  sentQuantities: Record<string, number>;
-  returnedFirstQty: number;
-  returnedSecondQty: number;
-  lostQty: number;
-}): SubcontractLotSummary {
+/** Calcula totais de envio, saldo pendente, percentual de quebra/2ª escolha, valor líquido a pagar e viabilidade pelo minuto costurado. */
+export function summarizeSubcontractLot(
+  lot: {
+    rateCents: number;
+    sentQuantities: Record<string, number>;
+    returnedFirstQty: number;
+    returnedSecondQty: number;
+    lostQty: number;
+  },
+  opts?: { totalSewingMinutes?: number | null; minuteCostCents?: number | null },
+): SubcontractLotSummary {
   const sentTotal = Object.values(lot.sentQuantities).reduce((s, q) => s + Math.max(0, Math.trunc(Number(q) || 0)), 0);
   const first = Math.max(0, Math.trunc(lot.returnedFirstQty || 0));
   const second = Math.max(0, Math.trunc(lot.returnedSecondQty || 0));
@@ -75,6 +87,11 @@ export function summarizeSubcontractLot(lot: {
   const rate = Math.max(0, Math.trunc(lot.rateCents || 0));
   const grossPayableCents = sentTotal * rate;
   const netPayableCents = first * rate;
+  const mins = opts?.totalSewingMinutes != null && Number.isFinite(opts.totalSewingMinutes) && opts.totalSewingMinutes > 0 ? opts.totalSewingMinutes : null;
+  const minCost = opts?.minuteCostCents != null && Number.isFinite(opts.minuteCostCents) && opts.minuteCostCents > 0 ? Math.trunc(opts.minuteCostCents) : null;
+  const calculatedMinuteCostCents = mins !== null && minCost !== null ? Math.round(mins * minCost) : null;
+  const minuteCostDeficitPerPieceCents =
+    calculatedMinuteCostCents !== null && rate < calculatedMinuteCostCents ? calculatedMinuteCostCents - rate : 0;
   return {
     sentTotal,
     accountedTotal,
@@ -84,6 +101,9 @@ export function summarizeSubcontractLot(lot: {
     grossPayableCents,
     netPayableCents,
     highLossAlert: lossPct > 3,
+    calculatedMinuteCostCents,
+    belowMinuteCostAlert: minuteCostDeficitPerPieceCents > 0,
+    minuteCostDeficitPerPieceCents,
   };
 }
 
@@ -135,7 +155,10 @@ export async function exportSubcontractNotePdf(input: SubcontractNoteInput): Pro
 
   const { lot, product } = input;
   const sizes = input.sizes.length > 0 ? input.sizes : Object.keys(lot.sentQuantities);
-  const summary = summarizeSubcontractLot(lot);
+  const summary = summarizeSubcontractLot(lot, {
+    totalSewingMinutes: input.totalSewingMinutes,
+    minuteCostCents: input.minuteCostCents,
+  });
 
   drawLine(ctx, `ALINHAVO · ROMANEIO DE REMESSA E RETORNO DE FACCAO Nº ${lot.number}`, { size: 8.5, bold: true, color: SOFT });
   const title = `${product.reference ? `${product.reference} · ` : ""}${product.name}`;
@@ -164,6 +187,13 @@ export async function exportSubcontractNotePdf(input: SubcontractNoteInput): Pro
     `Valor acordado por peca (1a qualidade): ${formatBrl(lot.rateCents)}   ·   Valor bruto do lote (${summary.sentTotal} pcs): ${formatBrl(summary.grossPayableCents)}`,
     { size: 9.5 },
   );
+  if (summary.calculatedMinuteCostCents !== null && input.totalSewingMinutes) {
+    drawLine(
+      ctx,
+      `Tempo padrao da sequencia operacional: ${String(input.totalSewingMinutes).replace(".", ",")} min   ·   Custo-minuto de referencia: ${formatBrl(summary.calculatedMinuteCostCents)}/peca${summary.belowMinuteCostAlert ? ` (ATENCAO: abaixo em ${formatBrl(summary.minuteCostDeficitPerPieceCents)}/peca)` : ""}`,
+      { size: 9, bold: summary.belowMinuteCostAlert, color: summary.belowMinuteCostAlert ? WARN_TEXT : SOFT },
+    );
+  }
 
   ctx.y -= 6;
   const gradeLine = sizes.map((s) => `${s}: ${lot.sentQuantities[s] ?? 0}`).join("     |     ");

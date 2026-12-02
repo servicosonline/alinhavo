@@ -43,6 +43,7 @@ import {
   DownloadTechPack,
   GenerateTechPack,
   MixPricingForm,
+  OperationalSequenceForm,
   OperationsForm,
   ReissueAndPilotForm,
   TrimForm,
@@ -57,6 +58,8 @@ import {
   consumptionSource,
   meters,
   money,
+  readOperationalSequence,
+  summarizeOperationalCost,
   TECH_PACK_STAGE_PT,
   techPackStage,
   type TechPackData,
@@ -119,7 +122,7 @@ async function Produto({
     supabase
       .from("products")
       .select(
-        "id, reference, name, status, pattern_id, fabric_id, collection_id, sales_description, technical_description, due_on, photo_path, sewing_cents, laundry_cents, waste_pct, sealed_at, mix_tier, target_price_cents, cost_ceiling_cents, reissued_from_product_id, pilot_consumption_m, sourcing_mode, sketch_board_decision, surface_briefing, laundry_briefing, updated_at, collections(name, cost_ceiling_cents)",
+        "id, reference, name, status, pattern_id, fabric_id, collection_id, sales_description, technical_description, due_on, photo_path, sewing_cents, laundry_cents, waste_pct, sealed_at, mix_tier, target_price_cents, cost_ceiling_cents, reissued_from_product_id, pilot_consumption_m, sourcing_mode, sketch_board_decision, surface_briefing, laundry_briefing, operational_sequence, updated_at, collections(name, cost_ceiling_cents)",
       )
       .eq("id", productId)
       .eq("org_id", orgId)
@@ -169,9 +172,12 @@ async function Produto({
     canEdit
       ? activeTrackingLinks(supabase, "produto", p.id)
       : Promise.resolve([]),
-    supabase.from("orgs").select("name").eq("id", orgId).maybeSingle(),
+    supabase.from("orgs").select("name, minute_cost_cents").eq("id", orgId).maybeSingle(),
   ]);
   const orgName = orgRow?.name ?? "";
+  const minuteCostCents = orgRow?.minute_cost_cents ?? null;
+  const operationalSequence = readOperationalSequence(p.operational_sequence);
+  const opSummary = summarizeOperationalCost(operationalSequence, minuteCostCents, p.sewing_cents);
 
   const [
     fabRes,
@@ -814,6 +820,50 @@ async function Produto({
 
           <section
             className={`${ui.card} space-y-3`}
+            aria-labelledby="sequencia-operacional"
+            data-section="sequencia-operacional"
+          >
+            <h2 id="sequencia-operacional" className={ui.h2}>
+              Sequência operacional de costura e minuto costurado
+            </h2>
+            <p className="text-xs text-tinta-suave">
+              Cadastre a ordem das operações, a máquina (overloque, galoneira, reta, travete…), a margem de costura e o tempo padrão em minutos. O Alinhavo soma o tempo total, calcula o custo de mão de obra pelo custo-minuto da fábrica e alerta quando o valor pago na facção está abaixo do custo-minuto.
+            </p>
+            {canEdit && !sealed ? (
+              <OperationalSequenceForm
+                orgId={orgId}
+                productId={p.id}
+                initialSteps={operationalSequence}
+                minuteCostCents={minuteCostCents}
+                sewingCents={p.sewing_cents}
+              />
+            ) : operationalSequence.length === 0 ? (
+              <p className={ui.muted}>Nenhuma etapa operacional cadastrada.</p>
+            ) : (
+              <div className="space-y-2 text-xs">
+                <p className="text-tinta-suave">
+                  Tempo padrão total: <strong>{String(opSummary.totalMinutes).replace(".", ",")} min</strong>
+                  {opSummary.calculatedSewingCents != null && (
+                    <>
+                      {" · "}Custo pelo minuto costurado: <strong>{formatMoney(opSummary.calculatedSewingCents)}/peça</strong>
+                    </>
+                  )}
+                </p>
+                <ul className="divide-y divide-tinta/10 rounded border border-tinta/10 bg-papel/40">
+                  {operationalSequence.map((st) => (
+                    <li key={st.order} className="px-3 py-1.5">
+                      <strong>{st.order}.</strong> {st.operation} · {st.machine}
+                      {st.seamAllowanceCm != null ? ` · margem ${String(st.seamAllowanceCm).replace(".", ",")} cm` : ""} · <strong>{String(st.timeMinutes).replace(".", ",")} min</strong>
+                      {st.notes ? ` (${st.notes})` : ""}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </section>
+
+          <section
+            className={`${ui.card} space-y-3`}
             aria-labelledby="mix-preco-alvo"
             data-section="mix-preco-alvo"
           >
@@ -961,6 +1011,8 @@ async function Produto({
             sizes={variantSizes}
             colorwayNames={colorways.map((c) => c.name)}
             defaultRateCents={p.sewing_cents}
+            totalSewingMinutes={opSummary.totalMinutes > 0 ? opSummary.totalMinutes : null}
+            minuteCostCents={minuteCostCents}
             lots={subcontractLots}
             productMeta={{
               reference: p.reference,

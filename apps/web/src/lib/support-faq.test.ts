@@ -12,6 +12,10 @@ describe("perguntas frequentes", () => {
     expect(searchFaq("lento").map((i) => i.q)).toEqual(["A Prova está lenta ou travando."]);
     expect(searchFaq("lacre piloto")[0]!.q).toMatch(/lacro a peça/);
     expect(searchFaq("ordem de corte sku")[0]!.q).toMatch(/variantes de cor/);
+    expect(searchFaq("romaneio faccao segunda escolha")[0]!.q).toMatch(/Romaneio de Facção/);
+    expect(searchFaq("moodboard pantone dossie")[0]!.q).toMatch(/Cartela de Cores/);
+    expect(searchFaq("piques pences encolhimento")[0]!.q).toMatch(/piques, pences/);
+    expect(searchFaq("custo minuto sequencia operacional")[0]!.q).toMatch(/custo-minuto/);
   });
 
   it("todas as palavras precisam combinar", () => {
