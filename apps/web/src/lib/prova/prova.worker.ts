@@ -123,13 +123,12 @@ async function makeBody(setup: ProvaSetup): Promise<{ body: Body; builder: BodyB
     };
   }
   const c = setup.conditions ?? {};
-  // Gestante vale no realista; membro cortado e salto ainda só no manequim.
-  const model = realisticModel(await loadMakeHuman(), setup.measurements, setup.body ?? {}, setup.sex ?? "feminino", c.belly);
-  const missing = Object.keys(c.limbs ?? {}).length > 0 || (c.heel ?? 0) > 0;
+  // Gestante, membro cortado e salto valem no realista.
+  const model = realisticModel(await loadMakeHuman(), setup.measurements, setup.body ?? {}, setup.sex ?? "feminino", c);
   return {
     body: buildRealistic(model, setup.pose).body,
     builder: realisticBuilder(model),
-    notes: missing ? ["O corpo realista ainda não tem membro cortado nem salto: essas condições valem só no manequim."] : [],
+    notes: [],
   };
 }
 

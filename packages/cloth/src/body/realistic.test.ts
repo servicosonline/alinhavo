@@ -213,7 +213,7 @@ describe("gestante no corpo realista", () => {
 
   it("a barriga cresce com o controle e a volta no ponto mais saliente bate com o pedido", () => {
     const sizes = [1000, 1150, 1300];
-    const models = sizes.map((b) => realisticModel(asset, TABELA_M, {}, "feminino", b));
+    const models = sizes.map((b) => realisticModel(asset, TABELA_M, {}, "feminino", { belly: b }));
     models.forEach((m, i) => {
       expect(m.belly, `barriga de ${sizes[i]} mm`).not.toBeNull();
       expect(Math.abs(m.belly!.obtained - sizes[i]!) / sizes[i]!).toBeLessThan(0.01);
@@ -226,7 +226,7 @@ describe("gestante no corpo realista", () => {
   });
 
   it("busto, quadril e costas ficam onde estavam; o corpo leva o ponto da barriga", () => {
-    const m = realisticModel(asset, TABELA_M, {}, "feminino", 1200);
+    const m = realisticModel(asset, TABELA_M, {}, "feminino", { belly: 1200 });
     expect(Math.abs(m.fit.obtained.busto - plain.fit.obtained.busto)).toBeLessThan(3);
     expect(Math.abs(m.fit.obtained.quadril - plain.fit.obtained.quadril)).toBeLessThan(3);
     expect(Math.abs(backAt(m, m.belly!.y) - backAt(plain, m.belly!.y))).toBeLessThan(4);
@@ -236,13 +236,13 @@ describe("gestante no corpo realista", () => {
   });
 
   it("menor que a volta do corpo ali: nada muda", () => {
-    const m = realisticModel(asset, TABELA_M, {}, "feminino", 600);
+    const m = realisticModel(asset, TABELA_M, {}, "feminino", { belly: 600 });
     expect(m.belly).toBeNull();
     expect(m.rest).toEqual(plain.rest);
   });
 
   it("a barriga fica dentro do colisor e perto dela a distância cumpre o contrato do Collider", () => {
-    const m = realisticModel(asset, TABELA_M, {}, "feminino", 1250);
+    const m = realisticModel(asset, TABELA_M, {}, "feminino", { belly: 1250 });
     const { body } = buildRealistic(m, "em-pe");
     const P = body.mesh.positions;
     const B = body.landmarks.belly!;
@@ -272,7 +272,7 @@ describe("gestante no corpo realista", () => {
   });
 
   it("a saia de teste costura e não atravessa a barriga", () => {
-    const m = realisticModel(asset, TABELA_M, {}, "feminino", 1050);
+    const m = realisticModel(asset, TABELA_M, {}, "feminino", { belly: 1050 });
     const { body } = buildRealistic(m, "em-pe");
     const { pieces, seams, foldLine } = garmentAtSize(saia(), "M");
     const meshes = pieces.map((p) => meshPiece(p, { spacing: 30, mirror: foldLine[p.id] }));
@@ -291,4 +291,28 @@ describe("gestante no corpo realista", () => {
     expect(sim.seamGap()).toBeLessThan(2);
     expect(closest).toBeGreaterThan(FABRICS.planoLeve.thickness - 0.5);
   }, 120_000);
+});
+
+describe("membro cortado e salto no corpo realista", () => {
+  it("corte em 0 tira o membro do colisor e da malha; corte em 1,5 fica no meio da corrente", () => {
+    const whole = realisticModel(asset, TABELA_M);
+    expect(whole.cones).toHaveLength(12);
+    const cut = realisticModel(asset, TABELA_M, {}, "feminino", { limbs: { leftArm: 0 } });
+    expect(cut.cones).toHaveLength(9);
+    expect(cut.cones.map((c) => c.group)).not.toContain("bracoE");
+    expect(cut.cones.map((c) => c.group)).not.toContain("maoE");
+    const half = realisticModel(asset, TABELA_M, {}, "feminino", { limbs: { leftLeg: 1.5 } });
+    expect(half.cones).toHaveLength(11);
+    expect(half.cones.map((c) => c.group)).toContain("coxaE");
+    expect(half.cones.map((c) => c.group)).toContain("canelaE");
+    expect(half.cones.map((c) => c.group)).not.toContain("peE");
+    const body = buildRealistic(cut, "em-pe").body;
+    expect(body.landmarks.arms.left).toHaveLength(3);
+  });
+  it("salto de 80 mm sobe o corpo em 80 mm; salto zero e o corpo de sempre", () => {
+    const plain = buildRealistic(realisticModel(asset, TABELA_M), "em-pe");
+    const heeled = buildRealistic(realisticModel(asset, TABELA_M, {}, "feminino", { heel: 80 }), "em-pe");
+    expect(heeled.body.landmarks.headTop! - plain.body.landmarks.headTop!).toBeCloseTo(80, 0);
+    expect(heeled.shift - plain.shift).toBeCloseTo(-80, 0);
+  });
 });

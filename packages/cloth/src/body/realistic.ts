@@ -1,6 +1,6 @@
 import type { Collider, Vec3 } from "../collider";
-import type { BodyOverrides, PoseAngles } from "./mannequin";
-import { poseAngles } from "./mannequin";
+import type { BodyConditions, BodyOverrides, PoseAngles } from "./mannequin";
+import { HEEL_RANGE, LIMB_WHOLE, cutChain, poseAngles } from "./mannequin";
 import {
   applyBelly,
   convexHull,
@@ -57,6 +57,8 @@ export type RealisticModel = {
   sections: { crotch: TorsoSection; hip: TorsoSection; waist: TorsoSection; bust: TorsoSection; shoulder: TorsoSection; neck: TorsoSection; belly?: TorsoSection };
   /** Gestante: a barriga aplicada (null sem barriga ou quando a volta pedida não passa a do corpo). */
   belly: RealisticBelly | null;
+  /** Condições aplicadas (membro cortado, gestante, salto). */
+  conditions: BodyConditions;
   shoulderPoints: { left: Vec3; right: Vec3 };
   headTop: number;
   /** Pontos da superfície do tronco e da cabeça (repouso, sem a descida), para achar o ponto mais baixo ao girar. */
@@ -104,19 +106,19 @@ export function realisticModel(
   table: Record<string, number>,
   overrides: BodyOverrides = {},
   sex: BodySex = "feminino",
-  belly?: number,
+  conditions: BodyConditions = {},
 ): RealisticModel {
   const fitKey = JSON.stringify([table, overrides, sex]);
-  const mm = belly !== undefined && Number.isFinite(belly) ? Math.round(belly) : null;
-  return cached(models, asset, JSON.stringify([fitKey, mm]), () => {
+  const mm = conditions.belly !== undefined && Number.isFinite(conditions.belly) ? Math.round(conditions.belly) : null;
+  return cached(models, asset, JSON.stringify([fitKey, mm, conditions.limbs ?? {}, conditions.heel ?? 0]), () => {
     const fit = cached(fits, asset, fitKey, () => fitRealistic(asset, table, overrides, sex));
-    if (mm === null) return buildModel(asset, fit, null);
+    if (mm === null) return buildModel(asset, fit, null, conditions);
     const pregnant = applyBelly(asset, fit, mm);
-    return buildModel(asset, pregnant.fit, pregnant.belly);
+    return buildModel(asset, pregnant.fit, pregnant.belly, conditions);
   });
 }
 
-function buildModel(asset: MakeHumanAsset, fit: RealisticFit, belly: RealisticBelly | null): RealisticModel {
+function buildModel(asset: MakeHumanAsset, fit: RealisticFit, belly: RealisticBelly | null, conditions: BodyConditions = {}): RealisticModel {
   const n = asset.drawnCount;
   const pos = fit.positions;
   const rest = pos.slice(0, n * 3);
@@ -302,6 +304,16 @@ function buildModel(asset: MakeHumanAsset, fit: RealisticFit, belly: RealisticBe
       footCone(`pe${s}`),
     );
   }
+  // Membro cortado: so o que fica entra no colisor e na malha. O grupo de pele e preservado pelo indice da corrente.
+  const cutCones = (list: Cone[], keep: number): Cone[] => cutChain(list, keep).map((l, i) => ({ ...l, group: list[i]!.group }));
+  const keptCones = [
+    ...cutCones(cones.slice(0, 3), conditions.limbs?.leftArm ?? LIMB_WHOLE),
+    ...cutCones(cones.slice(3, 6), conditions.limbs?.leftLeg ?? LIMB_WHOLE),
+    ...cutCones(cones.slice(6, 9), conditions.limbs?.rightArm ?? LIMB_WHOLE),
+    ...cutCones(cones.slice(9, 12), conditions.limbs?.rightLeg ?? LIMB_WHOLE),
+  ];
+  cones.length = 0;
+  cones.push(...keptCones);
 
   const tips = L.tips;
   const shoulderY = (tips.left.y + tips.right.y) / 2;
@@ -329,6 +341,7 @@ function buildModel(asset: MakeHumanAsset, fit: RealisticFit, belly: RealisticBe
       ...(belly ? { belly: sectionAt(belly.y) } : {}),
     },
     belly,
+    conditions,
     shoulderPoints: { left: tips.left, right: tips.right },
     headTop: L.top,
     support: [...torsoSupport(torso), ...ellipsoidSupport(head)],
@@ -480,7 +493,10 @@ export function buildRealistic(model: RealisticModel, pose: BodyPose | PoseAngle
   const J = model.joints;
   const { transforms, posed } = poseTransforms(J, angles);
   const restAnkle = Math.min(J.tornozeloE.y, J.tornozeloD.y);
-  const shift = Number.isFinite(options.shift) ? options.shift! : Math.min(posed.tornozeloE!.y, posed.tornozeloD!.y) - restAnkle;
+  const heelMm = Math.min(HEEL_RANGE[1], Math.max(HEEL_RANGE[0], Number.isFinite(model.conditions.heel) ? model.conditions.heel! : 0));
+  const standingAnkles = [((model.conditions.limbs?.leftLeg ?? LIMB_WHOLE) >= 2 ? posed.tornozeloE!.y : Infinity), ((model.conditions.limbs?.rightLeg ?? LIMB_WHOLE) >= 2 ? posed.tornozeloD!.y : Infinity)].filter((y) => Number.isFinite(y));
+  const lowestAnkle = standingAnkles.length > 0 ? Math.min(...standingAnkles) : Math.min(posed.tornozeloE!.y, posed.tornozeloD!.y);
+  const shift = Number.isFinite(options.shift) ? options.shift! : lowestAnkle - (restAnkle + heelMm);
   const down = (p: Vec3): Vec3 => ({ x: p.x, y: p.y - shift, z: p.z });
   const move = (g: SkinGroup, p: Vec3) => {
     const t = transforms[SKIN_GROUPS.indexOf(g)]!;
@@ -547,7 +563,20 @@ export function buildRealistic(model: RealisticModel, pose: BodyPose | PoseAngle
     },
   };
 
-  const mesh: BodyMesh = options.mesh === false ? { positions: new Float32Array(0), indices: new Uint32Array(0) } : { positions: skin(model, transforms, shift), indices: model.triangles };
+  const keptGroups = new Set(model.cones.map((c) => c.group));
+  const isCutVertex = (v: number): boolean => {
+    let best = 0;
+    for (let k = 1; k < 4; k++) if (model.skinWeights[v * 4 + k]! > model.skinWeights[v * 4 + best]!) best = k;
+    const g = SKIN_GROUPS[model.skinGroups[v * 4 + best]!]!;
+    return g !== "tronco" && !keptGroups.has(g);
+  };
+  const cutIndices: number[] = [];
+  for (let t = 0; t < model.triangles.length; t += 3) {
+    const vs = [model.triangles[t]!, model.triangles[t + 1]!, model.triangles[t + 2]!];
+    if (vs.filter((v) => isCutVertex(v)).length >= 2) continue;
+    cutIndices.push(...vs);
+  }
+  const mesh: BodyMesh = options.mesh === false ? { positions: new Float32Array(0), indices: new Uint32Array(0) } : { positions: skin(model, transforms, shift), indices: Uint32Array.from(cutIndices) };
   const sec = (s: TorsoSection): TorsoSection => ({ ...s, y: s.y - shift });
   const axis = (ids: JointId[], radii: readonly number[]): LegSample[] => ids.map((id, i) => ({ ...down(posed[id]!), r: radii[i]! }));
   const S = model.sections;
@@ -571,7 +600,7 @@ export function buildRealistic(model: RealisticModel, pose: BodyPose | PoseAngle
       arms: { left: axis(["ombroE", "cotoveloE", "punhoE"], model.armRadii), right: axis(["ombroD", "cotoveloD", "punhoD"], model.armRadii) },
       headTop: model.headTop - shift,
     },
-    support: [...model.support.map((p) => ({ p: down(p), r: 0 })), ...model.limbSupport.map((s) => ({ p: move(s.group, s.p), r: 0 }))],
+    support: [...model.support.map((p) => ({ p: down(p), r: 0 })), ...model.limbSupport.filter((s) => model.cones.some((c) => c.group === s.group)).map((s) => ({ p: move(s.group, s.p), r: 0 }))],
   };
   return { body, shift };
 }
@@ -632,9 +661,9 @@ export function createRealisticBody(
   table: Record<string, number>,
   pose: BodyPose | PoseAngles = "em-pe",
   overrides: BodyOverrides = {},
-  options: RealisticOptions & { sex?: BodySex; belly?: number } = {},
+  options: RealisticOptions & { sex?: BodySex; conditions?: BodyConditions } = {},
 ): Body {
-  return buildRealistic(realisticModel(asset, table, overrides, options.sex, options.belly), pose, options).body;
+  return buildRealistic(realisticModel(asset, table, overrides, options.sex, options.conditions ?? {}), pose, options).body;
 }
 
 /** Pele linear: cada vértice vai pela média dos grupos, com os pesos. */
