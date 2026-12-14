@@ -108,6 +108,16 @@ Software web para confecções: modelagem 2D, prova virtual 3D, encaixe e gestã
 - Formulários de criação usam `components/action-form.tsx` (`ActionForm`): mantém os campos depois de erro (o `<form action>` do React 19 limpa tudo) e limpa só no sucesso.
 - `supabase/`: Supabase (Postgres 17 + RLS, Auth, Storage, Realtime, Edge Functions). Migrações em `supabase/migrations/`, testes de RLS em `supabase/tests-pglite/`.
 
+## Modelo por tarefa (decisão do Paulo, 14/12/2026)
+
+| Tarefa | Modelo |
+|---|---|
+| Simulação (`packages/cloth`), geometria, encaixe, scan, migrações e RLS, bug difícil, arquitetura | Opus |
+| Telas e funcionalidades comuns, testes, documentação, textos da interface | Sonnet |
+| Busca no código, leitura, renomear, curadoria de notas de pesquisa | Haiku (por subagente) |
+
+A conversa principal usa o modelo escolhido no app (para código, o `opusplan` planeja no Opus e executa no Sonnet). Se o pedido não combina com o modelo da sessão, avise o Paulo numa linha antes de começar. Ao delegar, passe o `model` do subagente por esta tabela. Os agentes do hyperresearch já têm o modelo no próprio arquivo.
+
 ## Banco
 - **Toda mudança de banco é uma migração nova** em `supabase/migrations/` (nome `AAAAMMDDHHMMSS_descricao.sql`). Nunca edite uma migração já aplicada em produção.
 - **Testes de RLS rodam sem Docker**: PGlite (Postgres em WASM) aplica as migrações sobre uma imitação mínima do Supabase (`tests-pglite/db.ts`). Toda tabela ou política nova ganha teste em `tests-pglite/`.
