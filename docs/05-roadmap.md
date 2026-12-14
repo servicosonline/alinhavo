@@ -50,7 +50,7 @@ Cada fase termina com algo usável e testável. Executar em passos, com checkpoi
 - Fotos de catálogo geradas a partir da Prova.
 
 ## Fase 7 · O que a Audaces 3D tem e o Alinhavo não (análise de 15/11/2026)
-Lista tirada da análise do concorrente (Audaces 360 / 3D). Situação em 15/11/2026; "pronto" sem merge significa que o código passou no `npm run check`, mas ainda não está na `main`.
+Lista tirada da análise do concorrente (Audaces 360 / 3D). Situação atualizada em 14/12/2026: todos os itens abaixo já estão na `main` (as branches citadas foram integradas e não há branch pendente).
 
 - **Biblioteca de tecidos, poses (braço dobrado, braços abertos) e salto:** no ar (PR #13).
 - **Manequim salvo com nome** (`body_presets`): pronto, branch `bases-e-manequim`. Ligar a um cliente da confecção depende de um cadastro de clientes, que ainda não existe.
@@ -59,12 +59,12 @@ Lista tirada da análise do concorrente (Audaces 360 / 3D). Situação em 15/11/
 - **Kit de aprovação em um clique** (frente, costas, lado e vídeo 360°, botão "Montar kit de aprovação" nas Capturas): pronto, branch `kit-aprovacao`.
 - **Pose sentada:** pronta (`BodyPose: "sentada"`, banco `bodySeat`/`seatCollider`, posicionamento ao longo da coxa em `placeGarment` e teste da calça e da saia sentadas em `garments.test.ts`).
 - **Zíper aberto ou fechado no look, lavagem do jeans, bordado e pedraria (formato 7 do molde):** pronto, branch `audaces-item-6`.
-- **Corpo realista (MakeHuman) e play de movimentos** (andar, correr, dançar, acenar, sentar, agachar, deitar): estudado em `docs/09-estudo-corpo-e-movimento.md`. **M1 (play com os 7 movimentos no manequim atual): pronto, branch `audaces-item-6`. M2 (corpo realista MakeHuman, opção "Corpo: Manequim | Realista" na Prova): pronto, branch `corpo-realista`.** A fazer: M3 (movimentos capturados da CMU) e, no corpo realista, membro cortado, gestante e salto.
+- **Corpo realista (MakeHuman) e play de movimentos** (andar, correr, dançar, acenar, sentar, agachar, deitar): estudado em `docs/09-estudo-corpo-e-movimento.md`. **M1 (play com os 7 movimentos no manequim atual): pronto, branch `audaces-item-6`. M2 (corpo realista MakeHuman, opção "Corpo: Manequim | Realista" na Prova): pronto, branch `corpo-realista`.** Gestante, membro cortado e salto no corpo realista: prontos (`main`, commit `1661938`). A fazer: M3 (movimentos capturados da CMU).
 
-**Pronto quando:** as branches acima estão na `main` e a pose sentada veste a calça e a saia de exemplo sem atravessar o corpo nem o assento.
+**Pronto quando (branches já na `main`; falta só conferir a pose sentada):** a pose sentada veste a calça e a saia de exemplo sem atravessar o corpo nem o assento.
 
 ## Fase 8 · Estilista (decidida em 28/11/2026)
-Origem: `docs/12-auditoria-estilista.md`, uma análise feita só pelo código. Ela concluiu que a estilista de PME contrataria o Alinhavo hoje apenas como complemento. Ordem aprovada pelo Paulo em 28/11/2026, com uma branch e um PR por etapa. Antes da etapa 8.1, fechar o PR 24 (`bases-e-manequim`).
+Origem: `docs/12-auditoria-estilista.md`, uma análise feita só pelo código. Ela concluiu que a estilista de PME contrataria o Alinhavo hoje apenas como complemento. Ordem aprovada pelo Paulo em 28/11/2026, com uma branch e um PR por etapa.
 
 - **8.1 Diário de provas, lacre da piloto e trava de encolhimento (pronto, branch `fase-8-1-provas-lacre`).** Cada produto registra de 1 a 3 rodadas de prova: data, quem provou, notas de fio, assentamento, linha, equilíbrio, folga e tempo de vestir, e fotos. Depois vem o botão "Lacrar piloto". Regra do lacre, conforme a skill da estilista: o lacre **trava** a ficha definitiva (medidas, tolerâncias, materiais e variantes). Para destravar, a própria estilista clica, informa o motivo, e o app grava uma nova revisão com quem destravou e quando. Não há aprovação de terceiros. Comentários, fotos e catálogo continuam editáveis. A trava de encolhimento avisa ao mover para "Produção" um produto cujo tecido não tem encolhimento informado.
   **Pronto quando:** a estilista registra 3 provas com foto pelo celular e lacra a piloto; a ficha baixada mostra "Lacrada em" e o histórico das provas; qualquer edição da ficha definitiva depois do lacre exige destravar com motivo, e a revisão fica registrada.
