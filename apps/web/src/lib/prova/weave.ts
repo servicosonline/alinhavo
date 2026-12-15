@@ -12,8 +12,9 @@ import type { FabricId } from "./protocol";
  *
  * Duas escalas: a trama (fração de mm) vai só no relevo, porque de longe ela
  * fica menor que um pixel e some; a cor leva o mesclado (fiapos ao longo do
- * fio e manchas leves, em cm), que é o que faz o tecido parecer tecido na
- * distância da Prova.
+ * fio e manchas leves, num ladrilho de 40–60 cm deslocado por parte, para não
+ * se repetir à vista), que é o que faz o tecido parecer tecido na distância
+ * da Prova.
  */
 
 export type WeaveKind = "tela" | "sarja" | "jersey";
@@ -45,23 +46,41 @@ export type FabricLook = {
 };
 
 export const FABRIC_LOOK: Record<FabricId, FabricLook> = {
-  planoLeve: { weave: "tela", tileMm: 4, threads: 12, normalScale: 0.35, roughness: 0.82, sheen: 0.35, sheenRoughness: 0.55, heatherMm: 50, heatherStreaks: 50, heather: 0.05 },
-  malha: { weave: "jersey", tileMm: 6, threads: 4, normalScale: 0.7, roughness: 0.9, sheen: 0.55, sheenRoughness: 0.45, heatherMm: 50, heatherStreaks: 40, heather: 0.07 },
-  jeans: { weave: "sarja", tileMm: 6, threads: 12, normalScale: 0.85, roughness: 0.93, sheen: 0.12, sheenRoughness: 0.7, heatherMm: 80, heatherStreaks: 64, heather: 0.24 },
+  // Brilho (sheen) pequeno e por tecido, mais fosco na lã e no algodão grosso, mais liso na seda e na viscose
+  // (faixas da receita de material de tecido para three.js da pesquisa: sheen 0,5–1, rugosidade do brilho 0,28–0,82).
+  // Mesclado em ladrilho de 40–60 cm, até 8% de escurecimento: em 8 cm e até 24% ele virava listras.
+  planoLeve: { weave: "tela", tileMm: 4, threads: 12, normalScale: 0.35, roughness: 0.82, sheen: 0.6, sheenRoughness: 0.6, heatherMm: 500, heatherStreaks: 250, heather: 0.025 },
+  malha: { weave: "jersey", tileMm: 6, threads: 4, normalScale: 0.7, roughness: 0.9, sheen: 0.7, sheenRoughness: 0.55, heatherMm: 500, heatherStreaks: 220, heather: 0.035 },
+  jeans: { weave: "sarja", tileMm: 6, threads: 12, normalScale: 0.85, roughness: 0.93, sheen: 0.5, sheenRoughness: 0.75, heatherMm: 600, heatherStreaks: 300, heather: 0.08 },
   // Biblioteca (nov/2026): também de olho, a calibrar.
-  tricoline: { weave: "tela", tileMm: 3, threads: 14, normalScale: 0.3, roughness: 0.8, sheen: 0.3, sheenRoughness: 0.55, heatherMm: 50, heatherStreaks: 50, heather: 0.04 },
-  viscose: { weave: "tela", tileMm: 3, threads: 14, normalScale: 0.2, roughness: 0.65, sheen: 0.6, sheenRoughness: 0.35, heatherMm: 50, heatherStreaks: 40, heather: 0.03, transmission: 0.2, attenuationDistance: 3, attenuationColor: "#f5f0e8" },
-  linho: { weave: "tela", tileMm: 6, threads: 10, normalScale: 0.6, roughness: 0.92, sheen: 0.2, sheenRoughness: 0.65, heatherMm: 40, heatherStreaks: 80, heather: 0.14, transmission: 0.3, attenuationDistance: 5, attenuationColor: "#f0e8d8" },
-  crepe: { weave: "tela", tileMm: 2, threads: 16, normalScale: 0.5, roughness: 0.88, sheen: 0.35, sheenRoughness: 0.5, heatherMm: 40, heatherStreaks: 40, heather: 0.05 },
-  chiffon: { weave: "tela", tileMm: 2, threads: 16, normalScale: 0.15, roughness: 0.6, sheen: 0.7, sheenRoughness: 0.3, heatherMm: 50, heatherStreaks: 30, heather: 0.02, transmission: 0.6, attenuationDistance: 2, attenuationColor: "#fff8f0" },
-  sarja: { weave: "sarja", tileMm: 5, threads: 12, normalScale: 0.7, roughness: 0.9, sheen: 0.15, sheenRoughness: 0.65, heatherMm: 60, heatherStreaks: 50, heather: 0.08 },
-  jeansElastano: { weave: "sarja", tileMm: 6, threads: 12, normalScale: 0.8, roughness: 0.92, sheen: 0.15, sheenRoughness: 0.65, heatherMm: 80, heatherStreaks: 64, heather: 0.2 },
-  ribana: { weave: "jersey", tileMm: 4, threads: 4, normalScale: 0.9, roughness: 0.9, sheen: 0.5, sheenRoughness: 0.45, heatherMm: 50, heatherStreaks: 40, heather: 0.06 },
-  moletom: { weave: "jersey", tileMm: 8, threads: 4, normalScale: 0.6, roughness: 0.95, sheen: 0.45, sheenRoughness: 0.5, heatherMm: 40, heatherStreaks: 60, heather: 0.12 },
+  tricoline: { weave: "tela", tileMm: 3, threads: 14, normalScale: 0.3, roughness: 0.8, sheen: 0.55, sheenRoughness: 0.55, heatherMm: 500, heatherStreaks: 250, heather: 0.02 },
+  viscose: { weave: "tela", tileMm: 3, threads: 14, normalScale: 0.2, roughness: 0.65, sheen: 0.8, sheenRoughness: 0.38, heatherMm: 500, heatherStreaks: 200, heather: 0.015, transmission: 0.2, attenuationDistance: 3, attenuationColor: "#f5f0e8" },
+  linho: { weave: "tela", tileMm: 6, threads: 10, normalScale: 0.6, roughness: 0.92, sheen: 0.55, sheenRoughness: 0.7, heatherMm: 400, heatherStreaks: 260, heather: 0.06, transmission: 0.3, attenuationDistance: 5, attenuationColor: "#f0e8d8" },
+  crepe: { weave: "tela", tileMm: 2, threads: 16, normalScale: 0.5, roughness: 0.88, sheen: 0.65, sheenRoughness: 0.5, heatherMm: 400, heatherStreaks: 200, heather: 0.025 },
+  chiffon: { weave: "tela", tileMm: 2, threads: 16, normalScale: 0.15, roughness: 0.6, sheen: 0.9, sheenRoughness: 0.3, heatherMm: 500, heatherStreaks: 150, heather: 0.01, transmission: 0.6, attenuationDistance: 2, attenuationColor: "#fff8f0" },
+  sarja: { weave: "sarja", tileMm: 5, threads: 12, normalScale: 0.7, roughness: 0.9, sheen: 0.55, sheenRoughness: 0.72, heatherMm: 500, heatherStreaks: 250, heather: 0.045 },
+  jeansElastano: { weave: "sarja", tileMm: 6, threads: 12, normalScale: 0.8, roughness: 0.92, sheen: 0.5, sheenRoughness: 0.72, heatherMm: 600, heatherStreaks: 300, heather: 0.07 },
+  ribana: { weave: "jersey", tileMm: 4, threads: 4, normalScale: 0.9, roughness: 0.9, sheen: 0.7, sheenRoughness: 0.55, heatherMm: 500, heatherStreaks: 220, heather: 0.03 },
+  moletom: { weave: "jersey", tileMm: 8, threads: 4, normalScale: 0.6, roughness: 0.95, sheen: 0.75, sheenRoughness: 0.8, heatherMm: 400, heatherStreaks: 200, heather: 0.05 },
 };
 
 /** Lado padrão do ladrilho, em pixels. */
 export const WEAVE_SIZE = 256;
+
+/** Lado do ladrilho do mesclado, em pixels (~1 mm por pixel num ladrilho de 50 cm). */
+export const HEATHER_SIZE = 512;
+
+/**
+ * Cor do brilho (sheen) a partir da cor do tecido, em RGB linear: a cor
+ * clareada (`SHEEN_LIGHTEN` do caminho até o branco) vezes `SHEEN_GAIN`. Com
+ * o branco de antes o brilho virava uma borda leitosa em todo tecido.
+ */
+export const SHEEN_LIGHTEN = 0.25;
+export const SHEEN_GAIN = 0.62;
+
+export function sheenTint(linear: readonly [number, number, number]): [number, number, number] {
+  return linear.map((c) => (c + (1 - c) * SHEEN_LIGHTEN) * SHEEN_GAIN) as [number, number, number];
+}
 
 const TAU = Math.PI * 2;
 const fract = (x: number) => x - Math.floor(x);

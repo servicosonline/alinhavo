@@ -269,14 +269,17 @@ function axisChain(axis: MirrorAxis, border: Point[], spacing: number): { points
  * com área positiva.
  */
 /**
- * Deslocamento dos pontos da borda (mm) na segunda tentativa da triangulação.
- * O Constrainautor recusa ("Constraining edge intersects point") quando um
- * ponto fica exatamente alinhado com uma aresta forçada, o que acontece em
- * lados retos e compridos (a manga longa). Um milionésimo de mm desfaz o
- * alinhamento exato sem mudar a peça; só quem recusou passa por aqui, então
- * a malha das outras peças (e a simetria das peças na dobra) não muda.
+ * Deslocamentos dos pontos da borda (mm) nas novas tentativas da
+ * triangulação. O Constrainautor recusa quando um ponto fica alinhado (ou
+ * quase) com uma aresta forçada: "intersects point" em lados retos e
+ * compridos (a manga longa), e, em malha fina (≤ 12 mm, Onda 0 da Prova),
+ * "intersects already constrained edge", "exited the hull" e "Infinite loop"
+ * nas curvas do gancho. Um milionésimo de mm desfaz o alinhamento exato; se
+ * não bastar, até um milésimo, que continua sem mudar a peça. Só quem recusou
+ * passa por aqui, então a malha das outras peças (e a simetria das peças na
+ * dobra) não muda.
  */
-const COLLINEAR_NUDGE = 1e-6;
+const TRIANGULATION_NUDGES = [1e-6, 1e-5, 1e-4, 1e-3];
 
 function triangulate(points: Point[], nb: number, extra: [number, number][] = []): number[] {
   const borderEdges: [number, number][] = [];
@@ -293,13 +296,18 @@ function triangulate(points: Point[], nb: number, extra: [number, number][] = []
     new Constrainautor(del, [...borderEdges, ...extra]);
     return del;
   };
-  let del: Delaunator<ArrayLike<number>>;
-  try {
-    del = build(0);
-  } catch (e) {
-    if (!(e instanceof Error) || !/intersects point/.test(e.message)) throw e;
-    del = build(COLLINEAR_NUDGE);
+  let del: Delaunator<ArrayLike<number>> | null = null;
+  let failure: unknown = null;
+  for (const nudge of [0, ...TRIANGULATION_NUDGES]) {
+    try {
+      del = build(nudge);
+      break;
+    } catch (e) {
+      if (!(e instanceof Error)) throw e;
+      failure = e;
+    }
   }
+  if (!del) throw failure;
 
   const border = points.slice(0, nb);
   const tris: number[] = [];

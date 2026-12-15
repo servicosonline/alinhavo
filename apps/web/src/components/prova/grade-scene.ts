@@ -4,7 +4,7 @@ import { GRADE_SPACING_MM, gradeCameraDistance, gradeOffsets } from "@/lib/prova
 import type { ProvaPart } from "@/lib/prova/protocol";
 import type { RenderQuality } from "@/lib/prova/quality";
 import { DecalLayer } from "./decal-layer";
-import { bodyMesh, disposeMesh, garmentGroups, garmentMesh, liftGarment, paintGarment, seatMesh, Stage } from "./stage";
+import { bodyMesh, disposeMesh, garmentGroups, garmentMesh, liftGarment, paintGarment, seatMesh, setGarmentQuality, Stage } from "./stage";
 
 type Slot = {
   group: THREE.Group;
@@ -130,7 +130,7 @@ export class GradeScene {
     slot.parts = parts;
     slot.color = color;
     const groups = garmentGroups(this.stage.fabrics, parts, indices.length / 3, color, this.quality);
-    slot.garment = this.replace(slot.group, slot.garment, garmentMesh(positions, indices, groups, uv));
+    slot.garment = this.replace(slot.group, slot.garment, garmentMesh(positions, indices, groups, uv, this.quality));
     if (slot.decals) {
       slot.group.remove(slot.decals.group);
       slot.decals.dispose();
@@ -164,6 +164,7 @@ export class GradeScene {
       const groups = garmentGroups(this.stage.fabrics, slot.parts, slot.garment.geometry.index!.count / 3, slot.color, quality);
       slot.garment.material = groups.map((g) => g.material);
       for (const m of Array.isArray(old) ? old : [old]) m.dispose();
+      setGarmentQuality(slot.garment, quality);
     }
   }
 

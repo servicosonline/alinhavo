@@ -5,7 +5,8 @@ import { clampLook } from "@/lib/prova/camera";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import type { ProvaPart } from "@/lib/prova/protocol";
 import type { RenderQuality } from "@/lib/prova/quality";
-import { FabricLibrary, WEAVE_MAP_KEY } from "./fabric-materials";
+import { foldOcclusion, heatherOffsets, orientOutward, pieceComponents, vertexAdjacency, type Adjacency } from "@/lib/prova/shading";
+import { FabricLibrary, setSheenColor, WEAVE_MAP_KEY } from "./fabric-materials";
 
 /** Quanto a roupa é desenhada para fora da superfície dela, em mm (só visual). */
 const GARMENT_LIFT = 4;
@@ -15,6 +16,18 @@ const ENVIRONMENT_INTENSITY = 0.4;
 
 /** Folga da caixa de sombra da luz principal além do chão, em metros. */
 const SHADOW_MARGIN = 0.4;
+
+/**
+ * Afastamento de quem recebe a sombra, ao longo da normal, em metros (a cena
+ * tem escala 0,001: 0,003 = 3 mm). O mapa de 2048 px cobre ~2,6 m (1,3 mm por
+ * pixel) e o filtro borra ~5 mm: 3 mm são ~2 pixels, o bastante contra o
+ * salpicado. Os 12 mm de antes descolavam a sombra do pé do chão (o corpo
+ * parecia flutuar).
+ */
+const SHADOW_NORMAL_BIAS = 0.003;
+
+/** Até onde o mesclado de cada parte é deslocado (mm): um ladrilho inteiro do maior mesclado. */
+const HEATHER_SPAN_MM = 600;
 
 /**
  * Palco das cenas da Prova (um tamanho e grade inteira): renderer, luz, chão,
@@ -79,7 +92,7 @@ export class Stage {
     this.key.castShadow = true;
     this.key.shadow.mapSize.set(2048, 2048);
     this.key.shadow.bias = -0.0004;
-    this.key.shadow.normalBias = 0.012;
+    this.key.shadow.normalBias = SHADOW_NORMAL_BIAS;
     this.key.shadow.radius = 4;
     this.key.shadow.camera.near = 0.5;
     this.key.shadow.camera.far = 7;
@@ -280,27 +293,123 @@ export function garmentGroups(
 }
 
 /**
+ * Sombreado guardado na malha da roupa: a oclusão das dobras (só na
+ * qualidade "alta"), as cores do mapa por cima das quais ela vai e os
+ * vizinhos de cada vértice.
+ */
+type GarmentShading = { adjacency: Adjacency; ao: Float32Array | null; scratch: Float32Array; base: Float32Array | null; textured: boolean };
+
+const SHADING_KEY = "shading";
+
+function shadingOf(mesh: THREE.Mesh): GarmentShading | undefined {
+  return mesh.userData[SHADING_KEY] as GarmentShading | undefined;
+}
+
+/**
  * Malha da roupa, já com as posições (pelo `liftGarment`). `uv` (2 floats por
  * vértice, em mm no tecido plano) é fixo: a topologia não muda na simulação.
  * Cada roupa do look é um grupo de triângulos com o material do seu tecido.
+ * Os triângulos de cada parte são virados para fora (`orientOutward`), o
+ * mesclado ganha o segundo UV (deslocado por parte) e a qualidade decide a
+ * sombra recebida e a oclusão das dobras (`setGarmentQuality`).
  */
-export function garmentMesh(positions: Float32Array, indices: Uint32Array, groups: readonly GarmentGroup[], uv?: Float32Array): THREE.Mesh {
+export function garmentMesh(
+  positions: Float32Array,
+  indices: Uint32Array,
+  groups: readonly GarmentGroup[],
+  uv: Float32Array | undefined,
+  quality: RenderQuality,
+): THREE.Mesh {
   const geometry = new THREE.BufferGeometry();
+  const vertexCount = positions.length / 3;
+  const components = pieceComponents(indices, vertexCount);
+  const oriented = orientOutward(positions, indices, components);
   geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(positions.length), 3));
-  geometry.setIndex(new THREE.BufferAttribute(indices, 1));
-  if (uv && uv.length === (positions.length / 3) * 2) geometry.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+  geometry.setIndex(new THREE.BufferAttribute(oriented, 1));
+  if (uv && uv.length === vertexCount * 2) {
+    geometry.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+    geometry.setAttribute("uv1", new THREE.BufferAttribute(heatherOffsets(uv, components, HEATHER_SPAN_MM), 2));
+  }
   groups.forEach((g, i) => geometry.addGroup(g.triStart * 3, g.triCount * 3, i));
   const mesh = new THREE.Mesh(
     geometry,
     groups.map((g) => g.material),
   );
-  // A roupa faz sombra no corpo e no chão, mas não recebe: é uma malha fina
-  // dos dois lados e, recebendo, a frente ficava toda na sombra dela mesma
-  // (granulado ou a saia inteira escura, conforme o bias).
   mesh.castShadow = true;
-  mesh.receiveShadow = false;
+  const shading: GarmentShading = {
+    adjacency: vertexAdjacency(oriented, vertexCount),
+    ao: null,
+    scratch: new Float32Array(vertexCount),
+    base: null,
+    textured: false,
+  };
+  mesh.userData[SHADING_KEY] = shading;
+  setGarmentQuality(mesh, quality);
   liftGarment(mesh, positions);
   return mesh;
+}
+
+/**
+ * "alta": a roupa recebe sombra (com o lado de dentro na sombra, ver
+ * `FabricLibrary.material`) e escurece nas dobras, pelas cores por vértice,
+ * sempre ligadas (ligar e desligar refaz o shader). "leve": como antes, sem
+ * sombra e sem oclusão, no mesmo custo. Chame depois de trocar os materiais.
+ */
+export function setGarmentQuality(mesh: THREE.Mesh, quality: RenderQuality) {
+  const shading = shadingOf(mesh);
+  if (!shading) return;
+  const alta = quality === "alta";
+  mesh.receiveShadow = alta;
+  const n = shading.scratch.length;
+  shading.ao = alta ? (shading.ao ?? new Float32Array(n).fill(1)) : null;
+  if (alta) updateOcclusion(mesh);
+  writeColors(mesh);
+}
+
+/** Recalcula a oclusão das dobras pelas posições e normais desenhadas. */
+function updateOcclusion(mesh: THREE.Mesh) {
+  const shading = shadingOf(mesh);
+  if (!shading?.ao) return;
+  const geometry = mesh.geometry;
+  const pos = geometry.getAttribute("position") as THREE.BufferAttribute;
+  const nrm = geometry.getAttribute("normal") as THREE.BufferAttribute | undefined;
+  if (!nrm || pos.count !== shading.ao.length) return;
+  foldOcclusion(pos.array as Float32Array, nrm.array as Float32Array, shading.adjacency, shading.ao, shading.scratch);
+}
+
+/**
+ * Cores por vértice: as do mapa (ou branco) vezes a oclusão. Sem oclusão e
+ * sem mapa, desliga as cores por vértice (o tecido na cor do material).
+ */
+function writeColors(mesh: THREE.Mesh) {
+  const shading = shadingOf(mesh);
+  if (!shading) return;
+  const geometry = mesh.geometry;
+  const { ao, textured } = shading;
+  const base = textured ? null : shading.base;
+  const vertexColors = !!ao || !!base;
+  if (vertexColors) {
+    const n = shading.scratch.length;
+    let attr = geometry.getAttribute("color") as THREE.BufferAttribute | undefined;
+    if (!attr || attr.array.length !== n * 3) {
+      attr = new THREE.BufferAttribute(new Float32Array(n * 3), 3);
+      geometry.setAttribute("color", attr);
+    }
+    const out = attr.array as Float32Array;
+    for (let i = 0; i < n; i++) {
+      const a = ao ? ao[i]! : 1;
+      for (let c = 0; c < 3; c++) out[i * 3 + c] = (base ? base[i * 3 + c]! : 1) * a;
+    }
+    attr.needsUpdate = true;
+  }
+  const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+  for (const m of materials) {
+    const material = m as THREE.MeshStandardMaterial;
+    if (material.vertexColors !== vertexColors) {
+      material.vertexColors = vertexColors;
+      material.needsUpdate = true;
+    }
+  }
 }
 
 /**
@@ -329,6 +438,10 @@ export function liftGarment(mesh: THREE.Mesh, positions: Float32Array): boolean 
   }
   geometry.computeVertexNormals();
   geometry.computeBoundingSphere();
+  if (shadingOf(mesh)?.ao) {
+    updateOcclusion(mesh);
+    writeColors(mesh);
+  }
   return true;
 }
 
@@ -336,21 +449,19 @@ export function liftGarment(mesh: THREE.Mesh, positions: Float32Array): boolean 
  * Cores por vértice (mapa de pressão ou folga, 3 floats por vértice); null
  * volta à cor do tecido. Com `map` (textura no UV do molde, ex.: a grade do
  * fio), a textura aparece na cor dela, sem a cor do tecido nem a trama por
- * cima; sem ele, cada material volta à textura da trama dele (se tiver).
+ * cima; sem ele, cada material volta à textura da trama dele (se tiver). Na
+ * qualidade "alta", a oclusão das dobras multiplica o que estiver por cima.
  */
 export function paintGarment(mesh: THREE.Mesh, colors: Float32Array | null, fabricColor: string, map: THREE.Texture | null = null) {
   const geometry = mesh.geometry;
   const textured = !!map && !!geometry.getAttribute("uv");
-  if (colors && !textured) {
-    const current = geometry.getAttribute("color") as THREE.BufferAttribute | undefined;
-    if (current && current.array.length === colors.length) {
-      (current.array as Float32Array).set(colors);
-      current.needsUpdate = true;
-    } else {
-      geometry.setAttribute("color", new THREE.BufferAttribute(Float32Array.from(colors), 3));
-    }
+  const shading = shadingOf(mesh);
+  if (shading) {
+    shading.base = colors ? Float32Array.from(colors) : null;
+    shading.textured = textured;
+    writeColors(mesh);
   }
-  const vertexColors = !!colors && !textured;
+  const white = textured || (!!colors && !textured);
   const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
   for (const m of materials) {
     const material = m as THREE.MeshStandardMaterial;
@@ -359,10 +470,7 @@ export function paintGarment(mesh: THREE.Mesh, colors: Float32Array | null, fabr
       material.map = nextMap;
       material.needsUpdate = true;
     }
-    material.color.set(textured || vertexColors ? 0xffffff : fabricColor);
-    if (material.vertexColors !== vertexColors) {
-      material.vertexColors = vertexColors;
-      material.needsUpdate = true;
-    }
+    material.color.set(white ? 0xffffff : fabricColor);
+    setSheenColor(material, white ? 0xffffff : fabricColor);
   }
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FABRIC_LOOK, heatherColor, heightToNormal, weaveTile, type WeaveKind } from "./weave";
+import { FABRIC_LOOK, heatherColor, heightToNormal, SHEEN_GAIN, sheenTint, weaveTile, type WeaveKind } from "./weave";
 
 const SIZE = 64;
 const KINDS: WeaveKind[] = ["tela", "sarja", "jersey"];
@@ -96,5 +96,36 @@ describe("heatherColor e FABRIC_LOOK", () => {
     expect(FABRIC_LOOK.chiffon.transmission).toBeGreaterThan(FABRIC_LOOK.linho.transmission!);
     expect(FABRIC_LOOK.linho.transmission).toBeGreaterThan(FABRIC_LOOK.viscose.transmission!);
     expect(FABRIC_LOOK.jeans.transmission).toBeUndefined();
+  });
+});
+
+describe("aparência sem listras nem brilho leitoso (Onda 1)", () => {
+  it("o mesclado é sutil (até 8%) e se repete só a cada 40–60 cm, com fiapos de ~2 mm", () => {
+    for (const look of Object.values(FABRIC_LOOK)) {
+      expect(look.heather).toBeLessThanOrEqual(0.08);
+      expect(look.heatherMm).toBeGreaterThanOrEqual(400);
+      expect(look.heatherMm).toBeLessThanOrEqual(600);
+      expect(look.heatherMm / look.heatherStreaks).toBeGreaterThanOrEqual(1.5);
+      expect(look.heatherMm / look.heatherStreaks).toBeLessThanOrEqual(3.5);
+    }
+  });
+
+  it("brilho pequeno por tecido: viscose e chiffon mais lisos, moletom e jeans mais foscos", () => {
+    for (const look of Object.values(FABRIC_LOOK)) {
+      expect(look.sheen).toBeGreaterThanOrEqual(0.5);
+      expect(look.sheen).toBeLessThanOrEqual(1);
+      expect(look.sheenRoughness).toBeGreaterThanOrEqual(0.28);
+      expect(look.sheenRoughness).toBeLessThanOrEqual(0.82);
+    }
+    expect(FABRIC_LOOK.viscose.sheenRoughness).toBeLessThan(FABRIC_LOOK.sarja.sheenRoughness);
+    expect(FABRIC_LOOK.chiffon.sheenRoughness).toBeLessThan(FABRIC_LOOK.moletom.sheenRoughness);
+  });
+
+  it("a cor do brilho segue a cor do tecido, clareada e abaixo do branco", () => {
+    const [r, g, b] = sheenTint([0.2, 0.1, 0.05]);
+    expect(r).toBeGreaterThan(g);
+    expect(g).toBeGreaterThan(b);
+    expect(sheenTint([1, 1, 1])).toEqual([SHEEN_GAIN, SHEEN_GAIN, SHEEN_GAIN]);
+    expect(b).toBeGreaterThan(0.05 * SHEEN_GAIN);
   });
 });

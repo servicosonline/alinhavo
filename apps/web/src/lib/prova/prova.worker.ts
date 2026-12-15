@@ -32,8 +32,13 @@ import {
   type MotionRun,
   type PieceMesh,
   type Simulation,
+  type SolverId,
 } from "@alinhavo/cloth";
 import {
+  FINISH_ITERATIONS,
+  FINISH_MESH_SPACING,
+  FINISH_SOLVER,
+  FINISH_TIME,
   MAPS_EVERY,
   PROVA_ITERATIONS,
   PROVA_MESH_SPACING,
@@ -44,6 +49,7 @@ import {
   type ProvaMaps,
   type ProvaPart,
   type ProvaSetup,
+  type ReadyMessage,
   type ToWorker,
 } from "./protocol";
 import { buildProvaEdges } from "./edges";
@@ -132,12 +138,18 @@ async function makeBody(setup: ProvaSetup): Promise<{ body: Body; builder: BodyB
   };
 }
 
-async function build(setup: ProvaSetup, fresh: () => boolean = () => true) {
+/** Malha e resolvedor: os da Prévia (ao vivo) ou os do Acabamento. */
+type Grade = { spacing: number; iterations: number; solver?: SolverId };
+const PREVIEW: Grade = { spacing: PROVA_MESH_SPACING, iterations: PROVA_ITERATIONS };
+const FINISH: Grade = { spacing: FINISH_MESH_SPACING, iterations: FINISH_ITERATIONS, solver: FINISH_SOLVER };
+
+/** Monta corpo, malhas e simulação; devolve a simulação e o "pronto" para a tela (null se outro "init" chegou antes). */
+async function build(setup: ProvaSetup, fresh: () => boolean, grade: Grade): Promise<{ run: Running; ready: ReadyMessage } | null> {
   const doc = readDoc(setup.doc, "Molde");
   if (!doc.sizes.includes(setup.size)) throw new Error(`O tamanho ${setup.size} não está na grade.`);
 
   const made = await makeBody(setup);
-  if (!fresh()) return;
+  if (!fresh()) return null;
   const body = made.body;
   const lookNotes: string[] = [...made.notes];
   const main = garmentAtSize(doc, setup.size);
@@ -184,7 +196,7 @@ async function build(setup: ProvaSetup, fresh: () => boolean = () => true) {
     const start = vertex;
     const triStart = triangle;
     for (const piece of inProva) {
-      const mesh = meshPiece(piece, { spacing: PROVA_MESH_SPACING, mirror: wear.foldLine[piece.id] });
+      const mesh = meshPiece(piece, { spacing: grade.spacing, mirror: wear.foldLine[piece.id] });
       meshes.push(mesh);
       placed.push({ piece, wear });
       vertex += mesh.positions.length / 2;
@@ -206,7 +218,7 @@ async function build(setup: ProvaSetup, fresh: () => boolean = () => true) {
   const colliders = [body.collider, floorCollider(0), ...(seat ? [seatCollider(seat)] : [])];
   const sim = createSimulation(
     meshes.map((mesh, i) => ({ mesh, initial: initial[i], fabric: placed[i]!.wear.physics, layer: placed[i]!.wear.layer })),
-    { fabric, seams, openings, colliders, iterations: PROVA_ITERATIONS, sewingTime: PROVA_SEWING_TIME },
+    { fabric, seams, openings, colliders, iterations: grade.iterations, solver: grade.solver, sewingTime: PROVA_SEWING_TIME },
   );
 
   // Área de cada triângulo no molde, na ordem da simulação (para o resumo).
@@ -219,7 +231,7 @@ async function build(setup: ProvaSetup, fresh: () => boolean = () => true) {
   });
   const mainMeshes = meshes.filter((_, i) => placed[i]!.wear.main);
 
-  current = {
+  const run: Running = {
     sim,
     body: body.collider,
     thickness: fabric.thickness,
@@ -233,7 +245,7 @@ async function build(setup: ProvaSetup, fresh: () => boolean = () => true) {
     colliders,
   };
 
-  post({
+  const ready: ReadyMessage = {
     type: "ready",
     body: { positions: body.mesh.positions, indices: body.mesh.indices },
     seat,
@@ -254,7 +266,54 @@ async function build(setup: ProvaSetup, fresh: () => boolean = () => true) {
       meshes,
       sim.pieceOffset,
     ),
-  });
+  };
+  return { run, ready };
+}
+
+/** Prévia: monta e manda o "pronto"; o Play vem da tela. */
+async function init(setup: ProvaSetup, fresh: () => boolean) {
+  const built = await build(setup, fresh, PREVIEW);
+  if (!built) return;
+  current = built.run;
+  post(built.ready);
+}
+
+/**
+ * Acabamento: monta na malha fina e simula até FINISH_TIME, um quadro por
+ * vez (o Worker continua ouvindo), mandando só o andamento. No fim, a roupa
+ * assentada com os mapas, num "pronto" do Acabamento.
+ */
+async function finish(setup: ProvaSetup) {
+  const started = performance.now();
+  const built = await build(setup, () => true, FINISH);
+  if (!built) return;
+  const r = built.run;
+  const total = FINISH_TIME;
+  const frame = () => {
+    // Um quadro por vez (centenas de ms na malha fina): entre eles o Worker ainda ouve.
+    r.sim.step();
+    post({ type: "finish-progress", time: r.sim.time, total, elapsed: (performance.now() - started) / 1000 });
+    if (r.sim.time < total - 1e-9) {
+      setTimeout(frame, 0);
+      return;
+    }
+    const m = maps(r);
+    const positions = Float32Array.from(r.sim.positions);
+    const { type: _ready, ...rest } = built.ready;
+    void _ready;
+    post(
+      {
+        ...rest,
+        type: "finish-ready",
+        garment: { ...rest.garment, positions },
+        maps: m,
+        seamGap: r.sim.seamGap(),
+        seconds: (performance.now() - started) / 1000,
+      },
+      [positions.buffer, m.stretch.buffer, m.clearance.buffer],
+    );
+  };
+  frame();
 }
 
 function maps(r: Running): ProvaMaps {
@@ -355,7 +414,7 @@ scope.onmessage = (e: MessageEvent<ToWorker>) => {
       timer = null;
       current = null;
       const seq = ++initSeq;
-      build(msg.setup, () => seq === initSeq).catch(fail);
+      init(msg.setup, () => seq === initSeq).catch(fail);
     } else if (msg.type === "play") {
       if (!current || running || motionJob) return;
       running = true;
@@ -366,6 +425,8 @@ scope.onmessage = (e: MessageEvent<ToWorker>) => {
       startMotion(msg.motion);
     } else if (msg.type === "motion-stop") {
       stopMotion();
+    } else if (msg.type === "finish") {
+      finish(msg.setup).catch(fail);
     }
   } catch (err) {
     fail(err);
