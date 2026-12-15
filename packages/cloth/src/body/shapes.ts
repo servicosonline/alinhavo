@@ -16,8 +16,26 @@ export function superellipsePoint(a: number, b: number, n: number, t: number): {
   return { x: a * Math.sign(c) * Math.abs(c) ** e, z: b * Math.sign(s) * Math.abs(s) ** e };
 }
 
+/**
+ * Perímetros já calculados: o manequim refaz as mesmas seções a cada troca de
+ * pose do movimento (milhares de vezes), e cada perímetro custa `samples`
+ * pontos. Função pura, então o valor guardado é o mesmo número.
+ */
+const perimeters = new Map<string, number>();
+const PERIMETERS_MAX = 512;
+
 /** Perímetro da superelipse, em mm (polígono fino: erro desprezível). */
 export function superellipsePerimeter(a: number, b: number, n: number, samples = 2048): number {
+  const key = `${a}|${b}|${n}|${samples}`;
+  const hit = perimeters.get(key);
+  if (hit !== undefined) return hit;
+  const total = perimeterOf(a, b, n, samples);
+  if (perimeters.size >= PERIMETERS_MAX) perimeters.clear();
+  perimeters.set(key, total);
+  return total;
+}
+
+function perimeterOf(a: number, b: number, n: number, samples: number): number {
   let total = 0;
   let prev = superellipsePoint(a, b, n, 0);
   for (let i = 1; i <= samples; i++) {

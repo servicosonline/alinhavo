@@ -292,6 +292,8 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, saveMode, appr
   const [motionState, setMotionState] = useState<MotionState>({ kind: "idle" });
   /** O último movimento pronto (tocar de novo não prepara de novo); some quando a Prova remonta. */
   const motionCacheRef = useRef<Extract<FromWorker, { type: "motion-ready" }> | null>(null);
+  /** Movimento pedido ao Worker; mensagens de um preparo parado (já a caminho) são ignoradas. */
+  const preparingRef = useRef<MotionId | null>(null);
   const [notes, setNotes] = useState<{ skipped: string[]; estimated: string[] }>({ skipped: [], estimated: [] });
   const [view, setView] = useState<View>("tecido");
   const [maps, setMaps] = useState<{ summary: MapSummary; fabricLimit: number; ease: EaseReading[] } | null>(null);
@@ -348,6 +350,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, saveMode, appr
         lastReady = msg;
         // A Prova remontou: o movimento preparado era de outra roupa ou outro corpo.
         motionCacheRef.current = null;
+        preparingRef.current = null;
         setMotionState({ kind: "idle" });
         lastMapsRef.current = { maps: null, fabricLimit: msg.fabricLimit, parts: msg.parts, vertices: msg.garment.positions.length / 3 };
         setMaps(null);
@@ -377,12 +380,17 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, saveMode, appr
         }
         setStatus((s) => (s.kind === "paused" ? s : { kind: "running", time: msg.time, seamGap: msg.seamGap }));
       } else if (msg.type === "motion-progress") {
+        if (msg.motion !== preparingRef.current) return;
+        if (msg.frame) scene?.previewMotion(msg.frame.garment, msg.frame.body, msg.seat);
         setMotionState({ kind: "preparing", done: msg.done, total: msg.total });
       } else if (msg.type === "motion-ready") {
+        if (msg.motion !== preparingRef.current) return;
+        preparingRef.current = null;
         motionCacheRef.current = msg;
         scene?.playMotion(msg);
         setMotionState({ kind: "playing" });
       } else if (msg.type === "error") {
+        preparingRef.current = null;
         setMotionState({ kind: "idle" });
         setStatus({ kind: "error", message: msg.message });
       }
@@ -615,10 +623,12 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, saveMode, appr
       return;
     }
     worker.postMessage({ type: "motion", motion } satisfies ToWorker);
+    preparingRef.current = motion;
     setMotionState({ kind: "preparing", done: 0, total: 0 });
   };
   const stopMotion = () => {
     if (motionState.kind === "preparing") workerRef.current?.postMessage({ type: "motion-stop" } satisfies ToWorker);
+    preparingRef.current = null;
     sceneRef.current?.stopMotion();
     setMotionState({ kind: "idle" });
   };
@@ -859,7 +869,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, saveMode, appr
                       style={{ width: `${motionState.total > 0 ? Math.round((motionState.done / motionState.total) * 100) : 0}%` }}
                     />
                   </div>
-                  <p className="text-tinta-suave">O movimento é calculado antes e depois toca liso.</p>
+                  <p className="text-tinta-suave">Você já vê o movimento se formando, mais devagar. Quando terminar, ele toca liso, em volta.</p>
                 </div>
               )}
               {motionState.kind === "idle" && !settled && status.kind !== "error" && (

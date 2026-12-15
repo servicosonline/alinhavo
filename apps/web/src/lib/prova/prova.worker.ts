@@ -327,9 +327,18 @@ function motionTick() {
   if (!job || !current) return;
   const frame = job.run.next();
   if (frame) {
+    const body = frame.body.display ?? frame.body.positions;
     job.garment.push(frame.positions);
-    job.body.push(frame.body.display ?? frame.body.positions);
-    post({ type: "motion-progress", motion: job.motion, done: job.garment.length, total: job.run.frameCount });
+    job.body.push(body);
+    // O quadro vai copiado (sem transferir): o bloco final ainda é montado com ele.
+    post({
+      type: "motion-progress",
+      motion: job.motion,
+      done: job.garment.length,
+      total: job.run.frameCount,
+      frame: { garment: frame.positions, body },
+      ...(job.garment.length === 1 ? { seat: job.run.seat } : {}),
+    });
     timer = setTimeout(motionTick, 0);
     return;
   }

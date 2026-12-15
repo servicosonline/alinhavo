@@ -126,6 +126,31 @@ export class ProvaScene {
     this.stage.animate = () => this.motionTick();
   }
 
+  /**
+   * Um quadro do movimento enquanto ele é preparado (mm, como o Worker mandou):
+   * a roupa e o corpo vão para ele, sem tocar. O primeiro guarda a roupa e o
+   * corpo parados, que voltam em `stopMotion` (ou quando o movimento pronto toca).
+   */
+  previewMotion(garment: Float32Array, body: Float32Array, seat?: Seat | null) {
+    if (!this.garment) return;
+    if (!this.motion) {
+      const bodyPos = this.body?.geometry.getAttribute("position") as THREE.BufferAttribute | undefined;
+      this.motion = {
+        garment: new Float32Array(0),
+        body: new Float32Array(0),
+        frames: 0,
+        fps: 0,
+        start: 0,
+        last: -1,
+        restBody: bodyPos ? Float32Array.from(bodyPos.array as Float32Array) : null,
+        restGarment: this.raw ? Float32Array.from(this.raw) : null,
+      };
+    }
+    if (seat !== undefined) this.showSeat(seat);
+    this.updateGarment(garment);
+    this.setBodyPositions(body);
+  }
+
   /** Para o movimento. `restore`: a roupa e o corpo voltam a como estavam antes de tocar. */
   stopMotion(restore = true) {
     const m = this.motion;
