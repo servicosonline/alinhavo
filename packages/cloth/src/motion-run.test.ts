@@ -61,7 +61,7 @@ describe("roupa em movimento", () => {
     expect(worst.insideShare).toBeLessThan(0.02);
     expect(worst.gap).toBeLessThan(5);
     expect(worst.drop).toBeLessThan(50);
-  }, 120_000);
+  }, 240_000); // a passada capturada roda com os subpassos dos clipes rápidos (o dobro de contas)
 
   it("calça correndo: o atrito contra a pele que anda segura a calça (sem ele, caía)", () => {
     const { worst } = moving(calca(), FABRICS.jeans, "correr", 2);

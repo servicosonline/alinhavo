@@ -22,6 +22,17 @@ const lowestOf = (positions: Float32Array) => {
   return { min, max };
 };
 
+/** A pose do clipe em que `score` é maior (entre os quadros-chave): a mais funda, a mão mais alta… */
+function peak(id: Parameters<typeof motionClip>[0], score: (b: ReturnType<typeof motionBody>) => number) {
+  let best = { pose: motionClip(id).keys[0]!.pose, value: -Infinity };
+  for (const k of motionClip(id).keys) {
+    const value = score(motionBody(BODY, k.pose, {}, {}, { mesh: false }));
+    if (value > best.value) best = { pose: k.pose, value };
+  }
+  return best.pose;
+}
+const lowestHip = (b: ReturnType<typeof motionBody>) => -b.landmarks.legs.left[0]!.y;
+
 describe("clipes", () => {
   it("todo clipe começa e termina em pé, sem giro", () => {
     for (const clip of MOTIONS) {
@@ -72,8 +83,7 @@ describe("corpo em movimento", () => {
 
   it("sentar e agachar descem o quadril; agachado fica mais baixo que sentado; os pés no chão", () => {
     const hipAt = (id: "sentar" | "agachar") => {
-      const clip = motionClip(id);
-      const b = motionBody(BODY, clip.keys[1]!.pose);
+      const b = motionBody(BODY, peak(id, lowestHip));
       return { hip: b.landmarks.legs.left[0]!.y, floor: lowestOf(b.mesh.positions).min };
     };
     const standing = createMannequin(BODY, "em-pe").landmarks.legs.left[0]!.y;
@@ -110,12 +120,13 @@ describe("corpo em movimento", () => {
     expect(q.distance).toBeGreaterThan(0);
   });
 
-  it("acenar: a mão direita passa do alto da cabeça", () => {
-    const clip = motionClip("acenar");
-    const b = motionBody(BODY, clip.keys[1]!.pose);
+  it("acenar: a mão direita sobe acima do ombro, do lado direito; a esquerda fica embaixo", () => {
+    // Capturado (CMU 141_16): um "oi" na altura do rosto, não acima da cabeça.
+    const b = motionBody(BODY, peak("acenar", (body) => body.landmarks.arms.right[2]!.y));
     const wrist = b.landmarks.arms.right[2]!;
-    expect(wrist.y).toBeGreaterThan(BODY.altura - 60);
+    expect(wrist.y).toBeGreaterThan(b.landmarks.shoulder.y + 50);
     expect(wrist.x).toBeLessThan(0); // direita do corpo = −X
+    expect(b.landmarks.arms.left[2]!.y).toBeLessThan(b.landmarks.waist.y);
   });
 });
 
@@ -150,7 +161,8 @@ describe("andar da pele (bodyBones, boneStep)", () => {
     const step = boneStep(bonesA, shifted, 4);
     expect(step(0, 1100, 0)).toEqual({ x: 2, y: 0, z: 0 });
     // Joelho dobrando: um ponto na canela anda; um no peito, não.
-    const pose = motionPose(motionClip("agachar"), 0.3);
+    // Só o joelho dobrando (o agachamento capturado inclina a bacia junto, e o peito andaria também).
+    const pose = { ...REST, legs: [{ ...REST.legs[0], flexion: 15, knee: 30 }, REST.legs[1]] as const };
     const bonesB = bodyBones(motionBody(BODY, pose, {}, {}, { mesh: false }));
     const knee = boneStep(bonesA, bonesB, 1);
     const [, k, ank] = a.landmarks.legs.left;

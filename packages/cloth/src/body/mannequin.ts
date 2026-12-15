@@ -586,7 +586,7 @@ function frontGrowth(s: Section, target: number): number {
   return (lo + hi) / 2;
 }
 
-function limbDirection(side: 1 | -1, abductionDeg: number, flexionDeg: number): Vec3 {
+export function limbDirection(side: 1 | -1, abductionDeg: number, flexionDeg: number): Vec3 {
   const a = abductionDeg * RAD;
   const f = flexionDeg * RAD;
   // Pendurado (0, −1, 0), aberto para o lado e depois levado para a frente (+Z).

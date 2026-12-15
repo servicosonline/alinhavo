@@ -169,14 +169,23 @@ describe("corpo realista", () => {
     const builder = realisticBuilder(model);
     const clip = motionClip("acenar");
     const rest = posedWith(builder, motionPose(clip, 0)).body;
-    const up = posedWith(builder, motionPose(clip, 1.2)).body;
-    // Punho direito (−X) bem acima do ombro; o esquerdo parado.
+    // A pose do aceno com a mão direita mais alta (o aceno é capturado: o instante não é fixo).
+    let best = clip.keys[0]!;
+    let bestY = -Infinity;
+    for (const k of clip.keys) {
+      const y = posedWith(builder, k.pose, { mesh: false }).body.landmarks.arms.right[2]!.y;
+      if (y > bestY) [best, bestY] = [k, y];
+    }
+    const up = posedWith(builder, motionPose(clip, best.t)).body;
+    // Punho direito (−X) bem acima do ombro; o esquerdo embaixo, perto de onde estava (o aceno capturado mexe um pouco o outro braço).
     expect(up.landmarks.arms.right[2]!.y).toBeGreaterThan(up.landmarks.shoulderPoints.right.y);
-    expect(up.landmarks.arms.left[2]!.y).toBeCloseTo(rest.landmarks.arms.left[2]!.y, 3);
-    expect(up.landmarks.waist.y).toBeCloseTo(rest.landmarks.waist.y, 3);
-    // A malha vai junto: há pele acima de 1,5 m do lado de fora do ombro direito (a mão e o antebraço).
+    expect(Math.abs(up.landmarks.arms.left[2]!.y - rest.landmarks.arms.left[2]!.y)).toBeLessThan(60);
+    expect(up.landmarks.arms.left[2]!.y).toBeLessThan(up.landmarks.waist.y);
+    expect(Math.abs(up.landmarks.waist.y - rest.landmarks.waist.y)).toBeLessThan(30); // as pernas capturadas dobram um pouco e o corpo desce até o pé tocar o chão
+    // A malha vai junto: há pele do lado direito bem acima do ombro (a mão e o antebraço do aceno, na altura do rosto).
+    const shoulder = up.landmarks.shoulderPoints.right;
     let raised = 0;
-    for (let i = 0; i < up.mesh.positions.length; i += 3) if (up.mesh.positions[i]! < -250 && up.mesh.positions[i + 1]! > 1500) raised++;
+    for (let i = 0; i < up.mesh.positions.length; i += 3) if (up.mesh.positions[i]! < shoulder.x * 0.5 && up.mesh.positions[i + 1]! > shoulder.y + 100) raised++;
     expect(raised).toBeGreaterThan(300);
     // Os ossos do corpo (o atrito contra a pele que anda) saem das referências, como no manequim.
     expect(bodyBones(up)).toHaveLength(bodyBones(rest).length);

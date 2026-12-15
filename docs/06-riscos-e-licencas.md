@@ -35,6 +35,20 @@
     | `targets/torso/torso-vshape-{incr,decr}.target` | Largura das costas |
     | `targets/stomach/stomach-pregnant-{incr,decr}.target` | Barriga (guardado para a gestante no corpo realista, ainda não usado) |
   - **Tamanho:** ~1,2 MB de dados (~610 KB no download, num pedaço à parte, só quando a pessoa escolhe "Realista"). Teste em `realistic.test.ts` segura o limite.
+- **Movimentos capturados (CMU), conferido em 15/12/2026 (Fase 7, M3).** Fonte: CMU Graphics Lab Motion Capture Database (http://mocap.cs.cmu.edu). Regra de uso (conferida em 15/12/2026), na página inicial do site: "This dataset of motions is free for all uses" e "You may include this data in commercially-sold products, but you may not resell this data directly, even in converted form." Se publicarmos resultados obtidos com os dados (artigo), a CMU pede a citação por e-mail e este agradecimento: "The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217." A página de perguntas frequentes acrescenta: "The motion capture data may be copied, modified, or redistributed without permission." Ou seja: os clipes podem ir dentro do app vendido, mas **nunca como arquivo de movimento para baixar ou vender à parte**. Só os **ângulos já convertidos** entram no app (`packages/cloth/src/body/motion-data.ts`, ~28 KB), gerados por um script nosso (`packages/cloth/scripts/cmu-convert.mts`) a partir dos arquivos originais ASF/AMC, que ficam fora do repositório. Nenhum código da CMU nem de terceiros foi usado (a leitura do ASF/AMC é nossa) e nenhuma conversão de terceiros (BVH) foi usada. Mixamo continua fora (termos amarrados à conta Adobe).
+
+    | Arquivo (em `subjects/`) | Descrição na CMU | Para quê |
+    |---|---|---|
+    | `141/141.asf` | Sujeito 141 ("General Subject Capture") | Esqueleto |
+    | `141/141_19.amc` | Walk | Andar (um ciclo, repetido) |
+    | `141/141_12.amc` | Dance, Twist | Dançar |
+    | `141/141_16.amc` | Wave Hello | Acenar |
+    | `13/13.asf` | Sujeito 13 ("various everyday behaviors") | Esqueleto |
+    | `13/13_29.amc` | jumping jacks, side twists, bend over, squats | Agachar (só o agachamento, de 31,4 a 34,6 s) |
+
+    | `141/141_03.amc` | Run | Correr (um ciclo, repetido) |
+
+    Baixados e não usados: `141/141_17.amc` ("Sit on Stool": o banquinho é alto e deixa os pés embaixo do assento), `141/141_01.amc` ("Run": um arranque de 0,6 s com a passada rápida demais), `141/141_02.amc` (corrida curta, 0,9 s) e `141/141_34.amc` (corre e vira). Sentar e deitar continuam escritos à mão.
 - **Encaixe:** Deepnest e SVGnest são referências úteis para estudo, mas o Deepnest é GPL; não copiar código. Implementar o próprio motor usando Clipper2 (licença Boost, permissiva) para as operações de polígono. **(feito, Fase 4a)** Motor próprio em `packages/nesting` sobre o port `clipper2-ts` (BSL-1.0, TypeScript puro); nada do Deepnest/SVGnest foi copiado.
 - **OpenCV.js:** Apache 2.0, uso comercial permitido. (Não usado: o Scan saiu sem OpenCV.)
 - **js-aruco2** (Scan, detecção dos marcadores): MIT. O dicionário usado (ARUCO_MIP_36h12) está no próprio `aruco.js` (MIT).
