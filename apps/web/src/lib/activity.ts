@@ -55,6 +55,8 @@ export function activityText(action: string, meta: Record<string, unknown>): str
       return "provou a grade inteira";
     case "prova_registrada":
       return `registrou a ${String(meta.rodada ?? "")}ª prova de caimento (${str(meta.resultado) || "prova"})`;
+    case "prova_virtual_registrada":
+      return `registrou a prova virtual ${String(meta.rodada ?? "")} (molde v${String(meta.versao ?? "")})`;
     case "piloto_lacrada":
       return `lacrou a peça-piloto (revisão ${String(meta.revisao ?? "")})`.trim();
     case "piloto_destravada":

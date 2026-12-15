@@ -194,6 +194,7 @@ async function Produto({
     sealsRes,
     colorwaysRes,
     subcontractRes,
+    virtualRes,
   ] = await Promise.all([
     supabase
       .from("fabrics")
@@ -263,6 +264,8 @@ async function Produto({
       .eq("product_id", p.id)
       .eq("org_id", orgId)
       .order("number", { ascending: false }),
+    // Provas virtuais (Fase 10.3): rodadas da Prova 3D, fora do limite de 3 e do lacre.
+    supabase.from("product_virtual_fittings").select("*").eq("product_id", p.id).eq("org_id", orgId).order("number"),
   ]);
   // Só a informação de que há chave (nunca a chave) vai para a tela.
   const route = aiTextRoute();
@@ -278,6 +281,7 @@ async function Produto({
   const trims = trimRes.data ?? [];
   const packs = packRes.data ?? [];
   const fittingsRaw = fittingsRes.data ?? [];
+  const virtualRaw = virtualRes.data ?? [];
   const seals = sealsRes.data ?? [];
   const subcontractLots = (subcontractRes.data ?? []).map((lot) => ({
     id: lot.id,
@@ -324,6 +328,20 @@ async function Produto({
   const lastSealPack = seals.filter((s) => s.action === "lacre").slice(-1)[0]?.tech_pack_id ?? null;
   const sealedPackVer = lastSealPack ? packs.find((pk) => pk.id === lastSealPack)?.pattern_version ?? null : null;
   const patternChangedAfterSeal = Boolean(sealed && pattern && sealedPackVer !== null && pattern.current_version > sealedPackVer);
+  const virtualFittings = await Promise.all(
+    virtualRaw.map(async (f) => ({
+      ...f,
+      photoUrls:
+        tab === "provas" && f.photos.length > 0
+          ? await Promise.all(
+              f.photos.map(async (path) => {
+                const { data } = await supabase.storage.from("provas-virtuais").createSignedUrl(path, 3600);
+                return { path, url: data?.signedUrl ?? null };
+              }),
+            )
+          : [],
+    })),
+  );
   const fittings = await Promise.all(
     fittingsRaw.map(async (f) => ({
       ...f,
@@ -479,7 +497,7 @@ async function Produto({
             t.id === "comentarios"
               ? (commentRes.data ?? []).length
               : t.id === "provas"
-                ? fittingsRaw.length || null
+                ? fittingsRaw.length + virtualRaw.length || null
                 : t.id === "materiais"
                   ? trims.length + (fabric ? 1 : 0) || null
                   : null,
@@ -659,6 +677,8 @@ async function Produto({
           productId={p.id}
           sealedAt={p.sealed_at}
           fittings={fittings}
+          virtualFittings={virtualFittings}
+          patternHref={p.pattern_id ? `/painel/${orgId}/moldes/${p.pattern_id}/prova` : null}
           seals={seals}
           names={names}
           sizes={[]}

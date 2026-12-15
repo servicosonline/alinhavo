@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FITTING_CRITERIA, isFittingPhotoPath, shrinkageWarning } from "./fittings";
+import { FITTING_CRITERIA, fittingDiary, isFittingPhotoPath, shrinkageWarning } from "./fittings";
 
 const ORG = "11111111-2222-3333-4444-555555555555";
 const PROD = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
@@ -23,5 +23,20 @@ describe("diário de provas e encolhimento", () => {
     expect(shrinkageWarning({ name: "Sarja", shrinkage_warp_pct: 2, shrinkage_weft_pct: 1.5 })).toBeNull();
     expect(shrinkageWarning({ name: "Viscose", shrinkage_warp_pct: null, shrinkage_weft_pct: null })).toMatch(/Viscose/);
     expect(shrinkageWarning({ name: "Malha", shrinkage_warp_pct: 4, shrinkage_weft_pct: null })).toMatch(/Malha/);
+  });
+});
+
+describe("diário com provas virtuais", () => {
+  it("físicas e virtuais pela data, a física antes no mesmo dia", () => {
+    const fis = [
+      { number: 1, fitted_on: "2026-12-10" },
+      { number: 2, fitted_on: "2026-12-14" },
+    ];
+    const vir = [
+      { number: 1, created_at: "2026-12-08T15:00:00Z" },
+      { number: 2, created_at: "2026-12-14T09:00:00Z" },
+    ];
+    expect(fittingDiary(fis, vir).map((e) => `${e.kind}${e.f.number}`)).toEqual(["virtual1", "fisica1", "fisica2", "virtual2"]);
+    expect(fittingDiary(fis, [])).toHaveLength(2);
   });
 });

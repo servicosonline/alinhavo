@@ -110,13 +110,15 @@ Origem: `docs/13-avaliacao-estilista-prova-3d.md`, a avaliação da estilista us
   **Pronto quando:** a estilista lê "joelho: 1,2 cm de folga (alvo 3 cm)" e pede "alargar 2 cm no joelho" sem deduzir o segmento pelo comprimento. Ela vê o efeito na Prova e só então grava a versão.
 
   **Feito:** nomes por `edgeNames` (geometry: dobra, costuras, posição da borda; sem nome seguro, continua "segmento N"). Folga por `easeReadings` (cloth): a volta da roupa é medida **no molde** (o corte da roupa vestida, levado ao tecido plano), então não depende da espessura nem do esticamento; a do corpo é a da fita no mesmo plano. Regiões: busto, cintura, quadril, coxa, joelho, boca e braço, só em pé. O botão da tabela leva ao *Ajustar o molde* as bordas que passam pela região e divide a diferença pelos cruzamentos (4 no joelho de uma calça). Na Prova do painel, o ajuste entra primeiro na tela ("Ver na Prova") e a barra *Ajuste em prova* salva a versão ou desfaz. Ficou de fora: gancho (é altura, não volta) e cava; a borda inteira se move, então estreitar o joelho pela lateral também estreita o quadril (o painel avisa quais regiões mudam juntas). Mover só um trecho da borda fica para depois.
-- **10.3 Prova virtual no diário (Sonnet).** O botão "Registrar como prova virtual" na Prova do painel cria uma entrada no diário do produto, marcada como virtual. A entrada leva:
+- **10.3 Prova virtual no diário (Sonnet; pronta na branch `fase-10-3-prova-virtual`).** O botão "Registrar como prova virtual" na Prova do painel cria uma entrada no diário do produto, marcada como virtual. A entrada leva:
   - as capturas;
   - o tamanho, o corpo, o tecido e a versão do molde;
   - as notas dos 6 critérios: fio, assentamento, linha, equilíbrio, folga e tempo de vestir.
 
   Ela não conta no limite de 3 provas e não serve para lacrar.
   **Pronto quando:** a rodada feita no 3D aparece no diário ao lado das provas físicas, com as imagens, e o lacre continua exigindo pelo menos uma prova física aprovada.
+
+  **Feito:** tabela própria (`product_virtual_fittings`), separada das provas físicas: por construção não conta no limite e o lacre não a vê. Capturas no bucket `provas-virtuais`; a nota de Folga vem preenchida pela leitura em cm da 10.2. A rodada guarda a versão salva do molde, então o botão fica bloqueado com alterações do editor ou ajuste em prova por salvar. Sem resultado (aprovada/ajustar): a avaliação não pediu, e assim nada nela se confunde com a aprovação da piloto. Ficou de fora: o vídeo 360° (só capturas), apagar uma rodada pela tela (o banco já permite) e levar a prova virtual para a ficha técnica.
 - **10.4 Acabamento para cliente e banca (Sonnet).** Tem quatro partes:
   - corpo realista vestido (roupa íntima ou body neutro, de dados CC0 do MakeHuman ou desenhados por nós) nas capturas, no vídeo 360° e no kit de aprovação;
   - no look, as peças da mesma coleção do produto aparecem primeiro;

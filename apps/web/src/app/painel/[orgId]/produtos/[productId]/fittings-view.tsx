@@ -5,6 +5,7 @@ import { ActionForm } from "@/components/action-form";
 import { SubmitButton } from "@/components/submit-button";
 import { ui } from "@/components/ui";
 import {
+  fittingDiary,
   FITTING_CRITERIA,
   FITTING_MAX_PHOTOS,
   FITTING_MAX_ROUNDS,
@@ -13,10 +14,14 @@ import {
 } from "@/lib/fittings";
 import { formatDate } from "@/lib/prova/approval";
 import { getBrowserClient } from "@/lib/supabase/client";
-import type { FittingResult, ProductFittingRow, ProductSealRow } from "@/lib/supabase/database.types";
+import type { FittingResult, ProductFittingRow, ProductSealRow, ProductVirtualFittingRow } from "@/lib/supabase/database.types";
+import { readVirtualSetup, virtualSetupText } from "@/lib/prova/virtual-fitting";
+import Link from "next/link";
 import { registerFitting, sealProduct, unsealProduct } from "../provas-actions";
 
-type FittingWithUrls = ProductFittingRow & { photoUrls: { path: string; url: string | null }[] };
+type PhotoUrls = { photoUrls: { path: string; url: string | null }[] };
+type FittingWithUrls = ProductFittingRow & PhotoUrls;
+type VirtualWithUrls = ProductVirtualFittingRow & PhotoUrls;
 
 const ACCEPT = "image/jpeg,image/png,image/webp";
 const MAX_SIDE = 1280;
@@ -160,11 +165,91 @@ function SealSection({
     </section>
   );
 }
+function PhysicalEntry({ f, names }: { f: FittingWithUrls; names: Record<string, string> }) {
+  return (
+    <li className="rounded-md border border-tinta/10 bg-papel/40 p-3 space-y-2" data-fitting={f.number}>
+      <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
+        <span>
+          <strong>{f.number}ª prova</strong>
+          {f.size ? ` · tamanho ${f.size}` : ""} · <span className={ui.tag}>{FITTING_RESULT_LABEL[f.result]}</span>
+        </span>
+        <span className="text-xs text-tinta-suave">
+          {(f.fitted_by && names[f.fitted_by]) || "Equipe"} · {formatDate(f.fitted_on)}
+        </span>
+      </div>
+      <dl className="grid gap-2 text-xs sm:grid-cols-2">
+        {FITTING_CRITERIA.map((c) => {
+          const val = f[c.column];
+          return val ? (
+            <div key={c.key}>
+              <dt className="font-medium text-tinta">{c.label}</dt>
+              <dd className="text-tinta-suave">{val}</dd>
+            </div>
+          ) : null;
+        })}
+      </dl>
+      {f.note && <p className="text-xs text-tinta">{f.note}</p>}
+      {f.photoUrls.length > 0 && (
+        <div className="flex flex-wrap gap-2 pt-1">
+          {f.photoUrls.map((p) =>
+            p.url ? (
+              // eslint-disable-next-line @next/next/no-img-element -- URL assinada privada do Storage
+              <img key={p.path} src={p.url} alt={`Foto da ${f.number}ª prova`} className="h-20 w-20 rounded border border-tinta/15 object-cover" />
+            ) : null,
+          )}
+        </div>
+      )}
+    </li>
+  );
+}
+
+function VirtualEntry({ f, names }: { f: VirtualWithUrls; names: Record<string, string> }) {
+  return (
+    <li className="space-y-2 rounded-md border border-dashed border-linha/40 bg-papel/20 p-3" data-fitting-virtual={f.number}>
+      <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
+        <span>
+          <strong>Prova virtual {f.number}</strong> · <span className={ui.tag}>Virtual (3D)</span>
+        </span>
+        <span className="text-xs text-tinta-suave">
+          {(f.fitted_by && names[f.fitted_by]) || "Equipe"} · {formatDate(f.created_at)}
+        </span>
+      </div>
+      <p className="text-xs text-tinta-suave" data-fitting-virtual-setup>
+        {virtualSetupText(readVirtualSetup(f.setup), f.size, f.pattern_version)}
+      </p>
+      <dl className="grid gap-2 text-xs sm:grid-cols-2">
+        {FITTING_CRITERIA.map((c) => {
+          const val = f[c.column];
+          return val ? (
+            <div key={c.key}>
+              <dt className="font-medium text-tinta">{c.label}</dt>
+              <dd className="text-tinta-suave">{val}</dd>
+            </div>
+          ) : null;
+        })}
+      </dl>
+      {f.note && <p className="text-xs text-tinta">{f.note}</p>}
+      {f.photoUrls.length > 0 && (
+        <div className="flex flex-wrap gap-2 pt-1">
+          {f.photoUrls.map((p) =>
+            p.url ? (
+              // eslint-disable-next-line @next/next/no-img-element -- URL assinada privada do Storage
+              <img key={p.path} src={p.url} alt={`Captura da prova virtual ${f.number}`} className="h-28 w-21 rounded border border-tinta/15 bg-white object-contain" />
+            ) : null,
+          )}
+        </div>
+      )}
+    </li>
+  );
+}
+
 export function FittingsView({
   orgId,
   productId,
   sealedAt,
   fittings,
+  virtualFittings = [],
+  patternHref = null,
   seals,
   names,
   sizes,
@@ -175,6 +260,10 @@ export function FittingsView({
   productId: string;
   sealedAt: string | null;
   fittings: FittingWithUrls[];
+  /** Provas virtuais (Fase 10.3): no diário, fora do limite de 3 e do lacre. */
+  virtualFittings?: VirtualWithUrls[];
+  /** Prova 3D do molde ligado ao produto (para registrar uma prova virtual). */
+  patternHref?: string | null;
   seals: ProductSealRow[];
   names: Record<string, string>;
   sizes: string[];
@@ -229,49 +318,32 @@ export function FittingsView({
             Diário de provas de caimento ({fittings.length} de {FITTING_MAX_ROUNDS})
           </h2>
           <p className="text-xs text-tinta-suave">
-            Até 3 rodadas de prova no corpo antes de aprovar ou descartar a piloto, com os 6 critérios de caimento da estilista.
+            Até 3 rodadas de prova no corpo antes de aprovar ou descartar a piloto, com os 6 critérios de caimento da estilista. As provas
+            virtuais, registradas na Prova 3D, ficam no diário mas não contam nesse limite nem servem para lacrar
+            {patternHref ? (
+              <>
+                {" "}
+                (<Link href={patternHref} className={ui.link}>
+                  abrir a Prova 3D
+                </Link>
+                )
+              </>
+            ) : null}
+            .
           </p>
         </div>
 
-        {fittings.length === 0 ? (
+        {fittings.length === 0 && virtualFittings.length === 0 ? (
           <p className={ui.muted}>Nenhuma prova registrada ainda.</p>
         ) : (
           <ol className="space-y-3" data-fittings>
-            {fittings.map((f) => (
-              <li key={f.id} className="rounded-md border border-tinta/10 bg-papel/40 p-3 space-y-2" data-fitting={f.number}>
-                <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
-                  <span>
-                    <strong>{f.number}ª prova</strong>
-                    {f.size ? ` · tamanho ${f.size}` : ""} · <span className={ui.tag}>{FITTING_RESULT_LABEL[f.result]}</span>
-                  </span>
-                  <span className="text-xs text-tinta-suave">
-                    {(f.fitted_by && names[f.fitted_by]) || "Equipe"} · {formatDate(f.fitted_on)}
-                  </span>
-                </div>
-                <dl className="grid gap-2 text-xs sm:grid-cols-2">
-                  {FITTING_CRITERIA.map((c) => {
-                    const val = f[c.column];
-                    return val ? (
-                      <div key={c.key}>
-                        <dt className="font-medium text-tinta">{c.label}</dt>
-                        <dd className="text-tinta-suave">{val}</dd>
-                      </div>
-                    ) : null;
-                  })}
-                </dl>
-                {f.note && <p className="text-xs text-tinta">{f.note}</p>}
-                {f.photoUrls.length > 0 && (
-                  <div className="flex flex-wrap gap-2 pt-1">
-                    {f.photoUrls.map((p) =>
-                      p.url ? (
-                        // eslint-disable-next-line @next/next/no-img-element -- URL assinada privada do Storage
-                        <img key={p.path} src={p.url} alt={`Foto da ${f.number}ª prova`} className="h-20 w-20 rounded border border-tinta/15 object-cover" />
-                      ) : null,
-                    )}
-                  </div>
-                )}
-              </li>
-            ))}
+            {fittingDiary(fittings, virtualFittings).map((entry) =>
+              entry.kind === "virtual" ? (
+                <VirtualEntry key={entry.f.id} f={entry.f} names={names} />
+              ) : (
+                <PhysicalEntry key={entry.f.id} f={entry.f} names={names} />
+              ),
+            )}
           </ol>
         )}
 

@@ -136,6 +136,18 @@ async function Prova({ params }: { params: Params }) {
       }
     : null;
 
+  // Prova virtual no diário do produto ligado ao molde (Fase 10.3): quem edita produtos, no plano com coleção.
+  const fittingDiary = product
+    ? {
+        productName: product.name,
+        blocked: !planAllows(plan, "colecao")
+          ? PLAN_LOCK_TEXT.colecao
+          : !canEditProducts(role, plan)
+            ? "Só donos, admins, modelistas e estilistas registram provas no diário."
+            : null,
+      }
+    : null;
+
   return (
     // Como o editor, a Prova usa a largura da tela (data-largura, ver Container).
     <div className="space-y-3" data-largura="tela">
@@ -177,6 +189,7 @@ async function Prova({ params }: { params: Params }) {
         measurementsBySize={measurements.bySize}
         lookOptions={lookOptions}
         catalog={catalog}
+        fittingDiary={fittingDiary}
         fabricOptions={fabricOptionsFrom(fabricsRes.data ?? [])}
         defaultFabricId={productRes.data?.fabric_id ?? null}
         savedBodies={readSavedBodies(bodiesRes.data ?? [])}
