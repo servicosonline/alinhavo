@@ -325,3 +325,43 @@ describe("membro cortado e salto no corpo realista", () => {
     expect(heeled.shift - plain.shift).toBeCloseTo(-80, 0);
   });
 });
+
+describe("colisor das pernas do corpo realista", () => {
+  // A Prova media pressão contra o colisor: um cone mais grosso que a perna
+  // desenhada esticava a calça onde ela estava solta (docs/13, 15/12/2026).
+  const model = realisticModel(asset, TABELA_M);
+  const [, knee, ankle] = model.legRadii;
+
+  it("a canela tem a grossura da perna no joelho e no tornozelo, não a distância da articulação à carne", () => {
+    for (const s of ["E", "D"]) {
+      const shin = model.cones.find((c) => c.group === `canela${s}`)!;
+      const thigh = model.cones.find((c) => c.group === `coxa${s}`)!;
+      // Antes: 108 mm no joelho (a perna tem 54 mm) e 65 mm no tornozelo (33 mm).
+      expect(shin.r1).toBeLessThan(knee * 1.35);
+      expect(shin.r2).toBeLessThan(ankle * 1.35);
+      expect(thigh.r2).toBeLessThan(knee * 1.35);
+    }
+  });
+
+  it("a pele das pernas fica no máximo 10 mm fora do colisor, em pé, no passo e sentada", () => {
+    const leg = new Set(["coxaE", "canelaE", "peE", "coxaD", "canelaD", "peD"].map((g) => SKIN_GROUPS.indexOf(g as (typeof SKIN_GROUPS)[number])));
+    const n = model.rest.length / 3;
+    const isLeg = new Uint8Array(n);
+    for (let i = 0; i < n; i++) {
+      let best = 0;
+      for (let k = 1; k < 4; k++) if (model.skinWeights[i * 4 + k]! > model.skinWeights[i * 4 + best]!) best = k;
+      isLeg[i] = leg.has(model.skinGroups[i * 4 + best]!) ? 1 : 0;
+    }
+    for (const pose of ["em-pe", "passo", "sentada"] as const) {
+      const { body } = buildRealistic(model, pose);
+      const p = body.mesh.positions;
+      const outside: number[] = [];
+      for (let i = 0; i < n; i++) {
+        if (!isLeg[i]) continue;
+        outside.push(body.collider.query(p[i * 3]!, p[i * 3 + 1]!, p[i * 3 + 2]!).distance);
+      }
+      outside.sort((a, b) => a - b);
+      expect(outside[Math.floor(outside.length * 0.98)]!, pose).toBeLessThan(10);
+    }
+  });
+});

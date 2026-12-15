@@ -270,25 +270,23 @@ function topology(asset: MakeHumanAsset): Topology {
   return topo;
 }
 
+/** Base (u, v) do plano de normal `n` unitária usada por `sliceMesh`: plano horizontal = (x, z). */
+export function planeBasis(n: Vec): { u: Vec; v: Vec } {
+  if (Math.abs(n.y) > 0.999) return { u: { x: 1, y: 0, z: 0 }, v: { x: 0, y: 0, z: 1 } };
+  const h = { x: 0, y: 1, z: 0 };
+  let u = { x: h.y * n.z - h.z * n.y, y: h.z * n.x - h.x * n.z, z: h.x * n.y - h.y * n.x };
+  const lu = Math.hypot(u.x, u.y, u.z);
+  u = { x: u.x / lu, y: u.y / lu, z: u.z / lu };
+  return { u, v: { x: n.y * u.z - n.z * u.y, y: n.z * u.x - n.x * u.z, z: n.x * u.y - n.y * u.x } };
+}
+
 /**
  * Corte da malha por um plano (ponto `o`, normal `n` unitária): os pontos onde
  * as arestas dos triângulos marcados cruzam o plano, nas coordenadas (u, v) do plano.
  * `radius`: só os pontos até essa distância de `o`.
  */
 export function sliceMesh(pos: Float32Array, triangles: Uint32Array, mask: Uint8Array | null, o: Vec, n: Vec, radius = Infinity): number[] {
-  // Plano horizontal: (u, v) = (x, z). Outro plano: uma base qualquer dele.
-  let u: Vec;
-  let v: Vec;
-  if (Math.abs(n.y) > 0.999) {
-    u = { x: 1, y: 0, z: 0 };
-    v = { x: 0, y: 0, z: 1 };
-  } else {
-    const h = { x: 0, y: 1, z: 0 };
-    u = { x: h.y * n.z - h.z * n.y, y: h.z * n.x - h.x * n.z, z: h.x * n.y - h.y * n.x };
-    const lu = Math.hypot(u.x, u.y, u.z);
-    u = { x: u.x / lu, y: u.y / lu, z: u.z / lu };
-    v = { x: n.y * u.z - n.z * u.y, y: n.z * u.x - n.x * u.z, z: n.x * u.y - n.y * u.x };
-  }
+  const { u, v } = planeBasis(n);
   const out: number[] = [];
   const r2 = radius * radius;
   const dist = (i: number) => (pos[i * 3]! - o.x) * n.x + (pos[i * 3 + 1]! - o.y) * n.y + (pos[i * 3 + 2]! - o.z) * n.z;

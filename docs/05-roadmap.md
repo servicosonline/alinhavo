@@ -87,3 +87,48 @@ Origem: `docs/11-roadmap-personas-confeccao.md` (Frentes 4 e 5), consolidando as
 - **9.4 Calculadora de Plano de Enfesto e alertas Poka-Yoke na Ordem de Corte (`@alinhavo/export/cut-order-pdf`).** `computeSpreadPlan` calcula o comprimento da folha na mesa (risco + $3\text{ cm}$ de pontas de enfesto), consumo linear por peça, metragem total e peso estimado em kg da Ordem de Corte, além de disparar alerta Poka-Yoke quando a largura útil do tecido diverge da largura do risco ($> 5\text{ mm}$) e prescrição obrigatória de descanso de malha/elastano (24h–48h) na tela (`colorways-view.tsx`) e no PDF.
 - **9.5 Romaneio de Remessa e Retorno de Facção (`20261204000000_romaneio_faccao.sql` + `@alinhavo/export/subcontract-pdf`).** Tabela `product_subcontract_lots` com RLS por organização (liberada mesmo após o lacre da piloto, pois é operação pós-corte), resumo financeiro e de qualidade (`summarizeSubcontractLot`: apura 1ª escolha, 2ª escolha, perdas/extravios, líquido a pagar só sobre 1ª escolha e alerta de não-conformidade $> 3\%$), emissão de Romaneio em PDF A4 (`exportSubcontractNotePdf`) e painel completo na aba Produção do produto (`subcontract-view.tsx`).
 - **9.6 Custo-Minuto Industrial, Sequência Operacional e Sala de Corte (`20261205000000_custo_minuto_sequencia_operacional.sql` + `@alinhavo/export` + `@alinhavo/web`).** Configuração do custo-minuto da fábrica/facção (`orgs.minute_cost_cents`) com calculadora rápida em Configurações (`MinuteCostForm`); roteiro de Sequência Operacional no produto (`products.operational_sequence`, máquinas `SEWING_MACHINES`, tempo padrão e `summarizeOperationalCost`) exibido e exportado na Ficha Técnica (tela, PDF e `.xlsx`); alerta Poka-Yoke no Romaneio de Facção quando o valor pago por peça não cobre o custo-minuto da sequência operacional (`belowMinuteCostAlert` e `minuteCostDeficitPerPieceCents`); e melhorias na Sala de Corte/Encaixe (`COMMON_GRADE_RATIOS`, `COMMON_FABRIC_WIDTHS_CM`, `rollWidthWarning`, `findUnpairedSymmetricPieces` e comparativo de economia em metros/reais `computeMarkerSavings`).
+
+## Fase 10 · Prova 3D para a estilista (decidida em 15/12/2026)
+Origem: `docs/13-avaliacao-estilista-prova-3d.md`, a avaliação da estilista usando o app (calça pantalona do Ateliê Ponto Firme). Hoje a Prova 3D já poupa uma rodada de piloto para ver silhueta, comprimento, movimento e grade, mas ainda não serve para decidir **quantos centímetros** mexer no molde. No corpo realista, o mapa de pressão marca 25 a 30% de esticamento num linho visivelmente solto (o manequim dá 3,8%), e a grade inteira herda o erro. Ordem e decisões aprovadas pelo Paulo em 15/12/2026. Cada etapa tem a sua branch e o seu PR.
+
+**Decisões do Paulo (15/12/2026):**
+- **Nomes das bordas:** o app **deduz** o nome (barra, gancho, entrepernas, lateral, cós, cava…) pela posição e pela forma da parte, sem mudar o formato do molde. Gravar o nome no documento (schema novo) fica para depois, se a dedução errar na prática.
+- **Prova virtual no diário:** fica **fora do limite de 3 provas** e **não lacra a piloto**. Ela é registrada no diário, mas o lacre continua exigindo uma prova física.
+
+- **10.1 Pressão confiável no corpo realista (Opus, `packages/cloth`; pronta na branch `fase-10-1-pressao-realista`).** Causa achada: os cones das pernas e dos pés do colisor eram muito mais grossos que a perna desenhada (canela com 108 mm de raio no joelho, que tem 54 mm), porque o eixo passava pelas articulações e o raio media a carne mais longe. Agora o eixo passa pelo meio da carne e o raio sai da volta medida (`girthCone`). A calça de linho foi de 43,8% para 4,5% de pressão alta (manequim: 2,6%), e a área perto do limite de 63% para 6%. O aviso na Prova não foi preciso. A pressão é o pior `len/rest − 1` das arestas e não depende do tipo de corpo, então o erro vem da simulação no corpo realista. Os testes do realista (`realistic-calca.test.ts`) conferem penetração, vão e queda, mas não o esticamento. O trabalho segue três passos:
+  1. escrever um teste que reproduza o erro (calça em linho, em pé, realista contra manequim);
+  2. achar a causa (uma hipótese da avaliação: a barra presa no pé puxando a perna);
+  3. corrigir.
+
+  Enquanto a correção não chega, a Prova esconde a pressão no corpo realista e na grade, ou mostra um aviso claro.
+  **Pronto quando:** com a mesma calça e o mesmo tecido, o `highStretch` do corpo realista fica perto do medido no manequim, dentro de um limite que a engenharia propõe. O teste do esticamento entra no conjunto do corpo realista, e a grade inteira deixa de marcar 500% ou mais numa peça solta.
+- **10.2 O 3D em centímetros (Opus no cálculo, Sonnet nas telas).** Tem três partes:
+  - bordas com nome deduzido na Prova e no painel *Ajustar o molde*, no lugar de "segmento N";
+  - folga em cm por região (cintura, quadril, gancho, coxa, joelho, boca; em peça de cima, busto, cava e manga), comparada a uma folga-alvo que a estilista informa;
+  - ajuste com pré-visualização na própria Prova antes de "Salvar como versão N".
+
+  **Pronto quando:** a estilista lê "joelho: 1,2 cm de folga (alvo 3 cm)" e pede "alargar 2 cm no joelho" sem deduzir o segmento pelo comprimento. Ela vê o efeito na Prova e só então grava a versão.
+- **10.3 Prova virtual no diário (Sonnet).** O botão "Registrar como prova virtual" na Prova do painel cria uma entrada no diário do produto, marcada como virtual. A entrada leva:
+  - as capturas;
+  - o tamanho, o corpo, o tecido e a versão do molde;
+  - as notas dos 6 critérios: fio, assentamento, linha, equilíbrio, folga e tempo de vestir.
+
+  Ela não conta no limite de 3 provas e não serve para lacrar.
+  **Pronto quando:** a rodada feita no 3D aparece no diário ao lado das provas físicas, com as imagens, e o lacre continua exigindo pelo menos uma prova física aprovada.
+- **10.4 Acabamento para cliente e banca (Sonnet).** Tem quatro partes:
+  - corpo realista vestido (roupa íntima ou body neutro, de dados CC0 do MakeHuman ou desenhados por nós) nas capturas, no vídeo 360° e no kit de aprovação;
+  - no look, as peças da mesma coleção do produto aparecem primeiro;
+  - a nota da versão (`pattern_versions.message`, já gravada) aparece no topo do molde e da Prova;
+  - a etiqueta de marca sai uma vez na peça de cortar par, e não uma vez em cada parte do par.
+
+  **Pronto quando:** o kit de aprovação sai com o corpo vestido; o look da Verão 2027 monta com a saia da mesma coleção; quem recebe o molde lê o que mudou na versão; o desenho técnico da calça mostra uma etiqueta só.
+
+**Fica para depois, de propósito:**
+- o tempo de preparo do Andar (~55 s, sem cache) e da grade inteira (~1 min);
+- a calça amassada no manequim (o corpo realista resolve a aparência);
+- os controles em tela estreita;
+- o zíper invisível desenhado diferente do aparente, que pede um campo novo no formato do molde.
+
+Os problemas do material do Ponto Firme (seção 2 da avaliação) são da modelista, não da engenharia.
+
+Skills na execução: `agent-tech-lead` (engenharia), `estilista-producao-moda` (critérios e revisão de cada etapa), `modelista-producao-moda` (revisão da 10.2) e `web-design-guidelines` (revisão das telas antes de cada PR).
