@@ -14,6 +14,12 @@ import {
   placeGarment,
   summarizeMaps,
   vertexClearance,
+  easeMask,
+  easePlanes,
+  easeReadings,
+  restPositions,
+  type EasePlane,
+  type EaseVertexMask,
   vertexStretch,
   createMotionRun,
   decodeMakeHuman,
@@ -77,6 +83,8 @@ type Running = {
   builder: BodyBuilder;
   /** Os obstáculos de em pé (voltam depois do movimento). */
   colliders: Collider[];
+  /** Folga por região (só em pé): planos no corpo, o que é cada vértice do molde em prova, o tecido plano e as bordas. */
+  ease: { body: Body; planes: EasePlane[]; mask: EaseVertexMask; rest: Float64Array; edges: { lines: Uint32Array; owner: Int32Array } } | null;
 };
 
 let current: Running | null = null;
@@ -218,6 +226,18 @@ async function build(setup: ProvaSetup, fresh: () => boolean = () => true) {
     if (placed[i]!.wear.main) mainTriangles += mesh.restArea.length;
   });
   const mainMeshes = meshes.filter((_, i) => placed[i]!.wear.main);
+  const edges = buildProvaEdges(mainMeshes, sim.pieceOffset, main);
+  // Folga por região: em pé (um corte reto em outra pose pega coxa e quadril juntos).
+  const ease =
+    setup.pose === "em-pe"
+      ? {
+          body,
+          planes: easePlanes(body),
+          mask: easeMask(mainMeshes, placed.filter((p) => p.wear.main).map((p) => p.piece.placement)),
+          rest: restPositions(mainMeshes),
+          edges,
+        }
+      : null;
 
   current = {
     sim,
@@ -231,6 +251,7 @@ async function build(setup: ProvaSetup, fresh: () => boolean = () => true) {
     table: setup.measurements,
     builder: made.builder,
     colliders,
+    ease,
   };
 
   post({
@@ -247,7 +268,7 @@ async function build(setup: ProvaSetup, fresh: () => boolean = () => true) {
     fabricLimit: fabric.maxStretch,
     parts,
     lookNotes,
-    edges: buildProvaEdges(mainMeshes, sim.pieceOffset, main),
+    edges,
     // Acabamentos de todas as roupas, presos à malha (a cena os move com o tecido).
     decals: garmentDecals(
       wears.flatMap((w) => w.finishes),
@@ -272,6 +293,7 @@ function maps(r: Running): ProvaMaps {
       clearance.subarray(0, r.mainVertices),
       r.fabricLimit,
     ),
+    ease: r.ease ? easeReadings(r.ease.planes, r.ease.body, r.sim.positions, r.sim.triangles, r.mainTriangles, r.ease.rest, r.ease.mask, r.ease.edges) : [],
   };
 }
 

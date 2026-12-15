@@ -1,4 +1,4 @@
-import type { BodyConditions, BodyKind, BodyOverrides, BodyPose, BodySex, Decal, FabricPreset, FabricTuning, MapSummary, MotionId, Seat } from "@alinhavo/cloth";
+import type { BodyConditions, BodyKind, BodyOverrides, BodyPose, BodySex, Decal, EaseReading, FabricPreset, FabricTuning, MapSummary, MotionId, Seat } from "@alinhavo/cloth";
 import type { PatternDocument } from "@alinhavo/geometry";
 import type { ProvaEdges } from "./edges";
 import type { LookExtra } from "./look";
@@ -110,6 +110,11 @@ export type ProvaMaps = {
   clearance: Float32Array;
   /** Resumo só do molde em prova (o look entra nas cores, não no texto). */
   summary: MapSummary;
+  /**
+   * Folga por região do molde em prova, em mm (volta da roupa no molde menos a
+   * do corpo; `crossings` aponta para `ReadyMessage.edges.list`). Só em pé.
+   */
+  ease: EaseReading[];
 };
 
 export type FrameMessage = {

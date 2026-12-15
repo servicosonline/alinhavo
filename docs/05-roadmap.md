@@ -102,12 +102,14 @@ Origem: `docs/13-avaliacao-estilista-prova-3d.md`, a avaliação da estilista us
 
   Enquanto a correção não chega, a Prova esconde a pressão no corpo realista e na grade, ou mostra um aviso claro.
   **Pronto quando:** com a mesma calça e o mesmo tecido, o `highStretch` do corpo realista fica perto do medido no manequim, dentro de um limite que a engenharia propõe. O teste do esticamento entra no conjunto do corpo realista, e a grade inteira deixa de marcar 500% ou mais numa peça solta.
-- **10.2 O 3D em centímetros (Opus no cálculo, Sonnet nas telas).** Tem três partes:
+- **10.2 O 3D em centímetros (Opus no cálculo, Sonnet nas telas; pronta na branch `fase-10-2-cm`).** Tem três partes:
   - bordas com nome deduzido na Prova e no painel *Ajustar o molde*, no lugar de "segmento N";
   - folga em cm por região (cintura, quadril, gancho, coxa, joelho, boca; em peça de cima, busto, cava e manga), comparada a uma folga-alvo que a estilista informa;
   - ajuste com pré-visualização na própria Prova antes de "Salvar como versão N".
 
   **Pronto quando:** a estilista lê "joelho: 1,2 cm de folga (alvo 3 cm)" e pede "alargar 2 cm no joelho" sem deduzir o segmento pelo comprimento. Ela vê o efeito na Prova e só então grava a versão.
+
+  **Feito:** nomes por `edgeNames` (geometry: dobra, costuras, posição da borda; sem nome seguro, continua "segmento N"). Folga por `easeReadings` (cloth): a volta da roupa é medida **no molde** (o corte da roupa vestida, levado ao tecido plano), então não depende da espessura nem do esticamento; a do corpo é a da fita no mesmo plano. Regiões: busto, cintura, quadril, coxa, joelho, boca e braço, só em pé. O botão da tabela leva ao *Ajustar o molde* as bordas que passam pela região e divide a diferença pelos cruzamentos (4 no joelho de uma calça). Na Prova do painel, o ajuste entra primeiro na tela ("Ver na Prova") e a barra *Ajuste em prova* salva a versão ou desfaz. Ficou de fora: gancho (é altura, não volta) e cava; a borda inteira se move, então estreitar o joelho pela lateral também estreita o quadril (o painel avisa quais regiões mudam juntas). Mover só um trecho da borda fica para depois.
 - **10.3 Prova virtual no diário (Sonnet).** O botão "Registrar como prova virtual" na Prova do painel cria uma entrada no diário do produto, marcada como virtual. A entrada leva:
   - as capturas;
   - o tamanho, o corpo, o tecido e a versão do molde;

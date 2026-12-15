@@ -1,4 +1,4 @@
-import { moveSegment, type PatternDocument, type SeamEdge } from "@alinhavo/geometry";
+import { edgeNames, moveSegment, type EdgeName, type PatternDocument, type SeamEdge } from "@alinhavo/geometry";
 import { formatCm } from "../units";
 
 /**
@@ -10,7 +10,7 @@ export type ProvaAdjustment = { edges: SeamEdge[]; mm: number };
 
 export type AppliedAdjustment = {
   doc: PatternDocument;
-  /** Descrição da versão, ex.: "Prova: +4 cm em Frente (segmento 3) e Costas (segmento 3)". */
+  /** Descrição da versão, ex.: "Prova: +4 cm em Frente · barra e Costas · barra". */
   message: string;
   applied: SeamEdge[];
   /** Segmentos que não puderam ser movidos (dobra, ou encurtar mais do que a peça mede). */
@@ -36,13 +36,31 @@ export function applyProvaAdjustment(doc: PatternDocument, adj: ProvaAdjustment)
   return { doc: next, message: describeAdjustment(doc, applied, adj.mm), applied, skipped };
 }
 
+/** Nomes deduzidos das bordas, um cálculo por documento. */
+const namesCache = new WeakMap<PatternDocument, Record<string, EdgeName[]>>();
+function namesOf(doc: PatternDocument): Record<string, EdgeName[]> {
+  let names = namesCache.get(doc);
+  if (!names) {
+    names = edgeNames(doc);
+    namesCache.set(doc, names);
+  }
+  return names;
+}
+
+/**
+ * Nome da borda para a estilista: "Calça frente · barra". Sem nome deduzido,
+ * o número do segmento: "Calça frente · segmento 4".
+ */
+export function edgeTitle(doc: PatternDocument, e: SeamEdge): string {
+  const piece = doc.pieces.find((p) => p.id === e.piece);
+  const name = namesOf(doc)[e.piece]?.[e.segment] ?? null;
+  return `${piece?.name ?? e.piece} · ${name ?? `segmento ${e.segment + 1}`}`;
+}
+
 /** Descrição em português, com cm e vírgula. Vazia se nada foi aplicado. */
 export function describeAdjustment(doc: PatternDocument, edges: SeamEdge[], mm: number): string {
   if (edges.length === 0) return "";
-  const names = edges.map((e) => {
-    const piece = doc.pieces.find((p) => p.id === e.piece);
-    return `${piece?.name ?? e.piece} (segmento ${e.segment + 1})`;
-  });
+  const names = edges.map((e) => edgeTitle(doc, e));
   const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} e ${names.at(-1)}`;
   return `Prova: ${mm > 0 ? "+" : "−"}${formatCm(Math.abs(mm))} cm em ${list}`;
 }

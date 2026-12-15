@@ -3,7 +3,9 @@
 import type { PatternDocument } from "@alinhavo/geometry";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { FABRIC_PRESETS, type BodyConditions, type BodyKind, type BodyOverrides, type BodySex, type MapSummary } from "@alinhavo/cloth";
+import { EASE_REGION_PT, FABRIC_PRESETS, type BodyConditions, type BodyKind, type BodyOverrides, type BodySex, type EaseReading, type EaseRegion, type MapSummary } from "@alinhavo/cloth";
+import { EASE_TOLERANCE_MM, easeChanges, readTargets, targetsStorageKey, type EaseSuggestion, type EaseTargets } from "@/lib/prova/ease";
+import { addPreview, pendingMessage as joinPending, type PendingAdjustment } from "@/lib/prova/pending";
 import { heat, LOOSE_MM } from "@/lib/prova/colors";
 import type { ProvaEdges } from "@/lib/prova/edges";
 import type { FabricId, FromWorker, PoseId, ProvaMaps, ProvaPart, ToWorker } from "@/lib/prova/protocol";
@@ -19,7 +21,8 @@ import { defaultQuality, deviceHints, QUALITIES, type RenderQuality } from "@/li
 import { formatCm } from "@/lib/units";
 import { ui } from "../ui";
 import { addCaptures, type Capture } from "@/lib/prova/captures";
-import { AdjustPanel, type ProvaSaveMode } from "./adjust-panel";
+import { AdjustPanel, type AdjustPreset, type ProvaSaveMode } from "./adjust-panel";
+import { EasePanel } from "./ease-panel";
 import { ApprovalRequest, type ApprovalRequester } from "./approval-request";
 import { BodyPanel } from "./body-panel";
 import { CapturesPanel } from "./captures-panel";
@@ -150,18 +153,74 @@ type Props = {
   loadFabricPhoto?: (fabricId: string) => Promise<FabricPhoto | null>;
   /** Manequins salvos da organização (só no painel; sem isso, o painel do corpo não mostra a seção). */
   bodyLibrary?: SavedBodyLibrary;
+  /** Guarda a folga desejada por região no navegador com esta chave (o molde); sem ela, vale só na tela. */
+  easeKey?: string;
 };
 
-export function ProvaStudio({ doc: sourceDoc, measurementsBySize, saveMode, approval, catalogPhoto, lookOptions = NO_LOOK, controlsTarget, fabricOptions = NO_FABRICS, defaultFabricId = null, loadFabricPhoto, bodyLibrary }: Props) {
+/** Folga em cm com sinal e uma casa: "+3,6", "−2,2". */
+const signedCm = (mm: number) => `${mm < 0 ? "−" : "+"}${formatCm(Math.round(Math.abs(mm)))}`;
+
+/** Folga desejada no navegador: avisa as telas abertas quando muda (o evento "storage" só chega às outras abas). */
+const TARGETS_EVENT = "alinhavo:folga-alvo";
+function subscribeTargets(onChange: () => void) {
+  window.addEventListener("storage", onChange);
+  window.addEventListener(TARGETS_EVENT, onChange);
+  return () => {
+    window.removeEventListener("storage", onChange);
+    window.removeEventListener(TARGETS_EVENT, onChange);
+  };
+}
+function readStoredTargets(key: string): string | null {
+  try {
+    return window.localStorage.getItem(targetsStorageKey(key));
+  } catch {
+    return null;
+  }
+}
+function writeStoredTargets(key: string, targets: EaseTargets): boolean {
+  try {
+    window.localStorage.setItem(targetsStorageKey(key), JSON.stringify(targets));
+    window.dispatchEvent(new Event(TARGETS_EVENT));
+    return true;
+  } catch {
+    // Sem armazenamento (navegação privada): vale só na tela.
+    return false;
+  }
+}
+
+export function ProvaStudio({ doc: sourceDoc, measurementsBySize, saveMode, approval, catalogPhoto, lookOptions = NO_LOOK, controlsTarget, fabricOptions = NO_FABRICS, defaultFabricId = null, loadFabricPhoto, bodyLibrary, easeKey }: Props) {
   const split = controlsTarget !== undefined;
   // Molde em prova: começa no que veio da página e muda a cada ajuste aplicado.
   // Se a página mandar outro molde (versão nova salva), recomeça dele.
   const [work, setWork] = useState({ source: sourceDoc, doc: sourceDoc });
+  // Ajuste em prova antes de salvar (modo "save"): o molde de antes e as descrições dos ajustes.
+  const [pending, setPending] = useState<(PendingAdjustment & { source: PatternDocument }) | null>(null);
   if (work.source !== sourceDoc) setWork({ source: sourceDoc, doc: sourceDoc });
+  const pendingNow = pending && pending.source === sourceDoc ? pending : null;
   const doc = work.source === sourceDoc ? work.doc : sourceDoc;
   const [edges, setEdges] = useState<ProvaEdges | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [preset, setPreset] = useState<AdjustPreset | null>(null);
+  // Folga desejada: no navegador, por molde (sem `easeKey`, só na tela).
+  const [memTargets, setMemTargets] = useState<EaseTargets>({});
+  const [pendingError, setPendingError] = useState<string | null>(null);
+  // Folga antes do último ajuste, para mostrar o efeito quando a Prova remontar e assentar (`run`: quantas montagens já houve).
+  const [runCount, setRunCount] = useState(0);
+  const [easeBefore, setEaseBefore] = useState<{ doc: PatternDocument; size: string; run: number; readings: EaseReading[] } | null>(null);
+  const [pendingBusy, setPendingBusy] = useState(false);
+  const storedTargets = useSyncExternalStore(
+    subscribeTargets,
+    () => (easeKey ? readStoredTargets(easeKey) : null),
+    () => null,
+  );
+  const targets = useMemo(() => (easeKey ? readTargets(storedTargets) : memTargets), [easeKey, storedTargets, memTargets]);
+  const setTarget = (region: EaseRegion, mm: number | null) => {
+    const next = { ...targets };
+    if (mm === null) delete next[region];
+    else next[region] = mm;
+    if (!easeKey || !writeStoredTargets(easeKey, next)) setMemTargets(next);
+  };
   const [captures, setCaptures] = useState<Capture[]>([]);
   const [captureNote, setCaptureNote] = useState<string | null>(null);
   const viewRef = useRef<HTMLDivElement>(null);
@@ -231,7 +290,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, saveMode, appr
   const motionCacheRef = useRef<Extract<FromWorker, { type: "motion-ready" }> | null>(null);
   const [notes, setNotes] = useState<{ skipped: string[]; estimated: string[] }>({ skipped: [], estimated: [] });
   const [view, setView] = useState<View>("tecido");
-  const [maps, setMaps] = useState<{ summary: MapSummary; fabricLimit: number } | null>(null);
+  const [maps, setMaps] = useState<{ summary: MapSummary; fabricLimit: number; ease: EaseReading[] } | null>(null);
   const [fabricLimit, setFabricLimit] = useState(0.05);
   const [mode, setMode] = useState<Mode>("um");
   const modeRef = useRef<Mode>("um");
@@ -292,6 +351,8 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, saveMode, appr
         setLookNotes(msg.lookNotes);
         setEdges(msg.edges);
         setSelected(null);
+        setPreset(null);
+        setRunCount((n) => n + 1);
         if (scene) show(scene, msg);
         setNotes({ skipped: msg.skipped, estimated: msg.estimated });
         // Com a grade aberta, a Prova de um tamanho fica montada e parada (a CPU é da grade).
@@ -306,7 +367,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, saveMode, appr
         scene?.updateGarment(msg.positions);
         if (msg.maps) {
           lastMapsRef.current = { ...lastMapsRef.current, maps: msg.maps };
-          setMaps({ summary: msg.maps.summary, fabricLimit: lastMapsRef.current.fabricLimit });
+          setMaps({ summary: msg.maps.summary, fabricLimit: lastMapsRef.current.fabricLimit, ease: msg.maps.ease });
           // O desbotado da lavagem segue o esticamento: repinta como os mapas.
           if (viewModeRef.current === "pressao" || viewModeRef.current === "folga" || (viewModeRef.current === "tecido" && washRef.current)) paint(scene);
         }
@@ -435,7 +496,56 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, saveMode, appr
     // Na tela dividida o molde volta pelo editor (vira o doc da página): mudar aqui remontaria duas vezes.
     if (saveMode.kind !== "editor") setWork({ source: sourceDoc, doc: next });
     setSelected(null);
+    setPreset(null);
     setNotice(text);
+    rememberEase(next);
+  };
+  const rememberEase = (next: PatternDocument) =>
+    setEaseBefore(maps && maps.ease.length > 0 ? { doc: next, size, run: runCount, readings: maps.ease } : null);
+
+  // Ver antes de salvar: o ajuste entra só na tela; a barra "Ajuste em prova" salva ou desfaz.
+  const previewed = (next: PatternDocument, message: string, text: string) => {
+    setPending({ source: sourceDoc, ...addPreview(pendingNow, doc, message) });
+    setPendingError(null);
+    applied(next, text);
+  };
+  const pendingMessage = pendingNow ? joinPending(pendingNow) : "";
+  const savePending = async () => {
+    if (!pendingNow || saveMode.kind !== "save") return;
+    setPendingBusy(true);
+    setPendingError(null);
+    const saved = await saveMode.onSave(doc, pendingMessage + (saveMode.unsaved ? " (com as alterações do editor)" : ""));
+    setPendingBusy(false);
+    if (!saved.ok) return setPendingError(saved.error);
+    setPending(null);
+    setNotice(`Versão ${saved.version} salva: ${pendingMessage.replace(/^Prova: /, "")}.`);
+  };
+  const undoPending = () => {
+    if (!pendingNow) return;
+    setWork({ source: sourceDoc, doc: pendingNow.before });
+    setPending(null);
+    setPendingError(null);
+    setSelected(null);
+    setPreset(null);
+    setNotice("Ajuste desfeito: a Prova voltou ao molde salvo.");
+    rememberEase(pendingNow.before);
+  };
+  // O link de aprovação sai da versão salva: com ajuste em prova, salve ou desfaça antes.
+  const approvalNow = approval && pendingNow ? { ...approval, blocked: "Salve ou desfaça o ajuste em prova antes de pedir aprovação." } : approval;
+  const adjustFromEase = (region: EaseRegion, s: EaseSuggestion) => {
+    const name = EASE_REGION_PT[region].toLowerCase();
+    setSelected(null);
+    setNotice(null);
+    setPreset({
+      id: Date.now(),
+      edges: s.edges,
+      mm: s.mmPerEdge,
+      note:
+        `${EASE_REGION_PT[region]}: ${s.delta > 0 ? "alargar" : "estreitar"} ${formatCm(Math.round(Math.abs(s.delta)))} cm na volta. ` +
+        `As bordas abaixo passam ${s.crossings} vezes pela volta (contando o outro lado e o par), então cada uma se move ${formatCm(Math.abs(s.mmPerEdge))} cm. ` +
+        `A borda inteira se move: a peça muda também acima e abaixo do ${name}, e outras regiões podem mudar junto. ` +
+        "Depois de aplicar, a Prova mostra a folga de antes e de depois em cada região.",
+    });
   };
 
   // Trocar a qualidade refaz os materiais da roupa e repinta (não remonta a Prova).
@@ -513,6 +623,12 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, saveMode, appr
     setMotion(next);
   };
   const settled = (status.kind === "running" || status.kind === "paused") && status.time >= MOTION_SETTLE_S;
+  // A roupa assentou: costuras fechadas e o tempo do movimento (a folga por região só vale daí em diante).
+  const easeSettled = settled && (status.kind === "running" || status.kind === "paused") && status.seamGap < 1;
+  const easeEffect =
+    easeBefore && easeBefore.doc === doc && easeBefore.size === size && runCount > easeBefore.run && easeSettled && maps
+      ? easeChanges(easeBefore.readings, maps.ease)
+      : null;
 
   const restart = () => {
     workerRef.current?.postMessage({
@@ -807,9 +923,19 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, saveMode, appr
                   </p>
                 </>
               ) : (
-                <p data-clearance={`${maps.summary.minClearance.toFixed(1)}-${maps.summary.maxClearance.toFixed(1)}`}>
-                  Folga de {formatCm(maps.summary.minClearance)} a {formatCm(maps.summary.maxClearance)} cm até o corpo.
-                </p>
+                <>
+                  <EasePanel
+                    readings={maps.ease}
+                    targets={targets}
+                    onTarget={setTarget}
+                    onAdjust={adjustFromEase}
+                    settling={!easeSettled}
+                    standing={pose === "em-pe"}
+                  />
+                  <p data-clearance={`${maps.summary.minClearance.toFixed(1)}-${maps.summary.maxClearance.toFixed(1)}`}>
+                    Distância até o corpo: de {formatCm(maps.summary.minClearance)} a {formatCm(maps.summary.maxClearance)} cm.
+                  </p>
+                </>
               )}
             </div>
           )}
@@ -833,7 +959,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, saveMode, appr
           disabled={status.kind !== "running" && status.kind !== "paused"}
           note={captureNote}
         >
-          {approval && !approval.blocked && (
+          {approvalNow && !approvalNow.blocked && (
             <ApprovalKit
               key={capturedFor.video}
               build={buildKit}
@@ -841,9 +967,9 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, saveMode, appr
               disabled={status.kind !== "running" && status.kind !== "paused"}
             />
           )}
-          {approval && (
+          {approvalNow && (
             <div ref={approvalRef}>
-              <ApprovalRequest requester={approval} settings={{ size, fabric: resolved.name, pose }} captures={captures} video={video} />
+              <ApprovalRequest requester={approvalNow} settings={{ size, fabric: resolved.name, pose }} captures={captures} video={video} />
             </div>
           )}
           {catalogPhoto && <CatalogPhotoRequest requester={catalogPhoto} captures={captures} />}
@@ -865,15 +991,55 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, saveMode, appr
           doc={doc}
           edges={edges?.list ?? []}
           selected={selected}
-          onSelect={setSelected}
+          onSelect={(i) => {
+            setPreset(null);
+            setSelected(i);
+          }}
           mode={saveMode}
           onApplied={applied}
+          onPreview={saveMode.kind === "save" ? previewed : undefined}
+          preset={preset}
           disabled={status.kind === "loading" || status.kind === "error"}
         />
+        {pendingNow && saveMode.kind === "save" && (
+          <div className={`${ui.card} space-y-2 border-linha/40 p-4 text-xs`} data-adjust-pending>
+            <p className="font-medium">Ajuste em prova, ainda não salvo</p>
+            <p className="text-tinta-suave">{pendingMessage.replace(/^Prova: /, "")}</p>
+            {pendingError && (
+              <p className={`${ui.error} text-xs`} role="alert">
+                {pendingError}
+              </p>
+            )}
+            <div className="flex gap-2">
+              <button type="button" className={`${ui.buttonPrimary} flex-1`} onClick={savePending} disabled={pendingBusy} data-adjust-save>
+                {pendingBusy ? "Salvando…" : `Salvar como versão ${saveMode.nextVersion}`}
+              </button>
+              <button type="button" className={ui.buttonGhost} onClick={undoPending} disabled={pendingBusy} data-adjust-undo>
+                Desfazer
+              </button>
+            </div>
+          </div>
+        )}
         {notice && (
           <p className={`${ui.success} text-xs`} role="status" data-adjust-notice>
             {notice}
           </p>
+        )}
+        {easeEffect && (
+          <div className={`${ui.card} space-y-1 p-4 text-xs`} data-ease-effect>
+            <p className="font-medium">Efeito na folga</p>
+            {easeEffect.length === 0 ? (
+              <p className="text-tinta-suave">Nenhuma região mudou mais de {formatCm(EASE_TOLERANCE_MM)} cm.</p>
+            ) : (
+              <ul>
+                {easeEffect.map((c) => (
+                  <li key={c.region} className="tabular-nums" data-ease-change={c.region}>
+                    {EASE_REGION_PT[c.region]}: {signedCm(c.before)} → {signedCm(c.after)} cm
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         )}
 
         <div className={`${ui.card} space-y-2 p-4 text-xs`} role="status" aria-live="polite" data-prova-status={status.kind}>
