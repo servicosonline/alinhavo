@@ -45,7 +45,8 @@ export type SketchCallout = {
 
 export type SketchMark =
   | { kind: "pesponto"; lines: Point[][] }
-  | { kind: "ziper"; band: Point[]; axis: Point[] }
+  /** `invisible`: só a linha sobre a costura (`band` vazia). Ausente nas fichas de antes do formato 8 = aparente. */
+  | { kind: "ziper"; band: Point[]; axis: Point[]; invisible?: true }
   | { kind: "pedraria"; stones: Point[]; radius: number }
   | { kind: "etiqueta" | "estampa" | "bordado"; corners: Point[]; label: string };
 
@@ -141,7 +142,7 @@ function foldCenterX(piece: Piece): number {
 function mapShape(shape: FinishShape, fn: (p: Point) => Point, labels: Map<string, string>): SketchMark {
   const line = (l: readonly Point[]) => l.map((p) => rp(fn(p)));
   if (shape.kind === "pesponto") return { kind: "pesponto", lines: shape.lines.map(line) };
-  if (shape.kind === "ziper") return { kind: "ziper", band: line(shape.band), axis: line(shape.axis) };
+  if (shape.kind === "ziper") return { kind: "ziper", band: line(shape.band), axis: line(shape.axis), ...(shape.invisible ? { invisible: true as const } : {}) };
   if (shape.kind === "pedraria") return { kind: "pedraria", stones: line(shape.stones), radius: shape.radius };
   const fallback = shape.kind === "estampa" ? "Estampa" : shape.kind === "bordado" ? "Bordado" : "Etiqueta";
   return { kind: shape.kind, corners: line(shape.corners), label: labels.get(shape.id) ?? fallback };

@@ -15,7 +15,7 @@ export const DECAL_STEP = 12;
 /** Divisões da grade de uma etiqueta ou estampa em cada direção. */
 export const DECAL_GRID = 10;
 
-export type DecalKind = "pesponto" | "ziper" | "ziper-dentes" | "etiqueta" | "estampa" | "bordado" | "pedraria";
+export type DecalKind = "pesponto" | "ziper" | "ziper-dentes" | "ziper-invisivel" | "etiqueta" | "estampa" | "bordado" | "pedraria";
 
 export type Decal = {
   kind: DecalKind;
@@ -150,6 +150,10 @@ export function garmentDecals(finishes: readonly GarmentFinish[], meshes: readon
       for (const line of s.lines) {
         out.push({ ...base, kind: "pesponto", mode: "line", ...embedPoints(mesh, resampleLine(line), offset) });
       }
+    } else if (s.kind === "ziper" && s.invisible) {
+      // Invisível: só a linha da costura, sem a faixa escura dos dentes.
+      if (s.axis.length < 2) continue;
+      out.push({ ...base, kind: "ziper-invisivel", mode: "line", ...embedPoints(mesh, resampleLine(s.axis), offset) });
     } else if (s.kind === "ziper") {
       if (s.band.length < 4) continue;
       const [outer, inner] = zipperEdges(s.band);

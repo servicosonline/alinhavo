@@ -4,7 +4,7 @@ import { exportDxfAama } from "./dxf";
 import { importDxfAama } from "./dxf-import";
 
 const samplePattern: PatternDocument = {
-  schema: 7,
+  schema: 8,
   unit: "mm",
   sizes: ["P", "M", "G"],
   baseSize: "M",

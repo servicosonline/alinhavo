@@ -74,6 +74,11 @@ describe("acabamentos prontos", () => {
     expect(next.pieces[0]!.seamAllowanceByEdge?.[0]).toBe(INVISIBLE_ZIPPER_ALLOWANCE);
   });
 
+  it("zíper invisível pronto sai marcado como invisível", () => {
+    expect(presetFinish(frente, "ziper-invisivel")!.finish).toMatchObject({ kind: "ziper", invisible: true });
+    expect(defaultSeamFinish(frente, "ziper")).not.toHaveProperty("invisible");
+  });
+
   it("pesponto de jeans: duas carreiras a 2 mm da costura", () => {
     expect(presetFinish(frente, "pesponto-jeans")!.finish).toMatchObject({ kind: "pesponto", rows: 2, distance: 2 });
   });

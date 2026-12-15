@@ -133,7 +133,7 @@ Origem: `docs/13-avaliacao-estilista-prova-3d.md`, a avaliação da estilista us
 - o tempo de preparo do Andar (~55 s, sem cache) e da grade inteira (~1 min);
 - a calça amassada no manequim (o corpo realista resolve a aparência);
 - ~~os controles em tela estreita~~ (feito em 15/12/2026: a cena fica presa no alto enquanto os controles rolam);
-- o zíper invisível desenhado diferente do aparente, que pede um campo novo no formato do molde.
+- ~~o zíper invisível desenhado diferente do aparente~~ (feito em 15/12/2026: formato 8, campo `invisible` no zíper; os zíperes já salvos continuam aparentes até a modelista trocar o tipo).
 
 Os problemas do material do Ponto Firme (seção 2 da avaliação) são da modelista, não da engenharia.
 

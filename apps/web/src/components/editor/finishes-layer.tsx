@@ -33,6 +33,22 @@ export function FinishesLayer({ piece, px }: { piece: Piece; px: (n: number) => 
             </g>
           );
         }
+        if (s.kind === "ziper" && s.invisible) {
+          // Invisível: fica na própria costura. Traço longo sobre a borda, sem a faixa escura.
+          return (
+            <g key={s.id} data-finish="ziper" data-invisible>
+              <polyline
+                points={pts(s.axis)}
+                fill="none"
+                stroke="var(--tinta)"
+                strokeWidth={2.5}
+                strokeDasharray="6 3"
+                strokeLinecap="round"
+                vectorEffect="non-scaling-stroke"
+              />
+            </g>
+          );
+        }
         if (s.kind === "ziper") {
           return (
             <g key={s.id} data-finish="ziper">

@@ -19,7 +19,7 @@ function piece(id: string, pts: [string, number, number][], extra: Partial<Piece
 }
 
 const seam = (id: string, a: [string, number], b: [string, number]): Seam => ({ id, a: { piece: a[0], segment: a[1] }, b: { piece: b[0], segment: b[1] }, direction: "opposite" });
-const doc = (pieces: Piece[], seams: Seam[]): PatternDocument => ({ schema: 7, unit: "mm", sizes: ["M"], baseSize: "M", pieces, seams });
+const doc = (pieces: Piece[], seams: Seam[]): PatternDocument => ({ schema: 8, unit: "mm", sizes: ["M"], baseSize: "M", pieces, seams });
 const at = (anchor: PiecePlacement["anchor"], side: PiecePlacement["side"], more: Partial<PiecePlacement> = {}): PiecePlacement => ({ side, anchor, offset: 0, ...more });
 
 describe("nomes das bordas", () => {

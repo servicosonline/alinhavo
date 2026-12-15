@@ -105,6 +105,8 @@ export type Finish =
       /** Trecho do segmento (0 = início, 1 = fim), pelo comprimento. */
       from: number;
       to: number;
+      /** Zíper invisível (schema 8): fica na própria costura, sem a faixa dos dentes. Ausente = aparente. */
+      invisible?: boolean;
     }
   | (FinishArea & { kind: "etiqueta"; text: string })
   | (FinishArea & {
@@ -177,10 +179,10 @@ export type SeamEdge = { piece: string; segment: number };
  */
 export type Seam = { id: string; a: SeamEdge; b: SeamEdge; direction: "opposite" | "same" };
 
-export const CURRENT_SCHEMA = 7;
+export const CURRENT_SCHEMA = 8;
 
 export type PatternDocument = {
-  schema: 7;
+  schema: 8;
   unit: "mm";
   sizes: string[];
   baseSize: string;
@@ -200,6 +202,8 @@ export type PatternDocumentV4 = Omit<PatternDocument, "schema"> & { schema: 4 };
 export type PatternDocumentV5 = Omit<PatternDocument, "schema"> & { schema: 5 };
 /** Formato 6: sem bordado nem pedraria (tipos novos de acabamento, então as partes passam iguais). */
 export type PatternDocumentV6 = Omit<PatternDocument, "schema"> & { schema: 6 };
+/** Formato 7: sem zíper invisível (campo opcional, então as partes passam iguais). */
+export type PatternDocumentV7 = Omit<PatternDocument, "schema"> & { schema: 7 };
 
 /**
  * Converte um documento salvo (de qualquer versão conhecida) para o formato
@@ -238,9 +242,14 @@ export function migratePattern(raw: unknown): PatternDocument | null {
   if (d.schema === 6) {
     if (!Array.isArray(d.seams)) return null;
     // 6 → 7: bordado e pedraria são tipos novos; nada a converter além do número.
-    return { ...(d as PatternDocumentV6), schema: 7 };
+    return migratePattern({ ...(d as PatternDocumentV6), schema: 7 } satisfies PatternDocumentV7);
   }
   if (d.schema === 7) {
+    if (!Array.isArray(d.seams)) return null;
+    // 7 → 8: zíper invisível é opcional (ausente = aparente); nada a converter além do número.
+    return { ...(d as PatternDocumentV7), schema: 8 };
+  }
+  if (d.schema === 8) {
     return Array.isArray(d.seams) ? (d as PatternDocument) : null;
   }
   return null;

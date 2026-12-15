@@ -1,4 +1,4 @@
-import { FABRIC_ROLES, FABRIC_ROLE_PT, validatePattern, type FabricRole, type Notch, type PatternDocument, type Piece, type Point, type Segment } from "@alinhavo/geometry";
+import { CURRENT_SCHEMA, FABRIC_ROLES, FABRIC_ROLE_PT, validatePattern, type FabricRole, type Notch, type PatternDocument, type Piece, type Point, type Segment } from "@alinhavo/geometry";
 
 /**
  * Importação de moldes em DXF-AAMA / ASTM (ASCII DXF R12+).
@@ -608,7 +608,7 @@ export function importDxfAama(content: string): DxfImportResult {
     return { ok: false, error: "Não foi possível converter os contornos do DXF em peças válidas." };
   }
   const doc: PatternDocument = {
-    schema: 7,
+    schema: CURRENT_SCHEMA,
     unit: "mm",
     sizes,
     baseSize,

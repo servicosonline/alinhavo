@@ -228,9 +228,9 @@ describe("moldes e versões", () => {
     const e = await equipe();
     const molde = await novoMolde(e.modelista, e.orgId);
     await expect(salvar(e.modelista, molde.id, 0, { ...DOC, unit: "cm" })).rejects.toThrow(/check/);
-    await expect(salvar(e.modelista, molde.id, 0, { ...DOC, schema: 8 })).rejects.toThrow(/check/);
+    await expect(salvar(e.modelista, molde.id, 0, { ...DOC, schema: 9 })).rejects.toThrow(/check/);
     await expect(salvar(e.modelista, molde.id, 0, { schema: 3, unit: "mm" })).rejects.toThrow(/check/);
-    // Formatos 2 a 7 exigem a lista de costuras.
+    // Formatos 2 a 8 exigem a lista de costuras.
     const { seams: _seams, ...semCosturas } = DOC;
     await expect(salvar(e.modelista, molde.id, 0, semCosturas)).rejects.toThrow(/check/);
     await expect(salvar(e.modelista, molde.id, 0, { ...semCosturas, schema: 2 })).rejects.toThrow(/check/);
@@ -306,7 +306,7 @@ describe("moldes e versões", () => {
     expect(v.document.pieces).toEqual([manga]);
   });
 
-  it("aceita o formato 7 (bordado e pedraria) e recusa o 8", async () => {
+  it("aceita o formato 7 (bordado e pedraria)", async () => {
     const e = await equipe();
     const molde = await novoMolde(e.modelista, e.orgId);
     const finishes = [
@@ -321,7 +321,21 @@ describe("moldes e versões", () => {
     );
     expect(v.document.schema).toBe(7);
     expect(v.document.pieces[0]!.finishes).toEqual(finishes);
-    await expect(salvar(e.modelista, molde.id, 1, { ...DOC, schema: 8 })).rejects.toThrow(/check/);
+  });
+
+  it("aceita o formato 8 (zíper invisível) e recusa o 9", async () => {
+    const e = await equipe();
+    const molde = await novoMolde(e.modelista, e.orgId);
+    const finishes = [{ id: "A1", kind: "ziper", segment: 0, from: 0, to: 0.4, invisible: true }];
+    await salvar(e.modelista, molde.id, 0, { ...DOC, schema: 8, pieces: [{ id: "a", finishes }] });
+    const v = await um<{ document: { schema: number; pieces: { finishes: unknown[] }[] } }>(
+      e.modelista,
+      "select document from public.pattern_versions where pattern_id = $1 and number = 1",
+      [molde.id],
+    );
+    expect(v.document.schema).toBe(8);
+    expect(v.document.pieces[0]!.finishes).toEqual(finishes);
+    await expect(salvar(e.modelista, molde.id, 1, { ...DOC, schema: 9 })).rejects.toThrow(/check/);
   });
 
   it("versões não mudam nem somem, nem para o dono", async () => {
