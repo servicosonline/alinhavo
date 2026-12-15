@@ -4,6 +4,8 @@ import { HEEL_RANGE, LIMB_WHOLE, cutChain, poseAngles } from "./mannequin";
 import {
   applyBelly,
   convexHull,
+  hullPerimeter,
+  planeBasis,
   fitRealistic,
   sliceMesh,
   SKIN_GROUPS,
@@ -28,6 +30,12 @@ import type { Body, BodyMesh, BodyPose, LegSample, TorsoSection } from "./types"
 
 const RAD = Math.PI / 180;
 const UP: Vec3 = { x: 0, y: 1, z: 0 };
+/**
+ * Quanto a pele de uma perna pode ficar fora do colisor (mm): a roupa é
+ * desenhada 4 mm para fora, então até aí a carne não aparece através dela.
+ */
+const LIMB_SKIN_OUT = 4;
+
 /** Harmônicos da série de cossenos do raio do tronco. */
 const HARMONICS = 16;
 /** Ângulos amostrados por seção para ajustar a série. */
@@ -246,6 +254,93 @@ function buildModel(asset: MakeHumanAsset, fit: RealisticFit, belly: RealisticBe
     return { group, a, b, r1: c1, r2: c2 };
   };
   /**
+   * Corte da carne ao longo do eixo: em cada faixa, o fecho convexo do corte
+   * da malha do grupo (plano perpendicular ao eixo), com o centro do fecho
+   * (em 3D), o raio do círculo de mesma volta (como a fita) e a maior
+   * distância do centro ao fecho. `t` de 0 a 1 entre `a` e `b`.
+   */
+  type GirthBand = { t: number; center: Vec3; girth: number; reach: number };
+  const girthProfile = (group: SkinGroup, a: Vec3, b: Vec3, ts: readonly number[]): GirthBand[] => {
+    const g = groupIndex(group);
+    const mask = new Uint8Array(count);
+    for (let t = 0; t < count; t++) mask[t] = [0, 1, 2].filter((k) => dominant[tri[t * 3 + k]!] === g).length >= 2 ? 1 : 0;
+    const ab = sub(b, a);
+    const axis = unit(ab);
+    const { u, v } = planeBasis(axis);
+    const out: GirthBand[] = [];
+    for (const t of ts) {
+      const o = add(a, scale(ab, t));
+      const hull = convexHull(sliceMesh(rest, tri, mask, o, axis, 200));
+      if (hull.length < 3) continue;
+      // Centro de área do polígono.
+      let area = 0;
+      let cu = 0;
+      let cv = 0;
+      for (let i = 0; i < hull.length; i++) {
+        const [x0, y0] = hull[i]!;
+        const [x1, y1] = hull[(i + 1) % hull.length]!;
+        const c = x0 * y1 - x1 * y0;
+        area += c;
+        cu += (x0 + x1) * c;
+        cv += (y0 + y1) * c;
+      }
+      if (Math.abs(area) < 1e-6) continue;
+      cu /= 3 * area;
+      cv /= 3 * area;
+      const reach = Math.max(...hull.map(([x, y]) => Math.hypot(x - cu, y - cv)));
+      out.push({ t, center: add(o, add(scale(u, cu), scale(v, cv))), girth: hullPerimeter(hull) / (2 * Math.PI), reach });
+    }
+    return out;
+  };
+  /**
+   * Cone pela carne (pernas e pés). O eixo passa pelos centros dos cortes
+   * (mínimos quadrados). O raio de cada faixa é a volta medida como a fita,
+   * subida só o que for preciso para a pele não ficar mais de `LIMB_SKIN_OUT`
+   * mm fora do colisor (corte oval). A reta dos raios cobre todas as faixas.
+   * Antes o raio era a distância do eixo das articulações à carne mais longe:
+   * fora do meio da perna e num corte oval, isso inflava o cone (a canela
+   * tinha 108 mm no joelho, que tem 54 mm), e a calça assentava esticada sobre
+   * um colisor maior que a perna desenhada: a Prova marcava 40% de pressão
+   * numa calça solta.
+   */
+  const girthCone = (group: SkinGroup, a: Vec3, b: Vec3, from = 0, maxR1 = Infinity): Cone => {
+    const ts = Array.from({ length: 10 }, (_, k) => from + ((k + 0.5) / 10) * (1 - from));
+    const bands = girthProfile(group, a, b, ts);
+    if (bands.length < 3) return fitCone(group, a, b, from, 0.95, maxR1);
+    const m = bands.length;
+    const line = (f: (band: GirthBand) => number) => {
+      const st = bands.reduce((s, p) => s + p.t, 0) / m;
+      const sf = bands.reduce((s, p) => s + f(p), 0) / m;
+      const cov = bands.reduce((s, p) => s + (p.t - st) * (f(p) - sf), 0);
+      const vt = bands.reduce((s, p) => s + (p.t - st) ** 2, 0) || 1;
+      const slope = cov / vt;
+      return { at0: sf - slope * st, slope };
+    };
+    const cx = line((p) => p.center.x);
+    const cy = line((p) => p.center.y);
+    const cz = line((p) => p.center.z);
+    const at = (t: number): Vec3 => ({ x: cx.at0 + cx.slope * t, y: cy.at0 + cy.slope * t, z: cz.at0 + cz.slope * t });
+    const need = (p: GirthBand) => Math.max(p.girth, p.reach - LIMB_SKIN_OUT);
+    const r = line(need);
+    let r1 = r.at0;
+    let lift = 0;
+    for (const p of bands) lift = Math.max(lift, need(p) - (r1 + r.slope * p.t));
+    r1 += lift;
+    const r2 = r1 + r.slope;
+    if (from > 0) r1 = Math.min(r1, r1 + r.slope * from);
+    r1 = Math.min(r1, maxR1);
+    const na = at(0);
+    const nb = at(1);
+    const len = Math.hypot(...xyz(sub(nb, na)));
+    let c1 = Math.max(8, r1);
+    let c2 = Math.max(8, r2);
+    if (Math.abs(c1 - c2) > len * 0.9) {
+      if (c1 > c2) c1 = c2 + len * 0.9;
+      else c2 = c1 + len * 0.9;
+    }
+    return { group, a: na, b: nb, r1: c1, r2: c2 };
+  };
+  /**
    * Alto do eixo da coxa: a articulação do quadril fica atrás e por fora da
    * carne da coxa; o eixo passa pelo meio dos vértices do alto da coxa (t de 0,2 a 0,4).
    */
@@ -282,9 +377,42 @@ function buildModel(asset: MakeHumanAsset, fit: RealisticFit, belly: RealisticBe
     const span = zMax - zMin;
     const a0 = end(zMin, zMin + 0.2 * span);
     const b0 = end(zMax - 0.2 * span, zMax);
-    const c = fitCone(group, a0, b0);
+    const c = girthCone(group, a0, b0);
     const d = unit(sub(b0, a0));
     return { ...c, a: add(c.a, scale(d, c.r1 * 0.6)), b: sub(c.b, scale(d, c.r2 * 0.6)) };
+  };
+  /**
+   * Eixo pelo meio da carne: as articulações do joelho e do tornozelo não
+   * ficam no meio da perna (a panturrilha fica atrás delas). Medido do eixo
+   * das articulações, o raio sai com a distância do eixo à carne somada: a
+   * canela virava um cone de 108 mm no joelho (a perna tem 54 mm), a calça
+   * assentava esticada nele, e a Prova marcava 40% de pressão onde a calça
+   * estava solta. O centro da carne é medido em duas faixas (t de 0,1 a 0,3
+   * e de 0,7 a 0,9) e levado às pontas pela reta entre elas.
+   */
+  const fleshAxis = (group: SkinGroup, a: Vec3, b: Vec3): { a: Vec3; b: Vec3 } => {
+    const g = groupIndex(group);
+    const ab = sub(b, a);
+    const len2 = dot(ab, ab);
+    const bands = [
+      { lo: 0.1, hi: 0.3, sum: { x: 0, y: 0, z: 0 }, t: 0, count: 0 },
+      { lo: 0.7, hi: 0.9, sum: { x: 0, y: 0, z: 0 }, t: 0, count: 0 },
+    ];
+    for (let i = 0; i < n; i++) {
+      if (dominant[i] !== g) continue;
+      const p = vec(rest, i);
+      const t = dot(sub(p, a), ab) / len2;
+      for (const band of bands) {
+        if (t < band.lo || t > band.hi) continue;
+        band.sum = add(band.sum, sub(p, add(a, scale(ab, t))));
+        band.t += t;
+        band.count++;
+      }
+    }
+    if (bands.some((band) => band.count < 3)) return { a, b };
+    const [o1, o2] = bands.map((band) => ({ off: scale(band.sum, 1 / band.count), t: band.t / band.count }));
+    const offAt = (t: number) => add(o1!.off, scale(sub(o2!.off, o1!.off), (t - o1!.t) / (o2!.t - o1!.t)));
+    return { a: add(a, offAt(0)), b: add(b, offAt(1)) };
   };
   for (const s of ["E", "D"] as const) {
     const sh = J[`ombro${s}`];
@@ -293,14 +421,18 @@ function buildModel(asset: MakeHumanAsset, fit: RealisticFit, belly: RealisticBe
     const hip = J[`quadril${s}`];
     const kn = J[`joelho${s}`];
     const an = J[`tornozelo${s}`];
+    // Coxa e canela pelo meio da própria carne; no joelho pode sobrar um degrau pequeno entre as duas.
+    const shin = fleshAxis(`canela${s}`, kn, an);
+    const top = thighTop(`coxa${s}`, hip, kn);
+    const thighEnd = fleshAxis(`coxa${s}`, top, kn).b;
     cones.push(
       fitCone(`braco${s}`, sh, el, 0.25),
       fitCone(`antebraco${s}`, el, wr),
       // Mão: a metade dos vértices dentro (dedos abertos e o polegar ficam de fora; um cone gordo empurraria a roupa no quadril).
       fitCone(`mao${s}`, wr, fingertip(wr, el, `mao${s}`), 0, 0.5),
       // Coxa: no alto, no máximo a volta da coxa medida (a carne do quadril fica com o tronco; um cone gordo sai pela lateral do quadril e empurra a calça a cada passo).
-      fitCone(`coxa${s}`, thighTop(`coxa${s}`, hip, kn), kn, 0.25, 0.95, (fit.obtained.coxa / (2 * Math.PI)) * 1.2),
-      fitCone(`canela${s}`, kn, an),
+      girthCone(`coxa${s}`, top, thighEnd, 0.25, (fit.obtained.coxa / (2 * Math.PI)) * 1.2),
+      girthCone(`canela${s}`, shin.a, shin.b),
       footCone(`pe${s}`),
     );
   }

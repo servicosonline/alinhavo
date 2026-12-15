@@ -1,4 +1,5 @@
 import { garmentAtSize, type PatternDocument } from "@alinhavo/geometry";
+import { createMannequin } from "./body/mannequin";
 import { MAKEHUMAN_DATA } from "./body/makehuman-data";
 import { decodeMakeHuman } from "./body/makehuman";
 import { clipBodyOptionsWith, motionClip, motionPose, posedWith, type MotionId } from "./body/motion";
@@ -6,6 +7,7 @@ import { buildRealistic, realisticBuilder, realisticModel } from "./body/realist
 import type { Body } from "./body/types";
 import { floorCollider } from "./collider";
 import type { Fabric } from "./fabrics";
+import { summarizeMaps, vertexClearance } from "./maps";
 import { meshPiece } from "./mesh";
 import { createMotionRun } from "./motion-run";
 import { pieceHalf, placeGarment } from "./place";
@@ -40,16 +42,31 @@ function depth(body: Body, positions: ArrayLike<number>, count: number) {
   return { inside, share: deep / count, top };
 }
 
-export function dressRealistic(doc: PatternDocument, fabric: Fabric) {
-  const body = buildRealistic(model, "em-pe").body;
+export function dressRealistic(doc: PatternDocument, fabric: Fabric, frames = 180) {
+  return dress(buildRealistic(model, "em-pe").body, doc, fabric, frames);
+}
+
+/** A mesma roupa no manequim com as medidas do corpo realista (para comparar os mapas). */
+export function dressMannequin(doc: PatternDocument, fabric: Fabric, frames = 180) {
+  return dress(createMannequin(REALISTIC_BODY, "em-pe"), doc, fabric, frames);
+}
+
+/** Resumo do mapa de pressão como a Prova mostra (`summarizeMaps`, limite do tecido). */
+export function pressureSummary(dressed: ReturnType<typeof dress>, fabric: Fabric) {
+  const { sim, meshes, body } = dressed;
+  const restArea = Float64Array.from(meshes.flatMap((m) => Array.from(m.restArea)));
+  return summarizeMaps(sim.triangleStretch(), restArea, vertexClearance(sim.positions, [body.collider], fabric.thickness), fabric.maxStretch);
+}
+
+function dress(body: Body, doc: PatternDocument, fabric: Fabric, frames: number) {
   const { pieces, seams, foldLine } = garmentAtSize(doc, "M");
   const meshes = pieces.map((p) => meshPiece(p, { spacing: 30, mirror: foldLine[p.id] }));
   const initial = placeGarment(meshes.map((mesh, i) => ({ mesh, placement: pieces[i]!.placement!, half: pieceHalf(pieces[i]!) })), body.landmarks);
   const floor = floorCollider(0);
   const sim = createSimulation(meshes.map((mesh, i) => ({ mesh, initial: initial[i] })), { fabric, seams, colliders: [body.collider, floor], iterations: 2, sewingTime: 2 });
-  for (let f = 0; f < 180; f++) sim.step();
+  for (let f = 0; f < frames; f++) sim.step();
   const standing = depth(body, sim.positions, sim.vertexCount);
-  return { sim, floor, standing: { inside: standing.inside, insideShare: standing.share, gap: sim.seamGap() } };
+  return { sim, floor, body, meshes, standing: { inside: standing.inside, insideShare: standing.share, gap: sim.seamGap() } };
 }
 
 export function movingRealistic(doc: PatternDocument, fabric: Fabric, id: MotionId, until = Infinity) {
