@@ -119,13 +119,15 @@ Origem: `docs/13-avaliacao-estilista-prova-3d.md`, a avaliação da estilista us
   **Pronto quando:** a rodada feita no 3D aparece no diário ao lado das provas físicas, com as imagens, e o lacre continua exigindo pelo menos uma prova física aprovada.
 
   **Feito:** tabela própria (`product_virtual_fittings`), separada das provas físicas: por construção não conta no limite e o lacre não a vê. Capturas no bucket `provas-virtuais`; a nota de Folga vem preenchida pela leitura em cm da 10.2. A rodada guarda a versão salva do molde, então o botão fica bloqueado com alterações do editor ou ajuste em prova por salvar. Sem resultado (aprovada/ajustar): a avaliação não pediu, e assim nada nela se confunde com a aprovação da piloto. Ficou de fora: o vídeo 360° (só capturas), apagar uma rodada pela tela (o banco já permite) e levar a prova virtual para a ficha técnica.
-- **10.4 Acabamento para cliente e banca (Sonnet).** Tem quatro partes:
+- **10.4 Acabamento para cliente e banca (Sonnet; pronta na branch `fase-10-4-acabamento`).** Tem quatro partes:
   - corpo realista vestido (roupa íntima ou body neutro, de dados CC0 do MakeHuman ou desenhados por nós) nas capturas, no vídeo 360° e no kit de aprovação;
   - no look, as peças da mesma coleção do produto aparecem primeiro;
   - a nota da versão (`pattern_versions.message`, já gravada) aparece no topo do molde e da Prova;
   - a etiqueta de marca sai uma vez na peça de cortar par, e não uma vez em cada parte do par.
 
   **Pronto quando:** o kit de aprovação sai com o corpo vestido; o look da Verão 2027 monta com a saia da mesma coleção; quem recebe o molde lê o que mudou na versão; o desenho técnico da calça mostra uma etiqueta só.
+
+  **Feito:** o corpo realista sai com um body neutro (cinza-taupe) pintado na própria malha, da virilha ao decote, sem os braços nem as coxas (`realisticCover`, pelo grupo de pele do tronco, no corpo em pé): nenhum arquivo novo, e a cor anda com o corpo em qualquer pose e no movimento. No desenho (não no colisor), a pele coberta é alisada, para o tecido não marcar o mamilo, e fica até 6 mm para dentro, senão o alto do busto aparecia como um ponto escuro pela camiseta justa. Vale para capturas, vídeo 360°, kit de aprovação e grade, que desenham a mesma cena. O manequim continua como era. No look, os moldes dos outros produtos da mesma coleção vêm primeiro, num grupo com o nome dela, mesmo que não estejam entre os 12 mais recentes (era por isso que a saia não aparecia). A nota da versão aparece embaixo do título do editor e na Prova ("O que mudou na v5: …"), duas linhas e o botão para ler inteira; versão sem nota não mostra nada. A etiqueta de marca de peça de cortar par sai uma vez na Prova e no desenho técnico; pesponto, zíper, estampa e bordado continuam nas duas partes. Fichas técnicas já geradas guardam o desenho de quando foram feitas: a etiqueta única aparece na próxima ficha.
 
 **Fica para depois, de propósito:**
 - o tempo de preparo do Andar (~55 s, sem cache) e da grade inteira (~1 min);

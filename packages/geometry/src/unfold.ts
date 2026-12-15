@@ -316,8 +316,10 @@ export function garmentAtSize(doc: PatternDocument, size: string): Garment {
         if (i >= 0) openings.push({ finishId: z.id, piece: pair.piece.id, segment: i, from: 1 - z.to, to: 1 - z.from });
       }
       const { finishes: _pairOwn, ...pairPiece } = pair.piece;
-      // O par leva tudo, espelhado (é a outra peça cortada).
+      // O par leva tudo espelhado (é a outra peça cortada), menos a etiqueta de marca: uma por roupa,
+      // não uma em cada parte do par.
       for (const shape of shapes) {
+        if (shape.kind === "etiqueta") continue;
         finishes.push({
           piece: pairPiece.id,
           finishId: shape.id,

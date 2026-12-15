@@ -126,6 +126,15 @@ describe("flatSketch", () => {
     expect(Math.max(...xs[1]!)).toBeLessThanOrEqual(0.01); // o espelho
     expect(marks.filter((m) => m.kind === "etiqueta")).toEqual([expect.objectContaining({ label: 'Etiqueta "M"' })]);
   });
+
+  it("cortar par: pesponto nas duas pernas, a etiqueta de marca uma vez só", () => {
+    let d = doc([calcaFrente()]);
+    d = addFinish(d, "calca", { kind: "pesponto", segment: 2, distance: 10, rows: 2 }).doc;
+    d = addFinish(d, "calca", { kind: "etiqueta", anchor: "A", offset: { x: 60, y: 40 }, width: 40, height: 20, rotation: 0, text: "Ponto Firme" }).doc;
+    const marks = flatSketch(d).views[0]!.marks;
+    expect(marks.filter((m) => m.kind === "pesponto")).toHaveLength(2);
+    expect(marks.filter((m) => m.kind === "etiqueta")).toEqual([expect.objectContaining({ label: 'Etiqueta "Ponto Firme"' })]);
+  });
 });
 
 describe("caminho e leitura", () => {

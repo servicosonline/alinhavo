@@ -81,7 +81,8 @@ export type MotionReadyMessage = {
 
 export type ReadyMessage = {
   type: "ready";
-  body: { positions: Float32Array; indices: Uint32Array };
+  /** `cover`: o body neutro do corpo realista (1 = coberto), por vértice; sem ele, o corpo todo é pele. */
+  body: { positions: Float32Array; indices: Uint32Array; cover?: Uint8Array };
   /** O banco quando a pose é "sentada" (mm), para desenhar; null nas outras poses. */
   seat?: Seat | null;
   /** `uv`: lugar de cada vértice no tecido plano, em mm (u na trama, v no fio; `garmentUv`). */

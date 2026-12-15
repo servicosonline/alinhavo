@@ -202,7 +202,11 @@ export function flatSketch(doc: PatternDocument): FlatSketch {
         piece.placement?.leg !== undefined,
       );
       for (const h of halves) target.outlines.push(h.map(rp), h.map((p) => rp({ x: -p.x, y: p.y })).reverse());
-      for (const s of shapes) target.marks.push(mapShape(s, at, labels), mapShape(s, mirror, labels));
+      // A etiqueta de marca sai uma vez (na parte desenhada), não uma em cada parte do par.
+      for (const s of shapes) {
+        target.marks.push(mapShape(s, at, labels));
+        if (s.kind !== "etiqueta") target.marks.push(mapShape(s, mirror, labels));
+      }
     } else {
       // Parte inteira: centrada na caixa dela.
       const xs = Object.values(piece.points).map((p) => p.x);

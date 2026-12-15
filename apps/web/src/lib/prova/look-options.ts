@@ -11,7 +11,7 @@ export const LOOK_OPTIONS_MAX = 12;
  * (pela RLS); só conta a versão atual de cada molde.
  */
 export function lookOptionsFrom(
-  patterns: readonly { id: string; name: string; current_version: number }[],
+  patterns: readonly { id: string; name: string; current_version: number; group?: string }[],
   versions: readonly { pattern_id: string; number: number; document: unknown }[],
 ): LookOption[] {
   const out: LookOption[] = [];
@@ -20,9 +20,27 @@ export function lookOptionsFrom(
     if (!v) continue;
     const doc = migratePattern(v.document);
     if (!doc || validatePattern(doc).length > 0) continue;
-    out.push({ id: p.id, name: p.name, doc });
+    out.push({ id: p.id, name: p.name, doc, ...(p.group ? { group: p.group } : {}) });
   }
   return out;
+}
+
+/** Até quantos moldes da mesma coleção o look traz (além dos recentes). */
+export const LOOK_COLLECTION_MAX = 24;
+
+/**
+ * Moldes do look: primeiro os da mesma coleção do produto em prova (Fase 10.4: a banca monta o look da
+ * coleção), marcados com o nome dela; depois os mais recentes da organização, sem repetir. O total é
+ * `LOOK_OPTIONS_MAX` ou o tanto da coleção, se for maior: o limite nunca tira um molde da coleção.
+ */
+export function lookPatterns<P extends { id: string }>(
+  collection: { name: string; patterns: readonly P[] } | null,
+  recent: readonly P[],
+): (P & { group?: string })[] {
+  const own = (collection?.patterns ?? []).slice(0, LOOK_COLLECTION_MAX).map((p) => ({ ...p, group: collection!.name }));
+  const seen = new Set(own.map((p) => p.id));
+  const rest = recent.filter((p) => !seen.has(p.id));
+  return [...own, ...rest].slice(0, Math.max(LOOK_OPTIONS_MAX, own.length));
 }
 
 /**

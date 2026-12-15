@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { Seat } from "@alinhavo/cloth";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { clampLook } from "@/lib/prova/camera";
+import { hexToLinearRgb } from "@/lib/prova/colors";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import type { ProvaPart } from "@/lib/prova/protocol";
 import type { RenderQuality } from "@/lib/prova/quality";
@@ -230,16 +231,32 @@ export function disposeMesh(mesh: THREE.Mesh | null) {
   for (const m of Array.isArray(material) ? material : [material]) m.dispose();
 }
 
-/** Malha do corpo. */
-export function bodyMesh(positions: Float32Array, indices: Uint32Array): THREE.Mesh {
+/** Cor do corpo (pele neutra) e do body que veste o corpo realista (Fase 10.4). */
+export const BODY_SKIN = "#d9d2c5";
+export const BODY_SUIT = "#6f6a64";
+
+/**
+ * Malha do corpo. `cover` (corpo realista): os vértices do body neutro, pintados por vértice (a cor
+ * acompanha o corpo em qualquer pose e no movimento, que só troca as posições).
+ */
+export function bodyMesh(positions: Float32Array, indices: Uint32Array, cover?: Uint8Array): THREE.Mesh {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
   geometry.setIndex(new THREE.BufferAttribute(indices, 1));
   geometry.computeVertexNormals();
+  const dressed = cover !== undefined && cover.length * 3 === positions.length;
+  if (dressed) {
+    const skin = hexToLinearRgb(BODY_SKIN);
+    const suit = hexToLinearRgb(BODY_SUIT);
+    const colors = new Float32Array(positions.length);
+    for (let i = 0; i < cover.length; i++) colors.set(cover[i] ? suit : skin, i * 3);
+    geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  }
   const mesh = new THREE.Mesh(
     geometry,
     new THREE.MeshStandardMaterial({
-      color: 0xd9d2c5,
+      color: dressed ? 0xffffff : 0xd9d2c5,
+      vertexColors: dressed,
       roughness: 0.85,
       metalness: 0,
     }),

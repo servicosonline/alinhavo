@@ -708,7 +708,15 @@ export function buildRealistic(model: RealisticModel, pose: BodyPose | PoseAngle
     if (vs.filter((v) => isCutVertex(v)).length >= 2) continue;
     cutIndices.push(...vs);
   }
-  const mesh: BodyMesh = options.mesh === false ? { positions: new Float32Array(0), indices: new Uint32Array(0) } : { positions: skin(model, transforms, shift), indices: Uint32Array.from(cutIndices) };
+  const mesh: BodyMesh =
+    options.mesh === false
+      ? { positions: new Float32Array(0), indices: new Uint32Array(0) }
+      : {
+          positions: skin(model, transforms, shift),
+          indices: Uint32Array.from(cutIndices),
+          cover: realisticCover(model),
+          display: skin({ ...model, rest: dressedRest(model) }, transforms, shift),
+        };
   const sec = (s: TorsoSection): TorsoSection => ({ ...s, y: s.y - shift });
   const axis = (ids: JointId[], radii: readonly number[]): LegSample[] => ids.map((id, i) => ({ ...down(posed[id]!), r: radii[i]! }));
   const S = model.sections;
@@ -736,6 +744,130 @@ export function buildRealistic(model: RealisticModel, pose: BodyPose | PoseAngle
   };
   return { body, shift };
 }
+
+const covers = new WeakMap<RealisticModel, Uint8Array>();
+
+/**
+ * Body neutro do corpo realista (Fase 10.4: a captura e o vídeo vão para a cliente): 1 em cada vértice de
+ * desenho que ele cobre. No corpo em pé (repouso), pelo grupo de pele: só o tronco (os braços e as coxas
+ * ficam de fora pela própria divisão da pele, que faz a cava e a perna do body), da virilha
+ * (`BODY_COVER_BELOW` abaixo do gancho) até o decote, a `BODY_COVER_NECKLINE` do caminho do busto à linha
+ * do ombro. Aplicado pelo índice, vale em todas as poses.
+ */
+export function realisticCover(model: RealisticModel): Uint8Array {
+  const hit = covers.get(model);
+  if (hit) return hit;
+  const n = model.rest.length / 3;
+  const S = model.sections;
+  const low = S.crotch.y - BODY_COVER_BELOW;
+  const high = S.bust.y + (S.shoulder.y - S.bust.y) * BODY_COVER_NECKLINE;
+  const torso = SKIN_GROUPS.indexOf("tronco");
+  const out = new Uint8Array(n);
+  for (let v = 0; v < n; v++) {
+    let best = 0;
+    for (let k = 1; k < 4; k++) if (model.skinWeights[v * 4 + k]! > model.skinWeights[v * 4 + best]!) best = k;
+    if (model.skinGroups[v * 4 + best] !== torso) continue;
+    const y = model.rest[v * 3 + 1]!;
+    if (y >= low && y <= high) out[v] = 1;
+  }
+  covers.set(model, out);
+  return out;
+}
+
+const dressed = new WeakMap<RealisticModel, Float32Array>();
+
+/**
+ * Posições de desenho em repouso com o body: a pele coberta alisada (Taubin, sem encolher), para o tecido
+ * do body não marcar o mamilo. Só o desenho; o colisor continua saindo da malha original.
+ */
+export function dressedRest(model: RealisticModel): Float32Array {
+  const hit = dressed.get(model);
+  if (hit) return hit;
+  const cover = realisticCover(model);
+  const neighbors: Set<number>[] = [];
+  for (let t = 0; t < model.triangles.length; t += 3) {
+    for (let k = 0; k < 3; k++) {
+      const a = model.triangles[t + k]!;
+      if (!cover[a]) continue;
+      (neighbors[a] ??= new Set()).add(model.triangles[t + ((k + 1) % 3)]!).add(model.triangles[t + ((k + 2) % 3)]!);
+    }
+  }
+  const P = Float32Array.from(model.rest);
+  const moved: number[] = [];
+  for (let v = 0; v < cover.length; v++) if (cover[v] && neighbors[v]) moved.push(v);
+  const next = new Float32Array(moved.length * 3);
+  const step = (factor: number) => {
+    moved.forEach((v, i) => {
+      const ns = neighbors[v]!;
+      for (let c = 0; c < 3; c++) {
+        let sum = 0;
+        for (const u of ns) sum += P[u * 3 + c]!;
+        next[i * 3 + c] = P[v * 3 + c]! + factor * (sum / ns.size - P[v * 3 + c]!);
+      }
+    });
+    moved.forEach((v, i) => P.set(next.subarray(i * 3, i * 3 + 3), v * 3));
+  };
+  for (let pass = 0; pass < BODY_SMOOTH_PASSES; pass++) {
+    step(0.5);
+    step(-0.53);
+  }
+  // Um pouco para dentro (pela normal), para o body não aparecer pela roupa justa onde ela encosta no corpo.
+  const normals = new Float32Array(P.length);
+  for (let t = 0; t < model.triangles.length; t += 3) {
+    const a = model.triangles[t]!;
+    const b = model.triangles[t + 1]!;
+    const c = model.triangles[t + 2]!;
+    const ux = P[b * 3]! - P[a * 3]!;
+    const uy = P[b * 3 + 1]! - P[a * 3 + 1]!;
+    const uz = P[b * 3 + 2]! - P[a * 3 + 2]!;
+    const wx = P[c * 3]! - P[a * 3]!;
+    const wy = P[c * 3 + 1]! - P[a * 3 + 1]!;
+    const wz = P[c * 3 + 2]! - P[a * 3 + 2]!;
+    const nx = uy * wz - uz * wy;
+    const ny = uz * wx - ux * wz;
+    const nz = ux * wy - uy * wx;
+    for (const v of [a, b, c]) {
+      normals[v * 3] = normals[v * 3]! + nx;
+      normals[v * 3 + 1] = normals[v * 3 + 1]! + ny;
+      normals[v * 3 + 2] = normals[v * 3 + 2]! + nz;
+    }
+  }
+  // Cheio no meio, diminuindo nas `BODY_INSET_RINGS` voltas de vértices junto à borda (sem degrau no decote).
+  const ring = new Uint8Array(cover.length);
+  let front = moved.filter((v) => [...neighbors[v]!].some((u) => !cover[u]));
+  for (const v of front) ring[v] = 1;
+  for (let r = 2; r <= BODY_INSET_RINGS && front.length > 0; r++) {
+    const next: number[] = [];
+    for (const v of front) {
+      for (const u of neighbors[v]!) {
+        if (!cover[u] || ring[u] !== 0) continue;
+        ring[u] = r;
+        next.push(u);
+      }
+    }
+    front = next;
+  }
+  for (const v of moved) {
+    const len = Math.hypot(normals[v * 3]!, normals[v * 3 + 1]!, normals[v * 3 + 2]!);
+    if (len < 1e-12) continue;
+    const depth = (BODY_INSET * (ring[v] === 0 ? 1 : ring[v]! / (BODY_INSET_RINGS + 1))) / len;
+    for (let c = 0; c < 3; c++) P[v * 3 + c] = P[v * 3 + c]! - depth * normals[v * 3 + c]!;
+  }
+  dressed.set(model, P);
+  return P;
+}
+
+/** O body desce até esse tanto abaixo do gancho (mm) e sobe até essa fração do busto à linha do ombro. */
+export const BODY_COVER_BELOW = 15;
+export const BODY_COVER_NECKLINE = 0.45;
+/** Passadas de alisamento do body (cada uma encolhe e devolve: Taubin, λ 0,5 e μ −0,53). */
+export const BODY_SMOOTH_PASSES = 12;
+/**
+ * O body fica até esse tanto (mm) para dentro da pele, só no desenho: onde a roupa justa encosta (o alto do
+ * busto), a pele passa alguns mm da roupa simulada e, escura, apareceria como um ponto.
+ */
+export const BODY_INSET = 6;
+export const BODY_INSET_RINGS = 3;
 
 /** Transformação rígida de cada grupo de pele na pose, e as articulações no lugar (sem a descida). */
 function poseTransforms(J: Record<JointId, Vec3>, angles: PoseAngles): { transforms: Transform[]; posed: Partial<Record<JointId, Vec3>> } {

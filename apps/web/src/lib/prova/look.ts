@@ -8,7 +8,8 @@ import type { FabricId } from "./protocol";
  */
 
 /** Uma roupa que pode entrar no look (outro molde). */
-export type LookOption = { id: string; name: string; doc: PatternDocument };
+/** Uma roupa que o look oferece. `group`: o nome da coleção, quando é da mesma coleção do produto em prova. */
+export type LookOption = { id: string; name: string; doc: PatternDocument; group?: string };
 
 /** Um item do look, de dentro para fora. O molde em prova é o item com `main`. */
 export type LookItem = { key: string; main: boolean; optionId: string; name: string; fabric: FabricId };
@@ -94,4 +95,21 @@ export function lookShade(hex: string, position: number): string {
   const n = Number.parseInt(hex.replace("#", ""), 16);
   const c = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => Math.max(0, Math.min(255, Math.round(f >= 1 ? v + (255 - v) * (f - 1) : v * f))));
   return `#${c.map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+}
+
+/**
+ * As opções do look agrupadas para o seletor: a coleção do produto em prova primeiro ("Coleção Verão 2027"),
+ * depois "Outros moldes". Sem coleção, um grupo só, sem rótulo.
+ */
+export function lookGroups(options: readonly LookOption[]): { label: string | null; options: LookOption[] }[] {
+  const named = new Map<string, LookOption[]>();
+  const rest: LookOption[] = [];
+  for (const o of options) {
+    if (o.group) named.set(o.group, [...(named.get(o.group) ?? []), o]);
+    else rest.push(o);
+  }
+  if (named.size === 0) return [{ label: null, options: rest }];
+  const groups: { label: string | null; options: LookOption[] }[] = [...named].map(([name, list]) => ({ label: `Coleção ${name}`, options: list }));
+  if (rest.length > 0) groups.push({ label: "Outros moldes", options: rest });
+  return groups;
 }

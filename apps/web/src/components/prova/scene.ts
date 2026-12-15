@@ -100,11 +100,11 @@ export class ProvaScene {
     }
   }
 
-  setBody(positions: Float32Array, indices: Uint32Array, seat: Seat | null = null) {
+  setBody(positions: Float32Array, indices: Uint32Array, seat: Seat | null = null, cover?: Uint8Array) {
     this.stopMotion(false);
     this.restSeat = seat;
     this.showSeat(seat);
-    this.body = this.replace(this.body, bodyMesh(positions, indices));
+    this.body = this.replace(this.body, bodyMesh(positions, indices, cover));
   }
 
   /**

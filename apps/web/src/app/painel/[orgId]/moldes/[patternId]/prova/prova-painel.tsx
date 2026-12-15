@@ -16,6 +16,8 @@ import { generateCatalogPhoto } from "../../../produtos/catalog-actions";
 import { savePatternVersion } from "../../actions";
 import type { SavedBody, SavedBodyLibrary } from "@/lib/prova/saved-bodies";
 import { deleteBodyPreset, fabricPhoto, registerVirtualFitting, requestApproval, saveBodyPreset } from "./actions";
+import { VersionNote } from "@/components/version-note";
+import { savedVersionNote } from "@/lib/version-note";
 
 const noSubscribe = () => () => {};
 
@@ -28,6 +30,7 @@ export function ProvaPainel({
   orgId,
   patternId,
   version: initialVersion,
+  versionNote: initialNote,
   savedDoc: initialDoc,
   measurementsBySize,
   canEdit,
@@ -51,6 +54,8 @@ export function ProvaPainel({
   orgId: string;
   patternId: string;
   version: number;
+  /** A nota da versão atual (`pattern_versions.message`). */
+  versionNote: string | null;
   savedDoc: PatternDocument;
   measurementsBySize: Record<string, Record<string, number>>;
   canEdit: boolean;
@@ -59,7 +64,7 @@ export function ProvaPainel({
   /** Outros moldes da organização para o look (versão atual de cada um). */
   lookOptions: LookOption[];
 }) {
-  const [saved, setSaved] = useState({ version: initialVersion, doc: initialDoc });
+  const [saved, setSaved] = useState({ version: initialVersion, doc: initialDoc, note: initialNote });
   const stored = useSyncExternalStore(
     noSubscribe,
     () => storedForProva(patternId),
@@ -79,7 +84,7 @@ export function ProvaPainel({
             unsaved: !!unsaved,
             onSave: async (next, message) => {
               const result = await savePatternVersion(orgId, patternId, saved.version, next, message, "prova");
-              if (result.ok) setSaved({ version: result.version, doc: next });
+              if (result.ok) setSaved({ version: result.version, doc: next, note: savedVersionNote(message) });
               return result;
             },
           }
@@ -160,6 +165,7 @@ export function ProvaPainel({
       <p className="text-xs text-tinta-suave" role="status">
         {unsaved ? "Provando as alterações ainda não salvas do editor." : `Provando a versão ${saved.version}.`}
       </p>
+      {!unsaved && <VersionNote version={saved.version} message={saved.note} className="max-w-3xl" />}
       <ProvaStudio
         doc={doc}
         measurementsBySize={measurementsBySize}

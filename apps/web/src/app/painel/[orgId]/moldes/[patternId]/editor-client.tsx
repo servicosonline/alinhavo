@@ -8,6 +8,8 @@ import { saveForProva } from "@/lib/prova/handoff";
 import { measurementsBySize, type ChartSizeRow, type MeasurementRow } from "@/lib/prova/measurements";
 import { PatternEditor, type ChartGrade, type EditorRailItem } from "@/components/editor/pattern-editor";
 import { savePatternVersion } from "../actions";
+import { VersionNote } from "@/components/version-note";
+import { savedVersionNote } from "@/lib/version-note";
 
 /** Liga o editor ao servidor e acompanha a versão atual (para detectar conflito ao salvar). */
 export function EditorClient({
@@ -15,6 +17,7 @@ export function EditorClient({
   patternId,
   name,
   initialVersion,
+  initialNote,
   initialDocument,
   readOnly,
   chartGrade,
@@ -29,6 +32,8 @@ export function EditorClient({
   patternId: string;
   name: string;
   initialVersion: number;
+  /** A nota da versão atual (`pattern_versions.message`). */
+  initialNote: string | null;
   initialDocument: PatternDocument;
   readOnly: boolean;
   chartGrade: ChartGrade | null;
@@ -43,6 +48,7 @@ export function EditorClient({
   exportLocked?: string | null;
 }) {
   const [version, setVersion] = useState(initialVersion);
+  const [note, setNote] = useState(initialNote);
   // Prova ao lado: as medidas casam com a grade do molde como está na tela.
   const sideProva = useMemo<SideProva>(
     () => ({ measurementsFor: (doc) => measurementsBySize(doc.sizes, chartMeasurements.sizes, chartMeasurements.rows).bySize }),
@@ -54,6 +60,7 @@ export function EditorClient({
       initialDocument={initialDocument}
       title={name}
       subtitle={version === 0 ? "Ainda sem versão salva" : `Versão ${version}`}
+      headerNote={<VersionNote version={version} message={note} className="mt-0.5 max-w-3xl" />}
       readOnly={readOnly}
       chartGrade={chartGrade}
       trail={trail}
@@ -73,7 +80,10 @@ export function EditorClient({
       }
       onSave={async (doc, message) => {
         const result = await savePatternVersion(orgId, patternId, version, doc, message);
-        if (result.ok) setVersion(result.version);
+        if (result.ok) {
+          setVersion(result.version);
+          setNote(savedVersionNote(message));
+        }
         return result;
       }}
     />

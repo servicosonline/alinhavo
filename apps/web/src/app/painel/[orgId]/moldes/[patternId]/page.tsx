@@ -99,10 +99,11 @@ async function Molde({ params }: { params: Params }) {
   const chartMeasurements = { sizes: linkedSizes.map((s) => ({ id: s.id, label: s.label })), rows: measurementRows ?? [] };
 
   let document: PatternDocument = emptyDocument();
+  let versionNote: string | null = null;
   if (pattern.current_version > 0) {
     const { data: version } = await supabase
       .from("pattern_versions")
-      .select("document")
+      .select("document, message")
       .eq("pattern_id", pattern.id)
       .eq("number", pattern.current_version)
       .maybeSingle();
@@ -117,6 +118,7 @@ async function Molde({ params }: { params: Params }) {
       );
     }
     document = doc;
+    versionNote = version?.message ?? null;
   }
 
   return (
@@ -158,6 +160,7 @@ async function Molde({ params }: { params: Params }) {
         patternId={pattern.id}
         name={pattern.name}
         initialVersion={pattern.current_version}
+        initialNote={versionNote}
         initialDocument={document}
         readOnly={!canEdit}
         trail={trail}
