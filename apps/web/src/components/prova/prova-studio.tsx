@@ -661,7 +661,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, saveMode, appr
       {mode === "grade" && <GradeView doc={doc} measurementsBySize={measurementsBySize} fabric={fabric} pose={pose} bodyKind={bodyKind} sex={sex} color={color} view={view === "fio" ? "tecido" : view} layer={layer} extras={extras} quality={quality} />}
       <div
         ref={viewRef}
-        className={`${mode === "grade" ? "hidden" : "relative"} h-[60vh] min-h-[22rem] overflow-hidden rounded-lg border border-tinta/15 bg-papel ${split ? "lg:h-[calc(100vh-15rem)]" : "lg:h-[calc(100vh-10rem)]"}`}
+        className={`${mode === "grade" ? "hidden" : "relative"} h-[50vh] min-h-[18rem] overflow-hidden rounded-lg border border-tinta/15 bg-papel ${split ? "lg:h-[calc(100vh-15rem)]" : "lg:h-[calc(100vh-10rem)]"}`}
       >
         {status.kind === "loading" && (
           <p className="absolute inset-x-0 top-3 text-center text-xs text-tinta-suave" role="status">
@@ -1118,9 +1118,14 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, saveMode, appr
       </div>
     );
   }
+  // A cena fica presa no alto enquanto os controles rolam: em tela estreita eles
+  // formam uma coluna longa, e trocar a vista lá embaixo tirava a cena da tela.
+  // Só com altura para isso (celular deitado não) e fora da grade, que é longa.
   return (
-    <div className="grid gap-3 lg:grid-cols-[1fr_18rem]">
-      {stage}
+    <div className="grid gap-3 lg:grid-cols-[1fr_18rem] lg:items-start">
+      <div className={mode === "grade" ? "min-w-0" : "z-10 min-w-0 bg-papel top-0 [@media(min-height:36rem)]:sticky lg:top-4"} data-prova-stage>
+        {stage}
+      </div>
       {controls}
     </div>
   );
