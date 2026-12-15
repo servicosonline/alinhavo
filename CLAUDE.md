@@ -117,10 +117,12 @@ Software web para confecções: modelagem 2D, prova virtual 3D, encaixe e gestã
 | Tarefa | Modelo |
 |---|---|
 | Simulação (`packages/cloth`), geometria, encaixe, scan, migrações e RLS, bug difícil, arquitetura | Opus |
-| Telas e funcionalidades comuns, testes, documentação, textos da interface | Sonnet |
-| Busca no código, leitura, renomear, curadoria de notas de pesquisa | Haiku (por subagente) |
+| Telas e funcionalidades comuns, testes, documentação, textos da interface | Sonnet, com o advisor Opus (`/advisor opus`) |
+| Busca no código, leitura, renomear, curadoria de notas de pesquisa | Haiku (por subagente; o `Explore` do projeto, em `.claude/agents/Explore.md`, já roda no Haiku) |
 
 A conversa principal usa o modelo escolhido no app (para código, o `opusplan` planeja no Opus e executa no Sonnet). Se o pedido não combina com o modelo da sessão, avise o Paulo numa linha antes de começar. Ao delegar, passe o `model` do subagente por esta tabela. Os agentes do hyperresearch já têm o modelo no próprio arquivo.
+
+**Advisor** (recurso experimental do Claude Code): a sessão roda no Sonnet e consulta o Opus no meio da tarefa (antes de escolher o caminho, quando um erro volta, antes de entregar); quem decide a hora é o Claude. Liga com `/advisor opus`, desliga com `/advisor off`. Não substitui o Opus como modelo principal nas tarefas da primeira linha da tabela. Os subagentes herdam o advisor.
 
 ## Banco
 - **Toda mudança de banco é uma migração nova** em `supabase/migrations/` (nome `AAAAMMDDHHMMSS_descricao.sql`). Nunca edite uma migração já aplicada em produção.
