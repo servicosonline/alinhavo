@@ -15,7 +15,20 @@ export type BodyPose = "em-pe" | "passo" | "sentada" | "braco-dobrado" | "bracos
 export const BODY_POSES: readonly BodyPose[] = ["em-pe", "passo", "sentada", "braco-dobrado", "bracos-abertos"];
 
 /** Malha para desenhar: x, y, z por vértice e três índices por triângulo. */
-export type BodyMesh = { positions: Float32Array; indices: Uint32Array };
+export type BodyMesh = {
+  positions: Float32Array;
+  indices: Uint32Array;
+  /**
+   * Corpo vestido (Fase 10.4): 1 nos vértices cobertos pelo body neutro, 0 na pele. Só no corpo realista;
+   * calculado no corpo em pé e aplicado pelo índice, então vale em qualquer pose e no movimento.
+   */
+  cover?: Uint8Array;
+  /**
+   * Posições para desenhar com o body (a pele coberta alisada e recolhida), mesma topologia. Só para a tela:
+   * as contas (folga, apoio) usam `positions`, a pele de verdade.
+   */
+  display?: Float32Array;
+};
 
 /** Seção do tronco numa altura: meia largura (X), meia profundidade (Z) e centro em Z. */
 export type TorsoSection = { y: number; halfWidth: number; halfDepth: number; centerZ: number };

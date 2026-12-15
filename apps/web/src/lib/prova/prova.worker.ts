@@ -256,7 +256,8 @@ async function build(setup: ProvaSetup, fresh: () => boolean = () => true) {
 
   post({
     type: "ready",
-    body: { positions: body.mesh.positions, indices: body.mesh.indices },
+    // Com o body (corpo realista), as posições de desenho e o que ele cobre.
+    body: { positions: body.mesh.display ?? body.mesh.positions, indices: body.mesh.indices, ...(body.mesh.cover ? { cover: body.mesh.cover } : {}) },
     seat,
     garment: {
       positions: Float32Array.from(sim.positions),
@@ -327,7 +328,7 @@ function motionTick() {
   const frame = job.run.next();
   if (frame) {
     job.garment.push(frame.positions);
-    job.body.push(frame.body.positions);
+    job.body.push(frame.body.display ?? frame.body.positions);
     post({ type: "motion-progress", motion: job.motion, done: job.garment.length, total: job.run.frameCount });
     timer = setTimeout(motionTick, 0);
     return;

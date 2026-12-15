@@ -213,16 +213,17 @@ describe("na roupa da Prova (garmentAtSize)", () => {
     expect(labels[0]!.text).toBe("Alinhavo");
   });
 
-  it("cortar par: a cópia leva tudo espelhado, a etiqueta continua legível", () => {
-    const doc = addFinish(documento([{ ...saiaReta(), cutPair: true }]), "frente", { ...etiqueta, rotation: 0 }).doc;
+  it("cortar par: a cópia leva tudo espelhado, menos a etiqueta de marca (uma por roupa)", () => {
+    let doc = documento([{ ...saiaReta(), cutPair: true }]);
+    for (const f of [pesponto, estampa, { ...etiqueta, rotation: 0 }]) doc = addFinish(doc, "frente", f).doc;
     const g = garmentAtSize(doc, "M");
-    const [original, copia] = g.finishes;
-    expect(copia!.piece).toBe(`frente${PAIR_SUFFIX}`);
-    expect(copia!.mirrored).toBe(true);
-    if (original!.shape.kind !== "etiqueta" || copia!.shape.kind !== "etiqueta") throw new Error();
-    // Espelhada em x, com os cantos trocados: o canto 0 continua à esquerda do canto 1.
-    expect(copia!.shape.corners[0].x).toBeLessThan(copia!.shape.corners[1].x);
-    expect(original!.shape.corners[0].x).toBeLessThan(original!.shape.corners[1].x);
+    const on = (piece: string) => g.finishes.filter((f) => f.piece === piece).map((f) => f.shape.kind);
+    expect(on("frente")).toEqual(["pesponto", "estampa", "etiqueta"]);
+    expect(on(`frente${PAIR_SUFFIX}`)).toEqual(["pesponto", "estampa"]);
+    expect(g.finishes.filter((f) => f.piece !== "frente").every((f) => f.mirrored)).toBe(true);
+    const label = g.finishes.find((f) => f.shape.kind === "etiqueta")!;
+    expect(label.mirrored).toBe(false);
+    expect(label.text).toBe("Alinhavo");
   });
 
   it("acompanha o tamanho", () => {

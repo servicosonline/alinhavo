@@ -9,7 +9,7 @@ import { requireUser } from "@/lib/auth";
 import { isUuid } from "@/lib/ids";
 import { canEditPatterns, canEditProducts, getMyRole, getOrgPlan, patternLockedByPlan } from "@/lib/org-access";
 import { PLAN_LOCK_TEXT, planAllows } from "@/lib/plans";
-import { currentVersionsFilter, LOOK_OPTIONS_MAX, lookOptionsFrom } from "@/lib/prova/look-options";
+import { currentVersionsFilter, LOOK_COLLECTION_MAX, LOOK_OPTIONS_MAX, lookOptionsFrom, lookPatterns } from "@/lib/prova/look-options";
 import { measurementsBySize } from "@/lib/prova/measurements";
 import { fabricOptionsFrom } from "@/lib/prova/fabric-options";
 import { readSavedBodies } from "@/lib/prova/saved-bodies";
@@ -61,7 +61,7 @@ async function Prova({ params }: { params: Params }) {
   }
 
   const [versionRes, chartRes, role, plan, othersRes, productRes, photosRes, photoLimitRes, fabricsRes, bodiesRes] = await Promise.all([
-    supabase.from("pattern_versions").select("document").eq("pattern_id", pattern.id).eq("number", pattern.current_version).maybeSingle(),
+    supabase.from("pattern_versions").select("document, message").eq("pattern_id", pattern.id).eq("number", pattern.current_version).maybeSingle(),
     pattern.size_chart_id
       ? supabase.from("size_charts").select("id, name").eq("id", pattern.size_chart_id).eq("org_id", orgId).maybeSingle()
       : Promise.resolve({ data: null }),
@@ -78,7 +78,7 @@ async function Prova({ params }: { params: Params }) {
       .order("updated_at", { ascending: false })
       .limit(LOOK_OPTIONS_MAX),
     // Fotos de catálogo: o produto ligado a este molde (um por molde) e o uso do mês.
-    supabase.from("products").select("id, name, fabric_id").eq("org_id", orgId).eq("pattern_id", pattern.id).maybeSingle(),
+    supabase.from("products").select("id, name, fabric_id, collection_id").eq("org_id", orgId).eq("pattern_id", pattern.id).maybeSingle(),
     supabase.rpc("ai_generations_this_month", { p_org_id: orgId, p_kind: "foto_catalogo" }),
     supabase.rpc("ai_limit_for", { p_org_id: orgId, p_kind: "foto_catalogo" }),
     // Tecidos cadastrados para a Prova, sem as fotos (pesadas: a tela busca a do tecido escolhido).
@@ -109,8 +109,36 @@ async function Prova({ params }: { params: Params }) {
     : { data: [] as { size_id: string; name: string; value_mm: number }[] };
   const measurements = measurementsBySize(doc.sizes, chartSizes ?? [], rows ?? []);
 
+  // Look da coleção (Fase 10.4): os moldes dos outros produtos da mesma coleção vêm primeiro, mesmo
+  // que não estejam entre os mais recentes da organização.
+  const collectionId = productRes.data?.collection_id ?? null;
+  const [collectionRes, siblingsRes] = collectionId
+    ? await Promise.all([
+        supabase.from("collections").select("name").eq("id", collectionId).eq("org_id", orgId).maybeSingle(),
+        supabase
+          .from("products")
+          .select("pattern_id")
+          .eq("org_id", orgId)
+          .eq("collection_id", collectionId)
+          .not("pattern_id", "is", null)
+          .neq("pattern_id", pattern.id)
+          .limit(LOOK_COLLECTION_MAX),
+      ])
+    : [{ data: null }, { data: [] as { pattern_id: string | null }[] }];
+  const siblingIds = (siblingsRes.data ?? []).flatMap((s) => (s.pattern_id ? [s.pattern_id] : []));
+  const { data: siblingPatterns } = siblingIds.length
+    ? await supabase
+        .from("patterns")
+        .select("id, name, current_version")
+        .eq("org_id", orgId)
+        .in("id", siblingIds)
+        .is("archived_at", null)
+        .gt("current_version", 0)
+        .order("updated_at", { ascending: false })
+    : { data: [] as { id: string; name: string; current_version: number }[] };
+  const collectionName = collectionRes.data?.name ?? null;
   // Só a versão atual de cada um, numa consulta (pela RLS, como o resto).
-  const others = othersRes.data ?? [];
+  const others = lookPatterns(collectionName ? { name: collectionName, patterns: siblingPatterns ?? [] } : null, othersRes.data ?? []);
   const { data: otherVersions } = others.length
     ? await supabase.from("pattern_versions").select("pattern_id, number, document").eq("org_id", orgId).or(currentVersionsFilter(others))
     : { data: [] as { pattern_id: string; number: number; document: unknown }[] };
@@ -185,6 +213,7 @@ async function Prova({ params }: { params: Params }) {
         approvalLocked={planAllows(plan, "aprovacao") ? null : PLAN_LOCK_TEXT.aprovacao}
         patternId={pattern.id}
         version={pattern.current_version}
+        versionNote={versionRes.data?.message ?? null}
         savedDoc={doc}
         measurementsBySize={measurements.bySize}
         lookOptions={lookOptions}

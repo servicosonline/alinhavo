@@ -86,6 +86,8 @@ type Props = {
   title: string;
   /** Ex.: "Versão 3". */
   subtitle?: string;
+  /** Abaixo do título: a nota da versão (o que mudou). */
+  headerNote?: React.ReactNode;
   readOnly?: boolean;
   /** Sem onSave, o editor funciona só no navegador (modo demonstração). */
   onSave?: (doc: PatternDocument, message: string) => Promise<SaveResult>;
@@ -139,7 +141,7 @@ function openSeams(doc: PatternDocument): string[] {
 
 const snapMm = (v: number) => Math.round(v); // arrastar encaixa no mm inteiro
 
-export function PatternEditor({ initialDocument, title, subtitle, readOnly = false, onSave, chartGrade = null, onTryOn, trail, rail, approvalHref, sideProva, fabricComposition = null, exportLocked = null }: Props) {
+export function PatternEditor({ initialDocument, title, subtitle, headerNote, readOnly = false, onSave, chartGrade = null, onTryOn, trail, rail, approvalHref, sideProva, fabricComposition = null, exportLocked = null }: Props) {
   const history = useHistory(initialDocument);
   const doc = history.value;
   const [selection, setSelection] = useState<Selection>(null);
@@ -322,6 +324,7 @@ export function PatternEditor({ initialDocument, title, subtitle, readOnly = fal
                     : "Tudo salvo"}
             </span>
           </h1>
+          {headerNote}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {approvalHref && (

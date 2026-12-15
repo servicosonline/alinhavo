@@ -5,7 +5,7 @@ import { useState } from "react";
 import { addToLook, LOOK_MAX, moveInLook, removeFromLook, setLookFabric, type LookItem, type LookOption } from "@/lib/prova/look";
 import { FABRIC_COLOR } from "@/lib/prova/paint";
 import type { FabricId } from "@/lib/prova/protocol";
-import { lookShade } from "@/lib/prova/look";
+import { lookGroups, lookShade } from "@/lib/prova/look";
 import { ui } from "../ui";
 
 export const FABRIC_NAME = Object.fromEntries(FABRIC_PRESETS.map((id) => [id, FABRICS[id].name])) as Record<FabricId, string>;
@@ -109,11 +109,23 @@ export function LookPanel({ look, options, mainFabric, onChange, disabled }: Pro
             disabled={disabled || full}
             onChange={(e) => setChoice(e.target.value)}
           >
-            {options.map((o) => (
-              <option key={o.id} value={o.id}>
-                {o.name}
-              </option>
-            ))}
+            {lookGroups(options).map((g) =>
+              g.label ? (
+                <optgroup key={g.label} label={g.label}>
+                  {g.options.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.name}
+                    </option>
+                  ))}
+                </optgroup>
+              ) : (
+                g.options.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.name}
+                  </option>
+                ))
+              ),
+            )}
           </select>
           <button
             type="button"
