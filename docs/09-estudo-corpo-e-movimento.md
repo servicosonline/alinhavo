@@ -1,6 +1,6 @@
 # 09 · Estudo: corpo realista (MakeHuman) e movimento na Prova
 
-Estudo de 16/11/2026 (Passo M da Fase 7). **O M1 já foi feito** (branch `audaces-item-6`) e **o M2 também** (branch `corpo-realista`); o M3 segue como plano.
+Estudo de 16/11/2026 (Passo M da Fase 7). **O M1 já foi feito** (branch `audaces-item-6`), **o M2 também** (branch `corpo-realista`) e **o M3 também** (branch `fase-7-m3-cmu`, 15/12/2026; ver "O que o M3 ensinou").
 
 ## O que o M1 ensinou
 
@@ -40,7 +40,7 @@ Tamanho estimado: um clipe de 4 s da calça ocupa 1.365 vértices × 3 × 4 byte
 
 - **MakeHuman:** as fontes oficiais dizem que os **assets são CC0** (malha base, targets, modificadores, peles, proxies, roupas, poses e expressões). Dá para usar num produto fechado e comercial, sem crédito, inclusive para montar um gerador de corpo próprio. **O código é AGPLv3 e não pode entrar**: usamos só os dados e escrevemos a leitura. O esqueleto e os pesos não aparecem nominalmente nas páginas de FAQ. Antes de usar, é preciso conferir a seção C do `LICENSE.md` do repositório oficial e guardar a origem e a licença de cada arquivo em `docs/06-riscos-e-licencas.md`. Não confundir com o MB-Lab/ManuelbastioniLAB, que é AGPL até nos dados.
   - [Are MakeHuman files free?](https://static.makehumancommunity.org/makehuman/faq/are_makehuman_files_free.html) · [Is it really free? (MPFB)](https://static.makehumancommunity.org/mpfb/faq/is_it_really_free.html) · [Reusar os assets num gerador próprio](https://static.makehumancommunity.org/mpfb/faq/build_other_chargen.html) · [MB-Lab](https://en.wikipedia.org/wiki/MB-Lab)
-- **Captura de movimento da CMU:** "free for all uses". Pode entrar num produto vendido, **mas não pode ser revendida, nem convertida**. Crédito só é pedido em artigo científico. Ou seja, os clipes vão dentro do app, convertidos para o nosso esqueleto, e nunca como arquivo para baixar.
+- **Captura de movimento da CMU:** "free for all uses". Pode entrar num produto vendido, **mas não pode ser revendida diretamente, nem convertida** ("you may not resell this data directly, even in converted form", conferido em 15/12/2026). Converter para usar dentro do app pode; o que não pode é vender os dados, mesmo convertidos. Crédito só é pedido se publicarmos resultados (artigo). Ou seja, os clipes vão dentro do app, convertidos para o nosso esqueleto, e nunca como arquivo para baixar. Origem de cada clipe e o texto da regra em `docs/06-riscos-e-licencas.md`.
   - [CMU Graphics Lab Motion Capture Database](https://mocap.cs.cmu.edu/)
 - **Mixamo (Adobe): fica fora.** Os termos amarram o uso à conta Adobe e não deixam distribuir os arquivos de animação. Não vale o risco.
 - **SMPL: continua proibido** (invariante 6).
@@ -74,7 +74,21 @@ Plano original:
 - **Movimento:** a malha é deformada pelo esqueleto (pesos de pele CC0, a conferir) com os mesmos clipes do M1.
 - **Tamanho:** é preciso limitar quantos targets entram, para o download não pesar.
 
-### M3 · Movimentos capturados (CMU)
+### M3 · Movimentos capturados (CMU) — feito
+
+O que o M3 ensinou:
+- **Ajustar pela direção dos ossos, não copiar ângulos.** O nosso membro tem só abrir, levar à frente e uma dobradiça num plano, sem torção, e o tronco é uma peça só. `fitLimb` (`body/limb-fit.ts`) acha os nossos ângulos pela direção do braço e do antebraço (da coxa e da canela) na captura. Assim o esqueleto da CMU (comprimentos, pose de repouso) não importa, e a mesma conversão serve ao manequim e ao corpo realista.
+- **Toda direção tem duas respostas** (abertura a ou 180 − a), que dobram no mesmo plano. Seguir só a pose anterior prendia o braço numa resposta torta muito depois do movimento que a pediu; só a menor flexão virava a coxa do agachamento. Vale a resposta mais perto do membro em pé, com um peso para a anterior. Os ângulos ficam em faixas: sem elas, o cotovelo acumulava voltas inteiras.
+- **O sistema do corpo é o giro da raiz (a bacia), não as posições.** Pelas posições (bacia → costas) o corpo saía ~15° inclinado. Os braços também são medidos na bacia: o tórax da captura soma ~9° para o lado nas costas, e o braço direito saía sempre ~17° mais aberto.
+- **Cada pessoa tem o seu neutro das pernas** (a bacia da CMU é mais larga que a nossa): descontado e trocado pelo nosso em pé, senão as pernas cruzam.
+- **Na Prova os clipes ficam no lugar:** o deslocamento no chão sai, e o rumo lento também (a pessoa anda em curva na captura); fica o balanço. Andar e correr são um ciclo repetido, começando na pose mais perto da em pé e com a emenda misturada.
+- **A inclinação e o balanço da bacia ficam de fora.** O nosso tronco é uma peça só que gira em volta do chão: 9° de balanço levavam a cintura ~140 mm para o lado a cada passo e a calça entrava 29 mm no corpo. Os membros são medidos num sistema em pé que só segue o rumo da bacia, então a direção deles no mundo continua a da captura.
+- **A captura é mais rápida que os quadros escritos.** A caminhada real dobra o joelho mais depressa: ganhou os subpassos dos clipes rápidos e suavização de ±100 ms (sem isso a barra da calça entrava ~10 mm na canela do corpo realista). A corrida também é suavizada assim.
+- **Escolha da corrida:** a 141_01 é um arranque de 0,6 s com a passada inteira em ~0,37 s, mais rápida que a de um velocista (a barra entrava ~9 mm em todo o clipe). A 141_03 tem uma corrida firme de ~0,7 s por passada; suavizada, a calça entra menos no corpo realista que na corrida escrita (5,1 contra 7,0 mm; 2,1% contra 2,3% dos vértices a mais de 3 mm).
+- **Sentar e deitar continuam escritos à mão.** O sentar da captura é num banquinho alto, com os pés embaixo do assento; no deitar a pessoa ajoelha e dobra a cintura.
+- Limites anatômicos no script: braço aberto pelo menos 10° (fora do tronco), cotovelo e joelho de 0° a 150°.
+
+Plano original:
 - Converter os clipes escolhidos (caminhada, corrida, dança, aceno, sentar, agachar, deitar) para o nosso esqueleto, fora do app, e trocar os quadros-chave escritos à mão do M1.
 - Os clipes vão embutidos e nunca para baixar. A origem e o número de cada clipe ficam registrados.
 

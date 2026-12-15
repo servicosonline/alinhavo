@@ -59,9 +59,9 @@ Lista tirada da análise do concorrente (Audaces 360 / 3D). Situação atualizad
 - **Kit de aprovação em um clique** (frente, costas, lado e vídeo 360°, botão "Montar kit de aprovação" nas Capturas): pronto, branch `kit-aprovacao`.
 - **Pose sentada:** pronta (`BodyPose: "sentada"`, banco `bodySeat`/`seatCollider`, posicionamento ao longo da coxa em `placeGarment` e teste da calça e da saia sentadas em `garments.test.ts`).
 - **Zíper aberto ou fechado no look, lavagem do jeans, bordado e pedraria (formato 7 do molde):** pronto, branch `audaces-item-6`.
-- **Corpo realista (MakeHuman) e play de movimentos** (andar, correr, dançar, acenar, sentar, agachar, deitar): estudado em `docs/09-estudo-corpo-e-movimento.md`. **M1 (play com os 7 movimentos no manequim atual): pronto, branch `audaces-item-6`. M2 (corpo realista MakeHuman, opção "Corpo: Manequim | Realista" na Prova): pronto, branch `corpo-realista`.** Gestante, membro cortado e salto no corpo realista: prontos (`main`, commit `1661938`). A fazer: M3 (movimentos capturados da CMU).
+- **Corpo realista (MakeHuman) e play de movimentos** (andar, correr, dançar, acenar, sentar, agachar, deitar): estudado em `docs/09-estudo-corpo-e-movimento.md`. **M1 (play com os 7 movimentos no manequim atual): pronto, branch `audaces-item-6`. M2 (corpo realista MakeHuman, opção "Corpo: Manequim | Realista" na Prova): pronto, branch `corpo-realista`.** Gestante, membro cortado e salto no corpo realista: prontos (`main`, commit `1661938`). **M3 (movimentos capturados da CMU): pronto, branch `fase-7-m3-cmu`.** Andar, correr, dançar, acenar e agachar vêm da captura; sentar (cadeira) e deitar continuam escritos à mão (ver `docs/09`).
 
-**Pronto quando (cumprido; branches na `main`):** a pose sentada veste a calça e a saia sem atravessar o corpo nem o assento (teste em `garments.test.ts`). Falta só o M3.
+**Pronto quando (cumprido; branches na `main`):** a pose sentada veste a calça e a saia sem atravessar o corpo nem o assento (teste em `garments.test.ts`). O M3 também está feito (branch `fase-7-m3-cmu`).
 
 ## Fase 8 · Estilista (decidida em 28/11/2026)
 Origem: `docs/12-auditoria-estilista.md`, uma análise feita só pelo código. Ela concluiu que a estilista de PME contrataria o Alinhavo hoje apenas como complemento. Ordem aprovada pelo Paulo em 28/11/2026, com uma branch e um PR por etapa.

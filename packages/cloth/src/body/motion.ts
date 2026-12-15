@@ -1,13 +1,19 @@
 import type { Collider, Vec3 } from "../collider";
+import { CAPTURE_HZ, CAPTURED } from "./motion-data";
 import { buildMannequin, poseAngles, type ArmPose, type BodyConditions, type BodyOverrides, type LegPose, type PoseAngles } from "./mannequin";
 import type { Body } from "./types";
 
 /**
- * Movimento na Prova (Fase 7, M1): o manequim de hoje anda, corre, dança,
- * acena, senta, agacha e deita. Cada movimento é um clipe de quadros-chave
- * escritos aqui (ângulos das articulações e o giro do corpo inteiro), sem
- * captura de movimento de fora. Todo clipe começa e termina na pose em pé, a
- * mesma em que a roupa assenta antes de o movimento começar.
+ * Movimento na Prova (Fase 7): o corpo anda, corre, dança, acena, senta,
+ * agacha e deita. Cada movimento é um clipe de quadros-chave (ângulos das
+ * articulações e o giro do corpo inteiro). Desde o M3, andar, correr,
+ * dançar, acenar e agachar vêm de captura de movimento da CMU
+ * (`motion-data.ts`, gerado por `scripts/cmu-convert.mts`); sentar e deitar
+ * continuam escritos aqui (o sentar capturado é num banquinho alto, com os
+ * pés embaixo do assento; no deitar a pessoa ajoelha e dobra a cintura, e o
+ * nosso tronco é uma peça só). Todo clipe
+ * começa e termina na pose em pé, a mesma em que a roupa assenta antes de o
+ * movimento começar.
  *
  * Unidades: graus, mm e s. Coordenadas do corpo (Y para cima, chão em 0,
  * frente em +Z, esquerda em +X).
@@ -57,42 +63,41 @@ function pose(change: { arms?: [ArmPose?, ArmPose?]; legs?: [LegPose?, LegPose?]
   };
 }
 
-/** Repete um ciclo `times` vezes depois de `start` s, entre a pose em pé do começo e a do fim. */
-function cycle(cycleKeys: readonly MotionPose[], period: number, times: number, start = 0.4): { t: number; pose: MotionPose }[] {
+/** Tempo (s) de ir da pose em pé à primeira pose capturada, e da última de volta. */
+export const CAPTURE_BLEND = 0.5;
+
+/**
+ * Quadros-chave de um clipe capturado: em pé, a captura a `CAPTURE_HZ` e em pé
+ * de novo. A ordem dos números é a de `motion-data.ts`. O corpo não anda no chão (x e z em 0).
+ */
+function captured(id: MotionId): { t: number; pose: MotionPose }[] {
+  const frames = CAPTURED[id];
+  if (!frames) throw new Error(`movimento sem captura: ${id}`);
   const out: { t: number; pose: MotionPose }[] = [{ t: 0, pose: pose() }];
-  const step = period / cycleKeys.length;
-  for (let c = 0; c < times; c++) cycleKeys.forEach((p, k) => out.push({ t: start + c * period + k * step, pose: p }));
-  out.push({ t: start + times * period + start * 0.5, pose: pose() });
+  frames.forEach((v, i) => {
+    out.push({
+      t: CAPTURE_BLEND + i / CAPTURE_HZ,
+      pose: pose({
+        arms: [arm(v[0]!, v[1]!, v[2]!), arm(v[3]!, v[4]!, v[5]!)],
+        legs: [leg(v[6]!, v[7]!, v[8]!), leg(v[9]!, v[10]!, v[11]!)],
+        root: { yaw: v[12]!, pitch: v[13]!, roll: v[14]! },
+      }),
+    });
+  });
+  out.push({ t: out.at(-1)!.t + CAPTURE_BLEND, pose: pose() });
   return out;
 }
 
-/** Espelho de uma pose: esquerda ↔ direita (o ciclo de andar é metade e o espelho). */
-function mirror(p: MotionPose): MotionPose {
-  return { arms: [p.arms[1], p.arms[0]], legs: [p.legs[1], p.legs[0]], root: { ...p.root, yaw: -p.root.yaw, roll: -p.root.roll, x: -p.root.x } };
-}
-
-// Andar: pé da frente toca o chão, passa, troca.
-const walkContact = pose({ arms: [arm(10, -18, 15), arm(10, 18, 22)], legs: [leg(2, 22, 4), leg(2, -14, 14)] });
-const walkPass = pose({ arms: [arm(12, 0, 12), arm(12, 0, 12)], legs: [leg(2, 2, 6), leg(2, 18, 48)] });
-// Correr: passadas maiores, cotovelos a 90°.
-const runContact = pose({ arms: [arm(10, -38, 85), arm(10, 40, 95)], legs: [leg(3, 42, 18), leg(3, -22, 40)] });
-const runPass = pose({ arms: [arm(10, 0, 90), arm(10, 0, 90)], legs: [leg(3, 8, 20), leg(3, 50, 105)] });
-// Dançar: braços para cima um de cada vez, joelhos marcando o tempo, o corpo balançando.
-const danceA = pose({ arms: [arm(150, 10, 40), arm(40, 20, 70)], legs: [leg(6, 10, 18), leg(6, 4, 6)], root: { yaw: 18, roll: 4 } });
-const danceB = pose({ arms: [arm(60, 15, 60), arm(120, 5, 50)], legs: [leg(6, 4, 6), leg(6, 10, 18)], root: { yaw: 0, roll: 0 } });
-// Acenar: braço direito para cima, o antebraço indo e vindo.
-const waveOut = pose({ arms: [undefined, arm(150, 15, 20)] });
-const waveIn = pose({ arms: [undefined, arm(150, 15, 70)] });
-// Sentar, agachar e deitar.
+// Escritos à mão. Sentar numa cadeira (quadril e joelho a 90°) e deitar (inclina para trás com o corpo inteiro reto).
 const seated = pose({ arms: [arm(14, 35, 60), arm(14, 35, 60)], legs: [leg(4, 90, 90), leg(4, 90, 90)] });
-const squat = pose({ arms: [arm(10, 70, 20), arm(10, 70, 20)], legs: [leg(16, 112, 132), leg(16, 112, 132)] });
 const lying = pose({ arms: [arm(12, 0, 10), arm(12, 0, 10)], root: { pitch: 90 } });
 
 export const MOTIONS: readonly MotionClip[] = [
-  { id: "andar", name: "Andar", hint: "Caminha no lugar: a roupa na passada", keys: cycle([walkContact, walkPass, mirror(walkContact), mirror(walkPass)], 1.1, 3), inPlace: true },
-  { id: "correr", name: "Correr", hint: "Corre no lugar: passadas grandes", keys: cycle([runContact, runPass, mirror(runContact), mirror(runPass)], 0.7, 4), fast: true, inPlace: true },
-  { id: "dancar", name: "Dançar", hint: "Braços para cima e o corpo balançando", keys: cycle([danceA, danceB, mirror(danceA), danceB], 2, 2), fast: true, inPlace: true },
-  { id: "acenar", name: "Acenar", hint: "O braço direito para cima, acenando", inPlace: true, keys: [{ t: 0, pose: pose() }, ...cycle([waveOut, waveIn], 0.6, 4, 0.8).slice(1, -1), { t: 3.6, pose: pose() }] },
+  // A passada capturada dobra o joelho mais rápido que a escrita à mão: com os subpassos de sempre a barra atravessava a canela.
+  { id: "andar", name: "Andar", hint: "Caminha no lugar: a roupa na passada", keys: captured("andar"), fast: true, inPlace: true },
+  { id: "correr", name: "Correr", hint: "Corre no lugar: passadas grandes", keys: captured("correr"), fast: true, inPlace: true },
+  { id: "dancar", name: "Dançar", hint: "Gira o quadril e mexe os braços", keys: captured("dancar"), fast: true, inPlace: true },
+  { id: "acenar", name: "Acenar", hint: "O braço direito para cima, acenando", keys: captured("acenar"), inPlace: true },
   {
     id: "sentar",
     name: "Sentar",
@@ -105,17 +110,7 @@ export const MOTIONS: readonly MotionClip[] = [
       { t: 4.2, pose: pose() },
     ],
   },
-  {
-    id: "agachar",
-    name: "Agachar",
-    hint: "Agacha e levanta",
-    keys: [
-      { t: 0, pose: pose() },
-      { t: 1.2, pose: squat },
-      { t: 2.2, pose: squat },
-      { t: 3.4, pose: pose() },
-    ],
-  },
+  { id: "agachar", name: "Agachar", hint: "Agacha e levanta", keys: captured("agachar") },
   {
     id: "deitar",
     name: "Deitar",
