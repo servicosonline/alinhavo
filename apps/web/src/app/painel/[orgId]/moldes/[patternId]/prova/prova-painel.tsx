@@ -5,6 +5,7 @@ import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import type { ProvaSaveMode } from "@/components/prova/adjust-panel";
 import type { ApprovalRequester } from "@/components/prova/approval-request";
 import type { CatalogPhotoRequester } from "@/components/prova/catalog-photo-request";
+import type { VirtualFittingRequester } from "@/components/prova/virtual-fitting-request";
 import { ProvaStudio } from "@/components/prova/prova-studio";
 import type { ProvaFabricOption } from "@/lib/prova/fabric-options";
 import { loadForProva, storedForProva } from "@/lib/prova/handoff";
@@ -14,7 +15,7 @@ import type { LookOption } from "@/lib/prova/look";
 import { generateCatalogPhoto } from "../../../produtos/catalog-actions";
 import { savePatternVersion } from "../../actions";
 import type { SavedBody, SavedBodyLibrary } from "@/lib/prova/saved-bodies";
-import { deleteBodyPreset, fabricPhoto, requestApproval, saveBodyPreset } from "./actions";
+import { deleteBodyPreset, fabricPhoto, registerVirtualFitting, requestApproval, saveBodyPreset } from "./actions";
 
 const noSubscribe = () => () => {};
 
@@ -33,6 +34,7 @@ export function ProvaPainel({
   approvalLocked = null,
   lookOptions,
   catalog,
+  fittingDiary,
   fabricOptions,
   defaultFabricId,
   savedBodies,
@@ -42,6 +44,8 @@ export function ProvaPainel({
   /** Tecidos cadastrados (sem as fotos, que vêm ao escolher) e o do produto ligado ao molde. */
   fabricOptions: ProvaFabricOption[];
   defaultFabricId: string | null;
+  /** Produto ligado ao molde, para a prova virtual no diário (sem produto, sem botão). */
+  fittingDiary: { productName: string; blocked: string | null } | null;
   /** Produto ligado ao molde, para as fotos de catálogo (sem produto, sem painel). */
   catalog: { productId: string; productName: string; blocked: string | null; usedThisMonth: number } | null;
   orgId: string;
@@ -125,6 +129,22 @@ export function ProvaPainel({
     [catalog, orgId],
   );
 
+  // O diário guarda a versão do molde: com alterações do editor por salvar, ela não seria a da tela.
+  const virtualFitting = useMemo<VirtualFittingRequester | undefined>(
+    () =>
+      fittingDiary
+        ? {
+            productName: fittingDiary.productName,
+            version: saved.version,
+            blocked:
+              fittingDiary.blocked ??
+              (unsaved ? "Salve as alterações do editor antes de registrar a prova virtual: o diário guarda uma versão salva do molde." : null),
+            register: (input) => registerVirtualFitting(orgId, patternId, saved.version, input),
+          }
+        : undefined,
+    [fittingDiary, saved.version, unsaved, orgId, patternId],
+  );
+
   const bodyLibrary = useMemo<SavedBodyLibrary>(
     () => ({
       initial: savedBodies,
@@ -146,6 +166,7 @@ export function ProvaPainel({
         saveMode={saveMode}
         approval={approval}
         catalogPhoto={catalogPhoto}
+        virtualFitting={virtualFitting}
         lookOptions={lookOptions}
         fabricOptions={fabricOptions}
         defaultFabricId={defaultFabricId}

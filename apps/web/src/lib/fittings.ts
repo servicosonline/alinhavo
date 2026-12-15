@@ -49,3 +49,24 @@ export function shrinkageWarning(
   if (fabric.shrinkage_warp_pct != null && fabric.shrinkage_weft_pct != null) return null;
   return `O tecido ${fabric.name} está sem encolhimento completo cadastrado (urdume e trama). Confira o teste de lavanderia antes de cortar o lote.`;
 }
+
+/** Uma entrada do diário: prova física (pelo dia da prova) ou virtual (pelo dia do registro). */
+export type FittingDiaryEntry<P, V> = { kind: "fisica"; f: P; at: string } | { kind: "virtual"; f: V; at: string };
+
+/**
+ * Diário de provas com as físicas e as virtuais (Fase 10.3) pela data; no mesmo
+ * dia, a física antes, e cada tipo pela sua numeração. O limite e o lacre
+ * continuam contados só pelas físicas (quem chama conta à parte).
+ */
+export function fittingDiary<P extends { number: number; fitted_on: string }, V extends { number: number; created_at: string }>(
+  fittings: readonly P[],
+  virtual: readonly V[],
+): FittingDiaryEntry<P, V>[] {
+  const all: FittingDiaryEntry<P, V>[] = [
+    ...fittings.map((f) => ({ kind: "fisica" as const, f, at: f.fitted_on })),
+    ...virtual.map((f) => ({ kind: "virtual" as const, f, at: f.created_at.slice(0, 10) })),
+  ];
+  return all.sort(
+    (a, b) => a.at.localeCompare(b.at) || (a.kind === b.kind ? a.f.number - b.f.number : a.kind === "fisica" ? -1 : 1),
+  );
+}

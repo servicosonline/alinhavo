@@ -3,7 +3,7 @@
 import type { PatternDocument } from "@alinhavo/geometry";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { EASE_REGION_PT, FABRIC_PRESETS, type BodyConditions, type BodyKind, type BodyOverrides, type BodySex, type EaseReading, type EaseRegion, type MapSummary } from "@alinhavo/cloth";
+import { EASE_REGION_PT, FABRIC_PRESETS, LIMB_WHOLE, type BodyConditions, type BodyKind, type BodyOverrides, type BodySex, type EaseReading, type EaseRegion, type MapSummary } from "@alinhavo/cloth";
 import { EASE_TOLERANCE_MM, easeChanges, readTargets, targetsStorageKey, type EaseSuggestion, type EaseTargets } from "@/lib/prova/ease";
 import { addPreview, pendingMessage as joinPending, type PendingAdjustment } from "@/lib/prova/pending";
 import { heat, LOOSE_MM } from "@/lib/prova/colors";
@@ -28,6 +28,8 @@ import { BodyPanel } from "./body-panel";
 import { CapturesPanel } from "./captures-panel";
 import { CenterViewButton } from "./center-view-button";
 import { CatalogPhotoRequest, type CatalogPhotoRequester } from "./catalog-photo-request";
+import { VirtualFittingRequest, type VirtualFittingRequester } from "./virtual-fitting-request";
+import { easeNoteFrom, type VirtualFittingSetup } from "@/lib/prova/virtual-fitting";
 import { VideoPanel, type VideoPanelHandle } from "./video-panel";
 import { ApprovalKit } from "./approval-kit";
 import { KIT_ANGLES, kitCaptures, type KitResult } from "@/lib/prova/kit";
@@ -137,6 +139,8 @@ type Props = {
   approval?: ApprovalRequester;
   /** Gerar foto de catálogo por IA a partir de uma captura (só no painel, com produto ligado ao molde). */
   catalogPhoto?: CatalogPhotoRequester;
+  /** Registrar a rodada como prova virtual no diário do produto (só no painel, com produto ligado ao molde). */
+  virtualFitting?: VirtualFittingRequester;
   /** Outras roupas que podem entrar no look (sem elas, não há look). */
   lookOptions?: LookOption[];
   /**
@@ -188,7 +192,7 @@ function writeStoredTargets(key: string, targets: EaseTargets): boolean {
   }
 }
 
-export function ProvaStudio({ doc: sourceDoc, measurementsBySize, saveMode, approval, catalogPhoto, lookOptions = NO_LOOK, controlsTarget, fabricOptions = NO_FABRICS, defaultFabricId = null, loadFabricPhoto, bodyLibrary, easeKey }: Props) {
+export function ProvaStudio({ doc: sourceDoc, measurementsBySize, saveMode, approval, catalogPhoto, virtualFitting, lookOptions = NO_LOOK, controlsTarget, fabricOptions = NO_FABRICS, defaultFabricId = null, loadFabricPhoto, bodyLibrary, easeKey }: Props) {
   const split = controlsTarget !== undefined;
   // Molde em prova: começa no que veio da página e muda a cada ajuste aplicado.
   // Se a página mandar outro molde (versão nova salva), recomeça dele.
@@ -403,7 +407,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, saveMode, appr
 
   // Trocar tamanho, tecido, pose ou o molde monta a Prova de novo; as capturas antigas
   // mostram outra roupa, então saem (a aprovação guarda uma configuração só).
-  const setupKey = `${size}|${fabric}|${pose}|${fabricChoice}|${heel}|${JSON.stringify(body)}|${JSON.stringify(conditions)}|${openKey}|${wash}|${look.map((i) => `${i.key}:${i.fabric}`).join(",")}`;
+  const setupKey = `${size}|${bodyKind}|${sex}|${fabric}|${pose}|${fabricChoice}|${heel}|${JSON.stringify(body)}|${JSON.stringify(conditions)}|${openKey}|${wash}|${look.map((i) => `${i.key}:${i.fabric}`).join(",")}`;
   const [capturedFor, setCapturedFor] = useState({ setupKey, doc, video: 0 });
   /** O vídeo 360° gravado (vai junto no pedido de aprovação). */
   const [video, setVideo] = useState<Blob | null>(null);
@@ -625,6 +629,20 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, saveMode, appr
   const settled = (status.kind === "running" || status.kind === "paused") && status.time >= MOTION_SETTLE_S;
   // A roupa assentou: costuras fechadas e o tempo do movimento (a folga por região só vale daí em diante).
   const easeSettled = settled && (status.kind === "running" || status.kind === "paused") && status.seamGap < 1;
+  // Configuração da Prova que vai com a prova virtual (o que as capturas mostram).
+  const limbsCut = Object.values(conditions.limbs ?? {}).filter((n) => n !== undefined && n < LIMB_WHOLE).length;
+  const virtualSetup: VirtualFittingSetup = {
+    body: bodyKind,
+    sex,
+    pose,
+    fabric: resolved.name,
+    heel,
+    changed: Object.keys(body).length,
+    ...(conditions.belly ? { belly: conditions.belly } : {}),
+    ...(limbsCut ? { limbsCut } : {}),
+    ...(look.length > 1 ? { look: look.length - 1 } : {}),
+    ...(washable(fabric) && !photo ? { wash: WASHES.find((w) => w.id === wash)?.name ?? wash } : {}),
+  };
   const easeEffect =
     easeBefore && easeBefore.doc === doc && easeBefore.size === size && runCount > easeBefore.run && easeSettled && maps
       ? easeChanges(easeBefore.readings, maps.ease)
@@ -973,6 +991,17 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, saveMode, appr
             </div>
           )}
           {catalogPhoto && <CatalogPhotoRequest requester={catalogPhoto} captures={captures} />}
+          {virtualFitting && (
+            <VirtualFittingRequest
+              key={capturedFor.video}
+              requester={virtualFitting}
+              captures={captures}
+              size={size}
+              setup={virtualSetup}
+              easeNote={pose === "em-pe" && easeSettled && maps ? easeNoteFrom(maps.ease) : ""}
+              blocked={pendingNow ? "Salve ou desfaça o ajuste em prova antes de registrar: o diário guarda uma versão salva do molde." : null}
+            />
+          )}
         </CapturesPanel>
         )}
 

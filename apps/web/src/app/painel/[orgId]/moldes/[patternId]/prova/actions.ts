@@ -18,6 +18,14 @@ import {
   type SavedBody,
   type SavedBodyPayload,
 } from "@/lib/prova/saved-bodies";
+import {
+  readVirtualSetup,
+  VIRTUAL_FITTING_BUCKET,
+  VIRTUAL_FITTING_MAX_PHOTOS,
+  virtualFittingPhotoPath,
+  type VirtualFittingSetup,
+} from "@/lib/prova/virtual-fitting";
+import { FITTING_CRITERIA, type FittingCriterionKey } from "@/lib/fittings";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 
@@ -156,4 +164,100 @@ export async function deleteBodyPreset(orgId: string, id: string): Promise<Saved
     return { ok: false, error: error ? dbErrorMessage(error, BODY_TEXTS) : BODY_TEXTS.noPermission };
   }
   return { ok: true, list: await savedBodiesOf(supabase, orgId) };
+}
+
+export type VirtualFittingInput = {
+  size: string;
+  setup: VirtualFittingSetup;
+  /** Notas por critério, pela chave de FITTING_CRITERIA (grain, hang, line, balance, ease, donning). */
+  notes: Partial<Record<FittingCriterionKey, string>>;
+  note: string;
+  captures: Capture[];
+};
+export type VirtualFittingResult = { ok: true; number: number; productHref: string } | { ok: false; error: string };
+
+const VIRTUAL_TEXTS = {
+  noPermission: "Só donos, admins, modelistas e estilistas registram provas.",
+  fallback: "Não foi possível registrar a prova virtual. Tente de novo.",
+};
+
+/**
+ * Registra a rodada da Prova como prova virtual no diário do produto ligado ao
+ * molde: as capturas vão para o bucket `provas-virtuais` (com a sessão de quem
+ * registra; a RLS confere) e a linha para `product_virtual_fittings`. O produto
+ * sai do molde, nunca da tela. Não conta no limite de 3 provas e não lacra.
+ */
+export async function registerVirtualFitting(
+  orgId: string,
+  patternId: string,
+  version: number,
+  input: VirtualFittingInput,
+): Promise<VirtualFittingResult> {
+  if (!getSupabaseConfig()) return { ok: false, error: "O Supabase ainda não foi configurado neste ambiente." };
+  if (!isUuid(orgId) || !isUuid(patternId) || !Number.isInteger(version) || version < 1 || !input || typeof input !== "object") {
+    return { ok: false, error: "Pedido inválido." };
+  }
+  const size = typeof input.size === "string" ? input.size.trim() : "";
+  if (size.length > 20) return { ok: false, error: "Pedido inválido." };
+  const note = typeof input.note === "string" ? input.note.trim() : "";
+  if (note.length > 1000) return { ok: false, error: "A observação geral tem até 1000 caracteres." };
+  const notes: Record<string, string | null> = {};
+  for (const { key, column } of FITTING_CRITERIA) {
+    const raw = input.notes?.[key];
+    const v = typeof raw === "string" ? raw.trim() : "";
+    if (v.length > 300) return { ok: false, error: "Cada nota de critério tem até 300 caracteres." };
+    notes[column] = v || null;
+  }
+  const captures = Array.isArray(input.captures) ? input.captures : [];
+  if (captures.length < 1 || captures.length > VIRTUAL_FITTING_MAX_PHOTOS) {
+    return { ok: false, error: "Capture pelo menos uma imagem da Prova antes de registrar." };
+  }
+  const images: { png: boolean; bytes: Buffer }[] = [];
+  for (const c of captures) {
+    const b64 = c && typeof c.dataUrl === "string" ? dataUrlBase64(c.dataUrl) : null;
+    if (!b64 || base64Bytes(b64) > MAX_CAPTURE_BYTES) return { ok: false, error: "Uma das imagens não pôde ser enviada. Capture de novo." };
+    images.push({ png: c.dataUrl.startsWith("data:image/png"), bytes: Buffer.from(b64, "base64") });
+  }
+
+  const user = await getCurrentUser();
+  if (!user) return { ok: false, error: "Sua sessão expirou. Entre de novo." };
+  const supabase = await createClient();
+  const { data: product } = await supabase.from("products").select("id").eq("org_id", orgId).eq("pattern_id", patternId).maybeSingle();
+  if (!product) return { ok: false, error: "Este molde não está ligado a nenhum produto." };
+
+  const paths: string[] = [];
+  for (const img of images) {
+    const path = virtualFittingPhotoPath(orgId, product.id, crypto.randomUUID(), img.png);
+    const up = await supabase.storage
+      .from(VIRTUAL_FITTING_BUCKET)
+      .upload(path, img.bytes, { contentType: img.png ? "image/png" : "image/jpeg", upsert: false });
+    if (up.error) {
+      if (paths.length) await supabase.storage.from(VIRTUAL_FITTING_BUCKET).remove(paths);
+      return { ok: false, error: "Não foi possível guardar as imagens. Confira se você pode editar produtos." };
+    }
+    paths.push(path);
+  }
+
+  const { data, error } = await supabase
+    .from("product_virtual_fittings")
+    .insert({
+      org_id: orgId,
+      product_id: product.id,
+      pattern_id: patternId,
+      pattern_version: version,
+      size: size || null,
+      setup: readVirtualSetup(input.setup),
+      note: note || null,
+      photos: paths,
+      ...notes,
+    })
+    .select("number")
+    .single();
+  if (error || !data) {
+    await supabase.storage.from(VIRTUAL_FITTING_BUCKET).remove(paths);
+    return { ok: false, error: error ? dbErrorMessage(error, VIRTUAL_TEXTS) : VIRTUAL_TEXTS.fallback };
+  }
+  const productHref = `/painel/${orgId}/produtos/${product.id}`;
+  revalidatePath(productHref);
+  return { ok: true, number: data.number, productHref: `${productHref}?aba=provas` };
 }

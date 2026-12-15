@@ -515,6 +515,32 @@ export type ProductFittingRow = {
   /** Caminhos no bucket privado `provas` (`<org>/<produto>/<rodada>/<nome>`), até 6. */
   photos: string[];
 } & Timestamps;
+/**
+ * Prova virtual (Fase 10.3): rodada feita na Prova 3D, no diário do produto. Não conta no limite de
+ * 3 provas físicas e não serve para lacrar. `number` e `fitted_by` vêm do banco; não muda depois de gravada.
+ */
+export type ProductVirtualFittingRow = {
+  id: string;
+  org_id: string;
+  product_id: string;
+  number: number;
+  pattern_id: string;
+  pattern_version: number;
+  size: string | null;
+  /** Corpo, pose, tecido… da Prova (`VirtualFittingSetup`, lido por `readVirtualSetup`). */
+  setup: Json;
+  grain_note: string | null;
+  hang_note: string | null;
+  line_note: string | null;
+  balance_note: string | null;
+  ease_note: string | null;
+  donning_note: string | null;
+  note: string | null;
+  /** Caminhos no bucket privado `provas-virtuais` (`<org>/<produto>/<nome>.jpg|png`), de 1 a 4. */
+  photos: string[];
+  fitted_by: string | null;
+  created_at: string;
+};
 export type SealAction = "lacre" | "destrave";
 /** Histórico imutável do lacre da piloto. */
 export type ProductSealRow = {
@@ -1097,6 +1123,27 @@ export type Database = {
           photos?: string[];
         };
         Relationships: [OrgFk<"product_fittings_product_id_org_id_fkey", "product_id", "products">];
+      };
+      product_virtual_fittings: {
+        Row: ProductVirtualFittingRow;
+        Insert: {
+          org_id: string;
+          product_id: string;
+          pattern_id: string;
+          pattern_version: number;
+          photos: string[];
+          size?: string | null;
+          setup?: Json;
+          grain_note?: string | null;
+          hang_note?: string | null;
+          line_note?: string | null;
+          balance_note?: string | null;
+          ease_note?: string | null;
+          donning_note?: string | null;
+          note?: string | null;
+        };
+        Update: never;
+        Relationships: [OrgFk<"product_virtual_fittings_product_id_org_id_fkey", "product_id", "products">];
       };
       product_seals: {
         Row: ProductSealRow;
