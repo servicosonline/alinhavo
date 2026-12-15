@@ -151,6 +151,7 @@ export function ProvaPainel({
         defaultFabricId={defaultFabricId}
         loadFabricPhoto={loadFabricPhoto}
         bodyLibrary={bodyLibrary}
+        easeKey={`molde:${patternId}`}
       />
     </>
   );

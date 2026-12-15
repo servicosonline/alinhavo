@@ -1,0 +1,408 @@
+import type { BodyLeg, PiecePlacement } from "@alinhavo/geometry";
+import { convexHull, hullPerimeter, planeBasis } from "./body/makehuman";
+import type { Body, LegSample } from "./body/types";
+import type { PieceMesh } from "./mesh";
+
+/**
+ * Folga por região, em mm: quanto a volta da roupa passa da volta do corpo
+ * numa altura (cintura, quadril, coxa, joelho, boca, busto, braço). É o número
+ * que a modelista e a estilista usam ("joelho: 1,2 cm de folga"), e não a cor
+ * do mapa de pressão.
+ *
+ * A volta da roupa é medida **no molde**: o corte da roupa vestida por um
+ * plano dá, em cada triângulo, um trecho; somamos o comprimento desse trecho
+ * no tecido plano (posição de repouso do triângulo). Assim o número é o que se
+ * mede no molde na linha em que a roupa assentou no corpo: não depende da
+ * espessura (a roupa fica alguns mm fora da pele) nem do quanto o tecido
+ * esticou. Folga negativa = a roupa é menor que o corpo ali (malha que estica).
+ *
+ * A volta do corpo é a da fita: fecho convexo do corte da malha do corpo no
+ * mesmo plano (o tronco pelas medidas obtidas no corpo, `fit.obtained`, que já
+ * são medidas assim).
+ *
+ * Só em pé: sentado ou em passo, um corte na horizontal pega coxa e quadril juntos.
+ */
+export type EaseRegion = "busto" | "cintura" | "quadril" | "coxa" | "joelho" | "boca" | "braco";
+
+export const EASE_REGIONS: readonly EaseRegion[] = ["busto", "cintura", "quadril", "coxa", "joelho", "boca", "braco"];
+
+export const EASE_REGION_PT: Record<EaseRegion, string> = {
+  busto: "Busto",
+  cintura: "Cintura",
+  quadril: "Quadril",
+  coxa: "Coxa",
+  joelho: "Joelho",
+  boca: "Boca",
+  braco: "Braço",
+};
+
+type Vec = { x: number; y: number; z: number };
+
+/** Plano da medida: ponto, normal unitária e, nos membros, o lado (só as partes daquele membro). */
+export type EasePlane = {
+  region: EaseRegion;
+  o: Vec;
+  n: Vec;
+  /** Membro: só a roupa daquele lado entra (perna ou braço esquerdo). */
+  limb?: { kind: "leg" | "arm"; side: BodyLeg };
+  /** Volta do corpo nesse plano, em mm. */
+  body: number;
+  /** Cintura: o alto da roupa assentou esses mm abaixo da linha da cintura. */
+  below?: number;
+};
+
+/** Até 1 cm abaixo da linha da cintura ainda é a cintura. */
+export const WAIST_SLACK = 10;
+
+/** O que cada vértice da roupa em prova é: tronco, perna ou braço de um lado. */
+export type EaseVertexMask = Uint8Array;
+const TORSO = 1;
+const LEG_LEFT = 2;
+const LEG_RIGHT = 4;
+const ARM_LEFT = 8;
+const ARM_RIGHT = 16;
+
+/** Máscara por vértice da roupa em prova, pela posição de cada parte. */
+export function easeMask(meshes: readonly PieceMesh[], placements: readonly (PiecePlacement | undefined)[]): EaseVertexMask {
+  const total = meshes.reduce((s, m) => s + m.positions.length / 2, 0);
+  const mask = new Uint8Array(total);
+  let k = 0;
+  meshes.forEach((mesh, i) => {
+    const p = placements[i];
+    const count = mesh.positions.length / 2;
+    let bits = 0;
+    if (p?.arm) bits = p.arm === "esquerda" ? ARM_LEFT : ARM_RIGHT;
+    else if (p) bits = TORSO | (p.leg ? (p.leg === "esquerda" ? LEG_LEFT : LEG_RIGHT) : 0);
+    mask.fill(bits, k, k + count);
+    k += count;
+  });
+  return mask;
+}
+
+function limbBit(limb: EasePlane["limb"]): number {
+  if (!limb) return TORSO;
+  if (limb.kind === "leg") return limb.side === "esquerda" ? LEG_LEFT : LEG_RIGHT;
+  return limb.side === "esquerda" ? ARM_LEFT : ARM_RIGHT;
+}
+
+const UP: Vec = { x: 0, y: 1, z: 0 };
+const sub = (a: Vec, b: Vec): Vec => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
+const lerp = (a: Vec, b: Vec, t: number): Vec => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t });
+function unit(v: Vec): Vec {
+  const l = Math.hypot(v.x, v.y, v.z) || 1;
+  return { x: v.x / l, y: v.y / l, z: v.z / l };
+}
+
+/** Ponto do eixo do membro a uma fração `t` entre as amostras a e b, com o raio e a direção do trecho. */
+function onAxis(a: LegSample, b: LegSample, t: number) {
+  return { p: lerp(a, b, t), r: a.r + (b.r - a.r) * t, n: unit(sub(b, a)) };
+}
+
+/** Distância de p ao segmento ab. */
+function segmentDistance(p: Vec, a: Vec, b: Vec): number {
+  const ab = sub(b, a);
+  const ap = sub(p, a);
+  const len2 = ab.x * ab.x + ab.y * ab.y + ab.z * ab.z || 1;
+  const t = Math.min(1, Math.max(0, (ap.x * ab.x + ap.y * ab.y + ap.z * ab.z) / len2));
+  return Math.hypot(ap.x - ab.x * t, ap.y - ab.y * t, ap.z - ab.z * t);
+}
+
+/** Os braços como cápsulas (ombro → cotovelo → punho), para tirar do corte do tronco. */
+function armCapsules(body: Body): { a: Vec; b: Vec; r: number }[] {
+  const out: { a: Vec; b: Vec; r: number }[] = [];
+  for (const arm of [body.landmarks.arms.left, body.landmarks.arms.right]) {
+    const r = Math.max(0, ...arm.map((s) => s.r)) * 1.3 + 5;
+    for (let k = 0; k + 1 < arm.length; k++) out.push({ a: arm[k]!, b: arm[k + 1]!, r });
+  }
+  return out;
+}
+
+/**
+ * Volta do corpo no plano pela malha do corpo: fecho convexo dos pontos do
+ * corte até `radius` do centro e, no membro, do lado dele (x > 0 é a esquerda),
+ * para a outra perna não entrar na conta. `noArms`: tira os pontos dos braços
+ * (o tronco cortado na altura em que o braço pende ao lado).
+ */
+function bodyGirth(body: Body, o: Vec, n: Vec, radius: number, side?: BodyLeg, noArms = false): number {
+  const capsules = noArms ? armCapsules(body) : [];
+  const pos = body.mesh.positions;
+  const tri = body.mesh.indices;
+  const { u, v } = planeBasis(n);
+  const pts: number[] = [];
+  const r2 = radius * radius;
+  const dist = (i: number) => (pos[i * 3]! - o.x) * n.x + (pos[i * 3 + 1]! - o.y) * n.y + (pos[i * 3 + 2]! - o.z) * n.z;
+  for (let t = 0; t < tri.length; t += 3) {
+    const ids = [tri[t]!, tri[t + 1]!, tri[t + 2]!];
+    const d = ids.map(dist);
+    for (let e = 0; e < 3; e++) {
+      const i = ids[e]!;
+      const j = ids[(e + 1) % 3]!;
+      const di = d[e]!;
+      const dj = d[(e + 1) % 3]!;
+      if ((di > 0) === (dj > 0) || di === dj) continue;
+      const s = di / (di - dj);
+      const x = pos[i * 3]! + (pos[j * 3]! - pos[i * 3]!) * s;
+      if (side && (side === "esquerda" ? x < 0 : x > 0)) continue;
+      const p = { x, y: pos[i * 3 + 1]! + (pos[j * 3 + 1]! - pos[i * 3 + 1]!) * s, z: pos[i * 3 + 2]! + (pos[j * 3 + 2]! - pos[i * 3 + 2]!) * s };
+      const q = sub(p, o);
+      if (q.x * q.x + q.y * q.y + q.z * q.z > r2) continue;
+      if (capsules.some((c) => segmentDistance(p, c.a, c.b) < c.r)) continue;
+      pts.push(q.x * u.x + q.y * u.y + q.z * u.z, q.x * v.x + q.y * v.y + q.z * v.z);
+    }
+  }
+  return pts.length >= 6 ? hullPerimeter(convexHull(pts)) : 0;
+}
+
+/**
+ * Os planos das medidas no corpo em pé. A boca da perna depende da roupa (é a
+ * altura da barra), então entra em `easeReadings`.
+ */
+export function easePlanes(body: Body): EasePlane[] {
+  const L = body.landmarks;
+  const out: EasePlane[] = [];
+  const torso = (region: EaseRegion, s: { y: number; centerZ: number }, girth: number) =>
+    out.push({ region, o: { x: 0, y: s.y, z: s.centerZ }, n: UP, body: girth });
+  torso("busto", L.bust, body.fit.obtained.busto);
+  torso("cintura", L.waist, body.fit.obtained.cintura);
+  torso("quadril", L.hip, body.fit.obtained.quadril);
+  for (const side of ["esquerda", "direita"] as const) {
+    const leg = side === "esquerda" ? L.legs.left : L.legs.right;
+    const [hip, knee, ankle] = leg as [LegSample, LegSample, LegSample];
+    if (hip && knee && ankle) {
+      // Coxa: 5 cm abaixo do gancho, no eixo da coxa.
+      const t = Math.min(0.6, Math.max(0.05, (hip.y - (L.crotch.y - 50)) / Math.max(1, hip.y - knee.y)));
+      const coxa = onAxis(hip, knee, t);
+      out.push({ region: "coxa", o: coxa.p, n: coxa.n, limb: { kind: "leg", side }, body: bodyGirth(body, coxa.p, coxa.n, coxa.r * 1.8, side) });
+      const j = onAxis(knee, ankle, 0);
+      const n = unit(sub(ankle, hip));
+      out.push({ region: "joelho", o: j.p, n, limb: { kind: "leg", side }, body: bodyGirth(body, j.p, n, j.r * 1.8, side) });
+    }
+    const arm = side === "esquerda" ? L.arms.left : L.arms.right;
+    const [shoulder, elbow] = arm as [LegSample, LegSample];
+    if (shoulder && elbow) {
+      // Braço (bíceps): a 40% do ombro ao cotovelo.
+      const b = onAxis(shoulder, elbow, 0.4);
+      out.push({ region: "braco", o: b.p, n: b.n, limb: { kind: "arm", side }, body: bodyGirth(body, b.p, b.n, b.r * 1.8) });
+    }
+  }
+  return out;
+}
+
+/**
+ * Plano da boca da perna: 2 cm acima do ponto mais baixo da roupa daquela
+ * perna, perpendicular à canela; a calça que chega ao chão é medida 2 cm acima
+ * do tornozelo (embaixo dele o tecido amontoa no pé).
+ */
+export function hemPlane(body: Body, positions: ArrayLike<number>, mask: EaseVertexMask, side: BodyLeg): EasePlane | null {
+  const leg = side === "esquerda" ? body.landmarks.legs.left : body.landmarks.legs.right;
+  const [hip, knee, ankle] = leg as [LegSample, LegSample, LegSample];
+  if (!hip || !knee || !ankle) return null;
+  const bit = side === "esquerda" ? LEG_LEFT : LEG_RIGHT;
+  let low = Infinity;
+  for (let i = 0; i < mask.length; i++) if (mask[i]! & bit) low = Math.min(low, positions[i * 3 + 1]!);
+  if (!Number.isFinite(low)) return null;
+  const y = Math.max(low, ankle.y) + 20;
+  // Abaixo do joelho: na canela; acima, na coxa.
+  const [a, b] = y < knee.y ? [knee, ankle] : [hip, knee];
+  const t = Math.min(1, Math.max(0, (a.y - y) / Math.max(1, a.y - b.y)));
+  const at = onAxis(a, b, t);
+  // A volta do corpo na boca: guardada por altura (5 mm), porque a barra se mexe pouco entre um mapa e outro.
+  let cache = hemCache.get(body);
+  if (!cache) hemCache.set(body, (cache = new Map()));
+  const key = `${side}:${Math.round(y / 5)}`;
+  let girth = cache.get(key);
+  if (girth === undefined) cache.set(key, (girth = bodyGirth(body, at.p, at.n, at.r * 1.8, side)));
+  return { region: "boca", o: at.p, n: at.n, limb: { kind: "leg", side }, body: girth };
+}
+
+const hemCache = new WeakMap<Body, Map<string, number>>();
+
+/**
+ * A roupa que assenta abaixo da linha da cintura (a calça desce alguns mm, a
+ * de cós baixo bem mais): a cintura é medida 1,5 cm abaixo do alto do tronco
+ * da roupa, e o corpo no mesmo plano, pela malha, sem os braços que pendem ao
+ * lado. Acima da metade entre cintura e quadril; mais baixo que isso, não é
+ * mais cintura. `below`: quanto o alto da roupa ficou abaixo da cintura.
+ */
+function waistPlane(body: Body, positions: ArrayLike<number>, mask: EaseVertexMask, plane: EasePlane): EasePlane | null {
+  let top = -Infinity;
+  for (let i = 0; i < mask.length; i++) if (mask[i]! & TORSO) top = Math.max(top, positions[i * 3 + 1]!);
+  const { waist, hip } = body.landmarks;
+  const y = top - 15;
+  if (!(y < waist.y)) return null;
+  if (y < (waist.y + hip.y) / 2) return null;
+  const t = (waist.y - y) / Math.max(1, waist.y - hip.y);
+  const o = { x: 0, y, z: waist.centerZ + (hip.centerZ - waist.centerZ) * t };
+  const reach = 1.5 * Math.max(waist.halfWidth, waist.halfDepth, hip.halfWidth, hip.halfDepth);
+  const below = waist.y - top;
+  return { ...plane, o, body: bodyGirth(body, o, UP, reach, undefined, true), below: below > WAIST_SLACK ? below : undefined };
+}
+
+export type EaseCut = {
+  /** Volta da roupa no molde (mm) e quanto do ângulo em volta do eixo ela cobre (0 a 1). */
+  length: number;
+  coverage: number;
+};
+
+const BINS = 36;
+
+/**
+ * Corte da roupa em prova pelo plano: comprimento no molde (repouso) e
+ * cobertura em volta do centro. `rest`: x, y de repouso por vértice (o tecido
+ * plano). Só os triângulos com os três vértices na parte do corpo do plano.
+ */
+export function garmentCut(
+  positions: ArrayLike<number>,
+  triangles: ArrayLike<number>,
+  triCount: number,
+  rest: ArrayLike<number>,
+  mask: EaseVertexMask,
+  plane: Pick<EasePlane, "o" | "n" | "limb">,
+): EaseCut {
+  const { o, n } = plane;
+  const bit = limbBit(plane.limb);
+  const { u, v } = planeBasis(n);
+  const bins = new Uint8Array(BINS);
+  let length = 0;
+  const dist = (i: number) => (positions[i * 3]! - o.x) * n.x + (positions[i * 3 + 1]! - o.y) * n.y + (positions[i * 3 + 2]! - o.z) * n.z;
+  for (let t = 0; t < triCount; t++) {
+    const ids = [triangles[t * 3]!, triangles[t * 3 + 1]!, triangles[t * 3 + 2]!];
+    if (!ids.every((i) => mask[i]! & bit)) continue;
+    const d = ids.map(dist);
+    if (d.every((x) => x > 0) || d.every((x) => x < 0)) continue;
+    const hits: { rx: number; ry: number; angle: number }[] = [];
+    for (let e = 0; e < 3; e++) {
+      const i = ids[e]!;
+      const j = ids[(e + 1) % 3]!;
+      const di = d[e]!;
+      const dj = d[(e + 1) % 3]!;
+      if ((di > 0) === (dj > 0) || di === dj) continue;
+      const s = di / (di - dj);
+      const q = {
+        x: positions[i * 3]! + (positions[j * 3]! - positions[i * 3]!) * s - o.x,
+        y: positions[i * 3 + 1]! + (positions[j * 3 + 1]! - positions[i * 3 + 1]!) * s - o.y,
+        z: positions[i * 3 + 2]! + (positions[j * 3 + 2]! - positions[i * 3 + 2]!) * s - o.z,
+      };
+      const angle = Math.atan2(q.x * v.x + q.y * v.y + q.z * v.z, q.x * u.x + q.y * u.y + q.z * u.z);
+      hits.push({ rx: rest[i * 2]! + (rest[j * 2]! - rest[i * 2]!) * s, ry: rest[i * 2 + 1]! + (rest[j * 2 + 1]! - rest[i * 2 + 1]!) * s, angle });
+    }
+    if (hits.length !== 2) continue;
+    length += Math.hypot(hits[0]!.rx - hits[1]!.rx, hits[0]!.ry - hits[1]!.ry);
+    // Cobertura: o arco entre os dois pontos do trecho (pelo lado mais curto).
+    let a0 = hits[0]!.angle;
+    let span = hits[1]!.angle - a0;
+    if (span > Math.PI) span -= 2 * Math.PI;
+    if (span < -Math.PI) span += 2 * Math.PI;
+    if (span < 0) {
+      a0 += span;
+      span = -span;
+    }
+    const first = Math.floor(((a0 + Math.PI) / (2 * Math.PI)) * BINS);
+    const last = Math.floor(((a0 + span + Math.PI) / (2 * Math.PI)) * BINS);
+    for (let b = first; b <= last; b++) bins[((b % BINS) + BINS) % BINS] = 1;
+  }
+  return { length, coverage: bins.reduce((s, b) => s + b, 0) / BINS };
+}
+
+/**
+ * Uma região medida: volta da roupa e do corpo e a folga, em mm (nos membros, a
+ * média dos dois lados). `crossings`: bordas da roupa que atravessam a volta
+ * (índice na lista de bordas e quantas vezes, contando metade espelhada e par),
+ * numa volta só (no membro, a do primeiro lado medido). Mover cada uma `d` mm
+ * para fora alarga a volta em cerca de `d` × cruzamentos.
+ */
+export type EaseReading = {
+  region: EaseRegion;
+  garment: number;
+  body: number;
+  ease: number;
+  crossings: { edge: number; count: number }[];
+  /**
+   * Cintura: a roupa desceu e assentou esses mm abaixo da linha da cintura. A
+   * folga ali sai perto de zero por construção (a roupa para onde agarra);
+   * o sintoma é a descida, não a folga.
+   */
+  below?: number;
+};
+
+/** Bordas da roupa (pares de vértices, com a borda dona de cada par) para contar os cruzamentos. */
+export type EaseEdges = { lines: ArrayLike<number>; owner: ArrayLike<number> };
+
+function crossingsOf(edges: EaseEdges | undefined, positions: ArrayLike<number>, mask: EaseVertexMask, plane: EasePlane, radius: number) {
+  if (!edges) return [];
+  const bit = limbBit(plane.limb);
+  const { o, n } = plane;
+  const count = new Map<number, number>();
+  const dist = (i: number) => (positions[i * 3]! - o.x) * n.x + (positions[i * 3 + 1]! - o.y) * n.y + (positions[i * 3 + 2]! - o.z) * n.z;
+  for (let k = 0; k * 2 + 1 < edges.lines.length; k++) {
+    const i = edges.lines[k * 2]!;
+    const j = edges.lines[k * 2 + 1]!;
+    if (!(mask[i]! & bit) || !(mask[j]! & bit)) continue;
+    const di = dist(i);
+    const dj = dist(j);
+    if ((di > 0) === (dj > 0) || di === dj) continue;
+    // Só perto do eixo (no membro, a outra perna não conta).
+    const dx = positions[i * 3]! - o.x;
+    const dy = positions[i * 3 + 1]! - o.y;
+    const dz = positions[i * 3 + 2]! - o.z;
+    if (dx * dx + dy * dy + dz * dz > radius * radius) continue;
+    const e = edges.owner[k]!;
+    count.set(e, (count.get(e) ?? 0) + 1);
+  }
+  return [...count].map(([edge, c]) => ({ edge, count: c })).sort((a, b) => a.edge - b.edge);
+}
+
+/** A roupa precisa dar a volta no corpo ali (um top que acaba acima da cintura não tem folga na cintura). */
+export const EASE_MIN_COVERAGE = 0.75;
+
+/**
+ * As folgas da roupa em prova, na ordem de `EASE_REGIONS`. `triCount` e o
+ * começo de `positions`, `rest` e `mask`: só a roupa em prova (o look fica de fora).
+ */
+export function easeReadings(
+  planes: readonly EasePlane[],
+  body: Body,
+  positions: ArrayLike<number>,
+  triangles: ArrayLike<number>,
+  triCount: number,
+  rest: ArrayLike<number>,
+  mask: EaseVertexMask,
+  edges?: EaseEdges,
+): EaseReading[] {
+  const all = planes.map((p) => (p.region === "cintura" ? (waistPlane(body, positions, mask, p) ?? p) : p));
+  for (const side of ["esquerda", "direita"] as const) {
+    const bit = side === "esquerda" ? LEG_LEFT : LEG_RIGHT;
+    if (!mask.some((m) => (m & bit) !== 0)) continue;
+    const hem = hemPlane(body, positions, mask, side);
+    if (hem) all.push(hem);
+  }
+  const out: EaseReading[] = [];
+  for (const region of EASE_REGIONS) {
+    const found = all
+      .filter((p) => p.region === region && p.body > 0)
+      .map((p) => ({ p, cut: garmentCut(positions, triangles, triCount, rest, mask, p) }))
+      .filter(({ cut }) => cut.coverage >= EASE_MIN_COVERAGE);
+    if (found.length === 0) continue;
+    const garment = found.reduce((s, f) => s + f.cut.length, 0) / found.length;
+    const bodyGirthMean = found.reduce((s, f) => s + f.p.body, 0) / found.length;
+    const first = found[0]!.p;
+    // Raio para contar cruzamentos: a volta da roupa como círculo, com sobra.
+    const radius = (Math.max(garment, bodyGirthMean) / (2 * Math.PI)) * 2.5;
+    const reading: EaseReading = { region, garment, body: bodyGirthMean, ease: garment - bodyGirthMean, crossings: crossingsOf(edges, positions, mask, first, radius) };
+    if (first.below !== undefined) reading.below = first.below;
+    out.push(reading);
+  }
+  return out;
+}
+
+/** Repouso (x, y do tecido plano) por vértice, na ordem da simulação. */
+export function restPositions(meshes: readonly PieceMesh[]): Float64Array {
+  const total = meshes.reduce((s, m) => s + m.positions.length, 0);
+  const out = new Float64Array(total);
+  let k = 0;
+  for (const m of meshes) {
+    out.set(m.positions, k);
+    k += m.positions.length;
+  }
+  return out;
+}

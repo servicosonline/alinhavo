@@ -11,6 +11,7 @@ export * from "./layers";
 export * from "./decals";
 export * from "./place";
 export * from "./maps";
+export * from "./ease";
 export * from "./body/types";
 export * from "./body/measurements";
 export {

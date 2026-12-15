@@ -3,7 +3,7 @@
 import { continuationSegments, segmentLengths, type PatternDocument, type SeamEdge } from "@alinhavo/geometry";
 import { useMemo, useState } from "react";
 import type { SaveResult } from "@/components/editor/pattern-editor";
-import { applyProvaAdjustment, describeAdjustment } from "@/lib/prova/adjustment";
+import { applyProvaAdjustment, describeAdjustment, edgeTitle } from "@/lib/prova/adjustment";
 import { formatCm, parseCmToMm } from "@/lib/units";
 import { ui } from "../ui";
 
@@ -23,12 +23,11 @@ export type ProvaSaveMode =
 
 const key = (e: SeamEdge) => `${e.piece}#${e.segment}`;
 
-/** "Frente, segmento 3 (60 cm)", no tamanho base. */
+/** "Calça frente · barra (19,5 cm)", no tamanho base; sem nome deduzido, "segmento 4". */
 export function edgeLabel(doc: PatternDocument, e: SeamEdge): string {
   const piece = doc.pieces.find((p) => p.id === e.piece);
-  if (!piece) return `${e.piece}, segmento ${e.segment + 1}`;
-  const len = segmentLengths(piece)[e.segment];
-  return `${piece.name}, segmento ${e.segment + 1}${len === undefined ? "" : ` (${formatCm(len)} cm)`}`;
+  const len = piece ? segmentLengths(piece)[e.segment] : undefined;
+  return `${edgeTitle(doc, e)}${len === undefined ? "" : ` (${formatCm(len)} cm)`}`;
 }
 
 /** Aceita "4", "+4", "-3", "−3" e "2,5". */
@@ -45,11 +44,22 @@ type Props = {
   mode: ProvaSaveMode;
   /** O ajuste entrou: a Prova recomeça com o molde novo. */
   onApplied: (doc: PatternDocument, notice: string) => void;
+  /**
+   * Ver antes de salvar (modo `save`): o ajuste entra só na tela e a Prova
+   * decide depois se grava a versão ou desfaz.
+   */
+  onPreview?: (doc: PatternDocument, message: string, notice: string) => void;
+  /** Bordas e valor já escolhidos (a folga por região sugeriu). */
+  preset?: AdjustPreset | null;
   disabled: boolean;
 };
 
-export function AdjustPanel({ doc, edges, selected, onSelect, mode, onApplied, disabled }: Props) {
-  const edge = selected === null ? null : (edges[selected] ?? null);
+/** Ajuste pronto para conferir: bordas (índices em `edges`), quanto em mm e de onde veio. */
+export type AdjustPreset = { id: number; edges: number[]; mm: number; note: string };
+
+export function AdjustPanel({ doc, edges, selected, onSelect, mode, onApplied, onPreview, preset = null, disabled }: Props) {
+  const presetEdges = preset ? preset.edges.map((i) => edges[i]).filter((e): e is SeamEdge => !!e) : [];
+  const edge = presetEdges[0] ?? (selected === null ? null : (edges[selected] ?? null));
   return (
     <div className={`${ui.card} space-y-3 p-4`} data-adjust>
       <h2 className="text-xs font-medium">Ajustar o molde</h2>
@@ -57,7 +67,7 @@ export function AdjustPanel({ doc, edges, selected, onSelect, mode, onApplied, d
         <span className="text-tinta-suave">Clique numa borda da roupa (ex.: a barra) ou escolha aqui:</span>
         <select
           className={`${ui.input} text-sm`}
-          value={selected ?? ""}
+          value={preset && presetEdges.length > 0 ? preset.edges[0]! : (selected ?? "")}
           onChange={(e) => onSelect(e.target.value === "" ? null : Number(e.target.value))}
           disabled={edges.length === 0}
           data-edge-select
@@ -71,7 +81,21 @@ export function AdjustPanel({ doc, edges, selected, onSelect, mode, onApplied, d
         </select>
       </label>
       {/* A chave zera o campo e as marcações quando a borda muda. */}
-      {edge && <AdjustForm key={key(edge)} doc={doc} edge={edge} mode={mode} onApplied={onApplied} onCancel={() => onSelect(null)} disabled={disabled} />}
+      {edge && (
+        <AdjustForm
+          key={preset && presetEdges.length > 0 ? `sugestao-${preset.id}` : key(edge)}
+          doc={doc}
+          edge={edge}
+          mode={mode}
+          onApplied={onApplied}
+          onPreview={onPreview}
+          initialAlso={preset ? presetEdges.slice(1) : undefined}
+          initialMm={preset?.mm}
+          hint={preset?.note}
+          onCancel={() => onSelect(null)}
+          disabled={disabled}
+        />
+      )}
     </div>
   );
 }
@@ -81,6 +105,10 @@ function AdjustForm({
   edge,
   mode,
   onApplied,
+  onPreview,
+  initialAlso,
+  initialMm,
+  hint,
   onCancel,
   disabled,
 }: {
@@ -88,12 +116,20 @@ function AdjustForm({
   edge: SeamEdge;
   mode: ProvaSaveMode;
   onApplied: Props["onApplied"];
+  onPreview: Props["onPreview"];
+  initialAlso?: SeamEdge[];
+  initialMm?: number;
+  hint?: string;
   onCancel: () => void;
   disabled: boolean;
 }) {
-  const continuation = useMemo(() => continuationSegments(doc, edge), [doc, edge]);
-  const [text, setText] = useState("");
-  const [also, setAlso] = useState<Set<string>>(() => new Set(continuation.map(key)));
+  // As que continuam a borda pelas costuras e as que a sugestão já trouxe, sem repetir.
+  const continuation = useMemo(() => {
+    const all = [...(initialAlso ?? []), ...continuationSegments(doc, edge)];
+    return all.filter((e, i) => key(e) !== key(edge) && all.findIndex((x) => key(x) === key(e)) === i);
+  }, [doc, edge, initialAlso]);
+  const [text, setText] = useState(initialMm === undefined ? "" : `${initialMm < 0 ? "-" : ""}${formatCm(Math.abs(initialMm))}`);
+  const [also, setAlso] = useState<Set<string>>(() => new Set((initialAlso ?? continuation).map(key)));
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -122,6 +158,10 @@ function AdjustForm({
       return;
     }
     if (mode.kind !== "save") return;
+    if (onPreview) {
+      onPreview(result.doc, result.message, `Ajuste em prova na tela: ${result.message.replace(/^Prova: /, "")}. Confira e salve ou desfaça.${skippedNote}`);
+      return;
+    }
     setBusy(true);
     const message = result.message + (mode.unsaved ? " (com as alterações do editor)" : "");
     const saved = await mode.onSave(result.doc, message);
@@ -132,6 +172,11 @@ function AdjustForm({
 
   return (
     <form className="space-y-3" onSubmit={submit} data-adjust-form>
+      {hint && (
+        <p className="text-[11px] text-tinta-suave" data-adjust-hint>
+          {hint}
+        </p>
+      )}
       <label className="block text-xs">
         <span className="font-medium">Deslocar (cm)</span>
         <input
@@ -151,7 +196,11 @@ function AdjustForm({
       {continuation.length > 0 && (
         <fieldset className="text-xs">
           <legend className="font-medium">Aplicar também em</legend>
-          <p className="text-[11px] text-tinta-suave">Continuam esta borda pelas costuras; sem eles, a costura fica com lados diferentes.</p>
+          <p className="text-[11px] text-tinta-suave">
+            {hint
+              ? "As outras bordas que passam pela região (e as que as continuam pelas costuras)."
+              : "Continuam esta borda pelas costuras; sem eles, a costura fica com lados diferentes."}
+          </p>
           {continuation.map((c) => (
             <label key={key(c)} className="mt-1 flex items-center gap-2">
               <input
@@ -189,7 +238,15 @@ function AdjustForm({
 
       <div className="flex gap-2">
         <button type="submit" className={`${ui.buttonPrimary} flex-1`} disabled={disabled || busy || mode.kind === "readonly"}>
-          {mode.kind === "save" ? (busy ? "Salvando…" : `Salvar como versão ${mode.nextVersion}`) : mode.kind === "editor" ? "Aplicar no molde" : "Aplicar na Prova"}
+          {mode.kind === "save"
+            ? onPreview
+              ? "Ver na Prova"
+              : busy
+                ? "Salvando…"
+                : `Salvar como versão ${mode.nextVersion}`
+            : mode.kind === "editor"
+              ? "Aplicar no molde"
+              : "Aplicar na Prova"}
         </button>
         <button type="button" className={ui.buttonGhost} onClick={onCancel}>
           Cancelar
