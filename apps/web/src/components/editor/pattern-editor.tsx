@@ -8,6 +8,9 @@ import {
   addRectPiece,
   addSeam,
   applyGrade,
+  duplicatePiece,
+  mirrorPiece,
+  type MirrorAxis,
   applyShrinkageCompensation,
   blockBreakWarning,
   BODY_ANCHORS,
@@ -67,7 +70,8 @@ import Link from "next/link";
 import { BrandSymbol } from "../brand-mark";
 import { ModuleIcon, type ModuleIconName } from "../icons";
 import { ui } from "../ui";
-import { PatternCanvas, type DragTarget, type Selection } from "./canvas";
+import { PatternCanvas, type CanvasHit, type DragTarget, type EditorTool, type Selection } from "./canvas";
+import { measureReading, measureText, nextPicks, type MeasurePick } from "@/lib/editor/measure";
 import { ExportMenu } from "./export-menu";
 import { FinishesPanel } from "./finishes-panel";
 import { SegmentNotchesAndDartsPanel } from "./notches-darts-panel";
@@ -154,6 +158,8 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
   const [showGrade, setShowGrade] = useState(false);
   /** Segmento esperando o par para virar costura ("Costurar com…"). */
   const [sewFrom, setSewFrom] = useState<{ pieceId: string; index: number } | null>(null);
+  const [tool, setToolState] = useState<EditorTool>("select");
+  const [measurePicks, setMeasurePicks] = useState<MeasurePick[]>([]);
   const dragStart = useRef<PatternDocument | null>(null);
   const [split, setSplit] = useState(false);
   const [sideTab, setSideTab] = useState<SideTab>("molde");
@@ -182,6 +188,25 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
     return selection;
   }, [selection, doc]);
   const piece = sel ? doc.pieces.find((p) => p.id === sel.pieceId) : undefined;
+
+  const setTool = useCallback((t: EditorTool) => {
+    setToolState(t);
+    setMeasurePicks([]);
+    setSewFrom(null);
+  }, []);
+  const reading = useMemo(() => (tool === "measure" ? measureReading(doc, viewSize, measurePicks) : null), [tool, doc, viewSize, measurePicks]);
+  const onToolClick = useCallback(
+    ({ hit }: { hit: CanvasHit | null; at: Point }) => {
+      if (tool === "measure" && hit?.kind === "point") setMeasurePicks((p) => nextPicks(p, { pieceId: hit.pieceId, pointId: hit.pointId }));
+    },
+    [tool],
+  );
+  const toolOverlay = useMemo(() => {
+    if (tool !== "measure" || !reading) return undefined;
+    const r = reading;
+    // eslint-disable-next-line react/display-name
+    return (px: (n: number) => number) => <MeasureOverlay reading={r} px={px} />;
+  }, [tool, reading]);
 
   // Avisa antes de sair com alterações não salvas.
   useEffect(() => {
@@ -217,13 +242,18 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
         e.preventDefault();
         history.apply(removePoint(history.value, sel.pieceId, sel.pointId));
       } else if (e.key === "Escape") {
-        if (sewFrom) setSewFrom(null);
+        if (tool !== "select") setTool("select");
+        else if (sewFrom) setSewFrom(null);
         else setSelection(null);
+      } else if (!mod && e.key.toLowerCase() === "m") {
+        setTool(tool === "measure" ? "select" : "measure");
+      } else if (!mod && e.key.toLowerCase() === "v") {
+        setTool("select");
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [history, sel, readOnly, viewingBase, sewFrom]);
+  }, [history, sel, readOnly, viewingBase, sewFrom, tool, setTool]);
 
   /**
    * Seleção vinda do quadro. No modo "Costurar com…", o próximo segmento
@@ -376,6 +406,8 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
           Enquadrar
         </button>
         <span className="mx-1 hidden h-6 w-px bg-tinta/15 sm:block" aria-hidden="true" />
+        <ToolPicker tool={tool} onTool={setTool} />
+        <span className="mx-1 hidden h-6 w-px bg-tinta/15 sm:block" aria-hidden="true" />
         <label className="flex items-center gap-1.5 text-sm">
           <span className="text-tinta-suave">Tamanho</span>
           <select className={ui.select} value={viewSize} onChange={(e) => setViewSize(e.target.value)} aria-label="Tamanho na tela">
@@ -407,6 +439,16 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
           />
         </div>
       </div>
+      {tool === "measure" && (
+        <p className="flex flex-wrap items-center justify-between gap-2 border-b border-tinta/10 bg-linha/5 px-4 py-2 text-xs text-tinta" role="status" data-measure-readout>
+          <span>
+            <strong>Medir</strong> ({viewSize}): {measureText(reading)}
+          </span>
+          <button type="button" className="underline" onClick={() => setTool("select")}>
+            Sair (Esc)
+          </button>
+        </p>
+      )}
       {sewFrom && (
         <p className="flex flex-wrap items-center justify-between gap-2 border-b border-tinta/10 bg-costura/10 px-4 py-2 text-xs text-tinta" role="status">
           <span>
@@ -471,6 +513,9 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
             readOnly={readOnly}
             fitKey={fitKey}
             sewing={sewFrom !== null}
+            tool={tool}
+            onToolClick={onToolClick}
+            overlay={toolOverlay}
             onSelect={onCanvasSelect}
             onDragStart={onDragStart}
             onDragMove={onDragMove}
@@ -570,6 +615,14 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
                   onGrainAngle={(deg) => apply(setGrainlineAngle(doc, piece.id, deg))}
                   onShrinkage={(warpPct, weftPct) => apply(applyShrinkageCompensation(doc, warpPct, weftPct, piece.id))}
                   onSelectSegment={(i) => setSelection({ kind: "segment", pieceId: piece.id, index: i })}
+                  onDuplicate={() => {
+                    const r = duplicatePiece(doc, piece.id);
+                    if (!r.pieceId) return;
+                    apply(r.doc);
+                    setSelection({ kind: "piece", pieceId: r.pieceId });
+                    setFitKey((k) => k + 1);
+                  }}
+                  onMirror={(axis) => apply(mirrorPiece(doc, piece.id, axis))}
                   onRemove={() => {
                     apply(removePiece(doc, piece.id));
                     setSelection(null);
@@ -634,6 +687,11 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
                   onFlip={(id) => apply(flipSeam(doc, id))}
                   onFold={(on) => apply(setFold(doc, piece.id, on ? sel.index : null))}
                   onToggle={() => apply(toggleCurve(doc, piece.id, sel.index))}
+                  onMirror={() => {
+                    apply(mirrorPiece(doc, piece.id, { segment: sel.index }));
+                    // O contorno anda ao contrário: o mesmo segmento passa a ser o n − 1 − i.
+                    setSelection({ kind: "segment", pieceId: piece.id, index: piece.outline.length - 1 - sel.index });
+                  }}
                   onSplit={() => {
                     const { doc: next, pointId } = splitSegment(doc, piece.id, sel.index);
                     apply(next);
@@ -805,6 +863,8 @@ function PieceInspector({
   onGrainAngle,
   onShrinkage,
   onSelectSegment,
+  onDuplicate,
+  onMirror,
   onRemove,
 }: {
   doc: PatternDocument;
@@ -820,6 +880,8 @@ function PieceInspector({
   /** Amplia a parte para compensar o encolhimento do tecido (% no urdume e % na trama). */
   onShrinkage: (warpPct: number, weftPct: number) => void;
   onSelectSegment: (i: number) => void;
+  onDuplicate: () => void;
+  onMirror: (axis: MirrorAxis) => void;
   onRemove: () => void;
 }) {
   const lengths = segmentLengths(piece);
@@ -1000,9 +1062,22 @@ function PieceInspector({
         <p className="mt-2 text-xs text-tinta-suave">Contorno de corte com {cut.length} vértices.</p>
       </div>
       {!readOnly && (
-        <button type="button" className={`${ui.buttonGhost} w-full text-linha`} onClick={onRemove}>
-          Apagar parte
-        </button>
+        <div className="space-y-2" data-piece-actions>
+          <div className="grid grid-cols-3 gap-2">
+            <button type="button" className={ui.buttonGhost} onClick={onDuplicate} title="Cria uma cópia ao lado, sem as costuras" data-duplicate-piece>
+              Duplicar
+            </button>
+            <button type="button" className={ui.buttonGhost} onClick={() => onMirror("vertical")} title="Espelha da esquerda para a direita" data-mirror-piece="vertical">
+              Espelhar ↔
+            </button>
+            <button type="button" className={ui.buttonGhost} onClick={() => onMirror("horizontal")} title="Espelha de cima para baixo" data-mirror-piece="horizontal">
+              Espelhar ↕
+            </button>
+          </div>
+          <button type="button" className={`${ui.buttonGhost} w-full text-linha`} onClick={onRemove}>
+            Apagar parte
+          </button>
+        </div>
       )}
     </div>
   );
@@ -1111,6 +1186,7 @@ function SegmentInspector({
   readOnly,
   viewingBase,
   onToggle,
+  onMirror,
   onSplit,
   onSeam,
   onLength,
@@ -1135,6 +1211,8 @@ function SegmentInspector({
   viewingBase: boolean;
   onLength: (mm: number) => void;
   onToggle: () => void;
+  /** Espelha a parte inteira pela reta deste segmento (só segmento reto). */
+  onMirror: () => void;
   onSplit: () => void;
   onSeam: (mm: number | null) => void;
   onStartSew: () => void;
@@ -1206,6 +1284,11 @@ function SegmentInspector({
           <button type="button" className={ui.buttonGhost} onClick={onSplit}>
             Inserir ponto
           </button>
+          {seg.kind === "line" && viewingBase && (
+            <button type="button" className={`${ui.buttonGhost} col-span-2`} onClick={onMirror} data-mirror-segment title="A parte passa para o outro lado desta reta; o segmento fica onde está">
+              Espelhar a parte por este segmento
+            </button>
+          )}
         </div>
       )}
       <CmField
@@ -1499,3 +1582,52 @@ function freeSpot(doc: PatternDocument): Point {
   const xs = doc.pieces.flatMap((p) => Object.values(p.points).map((q) => q.x));
   return { x: xs.length ? Math.round(Math.max(...xs) + 80) : 0, y: 0 };
 }
+
+/** Ferramentas do quadro: Selecionar (V) e Medir (M). Cada etapa da Fase 12 acrescenta as suas. */
+const TOOLS: { id: EditorTool; label: string; key: string; hint: string }[] = [
+  { id: "select", label: "Selecionar", key: "V", hint: "Selecionar e arrastar pontos, alças e partes" },
+  { id: "measure", label: "Medir", key: "M", hint: "Medir entre dois pontos: reta, ΔX, ΔY e pelo contorno" },
+];
+
+function ToolPicker({ tool, onTool }: { tool: EditorTool; onTool: (t: EditorTool) => void }) {
+  return (
+    <div className="flex items-center gap-1" role="group" aria-label="Ferramenta">
+      {TOOLS.map((t) => (
+        <button
+          key={t.id}
+          type="button"
+          aria-pressed={tool === t.id}
+          title={`${t.hint} (${t.key})`}
+          data-tool-button={t.id}
+          className={`rounded-md border px-2.5 py-1 text-sm ${tool === t.id ? "border-tinta bg-tinta text-papel" : "border-tinta/20 bg-white hover:bg-papel-escuro"}`}
+          onClick={() => onTool(t.id)}
+        >
+          {t.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** A medida desenhada no papel: os dois pontos, a reta e o valor. */
+function MeasureOverlay({ reading, px }: { reading: NonNullable<ReturnType<typeof measureReading>>; px: (n: number) => number }) {
+  const { a, b, straight } = reading;
+  return (
+    <g data-measure-overlay>
+      <circle cx={a.x} cy={a.y} r={px(7)} fill="none" stroke="var(--linha)" strokeWidth={2} vectorEffect="non-scaling-stroke" />
+      {b && straight && (
+        <>
+          <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="var(--linha)" strokeWidth={1.5} strokeDasharray="6 4" vectorEffect="non-scaling-stroke" />
+          <circle cx={b.x} cy={b.y} r={px(7)} fill="none" stroke="var(--linha)" strokeWidth={2} vectorEffect="non-scaling-stroke" />
+          <g transform={`translate(${(a.x + b.x) / 2} ${(a.y + b.y) / 2 - px(12)})`}>
+            <rect x={-px(34)} y={-px(10)} width={px(68)} height={px(16)} rx={px(3)} fill="var(--linha)" />
+            <text textAnchor="middle" y={px(2)} fontSize={px(11)} fill="white">
+              {formatCm(straight.distance)} cm
+            </text>
+          </g>
+        </>
+      )}
+    </g>
+  );
+}
+

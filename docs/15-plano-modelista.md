@@ -78,7 +78,7 @@ Branch: `fase-12-3-importar-dxf`.
 
 ### 12.4 Construção básica I: duplicar, espelhar e medir (Sonnet, com o Opus em `geometry`; pequeno)
 Branch: `fase-12-4-duplicar-medir`.
-**Situação:** A fazer.
+**Situação:** Feito na branch. `packages/geometry/src/construct.ts` (`duplicatePiece`, `mirrorPiece` com eixo vertical, horizontal ou `{ segment }`, `straightMeasure`, `outlineMeasure`; testes em `construct.test.ts`); no editor, a faixa Selecionar | Medir (teclas V e M; `lib/editor/measure.ts`), Duplicar e Espelhar no painel da parte e "Espelhar a parte por este segmento" no segmento reto. As outras ferramentas entram na faixa com as suas etapas.
 
 - `duplicatePiece` (cópia com ids novos, sem as costuras) e `mirrorPiece` (por um eixo vertical, horizontal ou por um segmento reto; o contorno anda ao contrário, e a dobra, os piques e os acabamentos seguem);
 - ferramenta **Medir**: a distância entre dois pontos quaisquer (inclusive de partes diferentes) e o comprimento ao longo do contorno entre dois pontos, com ΔX e ΔY, em cm com vírgula;
