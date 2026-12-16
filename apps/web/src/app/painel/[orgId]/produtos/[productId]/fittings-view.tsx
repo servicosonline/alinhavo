@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useState, useTransition } from "react";
 import { ActionForm } from "@/components/action-form";
 import { SubmitButton } from "@/components/submit-button";
 import { ui } from "@/components/ui";
@@ -17,7 +17,7 @@ import { getBrowserClient } from "@/lib/supabase/client";
 import type { FittingResult, ProductFittingRow, ProductSealRow, ProductVirtualFittingRow } from "@/lib/supabase/database.types";
 import { readVirtualSetup, virtualSetupText } from "@/lib/prova/virtual-fitting";
 import Link from "next/link";
-import { registerFitting, sealProduct, unsealProduct } from "../provas-actions";
+import { deleteVirtualFitting, registerFitting, sealProduct, unsealProduct } from "../provas-actions";
 
 type PhotoUrls = { photoUrls: { path: string; url: string | null }[] };
 type FittingWithUrls = ProductFittingRow & PhotoUrls;
@@ -203,15 +203,56 @@ function PhysicalEntry({ f, names }: { f: FittingWithUrls; names: Record<string,
   );
 }
 
-function VirtualEntry({ f, names }: { f: VirtualWithUrls; names: Record<string, string> }) {
+/** Apagar uma prova virtual (Fase 10.5): confirma, apaga as capturas e a rodada. Só para quem edita produtos. */
+function DeleteVirtualButton({ orgId, productId, f }: { orgId: string; productId: string; f: VirtualWithUrls }) {
+  const [pending, startTransition] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+
+  function onDelete() {
+    if (!window.confirm(`Apagar a prova virtual ${f.number}? As capturas e as notas somem e não dá para desfazer. As provas físicas e o lacre não mudam.`)) return;
+    setError(null);
+    startTransition(async () => {
+      const result = await deleteVirtualFitting(orgId, productId, f.id);
+      if (result?.error) setError(result.error);
+    });
+  }
+
+  return (
+    <>
+      <button type="button" onClick={onDelete} disabled={pending} className={`${ui.buttonGhost} text-xs`} data-delete-virtual={f.number}>
+        {pending ? "Apagando…" : "Apagar"}
+      </button>
+      {error && (
+        <p className={`${ui.error} w-full text-xs`} role="alert">
+          {error}
+        </p>
+      )}
+    </>
+  );
+}
+
+function VirtualEntry({
+  f,
+  names,
+  orgId,
+  productId,
+  canEdit,
+}: {
+  f: VirtualWithUrls;
+  names: Record<string, string>;
+  orgId: string;
+  productId: string;
+  canEdit: boolean;
+}) {
   return (
     <li className="space-y-2 rounded-md border border-dashed border-linha/40 bg-papel/20 p-3" data-fitting-virtual={f.number}>
-      <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
         <span>
           <strong>Prova virtual {f.number}</strong> · <span className={ui.tag}>Virtual (3D)</span>
         </span>
-        <span className="text-xs text-tinta-suave">
+        <span className="flex flex-wrap items-center gap-2 text-xs text-tinta-suave">
           {(f.fitted_by && names[f.fitted_by]) || "Equipe"} · {formatDate(f.created_at)}
+          {canEdit && <DeleteVirtualButton orgId={orgId} productId={productId} f={f} />}
         </span>
       </div>
       <p className="text-xs text-tinta-suave" data-fitting-virtual-setup>
@@ -339,7 +380,7 @@ export function FittingsView({
           <ol className="space-y-3" data-fittings>
             {fittingDiary(fittings, virtualFittings).map((entry) =>
               entry.kind === "virtual" ? (
-                <VirtualEntry key={entry.f.id} f={entry.f} names={names} />
+                <VirtualEntry key={entry.f.id} f={entry.f} names={names} orgId={orgId} productId={productId} canEdit={canEdit} />
               ) : (
                 <PhysicalEntry key={entry.f.id} f={entry.f} names={names} />
               ),

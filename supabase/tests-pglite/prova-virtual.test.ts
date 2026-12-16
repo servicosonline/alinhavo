@@ -186,4 +186,17 @@ describe("capturas da prova virtual (bucket provas-virtuais)", () => {
     expect(await ver(c.leitura, foto(c, "a1"))).toBe(1);
     expect(await ver(c.fora, foto(c, "a1"))).toBe(0);
   });
+
+  it("apagar a rodada (Fase 10.5): leitura e de fora não apagam a captura; quem edita produtos apaga", async () => {
+    const c = await cenario();
+    await enviar(c.estilista, foto(c, "d1"));
+    const apagar = (u: User) =>
+      as(db, u, async (q) =>
+        (await q.query("delete from storage.objects where bucket_id = 'provas-virtuais' and name = $1 returning 1", [foto(c, "d1")])).rows.length,
+      );
+    expect(await apagar(c.leitura)).toBe(0);
+    expect(await apagar(c.fora)).toBe(0);
+    expect(await apagar(c.estilista)).toBe(1);
+    expect(await ver(c.estilista, foto(c, "d1"))).toBe(0);
+  });
 });

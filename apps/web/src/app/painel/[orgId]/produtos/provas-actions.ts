@@ -6,6 +6,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { dbErrorMessage } from "@/lib/db-error";
 import { FITTING_CRITERIA, FITTING_MAX_PHOTOS, FITTING_MAX_ROUNDS, isFittingPhotoPath } from "@/lib/fittings";
 import { isUuid } from "@/lib/ids";
+import { isVirtualFittingPhotoPath } from "@/lib/prova/virtual-fitting";
 import type { FittingResult } from "@/lib/supabase/database.types";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
@@ -15,6 +16,7 @@ import { generateTechPack } from "./actions";
 
 const TEXTS = {
   noPermission: "Só donos, admins, modelistas e estilistas registram provas e lacram a piloto.",
+  noPermissionDelete: "Só donos, admins, modelistas e estilistas apagam provas virtuais.",
   fallback: "Não foi possível concluir. Tente de novo.",
 };
 const RESULTS: FittingResult[] = ["aprovada", "ajustar", "descartar"];
@@ -78,6 +80,43 @@ export async function registerFitting(orgId: string, productId: string, _prev: F
   if (error) return { error: dbErrorMessage(error, TEXTS) };
   revalidatePath(c.path);
   return { ok: `Prova ${number} registrada.` };
+}
+
+/**
+ * Apaga uma prova virtual (Fase 10.5): as capturas saem do bucket `provas-virtuais` **antes** da linha,
+ * como o vídeo da aprovação, para não sobrar arquivo sem rodada. Sem permissão, a RLS não apaga nada
+ * (nem o arquivo nem a linha) e a tela recebe o aviso. Não mexe nas provas físicas nem no lacre.
+ */
+export async function deleteVirtualFitting(orgId: string, productId: string, fittingId: string): Promise<FormState> {
+  const c = await ctx(orgId, productId);
+  if (!c || !isUuid(fittingId)) return { error: "Sua sessão expirou ou o pedido é inválido." };
+
+  const { data: fitting, error: readError } = await c.supabase
+    .from("product_virtual_fittings")
+    .select("id, number, photos")
+    .eq("id", fittingId)
+    .eq("org_id", orgId)
+    .eq("product_id", productId)
+    .maybeSingle();
+  if (readError) return { error: dbErrorMessage(readError, TEXTS) };
+  if (!fitting) return { error: "Esta prova virtual já foi apagada." };
+
+  const photos = fitting.photos.filter((p) => isVirtualFittingPhotoPath(p, orgId, productId));
+  if (photos.length > 0) {
+    const { error } = await c.supabase.storage.from("provas-virtuais").remove(photos);
+    if (error) return { error: "Não foi possível apagar as capturas. Tente de novo." };
+  }
+
+  const { data: deleted, error } = await c.supabase
+    .from("product_virtual_fittings")
+    .delete()
+    .eq("id", fittingId)
+    .eq("org_id", orgId)
+    .select("id");
+  if (error) return { error: dbErrorMessage(error, TEXTS) };
+  if (!deleted || deleted.length === 0) return { error: TEXTS.noPermissionDelete };
+  revalidatePath(c.path);
+  return { ok: `Prova virtual ${fitting.number} apagada.` };
 }
 
 /** Lacra a piloto: gera a ficha definitiva (se houver molde válido) e chama seal_product. */
