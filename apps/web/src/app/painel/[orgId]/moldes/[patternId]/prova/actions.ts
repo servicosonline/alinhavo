@@ -19,9 +19,11 @@ import {
   type SavedBodyPayload,
 } from "@/lib/prova/saved-bodies";
 import {
+  isVirtualFittingVideoPath,
   readVirtualSetup,
   VIRTUAL_FITTING_BUCKET,
   VIRTUAL_FITTING_MAX_PHOTOS,
+  VIRTUAL_FITTING_VIDEO_BUCKET,
   virtualFittingPhotoPath,
   type VirtualFittingSetup,
 } from "@/lib/prova/virtual-fitting";
@@ -174,7 +176,9 @@ export type VirtualFittingInput = {
   note: string;
   captures: Capture[];
 };
-export type VirtualFittingResult = { ok: true; number: number; productHref: string } | { ok: false; error: string };
+export type VirtualFittingResult =
+  | { ok: true; number: number; productHref: string; fittingId: string; productId: string }
+  | { ok: false; error: string };
 
 const VIRTUAL_TEXTS = {
   noPermission: "Só donos, admins, modelistas e estilistas registram provas.",
@@ -251,7 +255,7 @@ export async function registerVirtualFitting(
       photos: paths,
       ...notes,
     })
-    .select("number")
+    .select("id, number")
     .single();
   if (error || !data) {
     await supabase.storage.from(VIRTUAL_FITTING_BUCKET).remove(paths);
@@ -259,5 +263,27 @@ export async function registerVirtualFitting(
   }
   const productHref = `/painel/${orgId}/produtos/${product.id}`;
   revalidatePath(productHref);
-  return { ok: true, number: data.number, productHref: `${productHref}?aba=provas` };
+  return { ok: true, number: data.number, productHref: `${productHref}?aba=provas`, fittingId: data.id, productId: product.id };
+}
+
+/**
+ * Liga o vídeo 360° (já enviado pelo navegador ao bucket `provas-virtuais-video`) à rodada
+ * registrada (Fase 10.5). Confere o login de novo; permissão, caminho, arquivo e "uma vez só"
+ * ficam em attach_virtual_fitting_video. Se não ligar, o arquivo enviado sai do bucket.
+ * Devolve null quando ligou, ou a mensagem para a tela.
+ */
+export async function attachVirtualFittingVideo(orgId: string, productId: string, fittingId: string, path: string): Promise<string | null> {
+  if (!getSupabaseConfig()) return "o Supabase não está configurado.";
+  if (!isUuid(orgId) || !isUuid(productId) || !isUuid(fittingId) || typeof path !== "string" || !isVirtualFittingVideoPath(path, orgId, productId, fittingId)) {
+    return "pedido inválido.";
+  }
+  if (!(await getCurrentUser())) return "sua sessão expirou.";
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("attach_virtual_fitting_video", { p_fitting_id: fittingId, p_path: path });
+  if (error) {
+    await supabase.storage.from(VIRTUAL_FITTING_VIDEO_BUCKET).remove([path]);
+    return "não foi possível ligar o vídeo à prova virtual.";
+  }
+  revalidatePath(`/painel/${orgId}/produtos/${productId}`);
+  return null;
 }

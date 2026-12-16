@@ -34,6 +34,14 @@ export function videoExtension(type: string): "mp4" | "webm" {
   return type.startsWith("video/mp4") ? "mp4" : "webm";
 }
 
+/** Até 10 MB por vídeo guardado (o limite dos buckets `aprovacoes` e `provas-virtuais-video`). */
+export const VIDEO_MAX_BYTES = 10 * 1024 * 1024;
+
+/** O tipo que vai no envio (sem os codecs): os buckets só aceitam video/mp4 e video/webm. */
+export function videoContentType(type: string): "video/mp4" | "video/webm" {
+  return videoExtension(type) === "mp4" ? "video/mp4" : "video/webm";
+}
+
 /**
  * Ângulo da câmera (rad) no instante t (s) de uma volta de `seconds` s:
  * começa de frente (0) e anda no sentido anti-horário visto de cima; fica em

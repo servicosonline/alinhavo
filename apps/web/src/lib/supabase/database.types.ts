@@ -538,6 +538,8 @@ export type ProductVirtualFittingRow = {
   note: string | null;
   /** Caminhos no bucket privado `provas-virtuais` (`<org>/<produto>/<nome>.jpg|png`), de 1 a 4. */
   photos: string[];
+  /** Vídeo 360° no bucket privado `provas-virtuais-video` (`<org>/<produto>/<rodada>/video.mp4|webm`), ligado por attach_virtual_fitting_video (Fase 10.5). */
+  video_path: string | null;
   fitted_by: string | null;
   created_at: string;
 };
@@ -1453,6 +1455,7 @@ export type Database = {
       retry_nest_job: { Args: { p_job_id: string }; Returns: NestJobRow };
       public_approval: { Args: { p_token: string }; Returns: PublicApproval | null };
       attach_approval_video: { Args: { p_approval_id: string; p_path: string | null }; Returns: undefined };
+      attach_virtual_fitting_video: { Args: { p_fitting_id: string; p_path: string | null }; Returns: undefined };
       decide_approval: {
         Args: { p_token: string; p_status: ApprovalStatus; p_name: string; p_comment?: string | null };
         Returns: ApprovalStatus;

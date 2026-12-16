@@ -3,7 +3,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { as, createDb, createUser, type User } from "./db";
 import { entrarComo, novaOrg } from "./helpers";
 
-// Prova virtual no diário (migração 20261215000000_prova_virtual.sql, Fase 10.3).
+// Prova virtual no diário (migração 20261215000000_prova_virtual.sql, Fase 10.3) e o vídeo 360°
+// (20261215020000_prova_virtual_video.sql, Fase 10.5).
 
 let db: PGlite;
 
@@ -45,9 +46,9 @@ const foto = (c: Cenario, nome = "frente") => `${c.orgId}/${c.productId}/${nome}
 const virtual = (u: User, c: Cenario, extra: { version?: number; pattern?: string; photos?: string[] } = {}) =>
   as(db, u, async (q) =>
     (
-      await q.query<{ number: number; fitted_by: string }>(
+      await q.query<{ id: string; number: number; fitted_by: string }>(
         `insert into public.product_virtual_fittings (org_id, product_id, pattern_id, pattern_version, size, setup, ease_note, photos)
-         values ($1, $2, $3, $4, 'M', $5, 'Joelho +14,1 cm', $6) returning number, fitted_by`,
+         values ($1, $2, $3, $4, 'M', $5, 'Joelho +14,1 cm', $6) returning id, number, fitted_by`,
         [
           c.orgId,
           c.productId,
@@ -198,5 +199,81 @@ describe("capturas da prova virtual (bucket provas-virtuais)", () => {
     expect(await apagar(c.fora)).toBe(0);
     expect(await apagar(c.estilista)).toBe(1);
     expect(await ver(c.estilista, foto(c, "d1"))).toBe(0);
+  });
+});
+
+describe("vídeo 360° da prova virtual (bucket provas-virtuais-video, Fase 10.5)", () => {
+  const caminho = (c: Cenario, fittingId: string, ext = "webm") => `${c.orgId}/${c.productId}/${fittingId}/video.${ext}`;
+  const enviar = (u: User, name: string) =>
+    as(db, u, (q) => q.query("insert into storage.objects (bucket_id, name, metadata) values ('provas-virtuais-video', $1, '{}')", [name]));
+  const ver = (u: User, name: string) =>
+    as(db, u, async (q) => (await q.query("select 1 from storage.objects where bucket_id = 'provas-virtuais-video' and name = $1", [name])).rows.length);
+  const ligar = (u: User, fittingId: string, path: string | null) =>
+    as(db, u, (q) => q.query("select public.attach_virtual_fitting_video($1, $2)", [fittingId, path]));
+  const videoDe = (u: User, fittingId: string) =>
+    as(db, u, async (q) =>
+      (await q.query<{ video_path: string | null }>("select video_path from public.product_virtual_fittings where id = $1", [fittingId])).rows[0]
+        ?.video_path,
+    );
+
+  it("bucket privado de até 10 MB, só MP4 ou WebM (o PGlite não aplica: fica conferido aqui)", async () => {
+    const b = (
+      await db.query<{ public: boolean; file_size_limit: string; allowed_mime_types: string[] }>(
+        "select public, file_size_limit, allowed_mime_types from storage.buckets where id = 'provas-virtuais-video'",
+      )
+    ).rows[0]!;
+    expect(b.public).toBe(false);
+    expect(Number(b.file_size_limit)).toBe(10 * 1024 * 1024);
+    expect([...b.allowed_mime_types].sort()).toEqual(["video/mp4", "video/webm"]);
+  });
+
+  it("quem edita produtos envia no caminho da rodada; leitura vê e não envia; de fora não vê", async () => {
+    const c = await cenario();
+    const { id } = await virtual(c.estilista, c);
+    await enviar(c.estilista, caminho(c, id));
+    await expect(enviar(c.leitura, caminho(c, id, "mp4"))).rejects.toThrow(/row-level security/);
+    expect(await ver(c.leitura, caminho(c, id))).toBe(1);
+    expect(await ver(c.fora, caminho(c, id))).toBe(0);
+  });
+
+  it("recusa caminho de outra rodada, de outro produto, nome ou formato errado", async () => {
+    const c = await cenario();
+    const { id } = await virtual(c.estilista, c);
+    const outra = await cenario();
+    const deOutra = await virtual(outra.estilista, outra);
+    await expect(enviar(c.estilista, `${c.orgId}/${outra.productId}/${id}/video.webm`)).rejects.toThrow(/row-level security/);
+    await expect(enviar(c.estilista, `${c.orgId}/${c.productId}/${deOutra.id}/video.webm`)).rejects.toThrow(/row-level security/);
+    await expect(enviar(c.estilista, `${c.orgId}/${c.productId}/${id}/filme.webm`)).rejects.toThrow(/row-level security/);
+    await expect(enviar(c.estilista, `${c.orgId}/${c.productId}/${id}/video.mov`)).rejects.toThrow(/row-level security/);
+    await expect(enviar(c.estilista, `${c.orgId}/${c.productId}/video.webm`)).rejects.toThrow(/row-level security/);
+  });
+
+  it("liga o vídeo uma vez, só com o arquivo enviado, no caminho da rodada e por quem edita produtos", async () => {
+    const c = await cenario();
+    const { id } = await virtual(c.estilista, c);
+    await expect(ligar(c.estilista, id, caminho(c, id))).rejects.toThrow(/não foi enviado/);
+    await enviar(c.estilista, caminho(c, id));
+    await expect(ligar(c.leitura, id, caminho(c, id))).rejects.toThrow(/sem permissão/);
+    await expect(ligar(c.fora, id, caminho(c, id))).rejects.toThrow(/sem permissão/);
+    await expect(ligar(c.estilista, id, `${c.orgId}/${c.productId}/${id}/outro.webm`)).rejects.toThrow(/inválido/);
+    await expect(ligar(c.estilista, id, null)).rejects.toThrow(/inválido/);
+    await ligar(c.estilista, id, caminho(c, id));
+    expect(await videoDe(c.leitura, id)).toBe(caminho(c, id));
+    await enviar(c.estilista, caminho(c, id, "mp4"));
+    await expect(ligar(c.dono, id, caminho(c, id, "mp4"))).rejects.toThrow(/já tem vídeo/);
+  });
+
+  it("leitura e de fora não apagam o vídeo; quem edita produtos apaga", async () => {
+    const c = await cenario();
+    const { id } = await virtual(c.estilista, c);
+    await enviar(c.estilista, caminho(c, id));
+    const apagar = (u: User) =>
+      as(db, u, async (q) =>
+        (await q.query("delete from storage.objects where bucket_id = 'provas-virtuais-video' and name = $1 returning 1", [caminho(c, id)])).rows
+          .length,
+      );
+    expect(await apagar(c.leitura)).toBe(0);
+    expect(await apagar(c.fora)).toBe(0);
+    expect(await apagar(c.estilista)).toBe(1);
   });
 });

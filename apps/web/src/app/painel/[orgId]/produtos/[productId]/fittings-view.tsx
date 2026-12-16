@@ -21,7 +21,7 @@ import { deleteVirtualFitting, registerFitting, sealProduct, unsealProduct } fro
 
 type PhotoUrls = { photoUrls: { path: string; url: string | null }[] };
 type FittingWithUrls = ProductFittingRow & PhotoUrls;
-type VirtualWithUrls = ProductVirtualFittingRow & PhotoUrls;
+type VirtualWithUrls = ProductVirtualFittingRow & PhotoUrls & { videoUrl?: string | null };
 
 const ACCEPT = "image/jpeg,image/png,image/webp";
 const MAX_SIDE = 1280;
@@ -209,7 +209,7 @@ function DeleteVirtualButton({ orgId, productId, f }: { orgId: string; productId
   const [error, setError] = useState<string | null>(null);
 
   function onDelete() {
-    if (!window.confirm(`Apagar a prova virtual ${f.number}? As capturas e as notas somem e não dá para desfazer. As provas físicas e o lacre não mudam.`)) return;
+    if (!window.confirm(`Apagar a prova virtual ${f.number}? As capturas${f.video_path ? ", o vídeo" : ""} e as notas somem e não dá para desfazer. As provas físicas e o lacre não mudam.`)) return;
     setError(null);
     startTransition(async () => {
       const result = await deleteVirtualFitting(orgId, productId, f.id);
@@ -279,6 +279,17 @@ function VirtualEntry({
             ) : null,
           )}
         </div>
+      )}
+      {f.videoUrl && (
+        <video
+          src={f.videoUrl}
+          controls
+          playsInline
+          preload="none"
+          aria-label={`Vídeo 360° da prova virtual ${f.number}`}
+          className="h-56 w-42 rounded border border-tinta/15 bg-white object-contain"
+          data-fitting-virtual-video
+        />
       )}
     </li>
   );

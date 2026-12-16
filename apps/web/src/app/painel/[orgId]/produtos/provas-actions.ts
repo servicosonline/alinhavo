@@ -6,7 +6,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { dbErrorMessage } from "@/lib/db-error";
 import { FITTING_CRITERIA, FITTING_MAX_PHOTOS, FITTING_MAX_ROUNDS, isFittingPhotoPath } from "@/lib/fittings";
 import { isUuid } from "@/lib/ids";
-import { isVirtualFittingPhotoPath } from "@/lib/prova/virtual-fitting";
+import { isVirtualFittingPhotoPath, isVirtualFittingVideoPath } from "@/lib/prova/virtual-fitting";
 import type { FittingResult } from "@/lib/supabase/database.types";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
@@ -83,7 +83,8 @@ export async function registerFitting(orgId: string, productId: string, _prev: F
 }
 
 /**
- * Apaga uma prova virtual (Fase 10.5): as capturas saem do bucket `provas-virtuais` **antes** da linha,
+ * Apaga uma prova virtual (Fase 10.5): as capturas (bucket `provas-virtuais`) e o vídeo 360°
+ * (`provas-virtuais-video`) saem **antes** da linha,
  * como o vídeo da aprovação, para não sobrar arquivo sem rodada. Sem permissão, a RLS não apaga nada
  * (nem o arquivo nem a linha) e a tela recebe o aviso. Não mexe nas provas físicas nem no lacre.
  */
@@ -93,7 +94,7 @@ export async function deleteVirtualFitting(orgId: string, productId: string, fit
 
   const { data: fitting, error: readError } = await c.supabase
     .from("product_virtual_fittings")
-    .select("id, number, photos")
+    .select("id, number, photos, video_path")
     .eq("id", fittingId)
     .eq("org_id", orgId)
     .eq("product_id", productId)
@@ -105,6 +106,11 @@ export async function deleteVirtualFitting(orgId: string, productId: string, fit
   if (photos.length > 0) {
     const { error } = await c.supabase.storage.from("provas-virtuais").remove(photos);
     if (error) return { error: "Não foi possível apagar as capturas. Tente de novo." };
+  }
+  // O vídeo 360° (Fase 10.5) também sai antes da linha.
+  if (fitting.video_path && isVirtualFittingVideoPath(fitting.video_path, orgId, productId, fitting.id)) {
+    const { error } = await c.supabase.storage.from("provas-virtuais-video").remove([fitting.video_path]);
+    if (error) return { error: "Não foi possível apagar o vídeo. Tente de novo." };
   }
 
   const { data: deleted, error } = await c.supabase

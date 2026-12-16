@@ -1006,6 +1006,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, saveMode, appr
               key={capturedFor.video}
               requester={virtualFitting}
               captures={captures}
+              video={video}
               size={size}
               setup={virtualSetup}
               easeNote={pose === "em-pe" && easeSettled && maps ? easeNoteFrom(maps.ease) : ""}

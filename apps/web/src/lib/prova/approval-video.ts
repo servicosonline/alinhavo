@@ -1,4 +1,4 @@
-import { videoExtension } from "./video";
+import { VIDEO_MAX_BYTES, videoContentType, videoExtension } from "./video";
 
 /**
  * Vídeo 360° no link de aprovação. O arquivo fica no Storage (bucket privado
@@ -10,7 +10,7 @@ import { videoExtension } from "./video";
 
 export const APPROVAL_VIDEO_BUCKET = "aprovacoes";
 /** O mesmo limite do bucket: 10 MB. */
-export const APPROVAL_VIDEO_MAX_BYTES = 10 * 1024 * 1024;
+export const APPROVAL_VIDEO_MAX_BYTES = VIDEO_MAX_BYTES;
 
 /** Caminho do vídeo da aprovação no bucket, pelo formato gravado. */
 export function approvalVideoPath(orgId: string, approvalId: string, type: string): string {
@@ -18,9 +18,7 @@ export function approvalVideoPath(orgId: string, approvalId: string, type: strin
 }
 
 /** O tipo que vai no envio (sem os codecs): o bucket só aceita video/mp4 e video/webm. */
-export function approvalVideoContentType(type: string): "video/mp4" | "video/webm" {
-  return videoExtension(type) === "mp4" ? "video/mp4" : "video/webm";
-}
+export const approvalVideoContentType = videoContentType;
 
 /** Endereço da Edge Function para um token. */
 export function approvalVideoFunctionUrl(supabaseUrl: string, token: string): string {
