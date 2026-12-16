@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import { garmentAtSize, migratePattern, validatePattern, type FoldLine, type GarmentFinish, type PatternDocument, type Piece, type Seam } from "@alinhavo/geometry";
+import { edgeNames, garmentAtSize, migratePattern, validatePattern, type FoldLine, type GarmentFinish, type PatternDocument, type Piece, type Seam } from "@alinhavo/geometry";
 import {
   createMannequin,
   createSimulation,
@@ -84,7 +84,7 @@ type Running = {
   /** Os obstáculos de em pé (voltam depois do movimento). */
   colliders: Collider[];
   /** Folga por região (só em pé): planos no corpo, o que é cada vértice do molde em prova, o tecido plano e as bordas. */
-  ease: { body: Body; planes: EasePlane[]; mask: EaseVertexMask; rest: Float64Array; edges: { lines: Uint32Array; owner: Int32Array } } | null;
+  ease: { body: Body; planes: EasePlane[]; mask: EaseVertexMask; rest: Float64Array; edges: { lines: Uint32Array; owner: Int32Array; gancho: number[] } } | null;
 };
 
 let current: Running | null = null;
@@ -227,6 +227,9 @@ async function build(setup: ProvaSetup, fresh: () => boolean = () => true) {
   });
   const mainMeshes = meshes.filter((_, i) => placed[i]!.wear.main);
   const edges = buildProvaEdges(mainMeshes, sim.pieceOffset, main);
+  // As bordas do gancho, pelo nome deduzido no molde (o gancho é medido pela costura dele, Fase 10.5).
+  const names = edgeNames(doc);
+  const gancho = edges.list.flatMap((e, i) => (names[e.piece]?.[e.segment] === "gancho" ? [i] : []));
   // Folga por região: em pé (um corte reto em outra pose pega coxa e quadril juntos).
   const ease =
     setup.pose === "em-pe"
@@ -235,7 +238,7 @@ async function build(setup: ProvaSetup, fresh: () => boolean = () => true) {
           planes: easePlanes(body),
           mask: easeMask(mainMeshes, placed.filter((p) => p.wear.main).map((p) => p.piece.placement)),
           rest: restPositions(mainMeshes),
-          edges,
+          edges: { ...edges, gancho },
         }
       : null;
 

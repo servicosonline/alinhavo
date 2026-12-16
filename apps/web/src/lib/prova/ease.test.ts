@@ -25,6 +25,15 @@ describe("folga desejada e ajuste sugerido", () => {
     expect(s.edges).toEqual([2, 4, 7, 9]);
   });
 
+  it("gancho 14,8 cm curto e alvo de 2 cm: subir a cintura da frente e a das costas 8,4 cm cada (Fase 10.5)", () => {
+    const gancho: EaseReading = { region: "gancho", garment: 630, body: 778, ease: -148, crossings: [{ edge: 0, count: 1 }, { edge: 6, count: 1 }] };
+    const s = easeSuggestion(gancho, 20)!;
+    expect(s.delta).toBe(168);
+    expect(s.crossings).toBe(2);
+    expect(s.mmPerEdge).toBe(84);
+    expect(s.edges).toEqual([0, 6]);
+  });
+
   it("folga maior que a desejada sugere estreitar (negativo)", () => {
     expect(easeSuggestion(joelho(60), 30)!.mmPerEdge).toBe(-7.5);
   });

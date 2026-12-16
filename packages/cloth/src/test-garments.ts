@@ -1,4 +1,5 @@
-import { emptyDocument, type PatternDocument, type Piece, type Seam } from "@alinhavo/geometry";
+import { edgeNames, emptyDocument, type Garment, type PatternDocument, type Piece, type Seam } from "@alinhavo/geometry";
+import type { EaseEdges } from "./ease";
 
 /**
  * Calça e top de teste para o manequim padrão dos testes (busto 88, cintura
@@ -223,3 +224,35 @@ export function camiseta(): PatternDocument {
   ];
   return doc;
 }
+
+/**
+ * Bordas da roupa como o Worker monta (`lib/prova/edges.ts`): cada par de vértices da borda e o segmento
+ * do molde dono dele (`list`, "parte#segmento"), com as do gancho marcadas pelo nome (`edgeNames`).
+ */
+export function testEaseEdges(
+  doc: PatternDocument,
+  garment: Pick<Garment, "origin" | "source">,
+  meshes: readonly { pieceId: string; boundaryCount: number; boundarySegment: ArrayLike<number> }[],
+  offsets: ReadonlyMap<string, number>,
+): EaseEdges & { list: string[] } {
+  const list: string[] = [];
+  const lines: number[] = [];
+  const owner: number[] = [];
+  for (const mesh of meshes) {
+    const off = offsets.get(mesh.pieceId)!;
+    for (let b = 0; b < mesh.boundaryCount; b++) {
+      const o = garment.origin[mesh.pieceId]![mesh.boundarySegment[b]!]!;
+      const key = `${garment.source[mesh.pieceId]}#${o.segment}`;
+      if (!list.includes(key)) list.push(key);
+      lines.push(off + b, off + ((b + 1) % mesh.boundaryCount));
+      owner.push(list.indexOf(key));
+    }
+  }
+  const names = edgeNames(doc);
+  const gancho = list.flatMap((key, i) => {
+    const [piece, segment] = key.split("#");
+    return names[piece!]?.[Number(segment)] === "gancho" ? [i] : [];
+  });
+  return { list, lines, owner, gancho };
+}
+

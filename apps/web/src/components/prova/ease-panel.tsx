@@ -51,7 +51,9 @@ export function EasePanel({ readings, targets, onTarget, onAdjust, settling, sta
       <p className="text-[11px] text-tinta-suave">
         Volta da roupa no molde menos a volta do corpo, em cm; nas pernas e nos braços, a média dos dois lados. Negativa: a roupa é menor que o
         corpo ali (tecido que estica). A roupa que desce da cintura para onde agarra, então ali a folga sai perto de zero ou negativa: o que
-        conta é quanto ela desceu.
+        conta é quanto ela desceu. O gancho não é volta: é a costura do gancho no molde (frente e costas) menos o caminho no corpo da
+        cintura da frente à das costas, por baixo; negativo é gancho curto (a calça desce), e o ajuste sobe a cintura da frente e a das
+        costas.
       </p>
     </div>
   );
@@ -110,7 +112,8 @@ function EaseRow({
             onClick={() => onAdjust(reading.region, suggestion)}
             data-ease-adjust
           >
-            {suggestion.delta > 0 ? "Alargar" : "Estreitar"} {formatCm(Math.round(Math.abs(suggestion.delta)))} cm
+            {reading.region === "gancho" ? (suggestion.delta > 0 ? "Alongar" : "Encurtar") : suggestion.delta > 0 ? "Alargar" : "Estreitar"}{" "}
+            {formatCm(Math.round(Math.abs(suggestion.delta)))} cm
           </button>
         )}
       </td>
