@@ -9,12 +9,17 @@ export function SubmitButton({
   pendingText = "Aguarde…",
   variant = "primary",
   block = false,
+  name,
+  value,
 }: {
   children: React.ReactNode;
   pendingText?: string;
   variant?: "primary" | "accent" | "ghost";
   /** Ocupa a largura toda (formulário de um campo só, como o de entrar). */
   block?: boolean;
+  /** Nome e valor do botão, enviados junto quando é ele que envia. */
+  name?: string;
+  value?: string;
 }) {
   // <form action> informa pelo useFormStatus; o ActionForm, pelo contexto.
   const status = useFormStatus();
@@ -23,6 +28,8 @@ export function SubmitButton({
   return (
     <button
       type="submit"
+      name={name}
+      value={value}
       disabled={pending}
       aria-busy={pending}
       className={`${variant === "primary" ? ui.buttonPrimary : variant === "accent" ? ui.buttonAccent : ui.buttonGhost}${block ? " w-full" : ""}`}

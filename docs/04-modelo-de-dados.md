@@ -157,6 +157,18 @@ Tecido (`fabrics`): além de largura, gramatura e preço, o comportamento na Pro
 - **Declarado × conferido (decisão 3 da Fase 11):** as funções só escrevem as colunas da facção; `returned_*` e `status` continuam da confecção, e o saldo usa só eles. O app não escreve as colunas da facção (update por coluna). Retorno a conferir = `declared_at` depois de `return_checked_at`.
 - **Avisos:** o dono e os admins recebem no sino (`private.notify_org_managers`) só quando muda (primeira confirmação ou contagem diferente). Atividade sem conta (`user_id` nulo): `faccao_confirmou_recebimento`, `faccao_informou_retorno`; da equipe: `faccao_link_criado`, `faccao_link_revogado`. Sem o nome da facção no registro.
 
+## Estoque de rolos (Fase 11.11)
+
+| Tabela | Campos principais |
+|---|---|
+| `fabric_rolls` | **(feito)** org_id, fabric_id, lot_code (partida), width_mm (largura útil medida no rolo), initial_meters, meters (o que resta), color?, notes?, created_by. A situação (disponível, reservado, usado) não é gravada: sai das reservas abertas e dos metros |
+| `fabric_roll_reservations` | **(feito)** org_id, roll_id, order_id? (nulo depois de apagar a OP), order_number (foto), used_m e confirmed_at/confirmed_by (só na baixa), reserved_by. Uma reserva aberta por rolo (índice parcial) |
+
+- **Acesso:** todo membro lê; quem mexe nas OPs (`private.can_manage_production`, plano Confecção) cadastra, corrige, apaga, reserva e solta. Reservar só em OP aberta (pronta ou cancelada recusa) e rolo com metros e sem outra reserva aberta; a chave composta não deixa rolo de outra organização entrar.
+- **Baixa:** só por `confirm_roll_usage(reserva, metros)` (`security definer`): a pessoa informa os metros usados (mais que zero, até os metros do rolo); confirma uma vez. Nenhuma troca de etapa da OP mexe no estoque, nem a do gatilho da remessa à facção. Corrigir os metros à mão só com o rolo livre.
+- **OP cancelada ou apagada** solta as reservas abertas; a confirmada fica como histórico (sem a OP). Rolo com baixa não é apagado (só com o tecido ou a organização).
+- **Atividade:** `rolo_cadastrado` (metros, largura), `rolo_reservado` (número da OP), `rolo_baixa` (número da OP, metros). Sem a partida nem a cor.
+
 ## Storage (buckets)
 
 - `textures`: privado por organização (caminho começa com `org_id/`).

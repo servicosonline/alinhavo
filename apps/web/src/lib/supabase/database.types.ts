@@ -546,6 +546,39 @@ export type ProductionOrderEventRow = {
   changed_by: string | null;
 };
 
+/** Rolo de tecido em estoque (Fase 11.11). A situação sai das reservas e dos metros (`rollStatus`). */
+export type FabricRollRow = {
+  id: string;
+  org_id: string;
+  fabric_id: string;
+  /** Partida (lote de tingimento). */
+  lot_code: string;
+  /** Largura útil real do rolo, em mm. */
+  width_mm: number;
+  initial_meters: number;
+  /** Metros que restam. */
+  meters: number;
+  color: string | null;
+  notes: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+/** Rolo reservado numa OP (Fase 11.11); a baixa só por `confirm_roll_usage`. */
+export type FabricRollReservationRow = {
+  id: string;
+  org_id: string;
+  roll_id: string;
+  order_id: string | null;
+  order_number: number;
+  used_m: number | null;
+  confirmed_at: string | null;
+  confirmed_by: string | null;
+  reserved_by: string | null;
+  created_at: string;
+};
+
 /** Facção cadastrada (Fase 11.7). */
 export type ContractorRow = {
   id: string;
@@ -1215,6 +1248,35 @@ export type Database = {
         Update: never;
         Relationships: [OrgFk<"contractor_links_contractor_id_org_id_fkey", "contractor_id", "contractors">];
       };
+      fabric_rolls: {
+        Row: FabricRollRow;
+        Insert: {
+          org_id: string;
+          fabric_id: string;
+          lot_code: string;
+          width_mm: number;
+          initial_meters: number;
+          color?: string | null;
+          notes?: string | null;
+        };
+        Update: {
+          lot_code?: string;
+          width_mm?: number;
+          meters?: number;
+          color?: string | null;
+          notes?: string | null;
+        };
+        Relationships: [OrgFk<"fabric_rolls_fabric_id_org_id_fkey", "fabric_id", "fabrics">];
+      };
+      fabric_roll_reservations: {
+        Row: FabricRollReservationRow;
+        Insert: { org_id: string; roll_id: string; order_id: string };
+        Update: never;
+        Relationships: [
+          OrgFk<"fabric_roll_reservations_roll_id_org_id_fkey", "roll_id", "fabric_rolls">,
+          OrgFk<"fabric_roll_reservations_order_id_org_id_fkey", "order_id", "production_orders">,
+        ];
+      };
       production_order_events: {
         Row: ProductionOrderEventRow;
         Insert: never;
@@ -1396,6 +1458,7 @@ export type Database = {
         Args: { p_token: string; p_lot_id: string; p_first: number; p_second: number; p_lost: number; p_notes?: string | null };
         Returns: undefined;
       };
+      confirm_roll_usage: { Args: { p_reservation_id: string; p_used_m: number }; Returns: number };
       log_event: { Args: { p_org_id: string; p_action: string; p_entity_id?: string | null }; Returns: undefined };
       onboarding_progress: {
         Args: Record<string, never>;

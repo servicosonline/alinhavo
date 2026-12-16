@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { EncaixeStudio } from "@/components/encaixe/encaixe-studio";
+import { freeRolls } from "@/lib/fabric-rolls";
 import { MarkerDownloads } from "@/components/encaixe/marker-downloads";
 import { MarkerEconomics } from "@/components/encaixe/marker-economics";
 import { MarkerView } from "@/components/encaixe/marker-view";
@@ -54,7 +55,7 @@ async function Encaixe({ params, searchParams }: Pick<Props, "params" | "searchP
   if (!p) notFound();
   const canEdit = canNest(role, plan);
 
-  const [patRes, fabRes, markersRes, roiRes] = await Promise.all([
+  const [patRes, fabRes, markersRes, roiRes, rollsRes] = await Promise.all([
     p.pattern_id
       ? supabase.from("patterns").select("id, name, current_version").eq("id", p.pattern_id).eq("org_id", orgId).maybeSingle()
       : Promise.resolve({ data: null }),
@@ -70,7 +71,16 @@ async function Encaixe({ params, searchParams }: Pick<Props, "params" | "searchP
       .limit(20),
     // O aproveitamento de antes (Resultados): a referência da comparação; sem ele, 80%.
     supabase.from("roi_settings").select("efficiency_pct").eq("org_id", orgId).maybeSingle(),
+    // Rolos do tecido (Fase 11.11): a largura pelo rolo e o alerta de largura.
+    p.fabric_id
+      ? supabase.from("fabric_rolls").select("id, lot_code, width_mm, meters, color").eq("org_id", orgId).eq("fabric_id", p.fabric_id).gt("meters", 0)
+      : Promise.resolve({ data: [] }),
   ]);
+  const stockRolls = rollsRes.data ?? [];
+  const { data: openRes } = stockRolls.length
+    ? await supabase.from("fabric_roll_reservations").select("roll_id").eq("org_id", orgId).is("confirmed_at", null).in("roll_id", stockRolls.map((r) => r.id))
+    : { data: [] };
+  const rolls = freeRolls(stockRolls, new Set((openRes ?? []).map((r) => r.roll_id)));
   const reference = markerReference(roiRes.data?.efficiency_pct == null ? null : Number(roiRes.data.efficiency_pct));
   const pattern = patRes.data;
   const fabric = fabRes.data;
@@ -141,6 +151,7 @@ async function Encaixe({ params, searchParams }: Pick<Props, "params" | "searchP
           fabricWidthMm={fabric?.width_mm ?? null}
           fabricPriceCents={fabric?.price_cents ?? null}
           fabricWeightGsm={fabric?.weight_gsm ?? null}
+          rolls={rolls}
           reference={reference}
           canSave={canEdit}
         />

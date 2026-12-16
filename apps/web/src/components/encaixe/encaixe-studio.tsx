@@ -26,6 +26,7 @@ import { createNestRunner, NestCancelled, type NestRunner } from "@/lib/encaixe/
 import { enqueueNestJob } from "@/app/painel/[orgId]/encaixes/actions";
 import { formatCm, parseCmToMm } from "@/lib/units";
 import { MarkerEconomics } from "./marker-economics";
+import { formatRollMeters, rollWidthWarning as widthWarningFor, type RollLike } from "@/lib/fabric-rolls";
 import { MarkerView } from "./marker-view";
 
 /** Teto de tempo da busca de um risco melhor (no Worker, no navegador de quem usa). */
@@ -68,6 +69,7 @@ export function EncaixeStudio({
   fabricPriceCents = null,
   fabricWeightGsm = null,
   reference = { efficiency: 0.8, source: "default" },
+  rolls = [],
   canSave,
 }: {
   orgId: string;
@@ -80,6 +82,8 @@ export function EncaixeStudio({
   fabricWeightGsm?: number | null;
   /** Aproveitamento de referência da comparação (`markerReference`, pelo de antes da confecção). */
   reference?: MarkerReference;
+  /** Rolos livres do tecido, do mais estreito ao mais largo (Fase 11.11). */
+  rolls?: RollLike[];
   canSave: boolean;
 }) {
   const [demand, setDemand] = useState<Record<string, string>>(() => Object.fromEntries(doc.sizes.map((s) => [s, "1"])));
@@ -87,6 +91,8 @@ export function EncaixeStudio({
   const [appliedCurve, setAppliedCurve] = useState<string | null>(null);
   const gradeCurves = useMemo(() => COMMON_GRADE_CURVES.map((c) => ({ id: c.id, ...gradeCurveFor(c, doc.sizes) })), [doc.sizes]);
   const [width, setWidth] = useState(() => formatCm(defaultWidthMm));
+  // O rolo escolhido para a largura (some quando a pessoa digita outra largura ou escolhe uma comum).
+  const [rollId, setRollId] = useState<string | null>(null);
   const [gap, setGap] = useState("0");
   const [rotationMode, setRotationMode] = useState<NestRotationMode>("two_way");
   const [fabricRole, setFabricRole] = useState<NestFabricFilter>("principal");
@@ -120,10 +126,8 @@ export function EncaixeStudio({
   );
   const unpairedSymmetricNames = useMemo(() => findUnpairedSymmetricPieces(doc.pieces), [doc]);
   const typedWidthMm = parseCmToMm(width);
-  const rollWidthWarning =
-    fabricWidthMm != null && typedWidthMm != null && Math.abs(typedWidthMm - fabricWidthMm) > 5
-      ? `Atenção (Poka-Yoke de Largura do Rolo): o tecido da ficha técnica tem ${formatCm(fabricWidthMm)} cm úteis, mas o risco está sendo configurado em ${width} cm. Confira a largura ourela a ourela no rolo real antes de enfestar.`
-      : null;
+  const chosenRoll = rolls.find((r) => r.id === rollId) ?? null;
+  const rollWidthWarning = widthWarningFor({ widthMm: typedWidthMm, widthText: width, chosenRoll, availableRolls: rolls, fabricWidthMm });
 
   useEffect(() => {
     const runner = createNestRunner();
@@ -317,11 +321,33 @@ export function EncaixeStudio({
                 value={width}
                 onChange={(e) => {
                   setWidth(e.target.value);
+                  setRollId(null);
                   changed();
                 }}
                 className={ui.input}
               />
             </label>
+            {rolls.length > 0 && (
+              <div className="flex flex-wrap gap-1" data-roll-presets>
+                <span className="w-full text-[11px] text-tinta-suave">Rolos em estoque (do mais estreito):</span>
+                {rolls.map((r) => (
+                  <button
+                    key={r.id}
+                    type="button"
+                    aria-pressed={rollId === r.id}
+                    className={`rounded border px-1.5 py-0.5 text-[11px] ${rollId === r.id ? "border-tinta bg-tinta text-white" : "border-tinta/15 bg-papel text-tinta-suave hover:bg-tinta/5 hover:text-tinta"}`}
+                    data-roll-preset={r.id}
+                    onClick={() => {
+                      setWidth(formatCm(r.width_mm));
+                      setRollId(r.id);
+                      changed();
+                    }}
+                  >
+                    {r.lot_code} · {formatCm(r.width_mm)} cm · {formatRollMeters(r.meters)}
+                  </button>
+                ))}
+              </div>
+            )}
             <div className="flex flex-wrap gap-1" data-width-presets>
               {COMMON_FABRIC_WIDTHS_CM.map((w) => (
                 <button
@@ -331,6 +357,7 @@ export function EncaixeStudio({
                   data-width-preset={w.cm}
                   onClick={() => {
                     setWidth(String(w.cm));
+                    setRollId(null);
                     changed();
                   }}
                 >
