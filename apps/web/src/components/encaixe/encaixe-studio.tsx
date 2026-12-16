@@ -9,9 +9,9 @@ import { saveMarker } from "@/app/painel/[orgId]/produtos/[productId]/encaixe/ac
 import {
   COMMON_FABRIC_WIDTHS_CM,
   COMMON_GRADE_CURVES,
-  computeMarkerSavings,
   findUnpairedSymmetricPieces,
   gradeCurveFor,
+  type MarkerReference,
   formatEfficiency,
   formatMeters,
   formatPerGarment,
@@ -23,8 +23,8 @@ import {
 } from "@/lib/encaixe/marker";
 import { createNestRunner, NestCancelled, type NestRunner } from "@/lib/encaixe/nest-runner";
 import { enqueueNestJob } from "@/app/painel/[orgId]/encaixes/actions";
-import { formatMoney } from "@/lib/money";
 import { formatCm, parseCmToMm } from "@/lib/units";
+import { MarkerEconomics } from "./marker-economics";
 import { MarkerView } from "./marker-view";
 
 type Status =
@@ -45,6 +45,8 @@ export function EncaixeStudio({
   defaultWidthMm,
   fabricWidthMm = null,
   fabricPriceCents = null,
+  fabricWeightGsm = null,
+  reference = { efficiency: 0.8, source: "default" },
   canSave,
 }: {
   orgId: string;
@@ -54,6 +56,9 @@ export function EncaixeStudio({
   defaultWidthMm: number;
   fabricWidthMm?: number | null;
   fabricPriceCents?: number | null;
+  fabricWeightGsm?: number | null;
+  /** Aproveitamento de referência da comparação (`markerReference`, pelo de antes da confecção). */
+  reference?: MarkerReference;
   canSave: boolean;
 }) {
   const [demand, setDemand] = useState<Record<string, string>>(() => Object.fromEntries(doc.sizes.map((s) => [s, "1"])));
@@ -377,7 +382,6 @@ export function EncaixeStudio({
       )}
 
       {status.kind === "done" && (() => {
-        const savings = computeMarkerSavings(status.layout, fabricPriceCents);
         return (
           <div className="space-y-3" data-result>
             <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
@@ -402,21 +406,14 @@ export function EncaixeStudio({
                 <dd className="font-semibold">{status.layout.placements.length}</dd>
               </div>
             </dl>
-            <div className="rounded border border-tinta/15 bg-papel/60 px-3 py-2 text-xs text-tinta" data-marker-savings>
-              <strong>Comparativo com mesa manual (80% de aproveitamento):</strong>{" "}
-              {savings.savedMeters >= 0 ? (
-                <span>
-                  economia de <strong>{String(savings.savedMeters.toFixed(2)).replace(".", ",")} m</strong> neste risco
-                  {savings.savedCents !== null && savings.savedPerGarmentCents !== null
-                    ? ` (${formatMoney(savings.savedCents)} no enfesto · ${formatMoney(savings.savedPerGarmentCents)}/peça)`
-                    : ""}
-                </span>
-              ) : (
-                <span>
-                  consumo <strong>{String(Math.abs(savings.savedMeters).toFixed(2)).replace(".", ",")} m</strong> acima da referência de 80%
-                </span>
-              )}
-            </div>
+            <MarkerEconomics
+              orgId={orgId}
+              layout={status.layout}
+              sizes={doc.sizes}
+              priceCentsPerMeter={fabricPriceCents}
+              weightGsm={fabricWeightGsm}
+              reference={reference}
+            />
             <MarkerView layout={status.layout} sizes={doc.sizes} />
             {canSave ? (
               <div className="flex flex-wrap items-center gap-2">

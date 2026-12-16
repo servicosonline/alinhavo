@@ -5,13 +5,14 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { EncaixeStudio } from "@/components/encaixe/encaixe-studio";
 import { MarkerDownloads } from "@/components/encaixe/marker-downloads";
+import { MarkerEconomics } from "@/components/encaixe/marker-economics";
 import { MarkerView } from "@/components/encaixe/marker-view";
 import { fileSlug } from "@/lib/file-slug";
 import { Loading, NotConfigured, PageHeader } from "@/components/page-shell";
 import { SubmitButton } from "@/components/submit-button";
 import { ui } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
-import { DEFAULT_WIDTH_MM, formatDemand, formatEfficiency, formatMeters, formatPerGarment } from "@/lib/encaixe/marker";
+import { DEFAULT_WIDTH_MM, formatDemand, formatEfficiency, formatMeters, formatPerGarment, markerReference } from "@/lib/encaixe/marker";
 import { isUuid } from "@/lib/ids";
 import { PlanLock } from "@/components/plan-lock";
 import { canNest, getMyRole, getOrgPlan } from "@/lib/org-access";
@@ -53,12 +54,12 @@ async function Encaixe({ params, searchParams }: Pick<Props, "params" | "searchP
   if (!p) notFound();
   const canEdit = canNest(role, plan);
 
-  const [patRes, fabRes, markersRes] = await Promise.all([
+  const [patRes, fabRes, markersRes, roiRes] = await Promise.all([
     p.pattern_id
       ? supabase.from("patterns").select("id, name, current_version").eq("id", p.pattern_id).eq("org_id", orgId).maybeSingle()
       : Promise.resolve({ data: null }),
     p.fabric_id
-      ? supabase.from("fabrics").select("name, width_mm, price_cents").eq("id", p.fabric_id).eq("org_id", orgId).maybeSingle()
+      ? supabase.from("fabrics").select("name, width_mm, price_cents, weight_gsm").eq("id", p.fabric_id).eq("org_id", orgId).maybeSingle()
       : Promise.resolve({ data: null }),
     supabase
       .from("markers")
@@ -67,7 +68,10 @@ async function Encaixe({ params, searchParams }: Pick<Props, "params" | "searchP
       .eq("org_id", orgId)
       .order("number", { ascending: false })
       .limit(20),
+    // O aproveitamento de antes (Resultados): a referência da comparação; sem ele, 80%.
+    supabase.from("roi_settings").select("efficiency_pct").eq("org_id", orgId).maybeSingle(),
   ]);
+  const reference = markerReference(roiRes.data?.efficiency_pct == null ? null : Number(roiRes.data.efficiency_pct));
   const pattern = patRes.data;
   const fabric = fabRes.data;
   const markers = markersRes.data ?? [];
@@ -136,6 +140,8 @@ async function Encaixe({ params, searchParams }: Pick<Props, "params" | "searchP
           defaultWidthMm={fabric?.width_mm ?? DEFAULT_WIDTH_MM}
           fabricWidthMm={fabric?.width_mm ?? null}
           fabricPriceCents={fabric?.price_cents ?? null}
+          fabricWeightGsm={fabric?.weight_gsm ?? null}
+          reference={reference}
           canSave={canEdit}
         />
       )}
@@ -150,6 +156,14 @@ async function Encaixe({ params, searchParams }: Pick<Props, "params" | "searchP
             {formatEfficiency(Number(chosen.efficiency))} de aproveitamento
             {chosenLayout.oneWay && " · tecido com sentido"}
           </p>
+          <MarkerEconomics
+            orgId={orgId}
+            layout={chosenLayout}
+            sizes={sizesFor(chosenLayout.demand)}
+            priceCentsPerMeter={fabric?.price_cents ?? null}
+            weightGsm={fabric?.weight_gsm ?? null}
+            reference={reference}
+          />
           <MarkerView layout={chosenLayout} sizes={sizesFor(chosenLayout.demand)} />
           <MarkerDownloads
             layout={chosenLayout}

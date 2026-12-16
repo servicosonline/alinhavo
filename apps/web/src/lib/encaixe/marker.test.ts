@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { checkMarkerInput, COMMON_GRADE_CURVES, computeMarkerSavings, findUnpairedSymmetricPieces, formatDemand, gradeCurveFor, formatEfficiency, formatMeters, formatPerGarment, readMarkerInput } from "./marker";
+import { SPREAD_END_ALLOWANCE_MM } from "@alinhavo/export/cut-order-pdf";
+import { checkMarkerInput, COMMON_GRADE_CURVES, computeMarkerSavings, findUnpairedSymmetricPieces, formatDemand, formatEfficiency, formatMeters, formatPerGarment, gradeCurveFor, markerReference, pliesForTargets, readMarkerInput, SPREAD_END_MM, spreadSummary, worseMarkerTips } from "./marker";
 
 const sizes = ["P", "M", "G"];
 const raw = (demand: Record<string, string>, width = "150", gap = "", oneWay = false) => ({ demand, width, gap, oneWay });
@@ -57,7 +58,8 @@ describe("ganho na mesa de corte e Poka-Yoke de peças pares", () => {
       { lengthMm: 2000, efficiency: 0.88, demand: { P: 1, M: 2, G: 1 } },
       4000,
     );
-    expect(s.baseline80LengthMm).toBe(2200);
+    expect(s.baselineLengthMm).toBe(2200);
+    expect(s.referenceEfficiency).toBe(0.8);
     expect(s.savedMeters).toBe(0.2);
     expect(s.savedCents).toBe(800);
     expect(s.savedPerGarmentCents).toBe(200);
@@ -72,6 +74,56 @@ describe("ganho na mesa de corte e Poka-Yoke de peças pares", () => {
         { id: "p4", name: "Manga Curta", cutPair: true },
       ]),
     ).toEqual(["Manga Longa", "Perna Direita"]);
+  });
+});
+
+describe("encaixe em metros e reais (Fase 11.5)", () => {
+  const layout = { lengthMm: 2000, efficiency: 0.792, demand: { P: 1, M: 2, G: 1 }, widthMm: 1500 };
+
+  it("referência: o aproveitamento de antes da confecção; sem ele, 80% geral", () => {
+    expect(markerReference(82)).toEqual({ efficiency: 0.82, source: "org" });
+    expect(markerReference(null)).toEqual({ efficiency: 0.8, source: "default" });
+    expect(markerReference(0)).toEqual({ efficiency: 0.8, source: "default" });
+    expect(markerReference(150)).toEqual({ efficiency: 0.8, source: "default" });
+  });
+
+  it("o mesmo risco melhora ou piora conforme a referência", () => {
+    // 79,2% contra 80%: gasta mais; contra 75% de antes da confecção: economiza.
+    expect(computeMarkerSavings(layout, 4000).savedMeters).toBeLessThan(0);
+    const org = computeMarkerSavings(layout, 4000, 0.75);
+    expect(org.baselineLengthMm).toBe(Math.round(2000 * (0.792 / 0.75)));
+    expect(org.savedMeters).toBeGreaterThan(0);
+  });
+
+  it("enfesto: folhas × (risco + 3 cm), peso, peças e economia do enfesto inteiro", () => {
+    expect(SPREAD_END_MM).toBe(SPREAD_END_ALLOWANCE_MM);
+    const s = spreadSummary({ ...layout, efficiency: 0.88 }, { plies: 10, priceCentsPerMeter: 4000, weightGsm: 200, referenceEfficiency: 0.8 });
+    expect(s.sheetLengthMm).toBe(2030);
+    expect(s.totalMeters).toBe(20.3);
+    expect(s.totalKg).toBe(Math.round(20.3 * 1.5 * 200 * 100 / 1000) / 100);
+    expect(s.produced).toEqual({ P: 10, M: 20, G: 10 });
+    expect(s.garments).toBe(40);
+    // Por folha: 2200 − 2000 = 200 mm; 10 folhas = 2 m = R$ 80.
+    expect(s.savedMeters).toBe(2);
+    expect(s.savedCents).toBe(8000);
+    expect(s.worseThanReference).toBe(false);
+    expect(spreadSummary(layout, { plies: 10 }).worseThanReference).toBe(true);
+    expect(spreadSummary(layout, { plies: 10 }).totalKg).toBeNull();
+  });
+
+  it("folhas pelas peças que preciso: o tamanho que mais pede manda", () => {
+    expect(pliesForTargets({ P: 1, M: 2, G: 1 }, { P: 10, M: 30, G: 5 })).toEqual({ plies: 15, impossible: [] });
+    expect(pliesForTargets({ P: 1, M: 2 }, { P: 3, G: 4 })).toEqual({ plies: 3, impossible: ["G"] });
+    expect(pliesForTargets({ P: 1 }, {})).toEqual({ plies: 0, impossible: [] });
+  });
+
+  it("risco pior que a referência diz o que tentar", () => {
+    const twoWay = worseMarkerTips({ rotationMode: "two_way", garmentsPerPly: 4, sizesInMarker: 3 });
+    expect(twoWay.some((t) => t.includes("90°"))).toBe(true);
+    const oneWay = worseMarkerTips({ rotationMode: "one_way", garmentsPerPly: 2, sizesInMarker: 2 });
+    expect(oneWay.some((t) => t.includes("dois sentidos"))).toBe(true);
+    expect(oneWay.some((t) => t.includes("curva maior"))).toBe(true);
+    expect(oneWay.some((t) => t.includes("90°"))).toBe(false);
   });
 });
 
