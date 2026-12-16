@@ -1,3 +1,4 @@
+import { sortSizes } from "@alinhavo/export/sizes";
 import { migratePattern, validatePattern } from "@alinhavo/geometry";
 import { readMarkerLayout } from "@alinhavo/nesting";
 import Link from "next/link";
@@ -94,7 +95,7 @@ async function Encaixe({ params, searchParams }: Pick<Props, "params" | "searchP
   const chosenLayout = readMarkerLayout(chosenRow?.layout);
   // Ordem da grade atual; tamanhos de versões antigas que saíram da grade vão no fim.
   const gradeSizes = doc?.sizes ?? [];
-  const sizesFor = (demand: Record<string, number>) => [...gradeSizes, ...Object.keys(demand).filter((s) => !gradeSizes.includes(s))];
+  const sizesFor = (demand: Record<string, number>) => [...gradeSizes, ...sortSizes(Object.keys(demand).filter((s) => !gradeSizes.includes(s)))];
 
   return (
     <div className="space-y-6" data-largura="tela">

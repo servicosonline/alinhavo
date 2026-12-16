@@ -13,6 +13,7 @@
     "./tech-pack-xlsx": "./src/tech-pack-xlsx.ts",
     "./cut-order-pdf": "./src/cut-order-pdf.ts",
     "./spread": "./src/spread.ts",
+    "./sizes": "./src/sizes.ts",
     "./subcontract-pdf": "./src/subcontract-pdf.ts",
     "./marker-dxf": "./src/marker-dxf.ts",
     "./marker-plt": "./src/marker-plt.ts",

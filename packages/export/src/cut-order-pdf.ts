@@ -1,5 +1,6 @@
 import { PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib";
 import { winAnsiSafe } from "./tech-pack-pdf";
+import { sortSizes } from "./sizes";
 import { HOMOLOGATION_STATUS_PT, type TechPackColorway, type TechPackMarker } from "./tech-pack";
 import { pliesByColor, sheetLengthMm as sheetLength, spreadKg, spreadMeters } from "./spread";
 
@@ -205,7 +206,7 @@ function inferSizes(input: CutOrderInput): string[] {
       if (k.trim()) seen.add(k);
     }
   }
-  return seen.size > 0 ? Array.from(seen) : ["P", "M", "G"];
+  return seen.size > 0 ? sortSizes(seen) : ["P", "M", "G"];
 }
 
 export async function exportCutOrderPdf(input: CutOrderInput): Promise<Uint8Array> {

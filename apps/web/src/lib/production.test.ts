@@ -12,11 +12,19 @@ import {
 } from "./production";
 
 describe("Ordem de Produção", () => {
+  it("os tamanhos da grade lida do banco saem na ordem da grade, não na do jsonb", () => {
+    expect(orderSizes({ G: 10, M: 20, P: 10 })).toEqual(["P", "M", "G"]);
+    expect(orderSizes(["P", "M", "G"])).toEqual(["P", "M", "G"]);
+    expect(orderSizes(null, { GG: 1, PP: 1, M: 1 })).toEqual(["PP", "M", "GG"]);
+  });
+
   it("lê a grade do banco e escreve na ordem dos tamanhos", () => {
     const q = readSizeCounts({ G: 10, P: 10, M: 20, X: 0, Y: "a", "": 3 });
     expect(q).toEqual({ G: 10, P: 10, M: 20 });
     expect(sumCounts(q)).toBe(40);
     expect(gradeText(q, ["P", "M", "G"])).toBe("P 10 · M 20 · G 10");
+    expect(Object.keys(q)).toEqual(["P", "M", "G"]);
+    expect(gradeText(q)).toBe("P 10 · M 20 · G 10");
     expect(readSizeCounts(null)).toEqual({});
     expect(readSizeCounts([1, 2])).toEqual({});
   });

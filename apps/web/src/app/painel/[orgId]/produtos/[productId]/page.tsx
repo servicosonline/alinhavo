@@ -29,6 +29,7 @@ import {
   getOrgPlan,
 } from "@/lib/org-access";
 import { PLAN_LOCK_TEXT, planAllows } from "@/lib/plans";
+import { sortSizeCounts } from "@alinhavo/export/sizes";
 import { orderProductOptions, productionReadiness, readSizeCounts } from "@/lib/production";
 import { PlanLock } from "@/components/plan-lock";
 import { getSupabaseConfig } from "@/lib/supabase/config";
@@ -321,7 +322,7 @@ async function Produto({
     rateCents: lot.rate_cents,
     sentQuantities:
       typeof lot.sent_quantities === "object" && lot.sent_quantities && !Array.isArray(lot.sent_quantities)
-        ? Object.fromEntries(Object.entries(lot.sent_quantities as Record<string, unknown>).map(([k, v]) => [k, Math.max(0, Math.trunc(Number(v) || 0))]))
+        ? sortSizeCounts(Object.fromEntries(Object.entries(lot.sent_quantities as Record<string, unknown>).map(([k, v]) => [k, Math.max(0, Math.trunc(Number(v) || 0))])))
         : {},
     returnedFirstQty: lot.returned_first_qty,
     returnedSecondQty: lot.returned_second_qty,
@@ -344,7 +345,7 @@ async function Produto({
     homologationNotes: cw.homologation_notes,
     quantities:
       typeof cw.quantities === "object" && cw.quantities && !Array.isArray(cw.quantities)
-        ? Object.fromEntries(Object.entries(cw.quantities as Record<string, unknown>).map(([k, v]) => [k, Math.max(0, Math.trunc(Number(v) || 0))]))
+        ? sortSizeCounts(Object.fromEntries(Object.entries(cw.quantities as Record<string, unknown>).map(([k, v]) => [k, Math.max(0, Math.trunc(Number(v) || 0))])))
         : {},
   }));
   const fabric = fabrics.find((x) => x.id === p.fabric_id) ?? null;
@@ -408,7 +409,7 @@ async function Produto({
       .replace(/^-|-$/g, "")
       .toLowerCase() || "produto";
   const packSizes = (packs[0]?.data as unknown as TechPackData | undefined)?.pattern?.sizes;
-  const markerDemandSizes = lastMarker ? Object.keys((lastMarker.demand as Record<string, number>) ?? {}) : [];
+  const markerDemandSizes = lastMarker ? Object.keys(sortSizeCounts((lastMarker.demand as Record<string, number>) ?? {})) : [];
   const variantSizes = packSizes && packSizes.length > 0 ? packSizes : markerDemandSizes.length > 0 ? markerDemandSizes : ["PP", "P", "M", "G", "GG"];
   const orderOption = orderProductOptions(
     [{ id: p.id, name: p.name, reference: p.reference }],
