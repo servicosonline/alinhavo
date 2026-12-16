@@ -119,6 +119,19 @@ Tecido (`fabrics`): além de largura, gramatura e preço, o comportamento na Pro
 - **Risco (markers):** só nasce por `create_marker` (quem edita moldes, no plano com encaixe: `private.can_nest`), que numera 1, 2, 3… por produto e confere que a versão do molde existe e que o tecido é da organização. Imutável (trigger); quem edita moldes apaga. O encaixe é calculado no navegador; a Server Action confere as posições contra as peças da versão do molde e recalcula comprimento e aproveitamento antes de gravar.
 - **Fila (nest_jobs):** só pelas funções `enqueue_nest_job`, `claim_nest_job`, `nest_job_progress`, `finish_nest_job`, `fail_nest_job`, `release_nest_job` e `retry_nest_job` (quem edita moldes, no plano com encaixe: `private.can_nest`). Quem pega tem 2 minutos, renovados a cada aviso de progresso; vencido, o pedido volta a ficar disponível, e depois de 3 tentativas vira erro. Só quem pegou conclui; concluir cria o risco e liga ao pedido na mesma transação. Até 50 pedidos esperando por organização. Membros leem; quem edita apaga.
 
+## Facções (Fase 11.7)
+
+| Tabela | Campos principais |
+|---|---|
+| `contractors` | **(feito)** org_id, name (único por organização, sem diferença de maiúsculas), contact, document (só dígitos, CPF ou CNPJ válido), second_quality_pct (0 a 100, padrão 0), active, notes |
+| `product_subcontract_lots` | **(feito)** o romaneio (Fase 9.5) ganhou contractor_id e second_quality_pct (foto da % da facção na remessa) |
+| `contractor_payments` | **(feito)** org_id, contractor_id, paid_on, amount_cents, lot_id? (a remessa, da mesma facção), note, created_by |
+
+- **Facção:** todo membro lê; quem edita produtos (owner, admin, modelista, estilista) cadastra e edita, no plano Confecção (`private.can_manage_contractors`, recurso `producao`). Ninguém apaga uma facção pelo app (desativa); apagar a organização leva facções, remessas e pagamentos.
+- **Romaneio → facção:** o gatilho `tg_subcontract_lot_contractor` copia nome, contato e % da 2ª escolha da facção para o romaneio; romaneio sem `contractor_id` é ligado pelo nome (`private.contractor_for_name`, cria a facção se for nova). Os romaneios de antes da migração foram ligados por `private.link_subcontract_lots`.
+- **Pagamento:** só dono e admin leem, registram e apagam (`private.can_pay_contractors`); ninguém altera. É um registro do que a confecção pagou, não move dinheiro. Saldo = 1ª × valor + 2ª × valor × % da remessa − pagamentos (`lib/contractors.ts`).
+- **Atividade:** `faccao_cadastrada`, `faccao_editada`, `faccao_desativada`, `faccao_reativada`, `pagamento_faccao`, `pagamento_faccao_apagado` (meta só com `amount_cents`, sem o nome da facção).
+
 ## Storage (buckets)
 
 - `textures`: privado por organização (caminho começa com `org_id/`).

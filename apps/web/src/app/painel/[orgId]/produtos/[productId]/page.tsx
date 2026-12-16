@@ -195,6 +195,7 @@ async function Produto({
     colorwaysRes,
     subcontractRes,
     virtualRes,
+    contractorsRes,
   ] = await Promise.all([
     supabase
       .from("fabrics")
@@ -260,13 +261,16 @@ async function Produto({
       .order("created_at"),
     supabase
       .from("product_subcontract_lots")
-      .select("id, number, contractor_name, contractor_contact, colorway_name, sent_on, due_on, returned_on, status, rate_cents, sent_quantities, returned_first_qty, returned_second_qty, lost_qty, seam_notes, return_notes")
+      .select("id, number, contractor_id, second_quality_pct, contractor_name, contractor_contact, colorway_name, sent_on, due_on, returned_on, status, rate_cents, sent_quantities, returned_first_qty, returned_second_qty, lost_qty, seam_notes, return_notes")
       .eq("product_id", p.id)
       .eq("org_id", orgId)
       .order("number", { ascending: false }),
     // Provas virtuais (Fase 10.3): rodadas da Prova 3D, fora do limite de 3 e do lacre.
     supabase.from("product_virtual_fittings").select("*").eq("product_id", p.id).eq("org_id", orgId).order("number"),
+    // Facções ativas para a remessa nova (Fase 11.7).
+    supabase.from("contractors").select("id, name").eq("org_id", orgId).eq("active", true).order("name"),
   ]);
+  const contractorOptions = contractorsRes.data ?? [];
   // Só a informação de que há chave (nunca a chave) vai para a tela.
   const route = aiTextRoute();
   const aiReady = route.claude !== null || route.openai;
@@ -286,6 +290,8 @@ async function Produto({
   const subcontractLots = (subcontractRes.data ?? []).map((lot) => ({
     id: lot.id,
     number: lot.number,
+    contractorId: lot.contractor_id,
+    secondQualityPct: Number(lot.second_quality_pct) || 0,
     contractorName: lot.contractor_name,
     contractorContact: lot.contractor_contact,
     colorwayName: lot.colorway_name,
@@ -1034,6 +1040,7 @@ async function Produto({
             totalSewingMinutes={opSummary.totalMinutes > 0 ? opSummary.totalMinutes : null}
             minuteCostCents={minuteCostCents}
             lots={subcontractLots}
+            contractors={contractorOptions}
             productMeta={{
               reference: p.reference,
               name: p.name,

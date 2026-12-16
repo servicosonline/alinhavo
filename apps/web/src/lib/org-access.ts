@@ -44,5 +44,11 @@ export const canEditPatterns = (role: OrgRole | null) => role === "owner" || rol
 /** Coleções, produtos, ficha, tecidos e cronograma: quem edita moldes e também a estilista, no plano com coleção. */
 export const canEditProducts = (role: OrgRole | null, plan: PlanId) =>
   (canEditPatterns(role) || role === "estilista") && planAllows(plan, "colecao");
+/** Cadastro de facções (Fase 11.7): quem edita produtos, no plano com produção (Confecção). */
+export const canManageContractors = (role: OrgRole | null, plan: PlanId) =>
+  (canEditPatterns(role) || role === "estilista") && planAllows(plan, "producao");
+/** Pagamentos às facções: dinheiro, só dono e admin (ver e registrar), no plano com produção. */
+export const canSeeContractorMoney = (role: OrgRole | null) => role === "owner" || role === "admin";
+export const canPayContractors = (role: OrgRole | null, plan: PlanId) => canSeeContractorMoney(role) && planAllows(plan, "producao");
 /** Encaixe e fila de riscos: só quem edita moldes (não a estilista), no plano com encaixe. */
 export const canNest = (role: OrgRole | null, plan: PlanId) => canEditPatterns(role) && planAllows(plan, "encaixe");

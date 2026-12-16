@@ -1,0 +1,237 @@
+import { SUBCONTRACT_STATUS_PT } from "@alinhavo/export/subcontract-pdf";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import { EmptyState, Loading, NotConfigured, PageHeader } from "@/components/page-shell";
+import { PlanLock } from "@/components/plan-lock";
+import { SubmitButton } from "@/components/submit-button";
+import { ui } from "@/components/ui";
+import { requireUser } from "@/lib/auth";
+import { formatDay, todayInBrazil } from "@/lib/collection";
+import { CONTRACTOR_LOT_COLUMNS, contractorSummaries, formatPercent, lotFromRow, lotState } from "@/lib/contractors";
+import { formatDocument } from "@/lib/document";
+import { isUuid } from "@/lib/ids";
+import { formatMoney } from "@/lib/money";
+import { canManageContractors, canPayContractors, canSeeContractorMoney, getMyRole, getOrgPlan } from "@/lib/org-access";
+import { planAllows } from "@/lib/plans";
+import { getSupabaseConfig } from "@/lib/supabase/config";
+import { createClient } from "@/lib/supabase/server";
+import { deletePayment, setContractorActive } from "../actions";
+import { ContractorForm, PaymentForm } from "../contractor-forms";
+
+export default function FaccaoPage({ params }: PageProps<"/painel/[orgId]/faccoes/[contractorId]">) {
+  if (!getSupabaseConfig()) return <NotConfigured />;
+  return (
+    <Suspense fallback={<Loading label="Carregando a facção…" />}>
+      <Faccao params={params} />
+    </Suspense>
+  );
+}
+
+async function Faccao({ params }: { params: PageProps<"/painel/[orgId]/faccoes/[contractorId]">["params"] }) {
+  const { orgId, contractorId } = await params;
+  if (!isUuid(orgId) || !isUuid(contractorId)) notFound();
+  const user = await requireUser(`/painel/${orgId}/faccoes/${contractorId}`);
+  const supabase = await createClient();
+  const [conRes, role, plan, lotRes, payRes] = await Promise.all([
+    supabase.from("contractors").select("id, name, contact, document, second_quality_pct, active, notes").eq("org_id", orgId).eq("id", contractorId).maybeSingle(),
+    getMyRole(supabase, orgId, user.id),
+    getOrgPlan(supabase, orgId),
+    supabase
+      .from("product_subcontract_lots")
+      .select(`${CONTRACTOR_LOT_COLUMNS}, number, product_id, colorway_name, sent_on, returned_on`)
+      .eq("org_id", orgId)
+      .eq("contractor_id", contractorId)
+      .order("sent_on", { ascending: false }),
+    supabase
+      .from("contractor_payments")
+      .select("id, paid_on, amount_cents, lot_id, note")
+      .eq("org_id", orgId)
+      .eq("contractor_id", contractorId)
+      .order("paid_on", { ascending: false }),
+  ]);
+  const c = conRes.data;
+  if (!c) notFound();
+  const lots = lotRes.data ?? [];
+  const payments = payRes.data ?? [];
+  const productIds = [...new Set(lots.map((l) => l.product_id))];
+  const { data: products } = productIds.length
+    ? await supabase.from("products").select("id, name, reference").eq("org_id", orgId).in("id", productIds)
+    : { data: [] as { id: string; name: string; reference: string | null }[] };
+  const productName = new Map((products ?? []).map((p) => [p.id, p.reference ? `${p.reference} · ${p.name}` : p.name]));
+
+  const today = todayInBrazil();
+  const summary = contractorSummaries(
+    [c.id],
+    lots.map(lotFromRow),
+    payments.map((p) => ({ contractorId: c.id, amountCents: p.amount_cents })),
+    today,
+  ).get(c.id)!;
+  const showMoney = canSeeContractorMoney(role);
+  const canManage = canManageContractors(role, plan);
+  const canPay = canPayContractors(role, plan);
+  const lotLabel = (l: (typeof lots)[number]) => `${productName.get(l.product_id) ?? "Produto"} · romaneio nº ${l.number}`;
+
+  return (
+    <div className="space-y-8">
+      <PageHeader
+        trail={[{ href: `/painel/${orgId}/faccoes`, label: "Facções" }]}
+        title={c.name}
+        description={[c.contact, c.document && formatDocument(c.document), `2ª escolha paga a ${formatPercent(Number(c.second_quality_pct) || 0)}`]
+          .filter(Boolean)
+          .join(" · ")}
+        actions={
+          canManage ? (
+            <form action={setContractorActive}>
+              <input type="hidden" name="orgId" value={orgId} />
+              <input type="hidden" name="contractorId" value={c.id} />
+              <input type="hidden" name="active" value={c.active ? "false" : "true"} />
+              <SubmitButton variant="ghost" pendingText="…">
+                {c.active ? "Desativar" : "Reativar"}
+              </SubmitButton>
+            </form>
+          ) : undefined
+        }
+      />
+      {!planAllows(plan, "producao") && <PlanLock feature="producao" />}
+      {!c.active && <p className={ui.muted}>Desativada: não aparece para novas remessas. As remessas e os pagamentos ficam.</p>}
+
+      <dl className={`grid gap-3 ${showMoney ? "sm:grid-cols-4" : "sm:grid-cols-2"}`} data-contractor-summary>
+        <div className="rounded-2xl border border-tinta/10 bg-white px-5 py-4">
+          <dt className={ui.eyebrow}>Peças com ela</dt>
+          <dd className="mt-1 font-display text-2xl font-semibold">{summary.piecesHeld}</dd>
+        </div>
+        <div className="rounded-2xl border border-tinta/10 bg-white px-5 py-4">
+          <dt className={ui.eyebrow}>Remessas atrasadas</dt>
+          <dd className={`mt-1 font-display text-2xl font-semibold ${summary.lateLots > 0 ? "text-linha" : ""}`}>{summary.lateLots}</dd>
+        </div>
+        {showMoney && (
+          <>
+            <div className="rounded-2xl border border-tinta/10 bg-white px-5 py-4">
+              <dt className={ui.eyebrow}>Devido pelo conferido</dt>
+              <dd className="mt-1 font-display text-2xl font-semibold">{formatMoney(summary.earnedCents)}</dd>
+            </div>
+            <div className="rounded-2xl border border-tinta/10 bg-white px-5 py-4">
+              <dt className={ui.eyebrow}>Saldo a pagar</dt>
+              <dd className="mt-1 font-display text-2xl font-semibold" data-balance>
+                {summary.balanceCents < 0 ? `${formatMoney(-summary.balanceCents)} adiantado` : formatMoney(summary.balanceCents)}
+              </dd>
+            </div>
+          </>
+        )}
+      </dl>
+
+      <section className="space-y-3" aria-labelledby="remessas">
+        <h2 id="remessas" className={ui.h2}>
+          Remessas
+        </h2>
+        {lots.length === 0 ? (
+          <EmptyState icon="faccoes" title="Nenhuma remessa para esta facção">
+            A remessa sai da aba Produção do produto, em &ldquo;Nova remessa para facção&rdquo;.
+          </EmptyState>
+        ) : (
+          <div className="overflow-x-auto rounded-2xl border border-tinta/10 bg-white">
+            <table className="w-full text-sm" data-contractor-lots>
+              <thead className="text-left text-tinta-suave">
+                <tr>
+                  <th className="px-4 py-2 font-medium">Produto</th>
+                  <th className="px-4 py-2 font-medium">Enviada</th>
+                  <th className="px-4 py-2 font-medium">Prazo</th>
+                  <th className="px-4 py-2 font-medium">Situação</th>
+                  <th className="px-4 py-2 text-right font-medium">Com ela</th>
+                  {showMoney && <th className="px-4 py-2 text-right font-medium">Devido</th>}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-tinta/10">
+                {lots.map((l) => {
+                  const st = lotState(lotFromRow(l), today);
+                  return (
+                    <tr key={l.id} data-lot-late={st.late ? "sim" : undefined}>
+                      <td className="px-4 py-2">
+                        <Link href={`/painel/${orgId}/produtos/${l.product_id}?aba=producao`} className={ui.link}>
+                          {productName.get(l.product_id) ?? "Produto"}
+                        </Link>
+                        <span className="block text-xs text-tinta-suave">
+                          Romaneio nº {l.number}
+                          {l.colorway_name && ` · ${l.colorway_name}`}
+                        </span>
+                      </td>
+                      <td className="px-4 py-2">{formatDay(l.sent_on)}</td>
+                      <td className={`px-4 py-2 ${st.late ? "font-semibold text-linha" : ""}`}>
+                        {l.due_on ? formatDay(l.due_on) : "—"}
+                        {st.late && <span className="block text-xs">{st.daysLate} dia{st.daysLate === 1 ? "" : "s"} de atraso</span>}
+                      </td>
+                      <td className="px-4 py-2">{SUBCONTRACT_STATUS_PT[l.status]}</td>
+                      <td className="px-4 py-2 text-right">{st.pendingQty}</td>
+                      {showMoney && <td className="px-4 py-2 text-right">{formatMoney(st.earnedCents)}</td>}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {showMoney && (
+        <section className="space-y-3" aria-labelledby="pagamentos">
+          <h2 id="pagamentos" className={ui.h2}>
+            Pagamentos registrados
+          </h2>
+          {canPay && (
+            <div className={ui.card}>
+              <PaymentForm orgId={orgId} contractorId={c.id} today={today} lots={lots.map((l) => ({ id: l.id, label: lotLabel(l) }))} />
+            </div>
+          )}
+          {payments.length === 0 ? (
+            <p className={ui.muted}>Nenhum pagamento registrado.</p>
+          ) : (
+            <ul className={ui.list} data-contractor-payments>
+              {payments.map((p) => {
+                const lot = p.lot_id ? lots.find((l) => l.id === p.lot_id) : undefined;
+                return (
+                  <li key={p.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+                    <span>
+                      <span className="font-semibold">{formatMoney(p.amount_cents)}</span>
+                      <span className="text-tinta-suave"> · {formatDay(p.paid_on)}</span>
+                      {(lot || p.note) && (
+                        <span className="block text-xs text-tinta-suave">{[lot && lotLabel(lot), p.note].filter(Boolean).join(" · ")}</span>
+                      )}
+                    </span>
+                    {canPay && (
+                      <form action={deletePayment}>
+                        <input type="hidden" name="orgId" value={orgId} />
+                        <input type="hidden" name="contractorId" value={c.id} />
+                        <input type="hidden" name="paymentId" value={p.id} />
+                        <SubmitButton variant="ghost" pendingText="…">
+                          Apagar
+                        </SubmitButton>
+                      </form>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      )}
+
+      {canManage && (
+        <section className={ui.card} aria-label="Dados da facção">
+          <h2 className={`${ui.eyebrow} mb-4`}>Dados da facção</h2>
+          <ContractorForm
+            orgId={orgId}
+            contractorId={c.id}
+            values={{
+              name: c.name,
+              contact: c.contact ?? "",
+              document: c.document ? formatDocument(c.document) : "",
+              secondQualityPct: String(Number(c.second_quality_pct) || 0).replace(".", ","),
+              notes: c.notes ?? "",
+            }}
+          />
+        </section>
+      )}
+    </div>
+  );
+}

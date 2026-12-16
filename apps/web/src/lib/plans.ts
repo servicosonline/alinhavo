@@ -167,13 +167,14 @@ export type PlanFeature =
   | "exportar" // DXF-AAMA e PDF 1:1 (só na tela: o arquivo sai do navegador)
   | "colecao" // coleção, produtos, ficha técnica, tecidos, comentários, IA, acompanhamento
   | "encaixe" // encaixe e fila de riscos
-  | "api"; // chaves de API e webhooks
+  | "api" // chaves de API e webhooks
+  | "producao"; // facções, pagamentos e (nas próximas etapas da Fase 11) OP e estoque de rolos
 
 const FEATURES: Record<PlanId, readonly PlanFeature[]> = {
   gratis: [],
   modelista: ["moldes", "equipe", "aprovacao", "scan", "exportar"],
   estilista: ["moldes", "equipe", "aprovacao", "colecao"],
-  confeccao: ["moldes", "equipe", "aprovacao", "scan", "exportar", "colecao", "encaixe", "api"],
+  confeccao: ["moldes", "equipe", "aprovacao", "scan", "exportar", "colecao", "encaixe", "api", "producao"],
 };
 
 export function planAllows(plan: PlanId, feature: PlanFeature): boolean {
@@ -200,6 +201,7 @@ export const PLAN_LOCK_TEXT: Record<PlanFeature, string> = {
   colecao: "Coleção, produtos e ficha técnica são do plano Confecção.",
   encaixe: "O encaixe e a fila de riscos são do plano Confecção.",
   api: "A API e os webhooks são do plano Confecção.",
+  producao: "O controle de facções e da produção é do plano Confecção.",
 };
 
 export type WhoModels ="eu-modelo" | "colecao" | "equipe";

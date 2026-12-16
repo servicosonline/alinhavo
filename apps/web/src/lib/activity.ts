@@ -12,6 +12,8 @@ const PRODUCT_STATUS: Record<string, string> = {
 };
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
+const money = (cents: unknown) =>
+  typeof cents === "number" ? new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(cents / 100) : "";
 
 export function activityText(action: string, meta: Record<string, unknown>): string {
   switch (action) {
@@ -55,6 +57,19 @@ export function activityText(action: string, meta: Record<string, unknown>): str
       return "provou a grade inteira";
     case "prova_registrada":
       return `registrou a ${String(meta.rodada ?? "")}ª prova de caimento (${str(meta.resultado) || "prova"})`;
+    // Facções (Fase 11.7): sem o nome da facção no registro (muitas são pessoa física).
+    case "faccao_cadastrada":
+      return "cadastrou uma facção";
+    case "faccao_editada":
+      return "editou os dados de uma facção";
+    case "faccao_desativada":
+      return "desativou uma facção";
+    case "faccao_reativada":
+      return "reativou uma facção";
+    case "pagamento_faccao":
+      return `registrou um pagamento de ${money(meta.amount_cents)} a uma facção`.replace("de  a", "a");
+    case "pagamento_faccao_apagado":
+      return `apagou um pagamento de ${money(meta.amount_cents)} a uma facção`.replace("de  a", "a");
     case "prova_virtual_registrada":
       return `registrou a prova virtual ${String(meta.rodada ?? "")} (molde v${String(meta.versao ?? "")})`;
     case "piloto_lacrada":

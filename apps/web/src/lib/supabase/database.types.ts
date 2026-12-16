@@ -478,8 +478,40 @@ export type ProductSubcontractLotRow = {
   lost_qty: number;
   seam_notes: string | null;
   return_notes: string | null;
+  /** Facção cadastrada (Fase 11.7); o banco liga pelo nome quando vem vazio. */
+  contractor_id: string | null;
+  /** % da 2ª escolha combinada na remessa (copiada da facção). */
+  second_quality_pct: number;
   created_at: string;
   updated_at: string;
+};
+
+/** Facção cadastrada (Fase 11.7). */
+export type ContractorRow = {
+  id: string;
+  org_id: string;
+  name: string;
+  contact: string | null;
+  /** Só dígitos (CPF ou CNPJ válido). */
+  document: string | null;
+  second_quality_pct: number;
+  active: boolean;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+/** Pagamento registrado a uma facção (Fase 11.7): só dono e admin leem. */
+export type ContractorPaymentRow = {
+  id: string;
+  org_id: string;
+  contractor_id: string;
+  paid_on: string;
+  amount_cents: number;
+  lot_id: string | null;
+  note: string | null;
+  created_by: string | null;
+  created_at: string;
 };
 type TechPackRow = {
   id: string;
@@ -1067,8 +1099,10 @@ export type Database = {
           rate_cents?: number;
           sent_quantities?: Json;
           seam_notes?: string | null;
+          contractor_id?: string | null;
         };
         Update: {
+          contractor_id?: string | null;
           contractor_name?: string;
           contractor_contact?: string | null;
           colorway_name?: string | null;
@@ -1082,7 +1116,47 @@ export type Database = {
           seam_notes?: string | null;
           return_notes?: string | null;
         };
-        Relationships: [OrgFk<"product_subcontract_lots_product_fk", "product_id", "products">];
+        Relationships: [
+          OrgFk<"product_subcontract_lots_product_fk", "product_id", "products">,
+          OrgFk<"product_subcontract_lots_contractor_fk", "contractor_id", "contractors">,
+        ];
+      };
+      contractors: {
+        Row: ContractorRow;
+        Insert: {
+          org_id: string;
+          name: string;
+          contact?: string | null;
+          document?: string | null;
+          second_quality_pct?: number;
+          active?: boolean;
+          notes?: string | null;
+        };
+        Update: {
+          name?: string;
+          contact?: string | null;
+          document?: string | null;
+          second_quality_pct?: number;
+          active?: boolean;
+          notes?: string | null;
+        };
+        Relationships: [];
+      };
+      contractor_payments: {
+        Row: ContractorPaymentRow;
+        Insert: {
+          org_id: string;
+          contractor_id: string;
+          amount_cents: number;
+          paid_on?: string;
+          lot_id?: string | null;
+          note?: string | null;
+        };
+        Update: never;
+        Relationships: [
+          OrgFk<"contractor_payments_contractor_id_org_id_fkey", "contractor_id", "contractors">,
+          OrgFk<"contractor_payments_lot_id_org_id_fkey", "lot_id", "product_subcontract_lots">,
+        ];
       };
       tech_packs: {
         Row: TechPackRow;

@@ -27,9 +27,12 @@ export async function createSubcontractLot(
 ): Promise<FormState> {
   const c = await ctx(orgId, productId);
   if (!c) return { error: "Sua sessão expirou ou o pedido é inválido." };
-  const contractorName = String(formData.get("contractorName") ?? "").trim();
-  if (contractorName.length < 1 || contractorName.length > 120) {
-    return { error: "Informe o nome da facção (até 120 caracteres)." };
+  // Facção cadastrada (o banco copia o nome e a % da 2ª) ou uma nova pelo nome (o banco cadastra).
+  const contractorIdRaw = String(formData.get("contractorId") ?? "").trim();
+  const contractorId = isUuid(contractorIdRaw) ? contractorIdRaw : null;
+  const contractorName = contractorId ? "—" : String(formData.get("contractorName") ?? "").trim();
+  if (!contractorId && (contractorName.length < 1 || contractorName.length > 120)) {
+    return { error: "Escolha a facção ou informe o nome da facção nova (até 120 caracteres)." };
   }
   const contractorContact = String(formData.get("contractorContact") ?? "").trim().slice(0, 120) || null;
   const colorwayName = String(formData.get("colorwayName") ?? "").trim().slice(0, 80) || null;
@@ -62,10 +65,11 @@ export async function createSubcontractLot(
     .maybeSingle();
   const nextNumber = (lastRow?.number ?? 0) + 1;
 
-  const { error } = await c.supabase.from("product_subcontract_lots").insert({
+  const { data: inserted, error } = await c.supabase.from("product_subcontract_lots").insert({
     org_id: orgId,
     product_id: productId,
     number: nextNumber,
+    contractor_id: contractorId,
     contractor_name: contractorName,
     contractor_contact: contractorContact,
     colorway_name: colorwayName,
@@ -73,12 +77,13 @@ export async function createSubcontractLot(
     rate_cents: rateCents ?? 0,
     sent_quantities: sentQuantities as unknown as Json,
     seam_notes: seamNotes,
-  });
+  }).select("contractor_name").maybeSingle();
   if (error) {
     return { error: dbErrorMessage(error, { noPermission: NO_PERMISSION, fallback: "Não foi possível registrar o romaneio de facção." }) };
   }
   revalidatePath(c.path);
-  return { ok: `Romaneio de facção nº ${nextNumber} registrado (${totalSent} peças para ${contractorName}).` };
+  revalidatePath(`/painel/${orgId}/faccoes`);
+  return { ok: `Romaneio de facção nº ${nextNumber} registrado (${totalSent} peças para ${inserted?.contractor_name ?? contractorName}).` };
 }
 
 export async function updateSubcontractReturn(
@@ -125,6 +130,7 @@ export async function updateSubcontractReturn(
     return { error: dbErrorMessage(error, { noPermission: NO_PERMISSION, fallback: "Não foi possível salvar a conferência de retorno." }) };
   }
   revalidatePath(c.path);
+  revalidatePath(`/painel/${orgId}/faccoes`);
   return { ok: "Conferência de retorno da facção atualizada." };
 }
 

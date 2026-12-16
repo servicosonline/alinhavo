@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState, useState } from "react";
 import {
   exportSubcontractNotePdf,
@@ -32,6 +33,10 @@ function Feedback({ state }: { state: { error?: string; ok?: string } | undefine
 export type SubcontractLotItem = {
   id: string;
   number: number;
+  /** Facção cadastrada (Fase 11.7); null só em romaneio que o banco ainda não ligou. */
+  contractorId: string | null;
+  /** % da 2ª escolha combinada na remessa. */
+  secondQualityPct: number;
   contractorName: string;
   contractorContact: string | null;
   colorwayName: string | null;
@@ -58,6 +63,8 @@ type Props = {
   totalSewingMinutes?: number | null;
   minuteCostCents?: number | null;
   lots: SubcontractLotItem[];
+  /** Facções ativas, para a remessa nova. */
+  contractors: { id: string; name: string }[];
   productMeta: {
     reference: string | null;
     name: string;
@@ -115,6 +122,7 @@ function DownloadSubcontractPdfButton({
               lostQty: lot.lostQty,
               seamNotes: lot.seamNotes,
               returnNotes: lot.returnNotes,
+              secondQualityPct: lot.secondQualityPct,
             },
           });
           const blob = new Blob([bytes as unknown as BlobPart], { type: "application/pdf" });
@@ -140,14 +148,18 @@ function NewSubcontractLotForm({
   sizes,
   colorwayNames,
   defaultRateCents,
+  contractors,
 }: {
   orgId: string;
   productId: string;
   sizes: string[];
   colorwayNames: string[];
   defaultRateCents: number | null;
+  contractors: { id: string; name: string }[];
 }) {
   const [state, action, pending] = useActionState(createSubcontractLot.bind(null, orgId, productId), undefined);
+  // Sem facção cadastrada, começa em "nova facção".
+  const [contractorId, setContractorId] = useState(contractors[0]?.id ?? "nova");
   const defaultRateStr = defaultRateCents != null ? (defaultRateCents / 100).toFixed(2).replace(".", ",") : "";
   return (
     <ActionForm
@@ -159,14 +171,40 @@ function NewSubcontractLotForm({
     >
       <p className="text-xs font-semibold text-tinta">Nova remessa para facção</p>
       <div className="grid gap-2 sm:grid-cols-4">
-        <label className="block sm:col-span-2">
+        <label className={`block ${contractorId === "nova" ? "" : "sm:col-span-3"}`}>
           <span className={ui.label}>Facção destinatária</span>
-          <input name="contractorName" required maxLength={120} placeholder="Ex.: Facção Costura Certa" className={ui.input} />
+          <select
+            name="contractorId"
+            value={contractorId}
+            onChange={(e) => setContractorId(e.target.value)}
+            className={ui.input}
+            data-contractor-select
+          >
+            {contractors.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+            <option value="nova">Nova facção…</option>
+          </select>
+          <span className="mt-1 block text-xs">
+            <Link href={`/painel/${orgId}/faccoes`} className={ui.link}>
+              Facções cadastradas
+            </Link>
+          </span>
         </label>
-        <label className="block">
-          <span className={ui.label}>Contato / WhatsApp</span>
-          <input name="contractorContact" maxLength={120} placeholder="(47) 99999-0000" className={ui.input} />
-        </label>
+        {contractorId === "nova" && (
+          <>
+            <label className="block">
+              <span className={ui.label}>Nome da facção nova</span>
+              <input name="contractorName" required maxLength={120} placeholder="Ex.: Facção Costura Certa" className={ui.input} />
+            </label>
+            <label className="block">
+              <span className={ui.label}>Contato / WhatsApp</span>
+              <input name="contractorContact" maxLength={120} placeholder="(47) 99999-0000" className={ui.input} />
+            </label>
+          </>
+        )}
         <label className="block">
           <span className={ui.label}>Variante / Cor (opcional)</span>
           <input
@@ -254,7 +292,14 @@ function SubcontractLotCard({
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <span className="font-semibold text-tinta">
-            Romaneio nº {lot.number} · {lot.contractorName}
+            Romaneio nº {lot.number} ·{" "}
+            {lot.contractorId ? (
+              <Link href={`/painel/${orgId}/faccoes/${lot.contractorId}`} className="hover:underline">
+                {lot.contractorName}
+              </Link>
+            ) : (
+              lot.contractorName
+            )}
           </span>
           {lot.contractorContact && <span className="ml-2 text-xs text-tinta-suave">({lot.contractorContact})</span>}
           {lot.colorwayName && <span className="ml-2 rounded bg-tinta/10 px-1.5 py-0.5 text-xs">{lot.colorwayName}</span>}
@@ -288,7 +333,8 @@ function SubcontractLotCard({
         {lot.returnedOn ? ` · Retorno: ${lot.returnedOn}` : ""}
         {" · "}Valor/peça 1ª escolha: <strong>{formatMoney(lot.rateCents)}</strong>
         {" · "}Remessa: <strong>{summary.sentTotal} pçs</strong>
-        {" · "}Líquido a pagar (1ª escolha): <strong>{formatMoney(summary.netPayableCents)}</strong>
+        {" · "}Líquido a pagar ({summary.secondPayableCents > 0 ? `1ª escolha + ${String(lot.secondQualityPct).replace(".", ",")}% da 2ª` : "1ª escolha"}):{" "}
+        <strong>{formatMoney(summary.netPayableCents)}</strong>
       </p>
       <div className="flex flex-wrap gap-1.5" data-subcontract-grade>
         {sizes.map((s) => (
@@ -373,6 +419,7 @@ export function SubcontractLotsSection({
   totalSewingMinutes,
   minuteCostCents,
   lots,
+  contractors,
   productMeta,
 }: Props) {
   return (
@@ -411,6 +458,7 @@ export function SubcontractLotsSection({
           sizes={sizes}
           colorwayNames={colorwayNames}
           defaultRateCents={defaultRateCents}
+          contractors={contractors}
         />
       )}
     </section>

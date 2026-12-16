@@ -1,0 +1,211 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import { EmptyState, Loading, NotConfigured, PageHeader } from "@/components/page-shell";
+import { PlanLock } from "@/components/plan-lock";
+import { ui } from "@/components/ui";
+import { requireUser } from "@/lib/auth";
+import { todayInBrazil } from "@/lib/collection";
+import { CONTRACTOR_LOT_COLUMNS, contractorSummaries, contractorTotals, formatPercent, lotFromRow, lotState, type ContractorSummary } from "@/lib/contractors";
+import { isUuid } from "@/lib/ids";
+import { formatMoney } from "@/lib/money";
+import { canManageContractors, canPayContractors, canSeeContractorMoney, getMyRole, getOrgPlan } from "@/lib/org-access";
+import { planAllows } from "@/lib/plans";
+import { getSupabaseConfig } from "@/lib/supabase/config";
+import { createClient } from "@/lib/supabase/server";
+import { ContractorForm, PaymentForm } from "./contractor-forms";
+
+export default function FaccoesPage({ params }: PageProps<"/painel/[orgId]/faccoes">) {
+  if (!getSupabaseConfig()) return <NotConfigured />;
+  return (
+    <Suspense fallback={<Loading label="Carregando facções…" />}>
+      <Faccoes params={params} />
+    </Suspense>
+  );
+}
+
+function Stat({ label, value, tone }: { label: string; value: React.ReactNode; tone?: "alerta" }) {
+  return (
+    <div className="rounded-2xl border border-tinta/10 bg-white px-5 py-4">
+      <dt className={ui.eyebrow}>{label}</dt>
+      <dd className={`mt-1 font-display text-2xl font-semibold ${tone === "alerta" ? "text-linha" : ""}`}>{value}</dd>
+    </div>
+  );
+}
+
+async function Faccoes({ params }: { params: PageProps<"/painel/[orgId]/faccoes">["params"] }) {
+  const { orgId } = await params;
+  if (!isUuid(orgId)) notFound();
+  const user = await requireUser(`/painel/${orgId}/faccoes`);
+  const supabase = await createClient();
+  const [orgRes, role, plan, conRes, lotRes, payRes] = await Promise.all([
+    supabase.from("orgs").select("name").eq("id", orgId).maybeSingle(),
+    getMyRole(supabase, orgId, user.id),
+    getOrgPlan(supabase, orgId),
+    supabase.from("contractors").select("id, name, contact, second_quality_pct, active").eq("org_id", orgId).order("name"),
+    supabase.from("product_subcontract_lots").select(`${CONTRACTOR_LOT_COLUMNS}, number, product_id`).eq("org_id", orgId),
+    // Só dono e admin leem (RLS); para os outros vem vazio.
+    supabase.from("contractor_payments").select("contractor_id, amount_cents").eq("org_id", orgId),
+  ]);
+  if (!orgRes.data) notFound();
+  const today = todayInBrazil();
+  const contractors = conRes.data ?? [];
+  const showMoney = canSeeContractorMoney(role);
+  const summaries = contractorSummaries(
+    contractors.map((c) => c.id),
+    (lotRes.data ?? []).map(lotFromRow),
+    (payRes.data ?? []).map((p) => ({ contractorId: p.contractor_id, amountCents: p.amount_cents })),
+    today,
+  );
+  const totals = contractorTotals(summaries.values());
+  // As remessas atrasadas, as mais atrasadas primeiro, com o nome do produto.
+  const contractorName = new Map(contractors.map((c) => [c.id, c.name]));
+  const late = (lotRes.data ?? [])
+    .map((l) => ({ l, st: lotState(lotFromRow(l), today) }))
+    .filter(({ l, st }) => st.late && l.contractor_id && contractorName.has(l.contractor_id))
+    .sort((a, b) => b.st.daysLate - a.st.daysLate);
+  const lateProductIds = [...new Set(late.map(({ l }) => l.product_id))];
+  const { data: lateProducts } = lateProductIds.length
+    ? await supabase.from("products").select("id, name, reference").eq("org_id", orgId).in("id", lateProductIds)
+    : { data: [] as { id: string; name: string; reference: string | null }[] };
+  const productName = new Map((lateProducts ?? []).map((p) => [p.id, p.reference ? `${p.reference} · ${p.name}` : p.name]));
+  const active = contractors.filter((c) => c.active);
+  const inactive = contractors.filter((c) => !c.active);
+  const canManage = canManageContractors(role, plan);
+  const canPay = canPayContractors(role, plan);
+
+  const row = (c: (typeof contractors)[number], s: ContractorSummary) => (
+    <li key={c.id} className="space-y-3 px-5 py-4" data-contractor={c.id}>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <span>
+          <Link href={`/painel/${orgId}/faccoes/${c.id}`} className="font-display text-lg font-semibold hover:underline">
+            {c.name}
+          </Link>
+          {!c.active && <span className="ml-2 rounded bg-papel px-1.5 py-0.5 text-xs text-tinta-suave">desativada</span>}
+          <span className="mt-0.5 block font-mono text-[11px] text-tinta-suave">
+            {[c.contact, `2ª escolha ${formatPercent(Number(c.second_quality_pct) || 0)}`].filter(Boolean).join(" · ")}
+          </span>
+        </span>
+        <dl className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
+          <div>
+            <dt className="text-tinta-suave">Peças com ela</dt>
+            <dd className="font-semibold" data-pieces-held>
+              {s.piecesHeld}
+              {s.openLots > 0 && <span className="font-normal text-tinta-suave"> em {s.openLots} remessa{s.openLots === 1 ? "" : "s"}</span>}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-tinta-suave">Atrasadas</dt>
+            <dd className={`font-semibold ${s.lateLots > 0 ? "text-linha" : ""}`} data-late-lots>
+              {s.lateLots > 0 ? `${s.lateLots} remessa${s.lateLots === 1 ? "" : "s"}` : "nenhuma"}
+            </dd>
+          </div>
+          {showMoney && (
+            <div>
+              <dt className="text-tinta-suave">Saldo a pagar</dt>
+              <dd className="font-semibold" data-balance>
+                {s.balanceCents < 0 ? `${formatMoney(-s.balanceCents)} adiantado` : formatMoney(s.balanceCents)}
+              </dd>
+            </div>
+          )}
+        </dl>
+      </div>
+      {canPay && c.active && (
+        <details className="rounded-xl border border-tinta/10 bg-papel/40 px-3 py-2">
+          <summary className="cursor-pointer text-sm font-medium">Registrar pagamento</summary>
+          <div className="pt-3">
+            <PaymentForm orgId={orgId} contractorId={c.id} today={today} compact />
+          </div>
+        </details>
+      )}
+    </li>
+  );
+
+  return (
+    <div className="space-y-8">
+      <PageHeader
+        title="Facções"
+        description="Quem está com quantas peças, o que atrasou e quanto você deve a cada facção. As remessas saem da aba Produção de cada produto."
+      />
+      {!planAllows(plan, "producao") && <PlanLock feature="producao" />}
+
+      {contractors.length > 0 && (
+        <dl className={`grid gap-3 ${showMoney ? "sm:grid-cols-3" : "sm:grid-cols-2"}`} data-contractor-totals>
+          <Stat label="Peças nas facções" value={totals.piecesHeld} />
+          <Stat label="Remessas atrasadas" value={totals.lateLots} tone={totals.lateLots > 0 ? "alerta" : undefined} />
+          {showMoney && (
+            <Stat
+              label="Saldo a pagar"
+              value={
+                <>
+                  {formatMoney(totals.owedCents)}
+                  {totals.advancedCents > 0 && (
+                    <span className="block font-sans text-xs font-normal text-tinta-suave">+ {formatMoney(totals.advancedCents)} pago adiantado</span>
+                  )}
+                </>
+              }
+            />
+          )}
+        </dl>
+      )}
+
+      {late.length > 0 && (
+        <section className="space-y-2" aria-labelledby="atrasadas" data-late-list>
+          <h2 id="atrasadas" className={ui.eyebrow}>
+            Remessas atrasadas
+          </h2>
+          <ul className={ui.list}>
+            {late.map(({ l, st }) => (
+              <li key={l.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-sm">
+                <span>
+                  <Link href={`/painel/${orgId}/produtos/${l.product_id}?aba=producao`} className={ui.link}>
+                    {productName.get(l.product_id) ?? "Produto"}
+                  </Link>
+                  <span className="text-tinta-suave"> · romaneio nº {l.number} · </span>
+                  <Link href={`/painel/${orgId}/faccoes/${l.contractor_id}`} className="font-medium hover:underline">
+                    {contractorName.get(l.contractor_id!)}
+                  </Link>
+                </span>
+                <span className="font-semibold text-linha">
+                  {st.pendingQty} peças · {st.daysLate} dia{st.daysLate === 1 ? "" : "s"} de atraso
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {contractors.length === 0 ? (
+        <EmptyState icon="faccoes" title="Nenhuma facção cadastrada ainda">
+          Cadastre as facções aqui ou mande a primeira remessa pela aba Produção do produto: o nome que você escrever vira uma facção
+          cadastrada.
+        </EmptyState>
+      ) : (
+        <ul className={ui.list} data-contractors>
+          {active.map((c) => row(c, summaries.get(c.id)!))}
+        </ul>
+      )}
+
+      {showMoney && contractors.length > 0 && (
+        <p className={ui.muted}>
+          Saldo = 1ª escolha conferida × valor por peça + 2ª escolha × valor × a % combinada na remessa − os pagamentos registrados. É
+          um controle: o Alinhavo não faz o pagamento.
+        </p>
+      )}
+
+      {canManage && (
+        <section className={ui.card} aria-label="Nova facção">
+          <h2 className={`${ui.eyebrow} mb-4`}>Nova facção</h2>
+          <ContractorForm orgId={orgId} />
+        </section>
+      )}
+
+      {inactive.length > 0 && (
+        <details>
+          <summary className="cursor-pointer text-sm font-medium">Desativadas ({inactive.length})</summary>
+          <ul className={`${ui.list} mt-3`}>{inactive.map((c) => row(c, summaries.get(c.id)!))}</ul>
+        </details>
+      )}
+    </div>
+  );
+}
