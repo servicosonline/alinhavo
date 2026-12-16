@@ -95,6 +95,10 @@ export function unfoldPiece(piece: Piece): UnfoldedPiece {
 
   const unfolded: Piece = { ...piece, points, start: qId, outline };
   delete unfolded.fold;
+  // Linhas internas e furos ainda não são abertos pela dobra (etapa 12.5): sem
+  // isso a metade espelhada levaria deslocamentos sem espelhar.
+  delete unfolded.lines;
+  delete unfolded.holes;
 
   const byEdge: Record<number, number> = {};
   origin.forEach((o, i) => {
@@ -194,6 +198,9 @@ export function pairCopy(piece: Piece): UnfoldedPiece {
 
   const copy: Piece = { ...piece, id: piece.id + PAIR_SUFFIX, name: `${piece.name} (par)`, points, start: piece.start, outline };
   delete copy.cutPair;
+  // Linhas internas e furos ainda não vão para o par (etapa 12.5), pelo mesmo motivo da dobra.
+  delete copy.lines;
+  delete copy.holes;
   const byEdge: Record<number, number> = {};
   origin.forEach((o, i) => {
     const v = piece.seamAllowanceByEdge?.[o.segment];

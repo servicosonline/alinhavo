@@ -1,6 +1,7 @@
 import { flattenOutline, isFabricRole, type CubicSegment, type FabricRole, type PatternDocument, type Piece, type PiecePlacement, type Segment } from "./pattern";
 import { distance, signedArea, type Point } from "./polygon";
 import { dropFinishesAt, remapFinishes } from "./finishes";
+import { dropInternalsAt, transformInternals } from "./internal";
 import { remapNotchesAndDarts } from "./notches-darts";
 import { dropPieceSeams, remapSeams } from "./seams";
 
@@ -14,7 +15,7 @@ const lerp = (a: Point, b: Point, t: number): Point => ({ x: a.x + (b.x - a.x) *
 const round = (v: number) => Math.round(v * 10) / 10; // décimo de mm
 
 export function emptyDocument(sizes: string[] = ["P", "M", "G"], baseSize = "M"): PatternDocument {
-  return { schema: 7, unit: "mm", sizes: [...sizes], baseSize, pieces: [], seams: [] };
+  return { schema: 8, unit: "mm", sizes: [...sizes], baseSize, pieces: [], seams: [] };
 }
 
 function updatePiece(doc: PatternDocument, pieceId: string, fn: (p: Piece) => Piece | null): PatternDocument {
@@ -394,7 +395,8 @@ export function removePoint(doc: PatternDocument, pieceId: string, pointId: stri
     const points = { ...p.points };
     delete points[pointId];
     // Etiqueta ou estampa presa ao ponto apagado sai junto.
-    const piece: Piece = { ...dropFinishesAt(p, pointId), points, start, outline };
+    // Linha interna ou furo presos a ele também.
+    const piece: Piece = { ...dropInternalsAt(dropFinishesAt(p, pointId), pointId), points, start, outline };
     if (byEdge && Object.keys(byEdge).length) piece.seamAllowanceByEdge = byEdge;
     else delete piece.seamAllowanceByEdge;
     if (p.grading?.[pointId]) {
@@ -637,7 +639,8 @@ export function applyShrinkageCompensation(
     const outline = p.outline.map((s): Segment =>
       s.kind === "cubic" ? { ...s, c1: xform(s.c1, center), c2: xform(s.c2, center) } : s,
     );
-    const next: Piece = { ...p, points, outline };
+    // Linhas internas e furos: o deslocamento a partir do ponto escala como vetor.
+    const next: Piece = { ...transformInternals(p, (v) => xform(v, { x: 0, y: 0 })), points, outline };
     if (p.grainline) {
       next.grainline = { from: xform(p.grainline.from, center), to: xform(p.grainline.to, center) };
     }

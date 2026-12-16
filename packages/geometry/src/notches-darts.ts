@@ -26,7 +26,17 @@ export type Notch = {
   count?: 1 | 2;
   /** Rótulo opcional (ex.: "joelho", "quadril"). */
   label?: string;
+  /**
+   * O pique correspondente do outro lado da costura (schema 8). Os dois são
+   * gravados e cada um aponta para o outro; a modelista pode mover qualquer
+   * um, e o editor avisa quando se desencontram. Um vínculo cujo pique sumiu
+   * não invalida o molde (vira aviso), para apagar um pique nunca travar o salvar.
+   */
+  pairOf?: NotchRef;
 };
+
+/** Referência a um pique de uma parte do molde. */
+export type NotchRef = { piece: string; notch: string };
 
 export type Dart = {
   id: string;
@@ -124,6 +134,14 @@ export function validateNotchesAndDarts(piece: Piece): string[] {
         }
         if (n.label !== undefined && (typeof n.label !== "string" || n.label.length > 24)) {
           erros.push(`${qual}: rótulo de pique inválido.`);
+        }
+        if (n.pairOf !== undefined) {
+          const r = n.pairOf;
+          if (!r || typeof r !== "object" || typeof r.piece !== "string" || !r.piece || typeof r.notch !== "string" || !r.notch) {
+            erros.push(`${qual}: vínculo com o outro lado da costura inválido.`);
+          } else if (r.piece === piece.id && r.notch === n.id) {
+            erros.push(`${qual}: o pique não pode ser o par dele mesmo.`);
+          }
         }
       });
     }

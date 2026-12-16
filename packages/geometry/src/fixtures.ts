@@ -40,5 +40,5 @@ export function saiaCurva(): Piece {
 }
 
 export function documento(pieces: Piece[] = [saiaReta()]): PatternDocument {
-  return { schema: 7, unit: "mm", sizes: [...SIZES], baseSize: "M", pieces, seams: [] };
+  return { schema: 8, unit: "mm", sizes: [...SIZES], baseSize: "M", pieces, seams: [] };
 }

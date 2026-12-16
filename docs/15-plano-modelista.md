@@ -1,0 +1,248 @@
+# 15 · Plano: o que a modelista pediu (Fase 12, aprovada em 16/12/2026)
+
+Origem: `docs/relatorio-modelista-2026-12-18.md`. A modelista usou o app em produção, no Ateliê Ponto Firme. Ela não compraria hoje. A Prova 3D e o encaixe já convencem, mas o editor serve para **ajustar** um molde que já existe, não para **construir** um. Além disso, ela não traz a biblioteca que tem no Audaces ou no Lectra, a quebra de bloco avisa mas não dá para fazer, e a ficha não tem as medidas da peça pronta.
+
+**Fora deste plano:** a assinatura e o pagamento (seção 1, "antes de tudo"), como no `docs/14`.
+
+**Ordem:** segue a prioridade do próprio relatório. Primeiro o pacote mínimo: 1 importar DXF e 2 construção básica, que bastam para ela usar o app no dia a dia; depois 3, 4 e 5, que fazem do app o CAD de produção dela. O resto da seção 2 vem depois. Em cada bloco, o pequeno e certo vai antes do que ainda pede decisão. Cada etapa tem a sua branch e o seu PR. O modelo de cada etapa segue a tabela do `CLAUDE.md`.
+
+**Regras para toda etapa que mexe no banco:**
+- uma migração nova;
+- teste no PGlite em `tests-pglite/`;
+- `org_id` e RLS em toda tabela;
+- `database.types.ts` atualizado à mão;
+- o bloqueio por plano nos dois lados, em `private.plan_allows` e em `planAllows` (`lib/plans.ts`);
+- um gatilho no `activity_log` para cada ação de negócio nova.
+
+**Regras para toda etapa que mexe em `packages/geometry`:** função pura com teste. Toda operação que renumera segmentos leva junto costuras, acabamentos, piques, pences e dobra (`remapSeams`, `remapFinishes`, `remapNotchesAndDarts`, `remapFold`), com teste de propriedade.
+
+Toda etapa termina com `npm run check` passando.
+
+## O que já conferi no código
+
+- **Importar DXF:** `importDxfAama` existe (`packages/export/src/dxf-import.ts`, com teste) e nenhuma tela o chama. O banco já tem a origem `importacao` em `pattern_origin`, então o import não precisa de migração para isso.
+- **Costura que não fecha:** a tolerância é fixa em 0,5 mm (`seamIssuesAcrossSizes(doc, 0.5)` em `pattern-editor.tsx`). O teste `examples.test.ts` garante que as costuras dos exemplos fecham. Por isso, os 1,8 mm que ela viu na costura 1 devem ter vindo da grade estendida até G2 (os tamanhos novos andam com o passo do regular), e não do exemplo. A etapa 12.8 confirma isso antes de mexer no exemplo.
+- **Piques e pences:** já seguem a renumeração dos segmentos (`remapNotchesAndDarts` em `splitSegment` e `removePoint`). Não há bug escondido aí.
+- **Encolhimento:** `applyShrinkageCompensation` amplia as partes e não registra nada no documento.
+- **Folga da Prova:** as regiões são busto, cintura, quadril, coxa, joelho, boca e braço (`EASE_REGIONS`). Não tem gancho, e a folga só é medida com o corpo em pé.
+- **PDF:** só sai em folhas A4 e um tamanho por vez (`pdf.ts`).
+- **Encaixe:** a caixa "Tecido com sentido (não gira peças)" (`encaixe-studio.tsx`) repete o modo de giro `one_way` da 9.3.
+
+## Decisões do Paulo (aprovadas em 16/12/2026, todas como propostas)
+
+1. **Duas bases (quebra de bloco).** Há dois caminhos:
+   - **(a) Barato:** "Separar em dois blocos" duplica o molde com a faixa plus, põe o base no meio dessa faixa e liga os dois moldes (`patterns.block_of`). A ficha e o encaixe juntam os dois.
+   - **(b) Caro:** faixas de grade no mesmo documento, cada uma com o seu tamanho base e a sua gradação. Isso mexe na gradação, na Prova, no encaixe e na exportação, e precisa manter a regra "trocar o base nunca muda um tamanho".
+
+   **Aprovado:** (a) agora; (b) só se a (a) não bastar na prática.
+2. **Corpos plus size, petite e 60+.** A decisão de 15/11 continua valendo: nenhum número entra sem fonte. As opções são:
+   - **(a)** comprar as normas ABNT (NBR 16933, 16060, 15800) e preencher os modelos de tabela;
+   - **(b)** o Paulo trazer uma tabela real de uma confecção, com autorização;
+   - **(c)** "estender a tabela": a partir da tabela da própria confecção, o app acrescenta tamanhos pelo passo de gradação dela e acrescenta petite e 60+ como multiplicadores (como os `BODY_TYPES`), tudo marcado como **estimativa** na tela e na Prova.
+
+   **Aprovado:** (c) agora, e (a) quando houver verba.
+3. **Pique do outro lado da costura: gravado ou deduzido?** Gravado, ele vira um pique comum, que a modelista pode mover, e leva um vínculo (`pairOf`) para o app avisar se os dois se desencontrarem. Deduzido, ele sempre acompanha, mas não pode ser mexido. **Aprovado:** gravado com vínculo, que é como a bancada trabalha.
+4. **Encolhimento aplicado duas vezes:** recusar, ou trocar pelo novo %? **Aprovado:** recusar e oferecer "Desfazer encolhimento" (a conta inversa, exata) seguido de aplicar de novo.
+5. **Biblioteca de bases:** um molde da organização marcado como "base" (aparece no "começar de" junto com os exemplos), ou uma tabela à parte? **Aprovado:** a marca no molde (`patterns.is_base`). É uma migração pequena e reaproveita versão e permissões.
+
+---
+
+## Fase 12 · Do ajuste à construção do molde
+
+### 12.1 Formato do molde, schema 8 (Opus, `packages/geometry` e banco; médio)
+Branch: `fase-12-1-schema-8`.
+**Situação:** Feito na branch, falta o PR. Migração `20261216200000_moldes_schema_8.sql`; linhas e furos em `packages/geometry/src/internal.ts`; testes em `schema-8.test.ts` e `tests-pglite/moldes.test.ts`.
+
+Uma subida de formato só, com todos os campos opcionais que as etapas seguintes vão preencher. Assim são uma migração e uma `migratePattern`, e não cinco:
+- `Seam.ease` (embebimento combinado, mm, positivo = o lado `a` maior) e `Seam.tolerance` (mm, padrão 0,5);
+- `Piece.lines` (linhas internas livres: reta ou cúbica com pontos presos a pontos da parte, para que sigam a gradação, e um rótulo, como "bolso" ou "vinco");
+- `Piece.holes` (furos: ponto, mais deslocamento e diâmetro);
+- `Notch.pairOf` (o pique correspondente do outro lado da costura);
+- `PatternDocument.shrinkage` (`{ warpPct, weftPct, fabricId?, appliedAt }`).
+
+Inclui a migração da trava de `pattern_versions.document` (schema 8) e a validação dos campos novos em `validatePattern`. Nenhuma tela ainda.
+
+### 12.2 Encaixe: um controle só para o sentido do tecido (Sonnet, pequeno)
+Branch: `fase-12-2-sentido-encaixe`.
+**Situação:** A fazer.
+
+Tira a caixa "Tecido com sentido (não gira peças)". O modo de giro "Tecido com sentido/pé (só 0°)" passa a ser o único controle. Um risco salvo com `oneWay` abre no modo `one_way`.
+
+### 12.3 Importar DXF-AAMA (Sonnet na tela, Opus se o leitor precisar de ajuste; médio)
+Branch: `fase-12-3-importar-dxf`.
+**Situação:** A fazer.
+
+- **No painel:** "Importar DXF" em Moldes, para quem edita moldes, no plano Modelista ou acima. O DXF é lido no navegador por `importDxfAama`, a tela mostra as peças (camadas lidas, tamanhos achados, avisos) e a pessoa confirma. Isso grava um molde novo na versão 1, com `origin: "importacao"`, por uma ação no molde de `createPatternFromScan`, e o servidor valida o documento de novo.
+- **Sem login:** `/experimentar/importar` abre o DXF direto no editor público.
+- **Depende do Paulo:** arquivos DXF reais exportados do Audaces e do Lectra. Sem eles, o teste fica só nos arquivos que o próprio app gera.
+
+### 12.4 Construção básica I: duplicar, espelhar e medir (Sonnet, com o Opus em `geometry`; pequeno)
+Branch: `fase-12-4-duplicar-medir`.
+**Situação:** A fazer.
+
+- `duplicatePiece` (cópia com ids novos, sem as costuras) e `mirrorPiece` (por um eixo vertical, horizontal ou por um segmento reto; o contorno anda ao contrário, e a dobra, os piques e os acabamentos seguem);
+- ferramenta **Medir**: a distância entre dois pontos quaisquer (inclusive de partes diferentes) e o comprimento ao longo do contorno entre dois pontos, com ΔX e ΔY, em cm com vírgula;
+- o **trilho de ferramentas** no editor: Selecionar, Medir, Linha, Furo, Cortar, Paralela, Pence e Abrir e girar. Cada ferramenta acende quando a sua etapa chega.
+
+### 12.5 Construção básica II: linhas internas, furos e paralela (Opus em `geometry`, Sonnet na tela; médio)
+Branch: `fase-12-5-linhas-furos-paralela`.
+**Situação:** A fazer. Depende da 12.1.
+
+- desenhar e editar `lines` e `holes` no canvas, com a gradação pelos pontos de origem;
+- **paralela:** a partir de um segmento ou da peça inteira, a uma distância escolhida, criar uma linha interna ou uma parte nova (pertingal, vista, forro), pelo mesmo offset da margem de costura (`seam-allowance.ts`);
+- **parte aberta e par:** hoje `unfoldPiece` e `pairCopy` tiram `lines` e `holes` das peças derivadas (12.1). Aqui elas passam a ser espelhadas por `transformInternals`, com as âncoras levadas aos pontos espelhados; o mesmo vale para `mirrorPiece` (12.4);
+- **exportação:** no DXF-AAMA, linhas internas na camada 8 e furos na camada 13 (drill holes); no PDF 1:1, as linhas e os furos aparecem; o leitor de import (12.3) também passa a trazer as camadas 8 e 13.
+
+### 12.6 Construção III: cortar e juntar partes (Opus, `packages/geometry`; grande)
+Branch: `fase-12-6-cortar-juntar`.
+**Situação:** A fazer. Depende da 12.5.
+
+- **Cortar** uma parte por uma reta ou por uma linha interna. Exemplos: o recorte do pala, a vista da frente.
+- **Juntar** duas partes por uma costura entre elas.
+
+É a operação de mais risco do plano. Cada parte que sai leva as costuras (as que ficam inteiras de um lado; a cortada se desfaz, com aviso), os acabamentos, os piques, as pences, a dobra, o fio e a gradação dos pontos, e o corte cria a costura nova entre as duas metades. Testes de propriedade: a área se conserva, as costuras continuam válidas e cortar e juntar volta ao contorno original.
+
+### 12.7 Construção IV: transferir pence e abrir e girar (Opus, `packages/geometry`; grande)
+Branch: `fase-12-7-pence-abrir-girar`.
+**Situação:** A fazer. Depende da 12.6.
+
+- **Transferir pence por pivô:** escolher a pence e o novo lugar no contorno. O app corta do novo lugar até o vértice, fecha a pence antiga girando aquela metade da parte em volta do vértice, e a abertura aparece no lugar novo, com a mesma profundidade de ângulo.
+- **Abrir e girar (slash and spread):** a modelista escolhe linhas de corte e quanto abrir cada uma (mm na borda). O app gira cada fatia em volta do pivô e redesenha a borda como curva lisa. É o godê, a franzida e a manga bufante.
+
+As curvas são cortadas pelo `t` exato (`bezier.ts`), e a gradação dos pontos novos é interpolada pela dos vizinhos (como o short do exemplo), com aviso para conferir. Testes: o ângulo da pence se conserva e o comprimento da costura de fora se conserva na transferência.
+
+### 12.8 Embebimento por costura e piques nos dois lados (Opus em `geometry`; médio)
+Branch: `fase-12-8-embebimento-piques`.
+**Situação:** A fazer. Depende da 12.1.
+
+- **Primeiro:** reproduzir o aviso que a modelista viu (exemplo da calça → grade até G2) e achar a causa. O exemplo só é corrigido se o teste mostrar que é ele o desencontrado.
+- `seamIssuesAcrossSizes` passa a comparar `diff − ease` contra a `tolerance` de cada costura. No painel da costura: "Embebimento: X cm" e "Tolerância", com atalhos (cava × cabeça de manga 1 a 2 cm).
+- **Pique espelhado:** "Repetir do outro lado" cria o pique na costura parceira, no `t` certo. Em `opposite` é `1 − t`, em `same` é `t`, ajustado pelo comprimento quando há embebimento. Os dois ficam ligados por `pairOf`, e o editor avisa quando eles se desencontram.
+- **"+ piques antitorção (jeans)":** divide os piques pela lateral e pela entreperna, por `edgeNames` (quadril, gancho, joelho na lateral, joelho na entreperna e barra), e já cria os pares do outro lado.
+
+### 12.9 Encolhimento com memória (Sonnet, com o Opus em `geometry`; pequeno)
+Branch: `fase-12-9-encolhimento`.
+**Situação:** A fazer. Depende da 12.1.
+
+- aplicar grava `shrinkage` no documento, com o % vindo do tecido do produto ligado ao molde; uma segunda aplicação é recusada (decisão 4);
+- "Desfazer encolhimento" faz a conta inversa, com teste de ida e volta;
+- o editor mostra "Encolhimento aplicado: urdume 3%, trama 5% (Denim 12 oz)", e avisa quando o tecido do produto mudou ou quando o % do tecido mudou depois de aplicado;
+- a ficha mostra se o molde está compensado.
+
+### 12.10 Duas bases na mesma grade (Opus no banco, Sonnet na tela; médio, decisão 1)
+Branch: `fase-12-10-dois-blocos`.
+**Situação:** A fazer. Caminho da decisão 1 aprovado.
+
+Pelo caminho (a):
+- o alerta de quebra de bloco (`blockBreakWarning`) ganha o botão "Separar em dois blocos";
+- o app duplica o molde (migração: `patterns.block_of` e `block_label`, por exemplo "regular" e "plus"), tira de cada molde os tamanhos da outra faixa (`setSizes`) e põe o base no meio da faixa plus;
+- o molde mostra "Bloco regular 36–44 · Bloco plus 46–54", com link entre os dois;
+- o produto pode ligar os dois blocos: a ficha junta as duas grades e o encaixe aceita peças dos dois na mesma demanda.
+
+Testes de RLS para o vínculo.
+
+### 12.11 Tabela da peça pronta na ficha (Opus em `geometry`, Sonnet em `export`; grande)
+Branch: `fase-12-11-medidas-peca-pronta`.
+**Situação:** A fazer.
+
+A medida sai do **molde 2D** por tamanho, e não da Prova 3D (`ease.ts` depende da simulação e só mede em pé).
+- **`garmentMeasurements(doc, tamanho)`:**
+  - comprimentos pelas bordas com nome (`edgeNames`): cintura, gancho da frente e das costas, entrepernas e boca;
+  - voltas pela soma das larguras das partes num nível (quadril, coxa e joelho), na linha de costura, com a altura de cada nível tirada do gancho e da barra;
+  - o que não tem regra segura fica de fora, avisado.
+- **Depois da lavanderia:** a mesma tabela reduzida pelo encolhimento do tecido (12.9), ou "a confirmar" quando o tecido não tem encolhimento cadastrado.
+- **Tolerância:** pela zona, reaproveitando a 9.2 (`defaultMeasurementToleranceMm`), agora sobre a peça pronta.
+- **Na ficha:** campo opcional novo `garmentChart` no formato 1, na tela, no PDF e no `.xlsx`, ao lado da tabela do corpo. A modelista pode corrigir um valor medido na piloto, e a ficha mostra os dois.
+
+### 12.12 PDF de plotter e etiqueta do molde (Sonnet; médio)
+Branch: `fase-12-12-pdf-plotter`.
+**Situação:** A fazer.
+
+- **PDF:** em A0 ou na largura do rolo (90, 120 ou 160 cm), além do A4, com o ninho de tamanhos (todos sobrepostos, um traço por tamanho) ou um tamanho por vez;
+- **etiqueta de cada parte**, na tela, no PDF e no DXF (texto na camada 15): referência, parte, tamanho, tecido ou matéria-prima, "cortar N" (dobra e par contam) e a seta do fio.
+
+### 12.13 Biblioteca de bases e gradação reutilizável (Sonnet, com o Opus em `grading.ts`; médio)
+Branch: `fase-12-13-bases-gradacao`.
+**Situação:** A fazer. Caminho da decisão 5 aprovado.
+
+- **marcar como base:** migração `patterns.is_base`; quem edita moldes marca e desmarca; as bases aparecem no "Começar de" junto com os exemplos;
+- **copiar a gradação:** de um ponto para outros (mesmo ΔX/ΔY, ou espelhado em X para o outro lado da dobra) e de um molde para outro pelo nome do ponto, com uma prévia do que casou e do que ficou de fora. Funções puras em `grading.ts`, com o teste de que trocar o base continua sem mudar tamanho nenhum.
+
+### 12.14 Prova: folga sentada e gancho (Opus, `packages/cloth`; grande)
+Branch: `fase-12-14-folga-sentada-gancho`.
+**Situação:** A fazer.
+
+- **Gancho na leitura:** a altura do gancho (do gancho da roupa ao do corpo, em mm) e o comprimento (costura do gancho na roupa contra a volta do corpo pelo entrepernas), na vista Folga e na 10.2;
+- **Folga sentada:** os planos de folga medidos no corpo sentado (o corpo vem dos ângulos da pose, então quadril e coxa seguem o osso), com a tabela pressão + folga por região;
+- **Veredito:** "não senta" quando a pressão passa do limite do tecido no quadril, na coxa ou no gancho sentada. O limiar é um valor de olho, a calibrar, e a tela diz isso.
+
+Testes com a calça de teste em `test-garments.ts`, nas duas poses.
+
+### 12.15 Corpos plus size, petite e 60+ (Sonnet, com o Opus em `body/`; médio, decisão 2)
+Branch: `fase-12-15-corpos-estendidos`.
+**Situação:** A fazer. Caminho da decisão 2 aprovado.
+
+Pelo caminho (c):
+- "Estender a tabela" na tabela de medidas: novos tamanhos pelo passo dos últimos tamanhos, marcados `estimado`;
+- petite e 60+ como tipos de corpo aproximados (`BODY_TYPES`), avisados na Prova como estimativa;
+- a Prova diz "corpo estimado" sempre que alguma medida veio de estimativa.
+
+Nenhum número sem fonte entra nos modelos de tabela.
+
+### 12.16 Encaixe: mexer peça à mão (Opus em `packages/nesting`, Sonnet na tela; médio)
+Branch: `fase-12-16-encaixe-manual`.
+**Situação:** A fazer.
+
+- no risco calculado ou no salvo: arrastar a peça, girar 180° (ou 90° no modo `four_way`) e "encostar" (a peça desliza até tocar a vizinha ou a borda, pelo NFP já calculado);
+- sobreposição em vermelho, com o salvar bloqueado enquanto houver uma;
+- comprimento e aproveitamento recalculados na hora;
+- o servidor continua conferindo por `buildMarkerLayout`, que ganha o teste de sobreposição para as posições vindas da tela.
+
+### 12.17 Encaixe: listra, xadrez, tubular e ramado (Opus, `packages/nesting`; grande)
+Branch: `fase-12-17-encaixe-listra-tubular`.
+**Situação:** A fazer.
+
+- **Listra e xadrez:**
+  - o tecido ganha o rapport (mm no fio e na trama);
+  - o molde marca os pontos de casamento (piques com `pairOf` da 12.8, por exemplo centro da frente e lateral);
+  - o encaixe só aceita posições em que esses pontos caem na mesma fase do rapport.
+- **Tubular:** a largura útil é a do tubo aberto ou dobrado, e a parte na dobra encosta na dobra do tubo.
+- **Ramado:** uma margem de ourela nas duas bordas, que não entra na largura útil.
+
+Os testes de propriedade de `nest.test.ts` são estendidos (casamento cumprido, nenhuma sobreposição).
+
+### 12.18 Conferências que dependem do Paulo (sem código, ou só correções)
+Branch: as correções que saírem daqui.
+**Situação:** A fazer. Precisa de arquivos ou equipamento do Paulo.
+
+São os itens que a modelista não testou (seção 4):
+- **Scan com foto real** de molde de papel, tirada no celular. É o que decide a compra da modelista de PME.
+- **O DXF-AAMA do app aberto no Audaces e no Lectra.**
+- **O PLT do risco numa plotter.**
+- Aplicar o encolhimento e conferir as medidas depois (vira teste automático na 12.9).
+- O diário de provas físicas e o lacre da piloto, no celular e no tablet, durante uma prova.
+
+---
+
+## Cobertura do relatório
+
+| Item do relatório | Etapa |
+|---|---|
+| §1.1 Ferramentas de construção | 12.4 (duplicar, espelhar, medir), 12.5 (linhas internas, furos, paralela), 12.6 (cortar e juntar), 12.7 (pence e abrir e girar) |
+| §1.2 Importar DXF | 12.3 |
+| §1.3 Quebra de bloco que dá para fazer | 12.10 |
+| §1.4 Medidas da peça pronta, antes e depois da lavanderia | 12.11 |
+| §1.5 Casamento de costura com tolerância e embebimento | 12.8 |
+| §2 Piques antitorção na costura inteira | 12.8 |
+| §2 Encolhimento com memória | 12.9 |
+| §2 Biblioteca de bases e gradação reutilizável | 12.13 |
+| §2 PDF de plotter | 12.12 |
+| §2 Etiqueta do molde completa | 12.12 |
+| §2 Folga sentada | 12.14 |
+| §2 Gancho na leitura de folga | 12.14 |
+| §2 Corpo plus size, petite e 60+ | 12.15 |
+| §2 Mexer peça à mão no encaixe | 12.16 |
+| §2 Listra, xadrez, tubular e ramado | 12.17 |
+| §2 Dois controles para o sentido do tecido | 12.2 |
+| §4 Não testei (5 itens) | 12.18 |
+| Pagamento da licença | Fora (como no `docs/14`) |

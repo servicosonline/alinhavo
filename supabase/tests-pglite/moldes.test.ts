@@ -228,9 +228,9 @@ describe("moldes e versões", () => {
     const e = await equipe();
     const molde = await novoMolde(e.modelista, e.orgId);
     await expect(salvar(e.modelista, molde.id, 0, { ...DOC, unit: "cm" })).rejects.toThrow(/check/);
-    await expect(salvar(e.modelista, molde.id, 0, { ...DOC, schema: 8 })).rejects.toThrow(/check/);
+    await expect(salvar(e.modelista, molde.id, 0, { ...DOC, schema: 9 })).rejects.toThrow(/check/);
     await expect(salvar(e.modelista, molde.id, 0, { schema: 3, unit: "mm" })).rejects.toThrow(/check/);
-    // Formatos 2 a 7 exigem a lista de costuras.
+    // Formatos 2 a 8 exigem a lista de costuras.
     const { seams: _seams, ...semCosturas } = DOC;
     await expect(salvar(e.modelista, molde.id, 0, semCosturas)).rejects.toThrow(/check/);
     await expect(salvar(e.modelista, molde.id, 0, { ...semCosturas, schema: 2 })).rejects.toThrow(/check/);
@@ -238,6 +238,7 @@ describe("moldes e versões", () => {
     await expect(salvar(e.modelista, molde.id, 0, { ...semCosturas, schema: 5 })).rejects.toThrow(/check/);
     await expect(salvar(e.modelista, molde.id, 0, { ...semCosturas, schema: 6 })).rejects.toThrow(/check/);
     await expect(salvar(e.modelista, molde.id, 0, { ...semCosturas, schema: 7 })).rejects.toThrow(/check/);
+    await expect(salvar(e.modelista, molde.id, 0, { ...semCosturas, schema: 8 })).rejects.toThrow(/check/);
     await expect(salvar(e.modelista, molde.id, 0, { ...DOC, seams: {} })).rejects.toThrow(/check/);
   });
 
@@ -306,7 +307,7 @@ describe("moldes e versões", () => {
     expect(v.document.pieces).toEqual([manga]);
   });
 
-  it("aceita o formato 7 (bordado e pedraria) e recusa o 8", async () => {
+  it("aceita o formato 7 (bordado e pedraria)", async () => {
     const e = await equipe();
     const molde = await novoMolde(e.modelista, e.orgId);
     const finishes = [
@@ -321,7 +322,33 @@ describe("moldes e versões", () => {
     );
     expect(v.document.schema).toBe(7);
     expect(v.document.pieces[0]!.finishes).toEqual(finishes);
-    await expect(salvar(e.modelista, molde.id, 1, { ...DOC, schema: 8 })).rejects.toThrow(/check/);
+  });
+
+  it("aceita o formato 8 (linhas internas, furos, embebimento, vínculo de pique e encolhimento) e recusa o 9", async () => {
+    const e = await equipe();
+    const molde = await novoMolde(e.modelista, e.orgId);
+    const doc = {
+      ...DOC,
+      schema: 8,
+      pieces: [
+        {
+          id: "a",
+          lines: [{ id: "l1", from: { anchor: "A", offset: { x: 0, y: 10 } }, to: { anchor: "A", offset: { x: 50, y: 10 } }, label: "bolso" }],
+          holes: [{ id: "h1", anchor: "A", offset: { x: 20, y: 40 }, diameter: 3 }],
+          notches: [{ id: "n1", segment: 0, t: 0.5, pairOf: { piece: "b", notch: "n2" } }],
+        },
+      ],
+      seams: [{ id: "costura1", a: { piece: "a", segment: 0 }, b: { piece: "b", segment: 0 }, direction: "opposite", ease: 15, tolerance: 2 }],
+      shrinkage: { warpPct: 3, weftPct: 5, appliedAt: "2026-12-16T20:00:00.000Z" },
+    };
+    await salvar(e.modelista, molde.id, 0, doc);
+    const v = await um<{ document: typeof doc }>(
+      e.modelista,
+      "select document from public.pattern_versions where pattern_id = $1 and number = 1",
+      [molde.id],
+    );
+    expect(v.document).toEqual(doc);
+    await expect(salvar(e.modelista, molde.id, 1, { ...DOC, schema: 9 })).rejects.toThrow(/check/);
   });
 
   it("versões não mudam nem somem, nem para o dono", async () => {

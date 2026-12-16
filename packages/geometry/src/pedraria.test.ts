@@ -16,10 +16,10 @@ const inside = (p: { x: number; y: number }) => p.x > 0 && p.x < 200 && p.y > 0 
 const dist = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
 
 describe("formato 7", () => {
-  it("documento do formato 6 sobe para o 7 sem mudar as partes; 8 é desconhecido", () => {
+  it("documento do formato 6 sobe até o atual sem mudar as partes; 9 é desconhecido", () => {
     const v6 = { ...documento(), schema: 6 };
-    expect(migratePattern(v6)).toEqual({ ...v6, schema: 7 });
-    expect(migratePattern({ ...documento(), schema: 8 })).toBeNull();
+    expect(migratePattern(v6)).toEqual({ ...v6, schema: 8 });
+    expect(migratePattern({ ...documento(), schema: 9 })).toBeNull();
   });
 
   it("bordado e pedraria (borda e área) passam na validação do molde", () => {

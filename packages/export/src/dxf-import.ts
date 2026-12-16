@@ -608,7 +608,7 @@ export function importDxfAama(content: string): DxfImportResult {
     return { ok: false, error: "Não foi possível converter os contornos do DXF em peças válidas." };
   }
   const doc: PatternDocument = {
-    schema: 7,
+    schema: 8,
     unit: "mm",
     sizes,
     baseSize,

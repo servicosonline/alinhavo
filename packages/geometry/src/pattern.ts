@@ -1,10 +1,11 @@
 import { cubicLength, flattenCubic } from "./bezier";
 import { validateFinishes } from "./finishes";
+import { validateInternals, type Hole, type InternalLine } from "./internal";
 import { validateNotchesAndDarts, type Dart, type Notch } from "./notches-darts";
 import { distance, type Point } from "./polygon";
 
 /**
- * Documento do molde (versão 7). É o que fica salvo em pattern_versions.document.
+ * Documento do molde (versão 8). É o que fica salvo em pattern_versions.document.
  * Versões gravadas nunca são reescritas: documentos antigos passam por
  * `migratePattern` na leitura.
  *
@@ -17,7 +18,9 @@ import { distance, type Point } from "./polygon";
  * - 5: + por parte, `finishes` (acabamentos: pesponto, zíper, etiqueta e estampa; ver `finishes.ts`).
  * - 6: + `placement.arm` (a parte veste um braço: manga).
  * - 7: + acabamentos `bordado` (imagem com relevo, num retângulo) e `pedraria` (pedras ao longo de um segmento ou num retângulo).
- * - 6: + `placement.arm` (a parte veste um braço: manga). Não combina com `leg`; o cortar par troca de braço.
+ * - 8: + por parte, `lines` (linhas internas) e `holes` (furos), presos a pontos (`internal.ts`); por costura, `ease`
+ *   (embebimento combinado) e `tolerance`; por pique, `pairOf` (o pique do outro lado da costura); no documento,
+ *   `shrinkage` (o encolhimento já aplicado). Tudo opcional: um documento 7 vale como 8 sem mudar nada.
  *
  * - Coordenadas em mm, do tamanho base.
  * - Cada parte tem um contorno fechado: começa em `start` e cada segmento vai
@@ -79,6 +82,10 @@ export type Piece = {
   notches?: Notch[];
   /** Pences (darts) cunha em V nos segmentos do contorno (boca e profundidade em mm). */
   darts?: Dart[];
+  /** Linhas internas livres (bolso, vinco, recorte), presas a pontos da parte. */
+  lines?: InternalLine[];
+  /** Furos (marca de broca), presos a pontos da parte. */
+  holes?: Hole[];
 };
 
 /**
@@ -175,17 +182,55 @@ export type SeamEdge = { piece: string; segment: number };
  * início com início. Numa parte com `cutPair`, `a` igual a `b` costura o
  * segmento com o mesmo segmento do par espelhado (gancho da calça).
  */
-export type Seam = { id: string; a: SeamEdge; b: SeamEdge; direction: "opposite" | "same" };
+export type Seam = {
+  id: string;
+  a: SeamEdge;
+  b: SeamEdge;
+  direction: "opposite" | "same";
+  /**
+   * Embebimento combinado, em mm: quanto o lado `a` mede a mais que o `b` de
+   * propósito (cava × cabeça da manga). Negativo = o `b` maior. Padrão 0.
+   */
+  ease?: number;
+  /** Diferença aceita além do embebimento, em mm. Padrão `SEAM_TOLERANCE_DEFAULT`. */
+  tolerance?: number;
+};
 
-export const CURRENT_SCHEMA = 7;
+/** Tolerância padrão da costura (a que o editor sempre usou), em mm. */
+export const SEAM_TOLERANCE_DEFAULT = 0.5;
+/** Maior embebimento aceito numa costura, em mm (para mais ou para menos). */
+export const SEAM_EASE_MAX = 100;
+/** Maior tolerância aceita numa costura, em mm. */
+export const SEAM_TOLERANCE_MAX = 20;
+
+/**
+ * Encolhimento já aplicado ao molde (`applyShrinkageCompensation`): urdume
+ * (no fio) e trama, em %, o tecido de onde veio o % e quando. Com ele o app
+ * recusa aplicar de novo e sabe desfazer (decisão 4 da Fase 12).
+ */
+export type ShrinkageRecord = {
+  warpPct: number;
+  weftPct: number;
+  /** Id do tecido cadastrado de onde veio o % (ausente = digitado à mão). */
+  fabricId?: string;
+  /** Data e hora da aplicação (ISO 8601). */
+  appliedAt: string;
+};
+
+/** Maior encolhimento aceito, em % (o mesmo limite de `applyShrinkageCompensation`). */
+export const SHRINKAGE_MAX_PCT = 50;
+
+export const CURRENT_SCHEMA = 8;
 
 export type PatternDocument = {
-  schema: 7;
+  schema: 8;
   unit: "mm";
   sizes: string[];
   baseSize: string;
   pieces: Piece[];
   seams: Seam[];
+  /** Encolhimento já aplicado (ausente = molde sem compensação). */
+  shrinkage?: ShrinkageRecord;
 };
 
 /** Formato 1, só para leitura de versões antigas. */
@@ -200,6 +245,8 @@ export type PatternDocumentV4 = Omit<PatternDocument, "schema"> & { schema: 4 };
 export type PatternDocumentV5 = Omit<PatternDocument, "schema"> & { schema: 5 };
 /** Formato 6: sem bordado nem pedraria (tipos novos de acabamento, então as partes passam iguais). */
 export type PatternDocumentV6 = Omit<PatternDocument, "schema"> & { schema: 6 };
+/** Formato 7: sem linhas internas, furos, embebimento, vínculo de pique nem encolhimento (todos opcionais). */
+export type PatternDocumentV7 = Omit<PatternDocument, "schema"> & { schema: 7 };
 
 /**
  * Converte um documento salvo (de qualquer versão conhecida) para o formato
@@ -238,9 +285,14 @@ export function migratePattern(raw: unknown): PatternDocument | null {
   if (d.schema === 6) {
     if (!Array.isArray(d.seams)) return null;
     // 6 → 7: bordado e pedraria são tipos novos; nada a converter além do número.
-    return { ...(d as PatternDocumentV6), schema: 7 };
+    return migratePattern({ ...(d as PatternDocumentV6), schema: 7 } satisfies PatternDocumentV7);
   }
   if (d.schema === 7) {
+    if (!Array.isArray(d.seams)) return null;
+    // 7 → 8: os campos novos são opcionais; nada a converter além do número.
+    return { ...(d as PatternDocumentV7), schema: 8 };
+  }
+  if (d.schema === 8) {
     return Array.isArray(d.seams) ? (d as PatternDocument) : null;
   }
   return null;
@@ -330,8 +382,26 @@ export function validatePattern(doc: PatternDocument): string[] {
     }
     erros.push(...validateFinishes(piece));
     erros.push(...validateNotchesAndDarts(piece));
+    erros.push(...validateInternals(piece));
   }
   erros.push(...validateSeams(doc));
+  erros.push(...validateShrinkage(doc.shrinkage));
+  return erros;
+}
+
+function validateShrinkage(s: ShrinkageRecord | undefined): string[] {
+  if (s === undefined) return [];
+  if (!s || typeof s !== "object") return ["O registro do encolhimento é inválido."];
+  const erros: string[] = [];
+  const pct = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= SHRINKAGE_MAX_PCT;
+  if (!pct(s.warpPct) || !pct(s.weftPct)) erros.push(`Encolhimento aplicado fora de 0 a ${SHRINKAGE_MAX_PCT}%.`);
+  else if (s.warpPct === 0 && s.weftPct === 0) erros.push("Encolhimento aplicado sem nenhum %.");
+  if (s.fabricId !== undefined && (typeof s.fabricId !== "string" || !s.fabricId || s.fabricId.length > 64)) {
+    erros.push("Tecido do encolhimento inválido.");
+  }
+  if (typeof s.appliedAt !== "string" || s.appliedAt.length > 40 || Number.isNaN(Date.parse(s.appliedAt))) {
+    erros.push("Data do encolhimento inválida.");
+  }
   return erros;
 }
 
@@ -350,6 +420,15 @@ function validateSeams(doc: PatternDocument): string[] {
     if (seamIds.has(seam.id)) erros.push(`${nome}: id repetido (${seam.id}).`);
     seamIds.add(seam.id);
     if (seam.direction !== "opposite" && seam.direction !== "same") erros.push(`${nome}: sentido inválido.`);
+    if (seam.ease !== undefined && (!Number.isFinite(seam.ease) || Math.abs(seam.ease) > SEAM_EASE_MAX)) {
+      erros.push(`${nome}: embebimento fora de ±${SEAM_EASE_MAX} mm.`);
+    }
+    if (
+      seam.tolerance !== undefined &&
+      (!Number.isFinite(seam.tolerance) || seam.tolerance < 0 || seam.tolerance > SEAM_TOLERANCE_MAX)
+    ) {
+      erros.push(`${nome}: tolerância fora de 0 a ${SEAM_TOLERANCE_MAX} mm.`);
+    }
     const keys: string[] = [];
     for (const edge of [seam.a, seam.b]) {
       const piece = edge ? byId.get(edge.piece) : undefined;
