@@ -8,9 +8,10 @@ import { ui } from "@/components/ui";
 import { saveMarker } from "@/app/painel/[orgId]/produtos/[productId]/encaixe/actions";
 import {
   COMMON_FABRIC_WIDTHS_CM,
-  COMMON_GRADE_RATIOS,
+  COMMON_GRADE_CURVES,
   computeMarkerSavings,
   findUnpairedSymmetricPieces,
+  gradeCurveFor,
   formatEfficiency,
   formatMeters,
   formatPerGarment,
@@ -56,6 +57,9 @@ export function EncaixeStudio({
   canSave: boolean;
 }) {
   const [demand, setDemand] = useState<Record<string, string>>(() => Object.fromEntries(doc.sizes.map((s) => [s, "1"])));
+  // A curva que acabou de ser aplicada ("Curva 1-2-1: P 1 · M 2 · G 1"); some ao editar um tamanho à mão.
+  const [appliedCurve, setAppliedCurve] = useState<string | null>(null);
+  const gradeCurves = useMemo(() => COMMON_GRADE_CURVES.map((c) => ({ id: c.id, ...gradeCurveFor(c, doc.sizes) })), [doc.sizes]);
   const [width, setWidth] = useState(() => formatCm(defaultWidthMm));
   const [gap, setGap] = useState("0");
   const [rotationMode, setRotationMode] = useState<NestRotationMode>("two_way");
@@ -182,22 +186,23 @@ export function EncaixeStudio({
             <legend className={ui.label}>Peças por tamanho</legend>
             <div className="flex flex-wrap items-center gap-1.5" data-grade-presets>
               <span className="text-xs text-tinta-suave">Proporção comercial:</span>
-              {COMMON_GRADE_RATIOS.map((preset) => (
+              {gradeCurves.map((curve) => (
                 <button
-                  key={preset.label}
+                  key={curve.id}
                   type="button"
-                  className="rounded border border-tinta/20 bg-papel px-2 py-0.5 text-xs text-tinta hover:bg-tinta/5"
-                  data-grade-preset={preset.label}
+                  className="rounded border border-tinta/20 bg-papel px-2 py-0.5 text-xs text-tinta hover:bg-tinta/5 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-papel"
+                  data-grade-preset={curve.id}
+                  disabled={!curve.ok}
+                  title={curve.ok ? curve.summary : curve.reason}
+                  aria-describedby={curve.ok ? undefined : `curva-${curve.id}-motivo`}
                   onClick={() => {
-                    setDemand(
-                      Object.fromEntries(
-                        doc.sizes.map((s, idx) => [s, String(preset.ratio[idx] ?? 1)]),
-                      ),
-                    );
+                    if (!curve.ok) return;
+                    setDemand(Object.fromEntries(doc.sizes.map((s) => [s, String(curve.demand[s] ?? 0)])));
+                    setAppliedCurve(`${curve.label}: ${curve.summary}`);
                     changed();
                   }}
                 >
-                  {preset.label}
+                  {curve.label}
                 </button>
               ))}
             </div>
@@ -212,6 +217,7 @@ export function EncaixeStudio({
                   value={demand[s] ?? ""}
                   onChange={(e) => {
                     setDemand((d) => ({ ...d, [s]: e.target.value }));
+                    setAppliedCurve(null);
                     changed();
                   }}
                   className={ui.input}
@@ -219,6 +225,16 @@ export function EncaixeStudio({
               </label>
             ))}
           </div>
+          <p className="text-xs text-tinta-suave" role="status" data-grade-curve-applied>
+            {appliedCurve}
+          </p>
+          {gradeCurves.map((curve) =>
+            curve.ok ? null : (
+              <p key={curve.id} id={`curva-${curve.id}-motivo`} className="text-xs text-tinta-suave" data-grade-curve-off={curve.id}>
+                {curve.label} desligada: {curve.reason}
+              </p>
+            ),
+          )}
         </fieldset>
         <fieldset className="grid gap-3 sm:grid-cols-3 sm:items-end" disabled={running}>
           <div className="space-y-1">
