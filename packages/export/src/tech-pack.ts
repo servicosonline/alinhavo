@@ -36,8 +36,10 @@ export type TechPackConsumptionStages = {
   nestingBaseMeters: number | null;
   /** Desperdício medido no risco do encaixe (1 - efficiency), em % (0 a 100); null sem encaixe. */
   nestingWastePct: number | null;
-  /** True quando o desperdício no risco do encaixe passa de 15%. */
+  /** True quando o risco fica abaixo do aproveitamento de referência da confecção ou, sem ela, o desperdício passa de 15%. */
   highWasteAlert: boolean;
+  /** Aproveitamento de antes da confecção usado no alerta (0..1); ausente = regra dos 15% (e fichas antigas). */
+  referenceEfficiency?: number;
 };
 
 export type TechPackSourcingMode = "propria" | "private_label";
@@ -205,6 +207,11 @@ export type TechPackInput = {
   /** Sequência operacional de costura (etapas, máquinas, tempos padrão e margens) e custo-minuto da fábrica. */
   operationalSequence?: OperationalStep[];
   minuteCostCents?: number | null;
+  /**
+   * Aproveitamento de antes da confecção, em % (Resultados › Como era antes). Com ele, o alerta de desperdício
+   * vale quando o risco fica abaixo dessa referência; sem ele, quando o desperdício passa de 15%.
+   */
+  referenceEfficiencyPct?: number | null;
 };
 
 export type TechPackHomologationStatus = "pendente" | "aprovado" | "reprovado" | "dispensado";
@@ -398,13 +405,20 @@ export function buildTechPack(input: TechPackInput): TechPackData {
   const nestingBaseMeters =
     marker && fWidth && baseArea > 0 ? Math.round((baseArea / marker.efficiency / fWidth / 1000) * 1000) / 1000 : null;
   const nestingWastePct = marker ? Math.round((1 - marker.efficiency) * 1000) / 10 : null;
-  const highWasteAlert = marker ? 1 - marker.efficiency > HIGH_WASTE_THRESHOLD : false;
+  const refPct = input.referenceEfficiencyPct;
+  const referenceEfficiency = refPct != null && refPct > 0 && refPct <= 100 ? refPct / 100 : null;
+  const highWasteAlert = marker
+    ? referenceEfficiency !== null
+      ? marker.efficiency < referenceEfficiency
+      : 1 - marker.efficiency > HIGH_WASTE_THRESHOLD
+    : false;
   const consumptionStages: TechPackConsumptionStages = {
     estimatedBaseMeters,
     pilotMeters,
     nestingBaseMeters,
     nestingWastePct,
     highWasteAlert,
+    ...(referenceEfficiency !== null ? { referenceEfficiency } : {}),
   };
   const stage = techPackStage(input.product.status, input.product.sealedAt);
   const opSeq = input.operationalSequence ? readOperationalSequence(input.operationalSequence) : [];
@@ -457,6 +471,18 @@ export const grams = (g: number | null) => (g === null ? "—" : `${dec(0, 0).fo
 export const money = (cents: number | null) => (cents === null ? "—" : brl.format(cents / 100));
 
 const pct = dec(1, 1);
+
+/**
+ * O alerta de desperdício por extenso (tela, PDF e .xlsx); null sem alerta. Com a referência da confecção:
+ * "o risco aproveitou 79,2% do tecido, abaixo dos 82% de antes"; sem ela, a regra dos 15%.
+ */
+export function wasteAlertText(cs: TechPackConsumptionStages | undefined): string | null {
+  if (!cs?.highWasteAlert || cs.nestingWastePct == null) return null;
+  const used = 100 - cs.nestingWastePct;
+  if (cs.referenceEfficiency != null)
+    return `o risco aproveitou ${pct.format(used)}% do tecido, abaixo dos ${pct.format(cs.referenceEfficiency * 100)}% de antes da confecção (Resultados)`;
+  return `o encaixe teve ${pct.format(cs.nestingWastePct)}% de perda, acima do limite de 15%`;
+}
 
 /** De onde veio o consumo, para a tela e o PDF: "pelo encaixe nº 3" ou "estimativa". */
 export function consumptionSource(c: Pick<TechPackData["consumption"], "method" | "marker">): string {

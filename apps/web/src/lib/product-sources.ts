@@ -12,7 +12,7 @@ type Supabase = Awaited<ReturnType<typeof createClient>>;
  * `doc` é null também quando a versão não lê ou não valida.
  */
 export async function loadProductSources(supabase: Supabase, orgId: string, productId: string) {
-  const [{ data: product }, { data: orgRow }] = await Promise.all([
+  const [{ data: product }, { data: orgRow }, { data: roiRow }] = await Promise.all([
     supabase
       .from("products")
       .select("reference, name, status, pattern_id, fabric_id, size_chart_id, technical_description, sewing_cents, laundry_cents, waste_pct, mix_tier, target_price_cents, cost_ceiling_cents, sealed_at, reissued_from_product_id, pilot_consumption_m, sourcing_mode, sketch_board_decision, surface_briefing, laundry_briefing, operational_sequence, collections(name, cost_ceiling_cents)")
@@ -20,6 +20,8 @@ export async function loadProductSources(supabase: Supabase, orgId: string, prod
       .eq("org_id", orgId)
       .maybeSingle(),
     supabase.from("orgs").select("minute_cost_cents").eq("id", orgId).maybeSingle(),
+    // Aproveitamento de antes (Resultados): a referência do alerta de desperdício, a mesma do Encaixe.
+    supabase.from("roi_settings").select("efficiency_pct").eq("org_id", orgId).maybeSingle(),
   ]);
   if (!product) return null;
 
@@ -134,6 +136,7 @@ export async function loadProductSources(supabase: Supabase, orgId: string, prod
       collection: coll?.name ?? null,
       collectionCeilingCents: coll?.cost_ceiling_cents ?? null,
       minuteCostCents: orgRow?.minute_cost_cents ?? null,
+      referenceEfficiencyPct: roiRow?.efficiency_pct == null ? null : Number(roiRow.efficiency_pct),
       operationalSequence: readOperationalSequence(product.operational_sequence),
       pattern,
     doc,

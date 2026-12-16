@@ -1,4 +1,4 @@
-import { defaultMeasurementToleranceMm, type TechPackData } from "./tech-pack";
+import { defaultMeasurementToleranceMm, type TechPackData, wasteAlertText } from "./tech-pack";
 
 // ---------------------------------------------------------------------------
 // Exportação da Ficha Técnica em planilha Excel (.xlsx — OOXML SpreadsheetML)
@@ -193,7 +193,7 @@ export function techPackSheets(data: TechPackData, opts: { number?: number } = {
     ["Consumo medido na piloto (m)", data.consumptionStages?.pilotMeters ?? p.pilotConsumptionM ?? null],
     ["Consumo no encaixe base (m)", data.consumptionStages?.nestingBaseMeters ?? null],
     ["Desperdício no encaixe (%)", data.consumptionStages?.nestingWastePct ?? null],
-    ["Alerta de desperdício (> 15%)", data.consumptionStages ? (data.consumptionStages.highWasteAlert ? "Sim" : "Não") : "—"],
+    ["Alerta de desperdício", data.consumptionStages ? (wasteAlertText(data.consumptionStages) ?? "Não") : "—"],
     ["Coleção", p.collection ?? "—"],
     ["Categoria no mix", tierLabel ?? "—"],
     ["Preço-alvo de venda (R$)", centsToReais(p.targetPriceCents)],

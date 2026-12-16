@@ -61,6 +61,7 @@ import {
   readOperationalSequence,
   summarizeOperationalCost,
   TECH_PACK_STAGE_PT,
+  wasteAlertText,
   techPackStage,
   type TechPackData,
 } from "@alinhavo/export/tech-pack";
@@ -1157,7 +1158,7 @@ async function Produto({
                       </p>
                       {cs.highWasteAlert && (
                         <p className={`${ui.error} text-xs`} role="alert" data-high-waste-alert>
-                          Alerta de desperdício: o encaixe teve <strong>{String(cs.nestingWastePct).replace(".", ",")}%</strong> de perda (acima do limite de 15%). Avalie revisar o encaixe ou a largura do tecido.
+                          Alerta de desperdício: {wasteAlertText(cs)}. Avalie revisar o encaixe ou a largura do tecido.
                         </p>
                       )}
                     </div>

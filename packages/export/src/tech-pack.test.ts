@@ -1,7 +1,7 @@
 import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { saia } from "./fixture";
-import { buildTechPack, consumptionNote, consumptionSource, ESTIMATED_EFFICIENCY, meters, money, type TechPackInput } from "./tech-pack";
+import { buildTechPack, consumptionNote, consumptionSource, ESTIMATED_EFFICIENCY, meters, money, type TechPackInput, wasteAlertText } from "./tech-pack";
 import { exportTechPackPdf, winAnsiSafe } from "./tech-pack-pdf";
 
 function input(overrides: Partial<TechPackInput> = {}): TechPackInput {
@@ -266,5 +266,21 @@ describe("ficha técnica", () => {
     expect(data.minuteCostSummary?.deficitPerPieceCents).toBe(200);
     const pdf = await PDFDocument.load(await exportTechPackPdf(data, { number: 8 }));
     expect(pdf.getPageCount()).toBeGreaterThanOrEqual(1);
+  });
+
+  it("alerta de desperdício pela referência da confecção (Fase 11.5)", () => {
+    const marker = { number: 2, widthMm: 1500, lengthMm: 1800, efficiency: 0.82 };
+    // 18% de perda: pela regra dos 15% é alerta; contra 80% de antes, não é.
+    const sem = buildTechPack(input({ marker }));
+    expect(sem.consumptionStages?.highWasteAlert).toBe(true);
+    expect(sem.consumptionStages?.referenceEfficiency).toBeUndefined();
+    expect(wasteAlertText(sem.consumptionStages)).toContain("acima do limite de 15%");
+    const melhor = buildTechPack(input({ marker, referenceEfficiencyPct: 80 }));
+    expect(melhor.consumptionStages?.highWasteAlert).toBe(false);
+    expect(wasteAlertText(melhor.consumptionStages)).toBeNull();
+    const pior = buildTechPack(input({ marker, referenceEfficiencyPct: 85 }));
+    expect(pior.consumptionStages?.highWasteAlert).toBe(true);
+    expect(pior.consumptionStages?.referenceEfficiency).toBe(0.85);
+    expect(wasteAlertText(pior.consumptionStages)).toBe("o risco aproveitou 82,0% do tecido, abaixo dos 85,0% de antes da confecção (Resultados)");
   });
 });
