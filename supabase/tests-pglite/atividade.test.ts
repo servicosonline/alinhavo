@@ -104,12 +104,24 @@ describe("registro de atividade", () => {
   it("primeiros passos marcam sozinhos pelo que a pessoa fez", async () => {
     const u = await createUser(db, `onb${++seq}@a.com`);
     const passo = () => as(db, u, (q) => q.query("select * from public.onboarding_progress()")).then((r) => r.rows[0]);
-    expect(await passo()).toEqual({ has_profile: false, has_org: false, has_pattern: false, has_prova: false, has_approval: false, has_invite: false });
+    expect(await passo()).toEqual({
+      has_profile: false,
+      has_org: false,
+      has_pattern: false,
+      has_prova: false,
+      has_approval: false,
+      has_invite: false,
+      has_minute_cost: false,
+    });
     await as(db, u, (q) => q.query("insert into public.profiles (first_name) values ('Rita')"));
     const { id: orgId } = await novaOrg(db, u);
     await as(db, u, (q) => q.query("insert into public.patterns (org_id, name) values ($1, 'Saia')", [orgId]));
     await as(db, u, (q) => q.query("select public.log_event($1, 'prova_aberta')", [orgId]));
     expect(await passo()).toMatchObject({ has_profile: true, has_org: true, has_pattern: true, has_prova: true, has_approval: false, has_invite: false });
+    // Custo-minuto (Fase 11.4): conta quando a organização da pessoa tem o valor salvo.
+    expect(await passo()).toMatchObject({ has_minute_cost: false });
+    await as(db, u, (q) => q.query("update public.orgs set minute_cost_cents = 41 where id = $1", [orgId]));
+    expect(await passo()).toMatchObject({ has_minute_cost: true });
   });
 
   it("apagar a organização não quebra no registro dos membros que saem", async () => {

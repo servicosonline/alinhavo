@@ -40,16 +40,18 @@ describe("aviso do teste grátis", () => {
 });
 
 describe("primeiros passos", () => {
-  const nada = { has_profile: false, has_org: false, has_pattern: false, has_prova: false, has_approval: false, has_invite: false };
+  const nada = { has_profile: false, has_org: false, has_pattern: false, has_prova: false, has_approval: false, has_invite: false, has_minute_cost: false };
 
   it("seis passos na ordem, marcados pelo progresso", () => {
     const s = onboardingSteps({ ...nada, has_profile: true }, "org-1");
-    expect(s.map((x) => x.id)).toEqual(["has_profile", "has_org", "has_pattern", "has_prova", "has_approval", "has_invite"]);
+    expect(s.map((x) => x.id)).toEqual(["has_profile", "has_org", "has_pattern", "has_prova", "has_approval", "has_invite", "has_minute_cost"]);
     expect(s.filter((x) => x.done).map((x) => x.id)).toEqual(["has_profile"]);
     expect(s.find((x) => x.id === "has_pattern")!.href).toBe("/painel/org-1/moldes");
   });
 
   it("sem organização, os passos que dependem dela levam ao painel", () => {
     expect(onboardingSteps(nada, null).find((x) => x.id === "has_pattern")!.href).toBe("/painel");
+    // Custo-minuto leva às Configurações da primeira organização (Fase 11.4).
+    expect(onboardingSteps(nada, "org-1").find((x) => x.id === "has_minute_cost")!.href).toBe("/painel/org-1/configuracoes#custo-minuto");
   });
 });

@@ -162,49 +162,188 @@ export const COMMON_FABRIC_WIDTHS_CM: readonly { cm: string; label: string }[] =
   { cm: "180", label: "180 cm (Malha aberta / Suplex)" },
 ];
 
-/** Grades comerciais padrão para preenchimento em 1 clique no encaixe. */
-export const COMMON_GRADE_RATIOS: readonly { label: string; ratio: readonly number[] }[] = [
-  { label: "1 por tam.", ratio: [1, 1, 1, 1, 1, 1] },
-  { label: "Curva 1-2-2-1", ratio: [1, 2, 2, 1, 1, 1] },
-  { label: "Curva 2-4-4-2", ratio: [2, 4, 4, 2, 1, 1] },
+/**
+ * Curvas comerciais para preencher a grade em 1 clique. A curva é um formato
+ * (quanto vai nas pontas e quanto no meio), não uma lista fixa: ela se adapta
+ * ao número de tamanhos da grade (1-2-1 em 3, 1-2-2-1 em 4, 1-2-2-2-2-1 em 6).
+ */
+export type GradeCurve = {
+  id: string;
+  /** Peças no menor e no maior tamanho. */
+  ends: number;
+  /** Peças em cada tamanho do meio. */
+  middle: number;
+};
+
+export const COMMON_GRADE_CURVES: readonly GradeCurve[] = [
+  { id: "um-por-tamanho", ends: 1, middle: 1 },
+  { id: "curva-1-2", ends: 1, middle: 2 },
+  { id: "curva-2-4", ends: 2, middle: 4 },
 ];
 
+/** Aproveitamento de referência quando a confecção não informou o dela (Resultados › Como era antes). */
+export const DEFAULT_REFERENCE_EFFICIENCY = 0.8;
+
+/** Ponta de enfesto por folha (3 cm), a mesma de `SPREAD_END_ALLOWANCE_MM` na Ordem de Corte. */
+export const SPREAD_END_MM = 30;
+
+/** A referência da comparação: a medida da confecção (em %) ou os 80% gerais. */
+export type MarkerReference = { efficiency: number; source: "org" | "default" };
+
+export function markerReference(orgEfficiencyPct: number | null | undefined): MarkerReference {
+  const pct = orgEfficiencyPct == null ? NaN : Number(orgEfficiencyPct);
+  return pct > 0 && pct <= 100 ? { efficiency: pct / 100, source: "org" } : { efficiency: DEFAULT_REFERENCE_EFFICIENCY, source: "default" };
+}
+
+/**
+ * O risco frente à referência (Fase 11.6): a frase da busca de um risco melhor. `above` diz se o risco
+ * passa da referência; o texto nomeia de onde ela vem (a mesa da confecção, em Resultados, ou os 80% comuns).
+ */
+export function referenceVerdict(efficiency: number, reference: MarkerReference): { above: boolean; text: string } {
+  const name = reference.source === "org" ? `da mesa da confecção (${formatEfficiency(reference.efficiency)})` : `de referência (${formatEfficiency(reference.efficiency)}, a média comum de mesa manual)`;
+  const diff = (efficiency - reference.efficiency) * 100;
+  if (diff >= 0) return { above: true, text: `Acima do aproveitamento ${name}.` };
+  return { above: false, text: `${pct.format(-diff)} ponto${-diff >= 1.95 ? "s" : ""} abaixo do aproveitamento ${name}.` };
+}
+
+export type GradeCurveResult =
+  | { ok: true; label: string; demand: Record<string, number>; summary: string }
+  | { ok: false; label: string; reason: string };
+
+/**
+ * A curva aplicada à grade. Toda a grade recebe peça (nenhum tamanho fica de
+ * fora); a curva com pontas e meio diferentes só vale com 3 tamanhos ou mais.
+ */
+export function gradeCurveFor(curve: GradeCurve, sizes: readonly string[]): GradeCurveResult {
+  const n = sizes.length;
+  const flat = curve.ends === curve.middle;
+  if (flat) {
+    const demand = Object.fromEntries(sizes.map((s) => [s, curve.ends]));
+    return { ok: true, label: `${curve.ends} por tam.`, demand, summary: formatDemand(sizes, demand) };
+  }
+  if (n < 3) {
+    return {
+      ok: false,
+      label: `Curva ${curve.ends}-${curve.middle}-${curve.ends}`,
+      reason: `A curva precisa de pelo menos 3 tamanhos (pontas e meio); esta grade tem ${n}.`,
+    };
+  }
+  const values = sizes.map((_, i) => (i === 0 || i === n - 1 ? curve.ends : curve.middle));
+  const demand = Object.fromEntries(sizes.map((s, i) => [s, values[i]!]));
+  return { ok: true, label: `Curva ${values.join("-")}`, demand, summary: formatDemand(sizes, demand) };
+}
+
 export type MarkerSavingsSummary = {
-  /** Comprimento estimado na mesa convencional com 80% de aproveitamento (mm). */
-  baseline80LengthMm: number;
-  /** Metros economizados (positivo) ou excedentes (negativo) frente à referência de 80% de aproveitamento. */
+  /** Aproveitamento de referência usado (0..1). */
+  referenceEfficiency: number;
+  /** Comprimento que a mesma área pediria com o aproveitamento de referência (mm). */
+  baselineLengthMm: number;
+  /** Metros economizados (positivo) ou excedentes (negativo) por folha, frente à referência. */
   savedMeters: number;
-  /** Economia financeira estimada neste risco (em centavos) quando o tecido tem preço/metro; null sem preço. */
+  /** Economia financeira estimada por folha (em centavos) quando o tecido tem preço/metro; null sem preço. */
   savedCents: number | null;
   /** Economia financeira estimada por peça pronta (em centavos); null sem preço. */
   savedPerGarmentCents: number | null;
 };
 
+const validPriceCents = (v: number | null | undefined) => (v != null && Number.isFinite(v) && v > 0 ? Math.trunc(v) : null);
+
 /**
- * Calcula o ganho (ou perda) de tecido em metros e reais do risco calculado
- * frente à estimativa de corte manual/convencional (80% de aproveitamento).
+ * Ganho (ou perda) de tecido em metros e reais do risco calculado frente ao
+ * aproveitamento de referência: a mesma área de peças, cortada com o
+ * aproveitamento de antes, pediria `comprimento × aproveitamento ÷ referência`.
  */
 export function computeMarkerSavings(
   layout: Pick<MarkerLayout, "lengthMm" | "efficiency" | "demand">,
   fabricPriceCentsPerMeter?: number | null,
+  referenceEfficiency: number = DEFAULT_REFERENCE_EFFICIENCY,
 ): MarkerSavingsSummary {
-  const eff = Number.isFinite(layout.efficiency) && layout.efficiency > 0 ? layout.efficiency : 0.8;
-  const baseline80LengthMm = Math.round(layout.lengthMm * (eff / 0.8));
-  const savedMm = baseline80LengthMm - layout.lengthMm;
+  const ref = referenceEfficiency > 0 && referenceEfficiency <= 1 ? referenceEfficiency : DEFAULT_REFERENCE_EFFICIENCY;
+  const eff = Number.isFinite(layout.efficiency) && layout.efficiency > 0 ? layout.efficiency : ref;
+  const baselineLengthMm = Math.round(layout.lengthMm * (eff / ref));
+  const savedMm = baselineLengthMm - layout.lengthMm;
   const savedMeters = Math.round((savedMm / 1000) * 100) / 100;
-  const validPrice =
-    fabricPriceCentsPerMeter != null && Number.isFinite(fabricPriceCentsPerMeter) && fabricPriceCentsPerMeter > 0
-      ? Math.trunc(fabricPriceCentsPerMeter)
-      : null;
-  const savedCents = validPrice !== null ? Math.round((savedMm / 1000) * validPrice) : null;
+  const price = validPriceCents(fabricPriceCentsPerMeter);
+  const savedCents = price !== null ? Math.round((savedMm / 1000) * price) : null;
   const garments = Math.max(1, garmentCount(layout.demand));
   const savedPerGarmentCents = savedCents !== null ? Math.round(savedCents / garments) : null;
+  return { referenceEfficiency: ref, baselineLengthMm, savedMeters, savedCents, savedPerGarmentCents };
+}
+
+/** Folhas para cortar ao menos `targets` de cada tamanho com o risco de `demand` peças por folha. */
+export function pliesForTargets(demand: SizeDemand, targets: SizeDemand): { plies: number; impossible: string[] } {
+  let plies = 0;
+  const impossible: string[] = [];
+  for (const [size, want] of Object.entries(targets)) {
+    if (!(want > 0)) continue;
+    const per = demand[size] ?? 0;
+    if (per <= 0) {
+      impossible.push(size);
+      continue;
+    }
+    plies = Math.max(plies, Math.ceil(want / per));
+  }
+  return { plies, impossible };
+}
+
+export type SpreadSummary = {
+  plies: number;
+  /** Comprimento de uma folha na mesa: o risco + as pontas (mm). */
+  sheetLengthMm: number;
+  totalMeters: number;
+  /** Peso (kg) com gramatura e largura; null sem eles. */
+  totalKg: number | null;
+  /** Peças prontas por tamanho no enfesto inteiro. */
+  produced: SizeDemand;
+  garments: number;
+  /** Economia do enfesto inteiro frente à referência (m e centavos; negativo = gasta mais). */
+  savedMeters: number;
+  savedCents: number | null;
+  /** O risco gasta mais que a referência. */
+  worseThanReference: boolean;
+};
+
+/**
+ * Plano de enfesto do risco: folhas × (comprimento + pontas), peso, peças por
+ * tamanho e a economia do enfesto inteiro frente à referência. As pontas
+ * entram nos dois lados da comparação, então não mudam a economia.
+ */
+export function spreadSummary(
+  layout: Pick<MarkerLayout, "lengthMm" | "efficiency" | "demand" | "widthMm">,
+  opts: { plies: number; priceCentsPerMeter?: number | null; weightGsm?: number | null; referenceEfficiency?: number },
+): SpreadSummary {
+  const plies = Math.max(0, Math.trunc(opts.plies));
+  const sheetLengthMm = layout.lengthMm + SPREAD_END_MM;
+  const totalMeters = Math.round(((plies * sheetLengthMm) / 1000) * 100) / 100;
+  const gsm = opts.weightGsm != null && opts.weightGsm > 0 ? opts.weightGsm : null;
+  const totalKg = gsm && layout.widthMm > 0 ? Math.round(((totalMeters * (layout.widthMm / 1000) * gsm) / 1000) * 100) / 100 : null;
+  const produced = Object.fromEntries(Object.entries(layout.demand).map(([s, q]) => [s, q * plies]));
+  const one = computeMarkerSavings(layout, opts.priceCentsPerMeter, opts.referenceEfficiency);
+  const savedMm = (one.baselineLengthMm - layout.lengthMm) * plies;
+  const price = validPriceCents(opts.priceCentsPerMeter);
   return {
-    baseline80LengthMm,
-    savedMeters,
-    savedCents,
-    savedPerGarmentCents,
+    plies,
+    sheetLengthMm,
+    totalMeters,
+    totalKg,
+    produced,
+    garments: garmentCount(layout.demand) * plies,
+    savedMeters: Math.round((savedMm / 1000) * 100) / 100,
+    savedCents: price !== null ? Math.round((savedMm / 1000) * price) : null,
+    worseThanReference: layout.efficiency < one.referenceEfficiency,
   };
+}
+
+/** O que tentar quando o risco sai pior que a referência. */
+export function worseMarkerTips(opts: { rotationMode: NestRotationMode | null; garmentsPerPly: number; sizesInMarker: number }): string[] {
+  const tips: string[] = [];
+  if (opts.rotationMode !== "cross_grain" && opts.rotationMode !== "one_way")
+    tips.push("Se o tecido não tem sentido nem listra, tente permitir 90° na contrafita.");
+  if (opts.rotationMode === "one_way") tips.push("Se o tecido aceita, tente o fio nos dois sentidos (0° e 180°).");
+  if (opts.garmentsPerPly < 4 || opts.sizesInMarker < 3)
+    tips.push("Junte mais tamanhos no mesmo risco (uma curva maior): peças grandes e pequenas juntas deixam menos buraco.");
+  tips.push("Confira a largura útil: ela é medida de ourela a ourela, sem a ourela.");
+  return tips;
 }
 
 /**

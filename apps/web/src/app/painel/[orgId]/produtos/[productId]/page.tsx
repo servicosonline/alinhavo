@@ -61,7 +61,10 @@ import {
   readOperationalSequence,
   summarizeOperationalCost,
   TECH_PACK_STAGE_PT,
-  techPackStage,
+  hasCutGrade,
+  stageMissingText,
+  techPackStageInfo,
+  wasteAlertText,
   type TechPackData,
 } from "@alinhavo/export/tech-pack";
 import { formatMoney } from "@/lib/money";
@@ -78,6 +81,7 @@ import { activeTrackingLinks } from "../../tracking-links";
 import { shrinkageWarning } from "@/lib/fittings";
 import { FittingsView } from "./fittings-view";
 import { ColorwaysSection } from "./colorways-view";
+import { MinuteCostForm } from "@/app/painel/[orgId]/configuracoes/settings-forms";
 import { SubcontractLotsSection } from "./subcontract-view";
 
 type Props = PageProps<"/painel/[orgId]/produtos/[productId]">;
@@ -331,6 +335,25 @@ async function Produto({
   const fabric = fabrics.find((x) => x.id === p.fabric_id) ?? null;
   const shrinkWarn = shrinkageWarning(fabric);
   const sealed = Boolean(p.sealed_at);
+  // O mesmo risco que a ficha usaria (generateTechPack): versão atual do molde e largura do tecido.
+  const usableMarkerCount =
+    pattern && pattern.current_version > 0 && fabric?.width_mm
+      ? ((
+          await supabase
+            .from("markers")
+            .select("number", { count: "exact", head: true })
+            .eq("product_id", p.id)
+            .eq("org_id", orgId)
+            .eq("pattern_version", pattern.current_version)
+            .eq("width_mm", fabric.width_mm)
+        ).count ?? 0)
+      : 0;
+  const stageInfo = techPackStageInfo({
+    status: p.status,
+    sealedAt: p.sealed_at,
+    markerUsable: usableMarkerCount > 0,
+    cutGrade: hasCutGrade(colorways),
+  });
   const lastSealPack = seals.filter((s) => s.action === "lacre").slice(-1)[0]?.tech_pack_id ?? null;
   const sealedPackVer = lastSealPack ? packs.find((pk) => pk.id === lastSealPack)?.pattern_version ?? null : null;
   const patternChangedAfterSeal = Boolean(sealed && pattern && sealedPackVer !== null && pattern.current_version > sealedPackVer);
@@ -1030,6 +1053,22 @@ async function Produto({
             </p>
           )}
           <ColorwaysSection {...colorwaySharedProps} />
+          {minuteCostCents === null && (
+            <section className={`${ui.card} space-y-3 border-linha/40`} aria-labelledby="falta-custo-minuto" data-missing-minute-cost>
+              <h2 id="falta-custo-minuto" className={ui.h2}>
+                Falta o custo-minuto da fábrica
+              </h2>
+              <p className="text-sm text-tinta-suave">
+                Sem ele, o romaneio não avisa quando o valor pago à facção fica abaixo do custo da costura. A conta usa quatro números: despesas do mês
+                (folha e fixos), costureiras, horas por mês e eficiência.
+              </p>
+              {role === "owner" || role === "admin" ? (
+                <MinuteCostForm orgId={orgId} minuteCostCents={null} openCalculator />
+              ) : (
+                <p className={ui.muted}>Quem salva o custo-minuto é o dono ou um admin, em Configurações.</p>
+              )}
+            </section>
+          )}
           <SubcontractLotsSection
             orgId={orgId}
             productId={p.id}
@@ -1100,13 +1139,18 @@ async function Produto({
               <h2 id="ficha" className={ui.h2}>
                 Ficha técnica
               </h2>
-              <span className="rounded bg-tinta/10 px-2 py-0.5 text-xs font-medium" data-tech-pack-stage={techPackStage(p.status, p.sealed_at)}>
-                {TECH_PACK_STAGE_PT[techPackStage(p.status, p.sealed_at)]}
+              <span className="rounded bg-tinta/10 px-2 py-0.5 text-xs font-medium" data-tech-pack-stage={stageInfo.stage}>
+                {TECH_PACK_STAGE_PT[stageInfo.stage]}
               </span>
             </div>
             <p className="text-xs text-tinta-suave">
               Ficha técnica progressiva em 3 estágios: <strong>Desenvolvimento</strong> (molde, tecido e consumo estimado), <strong>Piloto</strong> (diário de provas e consumo medido na piloto) e <strong>Definitiva</strong> (piloto lacrada, risco do encaixe e grade de corte).
             </p>
+            {stageInfo.stage === "piloto" && (
+              <p className="text-sm font-medium" data-tech-pack-missing>
+                {stageMissingText(stageInfo.missing)}
+              </p>
+            )}
             {canEdit && (
               <GenerateTechPack
                 orgId={orgId}
@@ -1164,7 +1208,7 @@ async function Produto({
                       </p>
                       {cs.highWasteAlert && (
                         <p className={`${ui.error} text-xs`} role="alert" data-high-waste-alert>
-                          Alerta de desperdício: o encaixe teve <strong>{String(cs.nestingWastePct).replace(".", ",")}%</strong> de perda (acima do limite de 15%). Avalie revisar o encaixe ou a largura do tecido.
+                          Alerta de desperdício: {wasteAlertText(cs)}. Avalie revisar o encaixe ou a largura do tecido.
                         </p>
                       )}
                     </div>
