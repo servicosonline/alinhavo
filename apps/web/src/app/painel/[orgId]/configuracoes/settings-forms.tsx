@@ -55,12 +55,21 @@ export function OrgCoverCropper({ orgId, hasCover }: { orgId: string; hasCover: 
  * Configuração do custo-minuto da fábrica/facção (R$/min) com calculadora rápida
  * (Despesas Fixas + Folha ÷ [Costureiras × Jornada mensal em min × Eficiência %]).
  */
-export function MinuteCostForm({ orgId, minuteCostCents }: { orgId: string; minuteCostCents: number | null }) {
+export function MinuteCostForm({
+  orgId,
+  minuteCostCents,
+  openCalculator = false,
+}: {
+  orgId: string;
+  minuteCostCents: number | null;
+  /** Abre com a calculadora à mostra (o pedido da aba Produção, quando o valor ainda está vazio). */
+  openCalculator?: boolean;
+}) {
   const [state, action, pending] = useActionState(updateOrgMinuteCost.bind(null, orgId), undefined);
   const [inputVal, setInputVal] = useState(
     minuteCostCents == null ? "" : formatMoney(minuteCostCents).replace(/^R\$\s*/, ""),
   );
-  const [showCalc, setShowCalc] = useState(false);
+  const [showCalc, setShowCalc] = useState(openCalculator);
   const [monthlyExpenses, setMonthlyExpenses] = useState("35000");
   const [sewers, setSewers] = useState("10");
   const [monthlyHours, setMonthlyHours] = useState("176");

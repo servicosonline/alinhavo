@@ -1366,6 +1366,7 @@ export type Database = {
           has_prova: boolean;
           has_approval: boolean;
           has_invite: boolean;
+          has_minute_cost: boolean;
         }[];
       };
       org_team: {
