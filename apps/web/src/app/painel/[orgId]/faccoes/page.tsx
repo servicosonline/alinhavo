@@ -6,6 +6,7 @@ import { PlanLock } from "@/components/plan-lock";
 import { ui } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { todayInBrazil } from "@/lib/collection";
+import { returnToCheck } from "@/lib/contractor-link";
 import { CONTRACTOR_LOT_COLUMNS, contractorSummaries, contractorTotals, formatPercent, lotFromRow, lotState, type ContractorSummary } from "@/lib/contractors";
 import { isUuid } from "@/lib/ids";
 import { formatMoney } from "@/lib/money";
@@ -43,7 +44,7 @@ async function Faccoes({ params }: { params: PageProps<"/painel/[orgId]/faccoes"
     getMyRole(supabase, orgId, user.id),
     getOrgPlan(supabase, orgId),
     supabase.from("contractors").select("id, name, contact, second_quality_pct, active").eq("org_id", orgId).order("name"),
-    supabase.from("product_subcontract_lots").select(`${CONTRACTOR_LOT_COLUMNS}, number, product_id`).eq("org_id", orgId),
+    supabase.from("product_subcontract_lots").select(`${CONTRACTOR_LOT_COLUMNS}, number, product_id, declared_at, return_checked_at`).eq("org_id", orgId),
     // Só dono e admin leem (RLS); para os outros vem vazio.
     supabase.from("contractor_payments").select("contractor_id, amount_cents").eq("org_id", orgId),
   ]);
@@ -69,6 +70,13 @@ async function Faccoes({ params }: { params: PageProps<"/painel/[orgId]/faccoes"
     ? await supabase.from("products").select("id, name, reference").eq("org_id", orgId).in("id", lateProductIds)
     : { data: [] as { id: string; name: string; reference: string | null }[] };
   const productName = new Map((lateProducts ?? []).map((p) => [p.id, p.reference ? `${p.reference} · ${p.name}` : p.name]));
+  // Retornos que a facção informou pelo link e a confecção ainda não conferiu (Fase 11.9).
+  const toCheck = new Map<string, number>();
+  for (const l of lotRes.data ?? []) {
+    if (l.contractor_id && returnToCheck({ declaredAt: l.declared_at, checkedAt: l.return_checked_at, status: l.status })) {
+      toCheck.set(l.contractor_id, (toCheck.get(l.contractor_id) ?? 0) + 1);
+    }
+  }
   const active = contractors.filter((c) => c.active);
   const inactive = contractors.filter((c) => !c.active);
   const canManage = canManageContractors(role, plan);
@@ -82,6 +90,11 @@ async function Faccoes({ params }: { params: PageProps<"/painel/[orgId]/faccoes"
             {c.name}
           </Link>
           {!c.active && <span className="ml-2 rounded bg-papel px-1.5 py-0.5 text-xs text-tinta-suave">desativada</span>}
+          {(toCheck.get(c.id) ?? 0) > 0 && (
+            <Link href={`/painel/${orgId}/faccoes/${c.id}#a-conferir`} className="ml-2 rounded bg-linha/10 px-1.5 py-0.5 text-xs font-semibold text-linha" data-to-check>
+              {toCheck.get(c.id)} retorno{toCheck.get(c.id) === 1 ? "" : "s"} a conferir
+            </Link>
+          )}
           <span className="mt-0.5 block font-mono text-[11px] text-tinta-suave">
             {[c.contact, `2ª escolha ${formatPercent(Number(c.second_quality_pct) || 0)}`].filter(Boolean).join(" · ")}
           </span>

@@ -1,0 +1,66 @@
+import { describe, expect, it } from "vitest";
+import { lotMoney, readContractorView, receiptDiff, returnToCheck, viewTotals } from "./contractor-link";
+
+const raw = (over: Record<string, unknown> = {}) => ({
+  id: "l1",
+  number: 1,
+  product_name: "Saia midi",
+  product_reference: "REF-1",
+  colorway_name: "Azul",
+  sent_on: "2026-12-01",
+  due_on: "2026-12-10",
+  status: "enviado",
+  rate_cents: 800,
+  second_quality_pct: 50,
+  sent_quantities: { P: 10, M: 20 },
+  seam_notes: null,
+  received_at: null,
+  received_quantities: null,
+  declared_first_qty: null,
+  declared_second_qty: null,
+  declared_lost_qty: null,
+  declared_at: null,
+  returned_first_qty: 0,
+  returned_second_qty: 0,
+  lost_qty: 0,
+  return_checked_at: null,
+  ...over,
+});
+
+describe("link da facção", () => {
+  it("lê a resposta pública e recusa o que não é dela", () => {
+    expect(readContractorView(null)).toBeNull();
+    expect(readContractorView({ lots: [] })).toBeNull();
+    const v = readContractorView({ org_name: "Ateliê", contractor_name: "Facção A", lots: [raw(), { id: 2 }, raw({ status: "voando" })] })!;
+    expect(v.lots).toHaveLength(1);
+    expect(v.lots[0]).toMatchObject({ productName: "Saia midi", sent: { P: 10, M: 20 }, declared: null, received: null });
+  });
+
+  it("diferença no recebimento por tamanho (0 conta como recebido 0)", () => {
+    expect(receiptDiff({ P: 10, M: 20 }, { P: 10, M: 18 })).toEqual([{ size: "M", sent: 20, received: 18 }]);
+    expect(receiptDiff({ P: 10 }, { P: 0 })).toEqual([{ size: "P", sent: 10, received: 0 }]);
+    expect(receiptDiff({ P: 10 }, null)).toEqual([]);
+  });
+
+  it("retorno a conferir: declarado depois da última conferência", () => {
+    expect(returnToCheck({ declaredAt: null, checkedAt: null, status: "enviado" })).toBe(false);
+    expect(returnToCheck({ declaredAt: "2026-12-10T10:00:00Z", checkedAt: null, status: "enviado" })).toBe(true);
+    expect(returnToCheck({ declaredAt: "2026-12-10T10:00:00Z", checkedAt: "2026-12-11T10:00:00Z", status: "concluido" })).toBe(false);
+    expect(returnToCheck({ declaredAt: "2026-12-12T10:00:00Z", checkedAt: "2026-12-11T10:00:00Z", status: "parcial" })).toBe(true);
+  });
+
+  it("quanto vou receber: conferido pela conta do painel e o a conferir à parte", () => {
+    // Declarou 25 de 1ª e 2 de 2ª a 50%: 25 × 8 + 2 × 4 = 208,00. Conferido: 10 de 1ª = 80,00.
+    const v = readContractorView({
+      org_name: "Ateliê",
+      contractor_name: "Facção A",
+      lots: [
+        raw({ declared_first_qty: 25, declared_second_qty: 2, declared_lost_qty: 1, declared_at: "2026-12-12T10:00:00Z", returned_first_qty: 10, return_checked_at: "2026-12-11T10:00:00Z", status: "parcial" }),
+        raw({ id: "l2", number: 2, returned_first_qty: 30, status: "concluido", return_checked_at: "2026-12-05T10:00:00Z" }),
+      ],
+    })!;
+    expect(lotMoney(v.lots[0]!)).toEqual({ checkedCents: 8000, toCheckCents: 20800 });
+    expect(lotMoney(v.lots[1]!)).toEqual({ checkedCents: 24000, toCheckCents: null });
+    expect(viewTotals(v.lots)).toEqual({ checkedCents: 32000, toCheckCents: 12800 });
+  });
+});

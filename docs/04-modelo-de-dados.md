@@ -145,6 +145,18 @@ Tecido (`fabrics`): além de largura, gramatura e preço, o comportamento na Pro
 - **Atividade:** `op_criada`, `op_etapa`, `op_apagada` (meta com o número e a etapa).
 - Ir para "produção" sem OP, cor ou risco só avisa na tela (`productionReadiness`, decisão 1 da Fase 11).
 
+## Link da facção (Fase 11.9)
+
+| Tabela | Campos principais |
+|---|---|
+| `contractor_links` | **(feito)** org_id, contractor_id, token (o segredo), expires_at? (sem prazo por padrão), revoked_at, last_opened_at, open_count, created_by. Um ativo por facção (índice parcial) |
+| `product_subcontract_lots` | **(feito)** ganhou o que a facção informa: received_at, received_quantities (tamanho → peças), received_notes; declared_first_qty, declared_second_qty, declared_lost_qty (totais até agora), declared_notes, declared_at; e return_checked_at (última conferência, gatilho) |
+
+- **Link:** só quem cadastra facções lê o token (RLS) e cria ou cancela, por `create_contractor_link(facção, dias?)` (troca: revoga o anterior) e `revoke_contractor_link(id)`. Facção desativada não ganha link.
+- **Sem conta:** `public_contractor(token)` (abertura contada; remessas da facção sem as canceladas e com as encerradas dos últimos 60 dias; campo a campo, sem observação interna, documento, pagamentos nem custo), `contractor_confirm_receipt(token, remessa, quantidades, obs)` e `contractor_report_return(token, remessa, 1ª, 2ª, extravio, obs)`. Link revogado, vencido, de facção desativada ou de organização fora do plano Confecção dá o mesmo "indisponível"; remessa de outra facção, cancelada ou encerrada recusa (22023).
+- **Declarado × conferido (decisão 3 da Fase 11):** as funções só escrevem as colunas da facção; `returned_*` e `status` continuam da confecção, e o saldo usa só eles. O app não escreve as colunas da facção (update por coluna). Retorno a conferir = `declared_at` depois de `return_checked_at`.
+- **Avisos:** o dono e os admins recebem no sino (`private.notify_org_managers`) só quando muda (primeira confirmação ou contagem diferente). Atividade sem conta (`user_id` nulo): `faccao_confirmou_recebimento`, `faccao_informou_retorno`; da equipe: `faccao_link_criado`, `faccao_link_revogado`. Sem o nome da facção no registro.
+
 ## Storage (buckets)
 
 - `textures`: privado por organização (caminho começa com `org_id/`).

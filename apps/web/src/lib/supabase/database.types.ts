@@ -484,8 +484,34 @@ export type ProductSubcontractLotRow = {
   second_quality_pct: number;
   /** OP de onde a remessa saiu (Fase 11.8). */
   order_id: string | null;
+  /** O que a facção informou pelo link (Fase 11.9): declarado até a confecção conferir. */
+  received_at: string | null;
+  received_quantities: Json | null;
+  received_notes: string | null;
+  /** Totais declarados até agora (o mesmo sentido de returned_*). */
+  declared_first_qty: number | null;
+  declared_second_qty: number | null;
+  declared_lost_qty: number | null;
+  declared_notes: string | null;
+  declared_at: string | null;
+  /** Última conferência da confecção (gatilho). */
+  return_checked_at: string | null;
   created_at: string;
   updated_at: string;
+};
+
+/** Link da facção (Fase 11.9): um ativo por facção; o token é o segredo. */
+export type ContractorLinkRow = {
+  id: string;
+  org_id: string;
+  contractor_id: string;
+  token: string;
+  expires_at: string | null;
+  revoked_at: string | null;
+  last_opened_at: string | null;
+  open_count: number;
+  created_by: string | null;
+  created_at: string;
 };
 
 /** Etapa da OP (Fase 11.8). */
@@ -1183,6 +1209,12 @@ export type Database = {
           OrgFk<"production_orders_marker_id_org_id_fkey", "marker_id", "markers">,
         ];
       };
+      contractor_links: {
+        Row: ContractorLinkRow;
+        Insert: never;
+        Update: never;
+        Relationships: [OrgFk<"contractor_links_contractor_id_org_id_fkey", "contractor_id", "contractors">];
+      };
       production_order_events: {
         Row: ProductionOrderEventRow;
         Insert: never;
@@ -1356,6 +1388,14 @@ export type Database = {
       revoke_tracking_link: { Args: { p_id: string }; Returns: undefined };
       public_tracking: { Args: { p_token: string }; Returns: unknown };
       touch_tracking: { Args: { p_token: string }; Returns: undefined };
+      create_contractor_link: { Args: { p_contractor_id: string; p_days?: number | null }; Returns: { id: string; token: string }[] };
+      revoke_contractor_link: { Args: { p_id: string }; Returns: undefined };
+      public_contractor: { Args: { p_token: string }; Returns: unknown };
+      contractor_confirm_receipt: { Args: { p_token: string; p_lot_id: string; p_quantities: Json; p_notes?: string | null }; Returns: undefined };
+      contractor_report_return: {
+        Args: { p_token: string; p_lot_id: string; p_first: number; p_second: number; p_lost: number; p_notes?: string | null };
+        Returns: undefined;
+      };
       log_event: { Args: { p_org_id: string; p_action: string; p_entity_id?: string | null }; Returns: undefined };
       onboarding_progress: {
         Args: Record<string, never>;

@@ -174,7 +174,7 @@ async function Cliente({ params }: { params: Props["params"] }) {
               <ol className="space-y-2 text-sm">
                 {c.activity.map((a, i) => (
                   <li key={i} className="border-l-2 border-tinta/10 pl-3">
-                    <span className="font-medium">{a.email ? a.email.split("@")[0] : "A cliente"}</span> {activityText(a.action, a.meta)}
+                    <span className="font-medium">{a.email ? a.email.split("@")[0] : a.action.startsWith("faccao_") ? "A facção" : "A cliente"}</span> {activityText(a.action, a.meta)}
                     <span className="block font-mono text-[11px] text-tinta-suave">{quando.format(new Date(a.createdAt))}</span>
                   </li>
                 ))}
