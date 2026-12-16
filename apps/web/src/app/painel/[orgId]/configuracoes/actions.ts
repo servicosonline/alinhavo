@@ -48,6 +48,7 @@ export async function updateOrgMinuteCost(orgId: string, _prev: FormState, formD
   if (error) return { error: dbErrorMessage(error, TEXTS) };
   if (!data?.length) return { error: TEXTS.noPermission };
   revalidatePath(`/painel/${orgId}`, "layout");
+  revalidatePath("/painel");
   return { ok: "Custo-minuto da fábrica salvo." };
 }
 
