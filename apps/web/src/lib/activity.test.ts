@@ -11,6 +11,10 @@ describe("registro de atividade na tela", () => {
     expect(activityText("prova_registrada", { rodada: 2, resultado: "aprovada" })).toBe("registrou a 2ª prova de caimento (aprovada)");
     expect(activityText("prova_virtual_registrada", { rodada: 1, versao: 4 })).toBe("registrou a prova virtual 1 (molde v4)");
     expect(activityText("faccao_cadastrada", {})).toBe("cadastrou uma facção");
+    expect(activityText("faccao_confirmou_recebimento", { remessa: 4, divergencia: true })).toBe("confirmou o recebimento do romaneio nº 4, com diferença");
+    expect(activityText("faccao_informou_retorno", { remessa: 4 })).toBe("informou o retorno do romaneio nº 4 (a conferir)");
+    expect(activityWho(null, new Map(), "faccao_informou_retorno")).toBe("A facção");
+    expect(activityWho(null, new Map())).toBe("A cliente");
     expect(activityText("op_criada", { numero: 3 })).toBe("criou a OP nº 3");
     expect(activityText("op_etapa", { numero: 3, etapa: "faccao" })).toBe("passou a OP nº 3 para a facção");
     expect(activityText("op_etapa", { numero: 3, etapa: "pronto" })).toBe("marcou a OP nº 3 como pronta");

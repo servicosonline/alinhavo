@@ -142,7 +142,7 @@ async function Org({ params }: { params: PageProps<"/painel/[orgId]">["params"] 
               <ol className="space-y-3" data-atividade>
                 {activity.map((a) => (
                   <li key={a.id} className="border-l-2 border-tinta/10 pl-3 text-sm">
-                    <span className="font-medium">{activityWho(a.user_id, people)}</span> {activityText(a.action, a.meta)}
+                    <span className="font-medium">{activityWho(a.user_id, people, a.action)}</span> {activityText(a.action, a.meta)}
                     <span className="block font-mono text-[11px] text-tinta-suave">{quando.format(new Date(a.created_at))}</span>
                   </li>
                 ))}

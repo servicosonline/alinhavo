@@ -90,6 +90,15 @@ export function activityText(action: string, meta: Record<string, unknown>): str
       return `registrou um pagamento de ${money(meta.amount_cents)} a uma facção`.replace("de  a", "a");
     case "pagamento_faccao_apagado":
       return `apagou um pagamento de ${money(meta.amount_cents)} a uma facção`.replace("de  a", "a");
+    // Link da facção (Fase 11.9): quem informa é a facção, sem conta (activityWho diz "A facção").
+    case "faccao_link_criado":
+      return "criou o link de uma facção";
+    case "faccao_link_revogado":
+      return "cancelou o link de uma facção";
+    case "faccao_confirmou_recebimento":
+      return `confirmou o recebimento do romaneio nº ${String(meta.remessa ?? "")}${meta.divergencia === true ? ", com diferença" : ""}`;
+    case "faccao_informou_retorno":
+      return `informou o retorno do romaneio nº ${String(meta.remessa ?? "")} (a conferir)`;
     case "prova_virtual_registrada":
       return `registrou a prova virtual ${String(meta.rodada ?? "")} (molde v${String(meta.versao ?? "")})`;
     case "piloto_lacrada":
@@ -101,12 +110,12 @@ export function activityText(action: string, meta: Record<string, unknown>): str
   }
 }
 
-/** Quem fez: o e-mail curto da equipe, "A cliente" (sem conta) ou "Alguém" (pessoa que saiu). */
+/** Quem fez: o e-mail curto da equipe, "A cliente" ou "A facção" (sem conta) ou "Alguém" (pessoa que saiu). */
 export type ActivityPerson = { email: string; first_name?: string | null; last_name?: string | null };
 
 /** Quem fez: nome e sobrenome do perfil; sem nome, o começo do e-mail; quem saiu da equipe, "Alguém". */
-export function activityWho(userId: string | null, people: Map<string, ActivityPerson>): string {
-  if (!userId) return "A cliente";
+export function activityWho(userId: string | null, people: Map<string, ActivityPerson>, action?: string): string {
+  if (!userId) return action === "faccao_confirmou_recebimento" || action === "faccao_informou_retorno" ? "A facção" : "A cliente";
   const p = people.get(userId);
   if (!p) return "Alguém";
   const name = [p.first_name, p.last_name].map((x) => x?.trim()).filter(Boolean).join(" ");

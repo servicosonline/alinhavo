@@ -9,15 +9,20 @@ import { ui } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { formatDay, todayInBrazil } from "@/lib/collection";
 import { CONTRACTOR_LOT_COLUMNS, contractorSummaries, formatPercent, lotFromRow, lotState } from "@/lib/contractors";
+import { contractorWhatsappUrl, receiptDiff, returnToCheck } from "@/lib/contractor-link";
 import { formatDocument } from "@/lib/document";
 import { isUuid } from "@/lib/ids";
 import { formatMoney } from "@/lib/money";
 import { canManageContractors, canPayContractors, canSeeContractorMoney, getMyRole, getOrgPlan } from "@/lib/org-access";
 import { planAllows } from "@/lib/plans";
+import { getOrigin } from "@/lib/origin";
+import { readSizeCounts } from "@/lib/production";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
-import { deletePayment, setContractorActive } from "../actions";
+import { CopyLink } from "../../copy-link";
+import { deletePayment, revokeContractorLink, setContractorActive } from "../actions";
 import { ContractorForm, PaymentForm } from "../contractor-forms";
+import { CheckReturnForm, CreateLinkForm } from "../link-forms";
 
 export default function FaccaoPage({ params }: PageProps<"/painel/[orgId]/faccoes/[contractorId]">) {
   if (!getSupabaseConfig()) return <NotConfigured />;
@@ -33,13 +38,15 @@ async function Faccao({ params }: { params: PageProps<"/painel/[orgId]/faccoes/[
   if (!isUuid(orgId) || !isUuid(contractorId)) notFound();
   const user = await requireUser(`/painel/${orgId}/faccoes/${contractorId}`);
   const supabase = await createClient();
-  const [conRes, role, plan, lotRes, payRes] = await Promise.all([
+  const [conRes, role, plan, lotRes, payRes, linkRes] = await Promise.all([
     supabase.from("contractors").select("id, name, contact, document, second_quality_pct, active, notes").eq("org_id", orgId).eq("id", contractorId).maybeSingle(),
     getMyRole(supabase, orgId, user.id),
     getOrgPlan(supabase, orgId),
     supabase
       .from("product_subcontract_lots")
-      .select(`${CONTRACTOR_LOT_COLUMNS}, number, product_id, colorway_name, sent_on, returned_on`)
+      .select(
+        `${CONTRACTOR_LOT_COLUMNS}, number, product_id, colorway_name, sent_on, returned_on, received_at, received_quantities, received_notes, declared_first_qty, declared_second_qty, declared_lost_qty, declared_notes, declared_at, return_checked_at`,
+      )
       .eq("org_id", orgId)
       .eq("contractor_id", contractorId)
       .order("sent_on", { ascending: false }),
@@ -49,6 +56,14 @@ async function Faccao({ params }: { params: PageProps<"/painel/[orgId]/faccoes/[
       .eq("org_id", orgId)
       .eq("contractor_id", contractorId)
       .order("paid_on", { ascending: false }),
+    // Só quem cadastra facções lê o link (RLS); para os outros vem vazio.
+    supabase
+      .from("contractor_links")
+      .select("id, token, expires_at, last_opened_at")
+      .eq("org_id", orgId)
+      .eq("contractor_id", contractorId)
+      .is("revoked_at", null)
+      .maybeSingle(),
   ]);
   const c = conRes.data;
   if (!c) notFound();
@@ -70,6 +85,9 @@ async function Faccao({ params }: { params: PageProps<"/painel/[orgId]/faccoes/[
   const showMoney = canSeeContractorMoney(role);
   const canManage = canManageContractors(role, plan);
   const canPay = canPayContractors(role, plan);
+  const link = linkRes.data && (!linkRes.data.expires_at || linkRes.data.expires_at > new Date().toISOString()) ? linkRes.data : null;
+  const linkUrl = link ? `${await getOrigin()}/faccao/${link.token}` : null;
+  const toCheck = lots.filter((l) => returnToCheck({ declaredAt: l.declared_at, checkedAt: l.return_checked_at, status: l.status }));
   const lotLabel = (l: (typeof lots)[number]) => `${productName.get(l.product_id) ?? "Produto"} · romaneio nº ${l.number}`;
 
   return (
@@ -95,6 +113,71 @@ async function Faccao({ params }: { params: PageProps<"/painel/[orgId]/faccoes/[
       />
       {!planAllows(plan, "producao") && <PlanLock feature="producao" />}
       {!c.active && <p className={ui.muted}>Desativada: não aparece para novas remessas. As remessas e os pagamentos ficam.</p>}
+
+      {canManage && c.active && (
+        <section className={ui.card} aria-labelledby="link-faccao" data-contractor-link>
+          <h2 id="link-faccao" className={`${ui.eyebrow} mb-2`}>
+            Link da facção
+          </h2>
+          <p className={`${ui.muted} mb-4 text-sm`}>
+            Pelo celular, sem conta: a facção vê as remessas dela, confirma o que chegou, informa o retorno e vê quanto vai receber. O que ela
+            informa fica a conferir até você conferir aqui.
+          </p>
+          {link && linkUrl && (
+            <div className="mb-4 space-y-2">
+              <CopyLink link={linkUrl} label="Link da facção" />
+              <div className="flex flex-wrap items-center gap-3 text-sm">
+                <a href={contractorWhatsappUrl(linkUrl, c.name, "")} target="_blank" rel="noreferrer" className={ui.buttonGhost}>
+                  Mandar pelo WhatsApp
+                </a>
+                <span className="text-tinta-suave">
+                  {link.last_opened_at ? `Aberto pela última vez em ${formatDay(link.last_opened_at.slice(0, 10))}` : "Ainda não foi aberto"}
+                  {link.expires_at && ` · vale até ${formatDay(link.expires_at.slice(0, 10))}`}
+                </span>
+                <form action={revokeContractorLink}>
+                  <input type="hidden" name="orgId" value={orgId} />
+                  <input type="hidden" name="contractorId" value={c.id} />
+                  <input type="hidden" name="linkId" value={link.id} />
+                  <SubmitButton variant="ghost" pendingText="…">
+                    Cancelar link
+                  </SubmitButton>
+                </form>
+              </div>
+            </div>
+          )}
+          <CreateLinkForm orgId={orgId} contractorId={c.id} hasLink={Boolean(link)} />
+        </section>
+      )}
+
+      {toCheck.length > 0 && (
+        <section className="space-y-3 rounded-2xl border border-linha/30 bg-linha/5 p-4" aria-labelledby="a-conferir" data-to-check>
+          <h2 id="a-conferir" className={ui.h2}>
+            Retorno a conferir ({toCheck.length})
+          </h2>
+          <p className={`${ui.muted} text-sm`}>A facção informou pelo link. Conte as peças e confira: só o conferido entra no saldo.</p>
+          <ul className="space-y-3">
+            {toCheck.map((l) => (
+              <li key={l.id} className="rounded-xl border border-tinta/10 bg-white p-3">
+                <p className="font-medium">{lotLabel(l)}</p>
+                <p className="text-sm text-tinta-suave">
+                  Declarado: {l.declared_first_qty ?? 0} de 1ª, {l.declared_second_qty ?? 0} de 2ª, {l.declared_lost_qty ?? 0} extraviada(s)
+                  {l.declared_notes && ` · "${l.declared_notes}"`}
+                </p>
+                {canManage && (
+                  <div className="mt-2">
+                    <CheckReturnForm
+                      orgId={orgId}
+                      contractorId={c.id}
+                      lotId={l.id}
+                      declared={{ first: l.declared_first_qty ?? 0, second: l.declared_second_qty ?? 0, lost: l.declared_lost_qty ?? 0 }}
+                    />
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <dl className={`grid gap-3 ${showMoney ? "sm:grid-cols-4" : "sm:grid-cols-2"}`} data-contractor-summary>
         <div className="rounded-2xl border border-tinta/10 bg-white px-5 py-4">
@@ -155,6 +238,17 @@ async function Faccao({ params }: { params: PageProps<"/painel/[orgId]/faccoes/[
                           Romaneio nº {l.number}
                           {l.colorway_name && ` · ${l.colorway_name}`}
                         </span>
+                        {l.received_at && (
+                          <span className="block text-xs" data-lot-received>
+                            {(() => {
+                              const diff = receiptDiff(readSizeCounts(l.sent_quantities), (l.received_quantities ?? null) as Record<string, number> | null);
+                              return diff.length > 0
+                                ? `A facção recebeu com diferença: ${diff.map((d) => `${d.size} ${d.received} de ${d.sent}`).join(", ")}`
+                                : "A facção confirmou o recebimento";
+                            })()}
+                            {l.received_notes && ` · "${l.received_notes}"`}
+                          </span>
+                        )}
                       </td>
                       <td className="px-4 py-2">{formatDay(l.sent_on)}</td>
                       <td className={`px-4 py-2 ${st.late ? "font-semibold text-linha" : ""}`}>
