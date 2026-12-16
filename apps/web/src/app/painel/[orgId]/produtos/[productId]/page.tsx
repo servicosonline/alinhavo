@@ -78,6 +78,7 @@ import { activeTrackingLinks } from "../../tracking-links";
 import { shrinkageWarning } from "@/lib/fittings";
 import { FittingsView } from "./fittings-view";
 import { ColorwaysSection } from "./colorways-view";
+import { MinuteCostForm } from "@/app/painel/[orgId]/configuracoes/settings-forms";
 import { SubcontractLotsSection } from "./subcontract-view";
 
 type Props = PageProps<"/painel/[orgId]/produtos/[productId]">;
@@ -1024,6 +1025,22 @@ async function Produto({
             </p>
           )}
           <ColorwaysSection {...colorwaySharedProps} />
+          {minuteCostCents === null && (
+            <section className={`${ui.card} space-y-3 border-linha/40`} aria-labelledby="falta-custo-minuto" data-missing-minute-cost>
+              <h2 id="falta-custo-minuto" className={ui.h2}>
+                Falta o custo-minuto da fábrica
+              </h2>
+              <p className="text-sm text-tinta-suave">
+                Sem ele, o romaneio não avisa quando o valor pago à facção fica abaixo do custo da costura. A conta usa quatro números: despesas do mês
+                (folha e fixos), costureiras, horas por mês e eficiência.
+              </p>
+              {role === "owner" || role === "admin" ? (
+                <MinuteCostForm orgId={orgId} minuteCostCents={null} openCalculator />
+              ) : (
+                <p className={ui.muted}>Quem salva o custo-minuto é o dono ou um admin, em Configurações.</p>
+              )}
+            </section>
+          )}
           <SubcontractLotsSection
             orgId={orgId}
             productId={p.id}
