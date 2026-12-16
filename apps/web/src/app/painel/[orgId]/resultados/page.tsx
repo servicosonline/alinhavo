@@ -8,7 +8,7 @@ import { isUuid } from "@/lib/ids";
 import { formatMoney } from "@/lib/money";
 import { getMyRole } from "@/lib/org-access";
 import { planName } from "@/lib/account";
-import { lastMonths, monthKey, monthLabel, roiFee, roiMonth, type RoiBaseline } from "@/lib/roi";
+import { lastMonths, monthKey, monthLabel, roiFee, roiMonth, roiYearProjection, type RoiBaseline, type RoiMonth } from "@/lib/roi";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import { BaselineForm, PilotsCutForm, type BaselineValues } from "./forms";
@@ -51,7 +51,7 @@ async function Resultados({ params }: { params: PageProps<"/painel/[orgId]/resul
     supabase.rpc("org_plan_status", { p_org_id: orgId }),
     supabase.from("org_members").select("role").eq("org_id", orgId),
   ]);
-  // Mensalidade de hoje (plano que vale e equipe atual), descontada de todos os meses: estimativa.
+  // Mensalidade de hoje (plano que vale e equipe atual): descontada de todos os meses só quando é cobrada; estimativa.
   const fee = roiFee(planRes.data?.[0] ?? null, (teamRes.data ?? []).map((m) => m.role));
   if (!orgRes.data) notFound();
   const canEdit = role === "owner" || role === "admin";
@@ -82,17 +82,20 @@ async function Resultados({ params }: { params: PageProps<"/painel/[orgId]/resul
       approvals: (apRes.data ?? []).filter((x) => inMonth(x.decided_at, m)).length,
       markers: effs.length,
       avgEfficiency,
-      roi: baseline ? roiMonth(baseline, { pilotsCut, avgEfficiency, feeCents: fee.cents }) : null,
+      roi: baseline ? roiMonth(baseline, { pilotsCut, avgEfficiency, feeCents: fee.cents, feeCharged: fee.charging }) : null,
     };
   });
   const now = rows[0]!;
-  const yearProjection = now.roi ? now.roi.netCents * 12 : null;
+  const yearProjection = roiYearProjection(rows.map((r) => r.roi).filter((r): r is RoiMonth => r !== null));
+  const lastWithData = rows.slice(1).find((r) => r.roi && !r.roi.empty) ?? null;
   const feeNote =
     fee.cents === null
       ? `O plano ${planName(fee.plan)} ainda não tem preço: a conta mostra só a economia bruta.`
       : fee.charging
         ? `Mensalidade do plano ${planName(fee.plan)} com a equipe de hoje.`
-        : `Plano ${planName(fee.plan)} com a equipe de hoje, pelo valor de quando assinar (ainda não é cobrado).`;
+        : `Plano ${planName(fee.plan)} com a equipe de hoje, pelo valor de quando assinar. Ainda não é cobrado, então não sai da economia.`;
+  const feeShown = (roi: RoiMonth) =>
+    roi.feeCents === null ? "—" : roi.feeDeducted ? `− ${money0(roi.feeCents)}` : `${money0(roi.feeCents)} ao assinar`;
 
   const fmt = (n: number | null | undefined, digits = 2) => (n ? br(n, digits) : "");
   const values: BaselineValues = {
@@ -117,19 +120,52 @@ async function Resultados({ params }: { params: PageProps<"/painel/[orgId]/resul
         <div className="space-y-6">
           <section aria-labelledby="este-mes" className="rounded-2xl bg-tinta p-6 text-papel sm:p-8">
             <h2 id="este-mes" className="font-mono text-[11px] tracking-[0.14em] text-papel/60 uppercase">
-              Economia líquida estimada em {monthLabel(now.month)}
+              {baseline && now.roi?.empty ? "Economia estimada" : "Economia líquida estimada"} em {monthLabel(now.month)}
             </h2>
             {!baseline ? (
               <p className="mt-4 font-display text-2xl leading-snug font-semibold">
                 Preencha &ldquo;Como era antes&rdquo; para o Alinhavo calcular a economia de cada mês.
               </p>
+            ) : now.roi!.empty ? (
+              <div data-mes-vazio>
+                <p className="mt-4 font-display text-2xl leading-snug font-semibold">
+                  Quantos pilotos vocês cortaram em {monthLabel(now.month).split(" ")[0]}?
+                </p>
+                <p className="mt-2 text-sm text-papel/70">
+                  {canEdit ? (
+                    <>
+                      Informe em <a href="#pilotos-mes" className="underline underline-offset-2 hover:text-papel">Este mês</a>. Com os pilotos ou um risco
+                      salvo no encaixe, o Alinhavo calcula a economia do mês.
+                    </>
+                  ) : (
+                    "O dono ou um admin informa os pilotos do mês. Com eles ou um risco salvo no encaixe, o Alinhavo calcula a economia."
+                  )}
+                </p>
+                <dl className="mt-5 grid grid-cols-2 gap-4 rounded-xl bg-papel/5 p-4 text-sm" data-mensalidade>
+                  <div>
+                    <dt className="text-xs text-papel/60">{lastWithData ? `Economia em ${monthLabel(lastWithData.month)}` : "Meses anteriores"}</dt>
+                    <dd className="font-mono text-papel">{lastWithData ? money0(lastWithData.roi!.netCents) : "sem dados ainda"}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-papel/60">Mensalidade</dt>
+                    <dd className="font-mono text-papel">{feeShown(now.roi!)}</dd>
+                  </div>
+                </dl>
+                <p className="mt-2 text-xs text-papel/60">{feeNote}</p>
+              </div>
             ) : (
               <>
                 <p className="mt-3 font-display text-[clamp(2.4rem,7vw,4rem)] leading-none font-semibold tracking-tight text-fita tabular-nums" data-economia>
                   {money0(now.roi!.netCents)}
                 </p>
                 <p className="mt-2 text-sm text-papel/70">
-                  no mês, já tirada a mensalidade · projeção de <b className="font-mono text-papel">{money0(yearProjection!)}</b> em 12 meses
+                  {now.roi!.feeDeducted ? "no mês, já tirada a mensalidade" : "no mês"}
+                  {yearProjection !== null && (
+                    <>
+                      {" "}
+                      · projeção de <b className="font-mono text-papel">{money0(yearProjection)}</b> em 12 meses
+                    </>
+                  )}
                 </p>
                 <dl className="mt-5 grid grid-cols-3 gap-4 rounded-xl bg-papel/5 p-4 text-sm" data-mensalidade>
                   <div>
@@ -138,7 +174,7 @@ async function Resultados({ params }: { params: PageProps<"/painel/[orgId]/resul
                   </div>
                   <div>
                     <dt className="text-xs text-papel/60">Mensalidade</dt>
-                    <dd className="font-mono text-papel">{now.roi!.feeCents === null ? "—" : `− ${money0(now.roi!.feeCents)}`}</dd>
+                    <dd className="font-mono text-papel">{feeShown(now.roi!)}</dd>
                   </div>
                   <div>
                     <dt className="text-xs text-papel/60">Retorno</dt>
@@ -204,7 +240,7 @@ async function Resultados({ params }: { params: PageProps<"/painel/[orgId]/resul
                       <td className="py-2.5 pr-3 font-mono">{r.provaAdjustments}</td>
                       <td className="py-2.5 pr-3 font-mono">{r.approvals}</td>
                       <td className="py-2.5 pr-3 font-mono">{r.avgEfficiency ? `${br(r.avgEfficiency * 100)}%` : "—"}</td>
-                      <td className="py-2.5 font-mono">{r.roi ? money0(r.roi.netCents) : "—"}</td>
+                      <td className="py-2.5 font-mono">{!r.roi ? "—" : r.roi.empty ? <span className="text-tinta-suave">sem dados</span> : money0(r.roi.netCents)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -212,7 +248,7 @@ async function Resultados({ params }: { params: PageProps<"/painel/[orgId]/resul
             </div>
             <p className="text-xs text-tinta-suave">
               Ajustes na Prova: versões do molde salvas pela Prova. Aprovações: links aprovados pela cliente. Aproveitamento: média dos riscos salvos no
-              mês. Economia líquida: a bruta menos a mensalidade de hoje.
+              mês. Economia líquida: a bruta menos a mensalidade de hoje, quando ela é cobrada. Mês sem pilotos informados e sem risco fica sem economia.
             </p>
           </section>
         </div>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lastMonths, monthKey, monthLabel, roiFee, roiMonth, type RoiBaseline } from "./roi";
+import { lastMonths, monthKey, monthLabel, roiFee, roiMonth, roiYearProjection, type RoiBaseline } from "./roi";
 
 const base: RoiBaseline = {
   pilotsPerMonth: 8,
@@ -81,5 +81,33 @@ describe("mensalidade da organização", () => {
 
   it("vencido conta como Grátis (sem mensalidade)", () => {
     expect(roiFee({ plan_id: "confeccao", status: "vencida" }, ["owner", "admin"])).toEqual({ plan: "gratis", cents: 0, charging: false });
+  });
+});
+
+describe("mês vazio e mensalidade em teste (Fase 11.3)", () => {
+  it("mês sem pilotos nem risco é vazio; com qualquer um dos dois, não", () => {
+    expect(roiMonth(base, { pilotsCut: null, avgEfficiency: null, feeCents: 59_400 }).empty).toBe(true);
+    expect(roiMonth(base, { pilotsCut: 3, avgEfficiency: null, feeCents: 59_400 }).empty).toBe(false);
+    expect(roiMonth(base, { pilotsCut: null, avgEfficiency: 0.85, feeCents: 59_400 }).empty).toBe(false);
+  });
+
+  it("mensalidade não cobrada (teste, cortesia) aparece à parte e não sai da líquida", () => {
+    const r = roiMonth(base, { pilotsCut: 8, avgEfficiency: null, feeCents: 59_400, feeCharged: false });
+    expect(r.feeCents).toBe(59_400);
+    expect(r.feeDeducted).toBe(false);
+    expect(r.netCents).toBe(r.totalCents);
+    expect(r.paybackMultiple).toBeCloseTo(r.totalCents / 59_400, 6);
+    const charged = roiMonth(base, { pilotsCut: 8, avgEfficiency: null, feeCents: 59_400, feeCharged: true });
+    expect(charged.feeDeducted).toBe(true);
+    expect(charged.netCents).toBe(charged.totalCents - 59_400);
+  });
+
+  it("projeção pela média dos meses com dado; sem nenhum, sem projeção (nunca prejuízo de mês vazio)", () => {
+    const vazio = roiMonth(base, { pilotsCut: null, avgEfficiency: null, feeCents: 59_400, feeCharged: true });
+    expect(vazio.netCents).toBe(-59_400);
+    expect(roiYearProjection([vazio, vazio])).toBeNull();
+    const a = roiMonth(base, { pilotsCut: 5, avgEfficiency: null, feeCents: 59_400, feeCharged: true });
+    const b = roiMonth(base, { pilotsCut: 2, avgEfficiency: null, feeCents: 59_400, feeCharged: true });
+    expect(roiYearProjection([vazio, a, b])).toBe(Math.round(((a.netCents + b.netCents) / 2) * 12));
   });
 });
