@@ -61,7 +61,9 @@ import {
   readOperationalSequence,
   summarizeOperationalCost,
   TECH_PACK_STAGE_PT,
-  techPackStage,
+  hasCutGrade,
+  stageMissingText,
+  techPackStageInfo,
   type TechPackData,
 } from "@alinhavo/export/tech-pack";
 import { formatMoney } from "@/lib/money";
@@ -326,6 +328,25 @@ async function Produto({
   const fabric = fabrics.find((x) => x.id === p.fabric_id) ?? null;
   const shrinkWarn = shrinkageWarning(fabric);
   const sealed = Boolean(p.sealed_at);
+  // O mesmo risco que a ficha usaria (generateTechPack): versão atual do molde e largura do tecido.
+  const usableMarkerCount =
+    pattern && pattern.current_version > 0 && fabric?.width_mm
+      ? ((
+          await supabase
+            .from("markers")
+            .select("number", { count: "exact", head: true })
+            .eq("product_id", p.id)
+            .eq("org_id", orgId)
+            .eq("pattern_version", pattern.current_version)
+            .eq("width_mm", fabric.width_mm)
+        ).count ?? 0)
+      : 0;
+  const stageInfo = techPackStageInfo({
+    status: p.status,
+    sealedAt: p.sealed_at,
+    markerUsable: usableMarkerCount > 0,
+    cutGrade: hasCutGrade(colorways),
+  });
   const lastSealPack = seals.filter((s) => s.action === "lacre").slice(-1)[0]?.tech_pack_id ?? null;
   const sealedPackVer = lastSealPack ? packs.find((pk) => pk.id === lastSealPack)?.pattern_version ?? null : null;
   const patternChangedAfterSeal = Boolean(sealed && pattern && sealedPackVer !== null && pattern.current_version > sealedPackVer);
@@ -1110,13 +1131,18 @@ async function Produto({
               <h2 id="ficha" className={ui.h2}>
                 Ficha técnica
               </h2>
-              <span className="rounded bg-tinta/10 px-2 py-0.5 text-xs font-medium" data-tech-pack-stage={techPackStage(p.status, p.sealed_at)}>
-                {TECH_PACK_STAGE_PT[techPackStage(p.status, p.sealed_at)]}
+              <span className="rounded bg-tinta/10 px-2 py-0.5 text-xs font-medium" data-tech-pack-stage={stageInfo.stage}>
+                {TECH_PACK_STAGE_PT[stageInfo.stage]}
               </span>
             </div>
             <p className="text-xs text-tinta-suave">
               Ficha técnica progressiva em 3 estágios: <strong>Desenvolvimento</strong> (molde, tecido e consumo estimado), <strong>Piloto</strong> (diário de provas e consumo medido na piloto) e <strong>Definitiva</strong> (piloto lacrada, risco do encaixe e grade de corte).
             </p>
+            {stageInfo.stage === "piloto" && (
+              <p className="text-sm font-medium" data-tech-pack-missing>
+                {stageMissingText(stageInfo.missing)}
+              </p>
+            )}
             {canEdit && (
               <GenerateTechPack
                 orgId={orgId}

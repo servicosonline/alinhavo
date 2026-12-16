@@ -162,12 +162,51 @@ export const COMMON_FABRIC_WIDTHS_CM: readonly { cm: string; label: string }[] =
   { cm: "180", label: "180 cm (Malha aberta / Suplex)" },
 ];
 
-/** Grades comerciais padrão para preenchimento em 1 clique no encaixe. */
-export const COMMON_GRADE_RATIOS: readonly { label: string; ratio: readonly number[] }[] = [
-  { label: "1 por tam.", ratio: [1, 1, 1, 1, 1, 1] },
-  { label: "Curva 1-2-2-1", ratio: [1, 2, 2, 1, 1, 1] },
-  { label: "Curva 2-4-4-2", ratio: [2, 4, 4, 2, 1, 1] },
+/**
+ * Curvas comerciais para preencher a grade em 1 clique. A curva é um formato
+ * (quanto vai nas pontas e quanto no meio), não uma lista fixa: ela se adapta
+ * ao número de tamanhos da grade (1-2-1 em 3, 1-2-2-1 em 4, 1-2-2-2-2-1 em 6).
+ */
+export type GradeCurve = {
+  id: string;
+  /** Peças no menor e no maior tamanho. */
+  ends: number;
+  /** Peças em cada tamanho do meio. */
+  middle: number;
+};
+
+export const COMMON_GRADE_CURVES: readonly GradeCurve[] = [
+  { id: "um-por-tamanho", ends: 1, middle: 1 },
+  { id: "curva-1-2", ends: 1, middle: 2 },
+  { id: "curva-2-4", ends: 2, middle: 4 },
 ];
+
+export type GradeCurveResult =
+  | { ok: true; label: string; demand: Record<string, number>; summary: string }
+  | { ok: false; label: string; reason: string };
+
+/**
+ * A curva aplicada à grade. Toda a grade recebe peça (nenhum tamanho fica de
+ * fora); a curva com pontas e meio diferentes só vale com 3 tamanhos ou mais.
+ */
+export function gradeCurveFor(curve: GradeCurve, sizes: readonly string[]): GradeCurveResult {
+  const n = sizes.length;
+  const flat = curve.ends === curve.middle;
+  if (flat) {
+    const demand = Object.fromEntries(sizes.map((s) => [s, curve.ends]));
+    return { ok: true, label: `${curve.ends} por tam.`, demand, summary: formatDemand(sizes, demand) };
+  }
+  if (n < 3) {
+    return {
+      ok: false,
+      label: `Curva ${curve.ends}-${curve.middle}-${curve.ends}`,
+      reason: `A curva precisa de pelo menos 3 tamanhos (pontas e meio); esta grade tem ${n}.`,
+    };
+  }
+  const values = sizes.map((_, i) => (i === 0 || i === n - 1 ? curve.ends : curve.middle));
+  const demand = Object.fromEntries(sizes.map((s, i) => [s, values[i]!]));
+  return { ok: true, label: `Curva ${values.join("-")}`, demand, summary: formatDemand(sizes, demand) };
+}
 
 export type MarkerSavingsSummary = {
   /** Comprimento estimado na mesa convencional com 80% de aproveitamento (mm). */

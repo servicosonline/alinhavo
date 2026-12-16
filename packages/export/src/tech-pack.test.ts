@@ -1,7 +1,7 @@
 import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { saia } from "./fixture";
-import { buildTechPack, consumptionNote, consumptionSource, ESTIMATED_EFFICIENCY, meters, money, type TechPackInput } from "./tech-pack";
+import { buildTechPack, consumptionNote, consumptionSource, ESTIMATED_EFFICIENCY, hasCutGrade, meters, money, stageMissingText, techPackStageInfo, type TechPackColorway, type TechPackInput } from "./tech-pack";
 import { exportTechPackPdf, winAnsiSafe } from "./tech-pack-pdf";
 
 function input(overrides: Partial<TechPackInput> = {}): TechPackInput {
@@ -266,5 +266,68 @@ describe("ficha técnica", () => {
     expect(data.minuteCostSummary?.deficitPerPieceCents).toBe(200);
     const pdf = await PDFDocument.load(await exportTechPackPdf(data, { number: 8 }));
     expect(pdf.getPageCount()).toBeGreaterThanOrEqual(1);
+  });
+
+  describe("estágio da ficha (Fase 11.1)", () => {
+    const colorway = (quantities: Record<string, number>): TechPackColorway => ({
+      name: "Preto",
+      colorHex: "#000000",
+      mainFabric: null,
+      lining: null,
+      zipper: null,
+      biasTape: null,
+      thread: null,
+      careWarnings: null,
+      quantities,
+    });
+    const risco = { number: 1, widthMm: 1500, lengthMm: 1800, efficiency: 0.82 };
+
+    it("em produção sem risco nem lacre fica em Piloto e diz o que falta", () => {
+      const data = buildTechPack(input({ product: { reference: "PF-2703", name: "Saia midi base", status: "producao", collection: null, sealedAt: null } }));
+      expect(data.stage).toBe("piloto");
+      expect(data.stageMissing).toEqual([
+        "o lacre da piloto",
+        "o risco do encaixe na largura do tecido",
+        "a grade de corte (uma variante de cor com quantidades)",
+      ]);
+    });
+
+    it("definitiva só com lacre, risco na largura do tecido e grade de corte", () => {
+      const product = { reference: "PF-2703", name: "Saia midi base", status: "producao", collection: null, sealedAt: "2026-12-10T12:00:00Z" };
+      const full = buildTechPack(input({ product, marker: risco, colorways: [colorway({ P: 10, M: 20 })] }));
+      expect(full.stage).toBe("definitiva");
+      expect(full.stageMissing).toBeUndefined();
+      // Risco noutra largura não vale.
+      const otherWidth = buildTechPack(input({ product, marker: { ...risco, widthMm: 1400 }, colorways: [colorway({ M: 5 })] }));
+      expect(otherWidth.stage).toBe("piloto");
+      expect(otherWidth.stageMissing).toEqual(["o risco do encaixe na largura do tecido"]);
+      // Variante sem quantidade não é grade.
+      const noGrade = buildTechPack(input({ product, marker: risco, colorways: [colorway({ P: 0 })] }));
+      expect(noGrade.stage).toBe("piloto");
+      expect(noGrade.stageMissing).toEqual(["a grade de corte (uma variante de cor com quantidades)"]);
+    });
+
+    it("antes da prova é Desenvolvimento, sem lista do que falta", () => {
+      for (const status of ["ideia", "modelagem"]) expect(techPackStageInfo({ status })).toEqual({ stage: "desenvolvimento", missing: [] });
+      expect(techPackStageInfo({ status: "prova" }).stage).toBe("piloto");
+      expect(techPackStageInfo({ status: "aprovado" }).stage).toBe("piloto");
+      // Lacrado ainda em modelagem (reedição) é Piloto.
+      expect(techPackStageInfo({ status: "modelagem", sealedAt: "2026-12-01" }).stage).toBe("piloto");
+    });
+
+    it("grade de corte e o texto do que falta", () => {
+      expect(hasCutGrade(null)).toBe(false);
+      expect(hasCutGrade([colorway({}), colorway({ G: 0 })])).toBe(false);
+      expect(hasCutGrade([colorway({}), colorway({ G: 3 })])).toBe(true);
+      expect(stageMissingText([])).toBeNull();
+      expect(stageMissingText(["o lacre da piloto"])).toBe("Para virar definitiva, falta o lacre da piloto.");
+      expect(stageMissingText(["a", "b", "c"])).toBe("Para virar definitiva, falta a, b e c.");
+    });
+
+    it("o PDF da ficha em Piloto sai com o que falta", async () => {
+      const data = buildTechPack(input({ product: { reference: null, name: "Saia", status: "producao", collection: null, sealedAt: null } }));
+      const bytes = await exportTechPackPdf(data, {});
+      expect(bytes.byteLength).toBeGreaterThan(1000);
+    });
   });
 });

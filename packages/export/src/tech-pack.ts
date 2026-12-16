@@ -292,8 +292,10 @@ export type TechPackData = {
   seals?: TechPackInput["seals"];
   /** Variantes de cor e grade por variante (opcional: fichas antigas não têm). */
   colorways?: TechPackColorway[];
-  /** Estágio progressivo da ficha conforme o status e o lacre do produto (Desenvolvimento, Piloto ou Definitiva). */
+  /** Estágio da ficha (Desenvolvimento, Piloto ou Definitiva): definitiva só com piloto lacrada, risco e grade de corte. */
   stage?: TechPackStage;
+  /** O que faltava para a ficha ser definitiva quando foi gerada (opcional: fichas antigas não têm). */
+  stageMissing?: string[];
   /** Comparativo de consumo linear no tamanho-base nos 3 estágios (estimado, piloto e encaixe) com alerta de desperdício > 15%. */
   consumptionStages?: TechPackConsumptionStages;
   /** Sequência operacional de costura com tempo padrão total e custo calculado pelo minuto costurado (opcional). */
@@ -307,16 +309,65 @@ const round1 = (v: number) => Math.round(v * 10) / 10;
  * O risco só vale para a ficha se foi encaixado na largura do tecido do
  * produto (outra largura, outro aproveitamento) e tem números possíveis.
  */
-function usableMarker(marker: TechPackMarker | null | undefined, fabricWidthMm: number | null): TechPackMarker | null {
+export function usableMarker(marker: TechPackMarker | null | undefined, fabricWidthMm: number | null): TechPackMarker | null {
   if (!marker || fabricWidthMm === null || marker.widthMm !== fabricWidthMm) return null;
   if (!(marker.efficiency > 0 && marker.efficiency <= 1) || !(marker.lengthMm > 0)) return null;
   return { number: marker.number, widthMm: marker.widthMm, lengthMm: marker.lengthMm, efficiency: marker.efficiency };
 }
 
-export function techPackStage(status: string, sealedAt?: string | null): TechPackStage {
-  if (sealedAt || status === "aprovado" || status === "producao") return "definitiva";
-  if (status === "prova") return "piloto";
-  return "desenvolvimento";
+/** O que se sabe do produto para decidir o estágio da ficha. */
+export type TechPackStageFacts = {
+  status: string;
+  sealedAt?: string | null;
+  /** Há risco do encaixe na largura do tecido do produto (`usableMarker`). */
+  markerUsable?: boolean;
+  /** Há grade de corte: uma variante de cor com quantidade. */
+  cutGrade?: boolean;
+};
+
+export type TechPackStageInfo = {
+  stage: TechPackStage;
+  /** O que falta para a ficha virar definitiva (vazio em Desenvolvimento e em Definitiva). */
+  missing: string[];
+};
+
+const STAGE_REQUIREMENTS = {
+  seal: "o lacre da piloto",
+  marker: "o risco do encaixe na largura do tecido",
+  grade: "a grade de corte (uma variante de cor com quantidades)",
+} as const;
+
+/** A grade de corte existe quando alguma variante de cor tem quantidade. */
+export function hasCutGrade(colorways: readonly Pick<TechPackColorway, "quantities">[] | null | undefined): boolean {
+  return (colorways ?? []).some((c) => Object.values(c.quantities ?? {}).some((q) => Number(q) > 0));
+}
+
+/**
+ * Estágio da ficha pelos fatos, não só pelo status:
+ * - Definitiva: piloto lacrada, risco do encaixe e grade de corte, os três;
+ * - Piloto: o produto chegou à prova (ou depois, ou foi lacrado), mas falta algo da definitiva;
+ * - Desenvolvimento: antes da prova.
+ */
+export function techPackStageInfo(f: TechPackStageFacts): TechPackStageInfo {
+  const sealed = Boolean(f.sealedAt);
+  const missing: string[] = [];
+  if (!sealed) missing.push(STAGE_REQUIREMENTS.seal);
+  if (!f.markerUsable) missing.push(STAGE_REQUIREMENTS.marker);
+  if (!f.cutGrade) missing.push(STAGE_REQUIREMENTS.grade);
+  if (missing.length === 0) return { stage: "definitiva", missing: [] };
+  if (sealed || f.status === "prova" || f.status === "aprovado" || f.status === "producao") return { stage: "piloto", missing };
+  return { stage: "desenvolvimento", missing: [] };
+}
+
+export function techPackStage(f: TechPackStageFacts): TechPackStage {
+  return techPackStageInfo(f).stage;
+}
+
+/** "Para virar definitiva, falta o risco do encaixe e a grade de corte." */
+export function stageMissingText(missing: readonly string[]): string | null {
+  if (missing.length === 0) return null;
+  const list = missing.length === 1 ? missing[0] : `${missing.slice(0, -1).join(", ")} e ${missing[missing.length - 1]}`;
+  return `Para virar definitiva, falta ${list}.`;
 }
 
 export const TECH_PACK_STAGE_PT: Record<TechPackStage, string> = {
@@ -406,7 +457,12 @@ export function buildTechPack(input: TechPackInput): TechPackData {
     nestingWastePct,
     highWasteAlert,
   };
-  const stage = techPackStage(input.product.status, input.product.sealedAt);
+  const { stage, missing: stageMissing } = techPackStageInfo({
+    status: input.product.status,
+    sealedAt: input.product.sealedAt,
+    markerUsable: marker !== null,
+    cutGrade: hasCutGrade(input.colorways),
+  });
   const opSeq = input.operationalSequence ? readOperationalSequence(input.operationalSequence) : [];
   const minSummary =
     opSeq.length > 0 || (input.minuteCostCents != null && input.minuteCostCents > 0)
@@ -433,6 +489,7 @@ export function buildTechPack(input: TechPackInput): TechPackData {
     ...(opSeq.length > 0 ? { operationalSequence: opSeq } : {}),
     ...(minSummary ? { minuteCostSummary: minSummary } : {}),
     stage,
+    ...(stageMissing.length > 0 ? { stageMissing } : {}),
     consumptionStages,
     sketch: flatSketch(doc),
   };
