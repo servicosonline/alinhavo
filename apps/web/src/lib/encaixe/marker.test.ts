@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SPREAD_END_ALLOWANCE_MM } from "@alinhavo/export/cut-order-pdf";
-import { checkMarkerInput, COMMON_GRADE_CURVES, computeMarkerSavings, findUnpairedSymmetricPieces, formatDemand, formatEfficiency, formatMeters, formatPerGarment, gradeCurveFor, markerReference, pliesForTargets, readMarkerInput, SPREAD_END_MM, spreadSummary, worseMarkerTips } from "./marker";
+import { checkMarkerInput, COMMON_GRADE_CURVES, computeMarkerSavings, findUnpairedSymmetricPieces, formatDemand, formatEfficiency, formatMeters, formatPerGarment, gradeCurveFor, markerReference, referenceVerdict, pliesForTargets, readMarkerInput, SPREAD_END_MM, spreadSummary, worseMarkerTips } from "./marker";
 
 const sizes = ["P", "M", "G"];
 const raw = (demand: Record<string, string>, width = "150", gap = "", oneWay = false) => ({ demand, width, gap, oneWay });
@@ -74,6 +74,17 @@ describe("ganho na mesa de corte e Poka-Yoke de peças pares", () => {
         { id: "p4", name: "Manga Curta", cutPair: true },
       ]),
     ).toEqual(["Manga Longa", "Perna Direita"]);
+  });
+});
+
+describe("referenceVerdict (Fase 11.6)", () => {
+  it("diz se o risco passa da referência e de onde ela vem", () => {
+    expect(referenceVerdict(0.806, markerReference(null))).toEqual({ above: true, text: "Acima do aproveitamento de referência (80,0%, a média comum de mesa manual)." });
+    expect(referenceVerdict(0.8, markerReference(80)).above).toBe(true);
+    const below = referenceVerdict(0.806, markerReference(84));
+    expect(below.above).toBe(false);
+    expect(below.text).toBe("3,4 pontos abaixo do aproveitamento da mesa da confecção (84,0%).");
+    expect(referenceVerdict(0.835, markerReference(84)).text).toBe("0,5 ponto abaixo do aproveitamento da mesa da confecção (84,0%).");
   });
 });
 

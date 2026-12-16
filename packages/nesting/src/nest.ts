@@ -71,6 +71,11 @@ export type NestOptions = {
   toleranceMm?: number;
   /** Chamado depois de cada cópia (posta ou não): quantas foram e o total. */
   onProgress?: (done: number, total: number) => void;
+  /**
+   * Critério de posição (só em `nest`; a busca tenta todos): "right" (padrão) = a posição que menos alonga o
+   * risco; "left" = encosto; "hole" = buraco primeiro, onde a peça encosta em mais coisas sem alongar o risco.
+   */
+  placement?: NestPlacementCriterion;
 };
 
 /** Transformação afim do molde para o risco: x' = a·x + c·y + tx, y' = b·x + d·y + ty. */
@@ -117,7 +122,15 @@ type Variant = {
   maxY: number;
 };
 
-type Instance = { piece: NestPiece; copy: number; area: number; variants: Variant[] };
+type Instance = {
+  piece: NestPiece;
+  copy: number;
+  area: number;
+  /** Giros que esta cópia pode usar (na busca, às vezes um só). */
+  variants: Variant[];
+  /** Todos os giros da peça (`variants` pode ser só um deles). */
+  all: Variant[];
+};
 
 export function applyAffine(t: Affine, p: Point): Point {
   return { x: t.a * p.x + t.c * p.y + t.tx, y: t.b * p.x + t.d * p.y + t.ty };
@@ -304,14 +317,22 @@ export function rotationsForMode(mode?: NestRotationMode, oneWay?: boolean): Nes
   return [0, 180];
 }
 
-export function nest(pieces: readonly NestPiece[], options: NestOptions): NestResult {
+type Prepared = {
+  instances: Instance[];
+  widthMm: number;
+  W: number;
+  maxLength: number;
+  nfpCache: Map<string, Path64>;
+};
+
+/** Formas, giros e o cache de NFP: tudo o que não depende da ordem (reaproveitado entre as tentativas da busca). */
+function prepare(pieces: readonly NestPiece[], options: Omit<NestOptions, "onProgress">): Prepared {
   const widthMm = options.widthMm;
   if (!(widthMm > 0)) throw new Error("Largura do tecido inválida.");
   const gap = Math.max(0, options.gapMm ?? 0);
   const tolerance = Math.max(0.01, options.toleranceMm ?? 1) * SCALE;
   const inflate = tolerance + (gap / 2) * SCALE;
   const rotations = rotationsForMode(options.rotationMode, options.oneWay);
-  const W = Math.round(widthMm * SCALE);
 
   const instances: Instance[] = [];
   for (const piece of pieces) {
@@ -319,24 +340,82 @@ export function nest(pieces: readonly NestPiece[], options: NestOptions): NestRe
     if (piece.quantity === 0) continue;
     const pieceArea = polygonArea(piece.outline as Point[]);
     const variants = rotations.map((r) => makeVariant(piece, r, inflate, tolerance));
-    for (let copy = 0; copy < piece.quantity; copy++) instances.push({ piece, copy, area: pieceArea, variants });
+    for (let copy = 0; copy < piece.quantity; copy++) instances.push({ piece, copy, area: pieceArea, variants, all: variants });
   }
   // Maiores primeiro; empate pela ordem de entrada (estável).
   instances.sort((x, y) => y.area - x.area);
 
   // Comprimento máximo do risco: todas as peças enfileiradas.
   const maxLength = instances.reduce((s, i) => s + Math.max(...i.variants.map((v) => v.maxX - v.minX)), 0) + 10 * SCALE;
+  return { instances, widthMm, W: Math.round(widthMm * SCALE), maxLength, nfpCache: new Map() };
+}
 
-  const nfpCache = new Map<string, Path64>();
+type Placed = {
+  placements: NestPlacement[];
+  unplaced: NestResult["unplaced"];
+  piecesArea: number;
+  lengthMm: number;
+};
+
+/**
+ * Critério de posição:
+ * - "right": a que menos alonga o risco (o fim da peça mais à esquerda), depois a mais embaixo;
+ * - "left": encosto (o começo da peça mais à esquerda, depois embaixo), que preenche o vão de trás antes de avançar;
+ * - "hole": buraco primeiro. Se a peça cabe sem alongar o risco, vai para onde encosta em mais coisas (outras
+ *   peças e as bordas do tecido), o vão mais justo; senão, a que menos alonga. É o que põe as peças pequenas,
+ *   que vão por último, nos buracos que as grandes deixaram.
+ */
+export type NestPlacementCriterion = "right" | "left" | "hole";
+type Criterion = NestPlacementCriterion;
+
+/** Distância (em unidades de SCALE) abaixo da qual um ponto conta como encostado numa borda. */
+const CONTACT_EPS = 1;
+
+/** Ponto sobre o contorno do polígono (a menos de `CONTACT_EPS`)? */
+function onBoundary(q: { x: number; y: number }, path: Path64): boolean {
+  for (let i = 0; i < path.length; i++) {
+    const a = path[i]!;
+    const b = path[(i + 1) % path.length]!;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len2 = dx * dx + dy * dy;
+    const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((q.x - a.x) * dx + (q.y - a.y) * dy) / len2));
+    const ex = a.x + t * dx - q.x;
+    const ey = a.y + t * dy - q.y;
+    if (ex * ex + ey * ey <= CONTACT_EPS * CONTACT_EPS) return true;
+  }
+  return false;
+}
+
+type Deadline = { at: number; now: () => number };
+
+type PlaceOptions = {
+  onProgress?: (done: number, total: number) => void;
+  /** Desiste (null) assim que o risco passa desse comprimento em mm: na busca, uma ordem que já perdeu não precisa terminar. */
+  bound?: number;
+  criterion?: Criterion;
+  /** Desiste (null) se o relógio passar disto no meio da ordem (o prazo da busca). */
+  deadline?: Deadline;
+};
+
+/** Põe as cópias na ordem dada, cada uma pelo critério de posição (padrão: a que menos alonga o risco). */
+function placeInOrder(prep: Prepared, order: readonly Instance[], opts: PlaceOptions = {}): Placed | null {
+  const { onProgress, bound, criterion = "right", deadline } = opts;
+  const { W, maxLength, nfpCache } = prep;
   const placed: { variant: Variant; x: number; y: number }[] = [];
   const placements: NestPlacement[] = [];
   const unplaced: NestResult["unplaced"] = [];
   let piecesArea = 0;
   let lengthMm = 0;
+  /** Fim do risco até agora, nas formas de cálculo (inchadas), em unidades de SCALE. */
+  let usedX = 0;
 
-  for (const [index, inst] of instances.entries()) {
-    if (index > 0) options.onProgress?.(index, instances.length);
+  for (const [index, inst] of order.entries()) {
+    if (index > 0) onProgress?.(index, order.length);
+    if (deadline && deadline.now() > deadline.at) return null;
     let best: { variant: Variant; x: number; y: number } | null = null;
+    // Para "hole": [fora do buraco (0/1), −encostos, fim da peça, y]; menor ganha.
+    let bestScore: number[] | null = null;
     for (const v of inst.variants) {
       // Posições em que a forma fica dentro do tecido (o "inner fit").
       const x0 = -v.minX;
@@ -364,8 +443,26 @@ export function nest(pieces: readonly NestPiece[], options: NestOptions): NestRe
         for (const q of path) {
           // Dentro da faixa (o recorte pode devolver ponto na borda exata).
           if (q.y < y0 || q.y > y1 || q.x < x0) continue;
-          const right = q.x + v.maxX;
-          if (!best || right < best.x + best.variant.maxX || (right === best.x + best.variant.maxX && q.y < best.y)) {
+          if (criterion === "hole") {
+            const right = q.x + v.maxX;
+            const inHole = placed.length > 0 && right <= usedX;
+            let contacts = 0;
+            if (inHole) {
+              if (q.y - y0 <= CONTACT_EPS) contacts++;
+              if (y1 - q.y <= CONTACT_EPS) contacts++;
+              if (q.x - x0 <= CONTACT_EPS) contacts++;
+              for (const b of blocked) if (onBoundary(q, b)) contacts++;
+            }
+            const score = [inHole ? 0 : 1, -contacts, right, q.y];
+            if (!bestScore || lexLess(score, bestScore)) {
+              bestScore = score;
+              best = { variant: v, x: q.x, y: q.y };
+            }
+            continue;
+          }
+          const key = criterion === "right" ? q.x + v.maxX : q.x + v.minX;
+          const bestKey = best ? (criterion === "right" ? best.x + best.variant.maxX : best.x + best.variant.minX) : 0;
+          if (!best || key < bestKey || (key === bestKey && q.y < best.y)) {
             best = { variant: v, x: q.x, y: q.y };
           }
         }
@@ -376,19 +473,191 @@ export function nest(pieces: readonly NestPiece[], options: NestOptions): NestRe
       continue;
     }
     placed.push(best);
+    usedX = Math.max(usedX, best.x + best.variant.maxX);
     const transform: Affine = { ...best.variant.linear, tx: best.x / SCALE, ty: best.y / SCALE };
     placements.push({ pieceId: inst.piece.id, copy: inst.copy, rotation: best.variant.rotation, mirrored: inst.piece.mirrored === true, transform });
     piecesArea += inst.area;
     for (const p of inst.piece.outline) lengthMm = Math.max(lengthMm, applyAffine(transform, p).x);
+    if (bound !== undefined && lengthMm > bound) return null;
   }
 
-  options.onProgress?.(instances.length, instances.length);
+  onProgress?.(order.length, order.length);
+  return { placements, unplaced, piecesArea, lengthMm };
+}
+
+function lexLess(a: number[], b: number[]): boolean {
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i]! < b[i]!;
+  return false;
+}
+
+function toResult(prep: Prepared, r: Placed): NestResult {
   return {
-    placements,
-    unplaced,
-    widthMm,
-    lengthMm,
-    piecesAreaMm2: piecesArea,
-    efficiency: lengthMm > 0 ? piecesArea / (lengthMm * widthMm) : 0,
+    placements: r.placements,
+    unplaced: r.unplaced,
+    widthMm: prep.widthMm,
+    lengthMm: r.lengthMm,
+    piecesAreaMm2: r.piecesArea,
+    efficiency: r.lengthMm > 0 ? r.piecesArea / (r.lengthMm * prep.widthMm) : 0,
   };
+}
+
+/** Uma passada: as peças da maior para a menor. Rápido e determinístico; a base da busca. */
+export function nest(pieces: readonly NestPiece[], options: NestOptions): NestResult {
+  const prep = prepare(pieces, options);
+  return toResult(prep, placeInOrder(prep, prep.instances, { onProgress: options.onProgress, criterion: options.placement })!);
+}
+
+export type NestSearchOptions = Omit<NestOptions, "onProgress"> & {
+  /** Tentativas além das ordens iniciais (padrão 200). Com o mesmo número, o mesmo risco. */
+  iterations?: number;
+  /** Teto de tempo em ms (padrão: sem teto). Passado o teto, devolve o melhor até ali. */
+  timeLimitMs?: number;
+  /** Semente do sorteio das trocas (padrão 1). */
+  seed?: number;
+  /** Relógio (para teste); padrão `performance.now`/`Date.now`. */
+  now?: () => number;
+  /** Chamado a cada tentativa: quantas foram, o total e o melhor risco até agora. */
+  onProgress?: (done: number, total: number, best: NestResult) => void;
+  /** Para a busca (o usuário pediu): devolve o melhor até ali. */
+  shouldStop?: () => boolean;
+};
+
+/** Gerador pseudoaleatório pequeno e repetível (mulberry32). */
+function rng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const better = (a: Placed, b: Placed) => a.unplaced.length < b.unplaced.length || (a.unplaced.length === b.unplaced.length && a.lengthMm < b.lengthMm - 1e-6);
+
+/**
+ * Busca de um risco melhor: o mesmo posicionamento guloso, em várias ordens.
+ * Começa pelas ordens clássicas (área, comprimento, largura, caixa), nos dois
+ * critérios de posição (o que menos alonga e o encosto), e depois
+ * troca peças de lugar a partir da melhor, guardando o menor comprimento.
+ * Uma tentativa que já passou do melhor é abandonada no meio. Determinística
+ * para o mesmo número de tentativas e a mesma semente; com `timeLimitMs`,
+ * pode parar antes num computador lento (sempre com o melhor até ali, nunca
+ * pior que `nest`).
+ */
+export function nestSearch(pieces: readonly NestPiece[], options: NestSearchOptions): NestResult {
+  const now = options.now ?? (() => (typeof performance !== "undefined" ? performance.now() : Date.now()));
+  const deadline: Deadline | undefined = options.timeLimitMs === undefined ? undefined : { at: now() + options.timeLimitMs, now };
+  const iterations = Math.max(0, Math.trunc(options.iterations ?? 200));
+  const mode = options.rotationMode ?? (options.oneWay ? "one_way" : "two_way");
+  if (mode !== "cross_grain") return searchOnce(pieces, options, iterations, deadline, true, options.onProgress)!;
+
+  // Com 90° liberado, metade da busca fica só em 0° e 180°: o guloso pega o 90° quando ele parece melhor
+  // para a peça e a busca segue dali, perdendo o risco que fecha com o fio no comprimento (na saia de
+  // teste, 83% contra 94%). A metade em quatro sentidos vai primeiro: a passada dela é a de `nest`, o
+  // piso do resultado; a outra metade fica com o que sobrar do prazo e pode desistir no meio.
+  const firstIts = Math.floor(iterations / 2);
+  const firstDeadline = deadline && options.timeLimitMs !== undefined ? { at: deadline.at - options.timeLimitMs / 2, now } : undefined;
+  const total = 2 * SEARCH_STARTS + iterations;
+  const a = searchOnce(pieces, options, firstIts, firstDeadline, true, (done, _t, best) => options.onProgress?.(Math.min(total, done), total, best))!;
+  const offset = SEARCH_STARTS + firstIts;
+  const b = searchOnce(pieces, { ...options, rotationMode: "two_way", oneWay: false }, iterations - firstIts, deadline, false, (done, _t, best) =>
+    options.onProgress?.(Math.min(total, offset + done), total, notWorse(best, a) ? best : a),
+  );
+  return b && notWorse(b, a) && b.lengthMm < a.lengthMm ? b : a;
+}
+
+const notWorse = (a: NestResult, b: NestResult) => a.unplaced.length < b.unplaced.length || (a.unplaced.length === b.unplaced.length && a.lengthMm <= b.lengthMm);
+
+/** Ordens iniciais × critérios de posição, antes das trocas. */
+const START_ORDERS = 4;
+const CRITERIA: Criterion[] = ["right", "left", "hole"];
+const SEARCH_STARTS = START_ORDERS * CRITERIA.length;
+
+/**
+ * Uma busca num modo de giro. Com `mandatoryBase`, a primeira passada (a de `nest`) sempre termina; sem,
+ * até ela respeita o prazo e a busca pode devolver null.
+ */
+function searchOnce(
+  pieces: readonly NestPiece[],
+  options: NestSearchOptions,
+  iterations: number,
+  deadline: Deadline | undefined,
+  mandatoryBase: boolean,
+  onProgress: NestSearchOptions["onProgress"],
+): NestResult | null {
+  const prep = prepare(pieces, options);
+  const outOfTime = () => (deadline !== undefined && deadline.now() > deadline.at) || options.shouldStop?.() === true;
+
+  const ext = (i: Instance, f: (v: Variant) => number) => Math.max(...i.variants.map(f));
+  const len = (i: Instance) => ext(i, (v) => v.maxX - v.minX);
+  const wid = (i: Instance) => ext(i, (v) => v.maxY - v.minY);
+  const base = prep.instances;
+  const starts: Instance[][] = [
+    base,
+    [...base].sort((x, y) => len(y) - len(x)),
+    [...base].sort((x, y) => wid(y) - wid(x)),
+    [...base].sort((x, y) => len(y) * wid(y) - len(x) * wid(x)),
+  ];
+  const total = SEARCH_STARTS + iterations;
+
+  const first = placeInOrder(prep, base, mandatoryBase ? {} : { deadline });
+  if (!first) return null;
+  let best = first;
+  let bestOrder = base;
+  let bestCriterion: Criterion = "right";
+  let done = 1;
+  onProgress?.(done, total, toResult(prep, best));
+  const boundOf = () => (best.unplaced.length === 0 ? best.lengthMm : undefined);
+  for (const criterion of CRITERIA) {
+    for (const order of starts) {
+      if (order === base && criterion === "right") continue;
+      if (outOfTime()) return toResult(prep, best);
+      const r = placeInOrder(prep, order, { bound: boundOf(), criterion, deadline });
+      if (r && better(r, best)) {
+        best = r;
+        bestOrder = order;
+        bestCriterion = criterion;
+      }
+      onProgress?.(++done, total, toResult(prep, best));
+    }
+  }
+
+  const random = rng(options.seed ?? 1);
+  const n = bestOrder.length;
+  for (let k = 0; k < iterations && n > 1; k++) {
+    if (outOfTime()) break;
+    const order = [...bestOrder];
+    const i = Math.floor(random() * n);
+    let j = Math.floor(random() * (n - 1));
+    if (j >= i) j++;
+    const kind = random();
+    const inst = order[i]!;
+    if (kind < 0.25 && inst.all.length > 1) {
+      // Fixa o giro de uma cópia (ou a deixa livre de novo): o guloso escolhe o giro de cada peça
+      // olhando só para ela, e às vezes o giro "pior" agora encaixa melhor as próximas.
+      const pick = Math.floor(random() * (inst.all.length + 1));
+      order[i] = { ...inst, variants: pick === inst.all.length ? inst.all : [inst.all[pick]!] };
+    } else if (kind < 0.625) {
+      // Troca duas peças de lugar.
+      [order[i], order[j]] = [order[j]!, order[i]!];
+    } else {
+      // Leva uma peça para outra posição.
+      const [moved] = order.splice(i, 1);
+      order.splice(j, 0, moved!);
+    }
+    // Só trocou cópias da mesma peça com os mesmos giros: o risco sai igual.
+    if (order.every((x, m) => x.piece === bestOrder[m]!.piece && x.variants.length === bestOrder[m]!.variants.length && x.variants[0] === bestOrder[m]!.variants[0])) {
+      onProgress?.(++done, total, toResult(prep, best));
+      continue;
+    }
+    const r = placeInOrder(prep, order, { bound: boundOf(), criterion: bestCriterion, deadline });
+    if (r && better(r, best)) {
+      best = r;
+      bestOrder = order;
+    }
+    onProgress?.(++done, total, toResult(prep, best));
+  }
+  return toResult(prep, best);
 }

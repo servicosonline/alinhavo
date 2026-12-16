@@ -13,6 +13,7 @@ import {
   gradeCurveFor,
   type MarkerReference,
   formatEfficiency,
+  referenceVerdict,
   formatMeters,
   formatPerGarment,
   isRotationMode,
@@ -27,10 +28,30 @@ import { formatCm, parseCmToMm } from "@/lib/units";
 import { MarkerEconomics } from "./marker-economics";
 import { MarkerView } from "./marker-view";
 
+/** Teto de tempo da busca de um risco melhor (no Worker, no navegador de quem usa). */
+const SEARCH_SECONDS = 20;
+
 type Status =
   | { kind: "idle" }
   | { kind: "running"; done: number; total: number }
-  | { kind: "done"; layout: MarkerLayout; input: MarkerInput; placements: NestPlacement[] }
+  | {
+      kind: "done";
+      layout: MarkerLayout;
+      input: MarkerInput;
+      placements: NestPlacement[];
+      /** Depois da busca: o aproveitamento de antes dela. */
+      searchedFrom?: number;
+    }
+  | {
+      kind: "searching";
+      /** Segundos desde o começo da busca. */
+      seconds: number;
+      /** O melhor risco até agora (começa pelo da passada). */
+      layout: MarkerLayout;
+      input: MarkerInput;
+      placements: NestPlacement[];
+      from: number;
+    }
   | { kind: "error"; message: string };
 
 /**
@@ -113,6 +134,7 @@ export function EncaixeStudio({
   const changed = () => {
     setSaved(null);
     setQueued(null);
+    if (status.kind === "searching") runnerRef.current?.cancel();
     if (status.kind !== "running") setStatus({ kind: "idle" });
   };
 
@@ -142,6 +164,50 @@ export function EncaixeStudio({
     setStatus({ kind: "idle" });
   };
 
+  /**
+   * Procura um risco melhor por até SEARCH_SECONDS, a partir do risco da passada. Só troca o risco da tela
+   * quando acha um mais curto; parar no meio fica com o melhor encontrado.
+   */
+  const search = async () => {
+    if (status.kind !== "done") return;
+    const start = status;
+    setSaved(null);
+    setStatus({ kind: "searching", seconds: 0, layout: start.layout, input: start.input, placements: start.placements, from: start.layout.efficiency });
+    const began = Date.now();
+    const shorter = (layout: MarkerLayout, than: MarkerLayout) => layout.lengthMm < than.lengthMm - 0.5;
+    try {
+      const { pieces, result } = await runnerRef.current!.search(
+        { doc, ...start.input },
+        SEARCH_SECONDS * 1000,
+        () => {
+          const seconds = Math.floor((Date.now() - began) / 1000);
+          setStatus((s) => (s.kind === "searching" && s.seconds !== seconds ? { ...s, seconds } : s));
+        },
+        ({ pieces: ps, result: r }) => {
+          const out = layoutFromRun(ps, r, start.input);
+          if ("error" in out) return;
+          setStatus((s) => (s.kind === "searching" && shorter(out.layout, s.layout) ? { ...s, layout: out.layout, placements: r.placements } : s));
+        },
+      );
+      const out = layoutFromRun(pieces, result, start.input);
+      const found = !("error" in out) && shorter(out.layout, start.layout);
+      // Só fecha a busca se a tela ainda está nela (mudou o formulário ou cancelou: fica como está).
+      setStatus((s) => {
+        if (s.kind !== "searching") return s;
+        if (found && shorter(out.layout, s.layout))
+          return { kind: "done", layout: out.layout, input: start.input, placements: result.placements, searchedFrom: start.layout.efficiency };
+        return { kind: "done", layout: s.layout, input: start.input, placements: s.placements, searchedFrom: start.layout.efficiency };
+      });
+    } catch (err) {
+      // Parar sem nenhuma melhora: volta ao risco da passada, com o aviso de que a busca não achou outro.
+      if (err instanceof NestCancelled) {
+        setStatus((s) => (s.kind === "searching" ? { ...start, searchedFrom: start.layout.efficiency } : s));
+        return;
+      }
+      setStatus((s) => (s.kind === "searching" ? { kind: "error", message: err instanceof Error ? err.message : "Erro no encaixe." } : s));
+    }
+  };
+
   const enqueue = () => {
     const r = read();
     setSaved(null);
@@ -162,7 +228,7 @@ export function EncaixeStudio({
     });
   };
 
-  const running = status.kind === "running";
+  const running = status.kind === "running" || status.kind === "searching";
 
   return (
     <section className={`${ui.card} space-y-4`} aria-labelledby="novo-encaixe" data-section="novo-encaixe">
@@ -343,7 +409,7 @@ export function EncaixeStudio({
           <button type="submit" className={ui.buttonPrimary} disabled={running}>
             {running ? "Encaixando…" : "Encaixar"}
           </button>
-          {running && (
+          {status.kind === "running" && (
             <button type="button" className={ui.buttonGhost} onClick={cancel}>
               Cancelar
             </button>
@@ -353,7 +419,7 @@ export function EncaixeStudio({
               {queuing ? "Pondo na fila…" : "Pôr na fila"}
             </button>
           )}
-          {running && status.total > 0 && (
+          {status.kind === "running" && status.total > 0 && (
             <span className="text-sm text-tinta-suave" role="status">
               {status.done} de {status.total} peças
             </span>
@@ -379,6 +445,51 @@ export function EncaixeStudio({
         <p className={ui.error} role="alert">
           {status.message}
         </p>
+      )}
+
+      {status.kind === "searching" && (
+        <div className="space-y-3" data-searching>
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="text-sm" role="status">
+              Procurando um risco melhor… {formatEfficiency(status.from)} → <strong>{formatEfficiency(status.layout.efficiency)}</strong>
+              {` · ${status.seconds} de ${SEARCH_SECONDS} s`}
+            </p>
+            <button type="button" className={ui.buttonGhost} onClick={() => runnerRef.current?.stop()} data-stop-search>
+              Parar e ficar com o melhor
+            </button>
+          </div>
+          <MarkerView layout={status.layout} sizes={doc.sizes} />
+        </div>
+      )}
+
+      {status.kind === "done" && (
+        <div className="flex flex-wrap items-center gap-3 text-sm" data-search-panel>
+          {(() => {
+            const verdict = referenceVerdict(status.layout.efficiency, reference);
+            if (status.searchedFrom === undefined)
+              return (
+                <>
+                  <button type="button" className={verdict.above ? ui.buttonGhost : ui.buttonPrimary} onClick={search} disabled={saving || saved?.ok !== undefined} data-search>
+                    Procurar um risco melhor (até {SEARCH_SECONDS} s)
+                  </button>
+                  <span className="text-xs text-tinta-suave" data-reference-verdict={verdict.above ? "acima" : "abaixo"}>
+                    {verdict.text} A busca testa outras ordens, giros e encaixes nos buracos e fica com o risco mais curto.
+                  </span>
+                </>
+              );
+            if (status.layout.efficiency > status.searchedFrom + 1e-9)
+              return (
+                <p className={ui.success} role="status" data-search-result="melhorou">
+                  A busca melhorou o aproveitamento de {formatEfficiency(status.searchedFrom)} para {formatEfficiency(status.layout.efficiency)}. {verdict.text}
+                </p>
+              );
+            return (
+              <p className="text-tinta-suave" role="status" data-search-result="igual">
+                A busca não achou um risco mais curto que este. Com o tecido e a curva de agora, este é o melhor encontrado. {verdict.text}
+              </p>
+            );
+          })()}
+        </div>
       )}
 
       {status.kind === "done" && (() => {
