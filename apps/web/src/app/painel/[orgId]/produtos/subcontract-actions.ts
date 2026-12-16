@@ -36,6 +36,9 @@ export async function createSubcontractLot(
   }
   const contractorContact = String(formData.get("contractorContact") ?? "").trim().slice(0, 120) || null;
   const colorwayName = String(formData.get("colorwayName") ?? "").trim().slice(0, 80) || null;
+  // A OP de onde a remessa sai (Fase 11.8): o banco confere o produto e passa a OP para facção.
+  const orderIdRaw = String(formData.get("orderId") ?? "").trim();
+  const orderId = isUuid(orderIdRaw) ? orderIdRaw : null;
   const dueOnRaw = String(formData.get("dueOn") ?? "").trim();
   const dueOn = /^\d{4}-\d{2}-\d{2}$/.test(dueOnRaw) ? dueOnRaw : null;
   const rateCents = parseMoneyToCents(formData.get("rate"));
@@ -77,12 +80,17 @@ export async function createSubcontractLot(
     rate_cents: rateCents ?? 0,
     sent_quantities: sentQuantities as unknown as Json,
     seam_notes: seamNotes,
+    order_id: orderId,
   }).select("contractor_name").maybeSingle();
   if (error) {
     return { error: dbErrorMessage(error, { noPermission: NO_PERMISSION, fallback: "Não foi possível registrar o romaneio de facção." }) };
   }
   revalidatePath(c.path);
   revalidatePath(`/painel/${orgId}/faccoes`);
+  if (orderId) {
+    revalidatePath(`/painel/${orgId}/producao`);
+    revalidatePath(`/painel/${orgId}/producao/${orderId}`);
+  }
   return { ok: `Romaneio de facção nº ${nextNumber} registrado (${totalSent} peças para ${inserted?.contractor_name ?? contractorName}).` };
 }
 
@@ -131,6 +139,7 @@ export async function updateSubcontractReturn(
   }
   revalidatePath(c.path);
   revalidatePath(`/painel/${orgId}/faccoes`);
+  revalidatePath(`/painel/${orgId}/producao`, "layout");
   return { ok: "Conferência de retorno da facção atualizada." };
 }
 

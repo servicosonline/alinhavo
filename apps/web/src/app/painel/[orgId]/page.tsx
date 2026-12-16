@@ -27,6 +27,7 @@ const MODULE_HINT: Record<string, string> = {
   medidas: "Tamanhos e medidas por público ou cliente",
   tecidos: "Largura, gramatura e preço para o consumo",
   encaixes: "Riscos processados um de cada vez, em segundo plano",
+  producao: "As ordens de produção por etapa, do corte ao pronto",
   faccoes: "Quem está com quantas peças, o que atrasou e quanto você deve",
   resultados: "Quanto o Alinhavo deixa no caixa, comparado com antes",
 };

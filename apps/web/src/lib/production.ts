@@ -1,0 +1,197 @@
+/**
+ * Ordem de Produção (Fase 11.8): etapas, atraso, o que falta mandar para a facção,
+ * tempo por etapa e o aviso "para produzir falta". Puro (sem banco nem React).
+ */
+import { daysLate } from "./collection";
+
+export const PRODUCTION_STAGES = ["corte", "costura", "faccao", "acabamento", "pronto", "cancelada"] as const;
+export type ProductionStage = (typeof PRODUCTION_STAGES)[number];
+
+/** As colunas do quadro (cancelada fica fora: aparece só na lista). */
+export const BOARD_STAGES = ["corte", "costura", "faccao", "acabamento", "pronto"] as const satisfies readonly ProductionStage[];
+
+export const PRODUCTION_STAGE_LABEL: Record<ProductionStage, string> = {
+  corte: "Corte",
+  costura: "Costura interna",
+  faccao: "Facção",
+  acabamento: "Acabamento",
+  pronto: "Pronto",
+  cancelada: "Cancelada",
+};
+
+export function isProductionStage(v: unknown): v is ProductionStage {
+  return typeof v === "string" && (PRODUCTION_STAGES as readonly string[]).includes(v);
+}
+
+/** OP que ainda anda (pronto e cancelada saíram do fluxo). */
+export function isOpenStage(stage: ProductionStage): boolean {
+  return stage !== "pronto" && stage !== "cancelada";
+}
+
+/** Lê `{ "P": 10 }` do banco: só inteiros positivos; o resto some. */
+export function readSizeCounts(raw: unknown): Record<string, number> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const out: Record<string, number> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const n = Math.trunc(Number(v));
+    if (k.trim() && Number.isFinite(n) && n > 0) out[k] = n;
+  }
+  return out;
+}
+
+export function sumCounts(counts: Record<string, number>): number {
+  return Object.values(counts).reduce((s, n) => s + n, 0);
+}
+
+/** A grade em texto: "P 10 · M 20 · G 10", na ordem dos tamanhos dados (os outros no fim). */
+export function gradeText(counts: Record<string, number>, sizes: readonly string[] = []): string {
+  const order = [...sizes.filter((s) => counts[s]), ...Object.keys(counts).filter((s) => !sizes.includes(s))];
+  return order.map((s) => `${s} ${counts[s]}`).join(" · ");
+}
+
+/** Dias de atraso da OP (0 quando no prazo, sem data, pronta ou cancelada). */
+export function orderDaysLate(order: { stage: ProductionStage; dueOn: string | null }, today: string): number {
+  if (!order.dueOn || !isOpenStage(order.stage)) return 0;
+  return daysLate(order.dueOn, null, today);
+}
+
+/**
+ * O que ainda falta mandar para a facção, por tamanho: o pedido da OP menos o que já saiu
+ * nas remessas dela (as canceladas não contam). Nunca negativo.
+ */
+export function remainingToSend(
+  ordered: Record<string, number>,
+  lots: { status: string; sent: Record<string, number> }[],
+): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [s, want] of Object.entries(ordered)) {
+    const sent = lots.filter((l) => l.status !== "cancelado").reduce((acc, l) => acc + (l.sent[s] ?? 0), 0);
+    out[s] = Math.max(0, want - sent);
+  }
+  return out;
+}
+
+export type StageEvent = { orderId: string; stage: ProductionStage; enteredAt: string };
+
+export type StageTime = {
+  stage: ProductionStage;
+  /** Passagens encerradas (entrou e saiu). */
+  doneCount: number;
+  /** Média das passagens encerradas, em dias (null sem nenhuma). */
+  avgDays: number | null;
+  /** OPs paradas na etapa agora. */
+  currentCount: number;
+};
+
+const DAY_MS = 86_400_000;
+
+/**
+ * Tempo por etapa a partir das entradas gravadas pelo banco. Cada entrada vale até a próxima
+ * da mesma OP; a última é a etapa de agora. Pronto e cancelada não têm tempo (são o fim).
+ */
+export function stageTimes(events: StageEvent[]): StageTime[] {
+  const byOrder = new Map<string, StageEvent[]>();
+  for (const e of events) byOrder.set(e.orderId, [...(byOrder.get(e.orderId) ?? []), e]);
+  const sum = new Map<ProductionStage, { n: number; ms: number; current: number }>();
+  for (const list of byOrder.values()) {
+    list.sort((a, b) => Date.parse(a.enteredAt) - Date.parse(b.enteredAt));
+    list.forEach((e, i) => {
+      const acc = sum.get(e.stage) ?? { n: 0, ms: 0, current: 0 };
+      const next = list[i + 1];
+      if (next) {
+        acc.n += 1;
+        acc.ms += Math.max(0, Date.parse(next.enteredAt) - Date.parse(e.enteredAt));
+      } else {
+        acc.current += 1;
+      }
+      sum.set(e.stage, acc);
+    });
+  }
+  return BOARD_STAGES.filter((s) => s !== "pronto").map((stage) => {
+    const a = sum.get(stage);
+    return {
+      stage,
+      doneCount: a?.n ?? 0,
+      avgDays: a && a.n > 0 ? Math.round((a.ms / a.n / DAY_MS) * 10) / 10 : null,
+      currentCount: a?.current ?? 0,
+    };
+  });
+}
+
+/** Há quantos dias a OP está na etapa de agora (pela última entrada). */
+export function daysInStage(enteredAt: string | null, now: Date = new Date()): number | null {
+  if (!enteredAt) return null;
+  return Math.max(0, Math.floor((now.getTime() - Date.parse(enteredAt)) / DAY_MS));
+}
+
+/**
+ * Decisão 1 do plano: ir para "produção" sem nada pronto só avisa. O que falta para produzir.
+ */
+export function productionReadiness(p: { orders: number; colorways: number; markers: number }): string[] {
+  const missing: string[] = [];
+  if (p.colorways === 0) missing.push("a variante de cor (com a grade)");
+  if (p.markers === 0) missing.push("o risco do encaixe");
+  if (p.orders === 0) missing.push("a Ordem de Produção");
+  return missing;
+}
+
+/** Lê a grade do formulário (`qty_P`, `qty_M`…). Devolve o erro em português ou a grade. */
+export function readGradeForm(
+  fd: FormData,
+  sizes: readonly string[],
+): { error: string } | { quantities: Record<string, number>; total: number } {
+  const quantities: Record<string, number> = {};
+  for (const s of sizes) {
+    const raw = String(fd.get(`qty_${s}`) ?? "").trim();
+    if (!raw) continue;
+    const n = Number(raw);
+    if (!Number.isInteger(n) || n < 0 || n > 100_000) return { error: `A quantidade do ${s} precisa ser um número inteiro de 0 a 100 000.` };
+    if (n > 0) quantities[s] = n;
+  }
+  const total = sumCounts(quantities);
+  if (total < 1) return { error: "Informe pelo menos uma peça na grade." };
+  return { quantities, total };
+}
+
+/** Tamanhos para a grade da OP: os da variante, senão os do risco, senão os de sempre. */
+export function orderSizes(...sources: (Record<string, number> | string[] | null | undefined)[]): string[] {
+  for (const src of sources) {
+    const keys = Array.isArray(src) ? src : src ? Object.keys(src) : [];
+    if (keys.length > 0) return keys;
+  }
+  return ["PP", "P", "M", "G", "GG"];
+}
+
+export type OrderProductOption = {
+  id: string;
+  label: string;
+  /** Tamanhos da grade (os da variante ou do risco, senão os de sempre). */
+  sizes: string[];
+  colorways: { id: string; name: string; quantities: Record<string, number> }[];
+  /** Riscos salvos, o mais novo primeiro. */
+  markers: { id: string; number: number }[];
+};
+
+/** As opções do formulário de OP, a partir das linhas do banco. */
+export function orderProductOptions(
+  products: { id: string; name: string; reference: string | null }[],
+  colorways: { id: string; product_id: string; name: string; quantities: unknown }[],
+  markers: { id: string; product_id: string; number: number; demand: unknown }[],
+  sizesFor: (productId: string) => string[] | null = () => null,
+): OrderProductOption[] {
+  return products.map((p) => {
+    const cws = colorways
+      .filter((c) => c.product_id === p.id)
+      .map((c) => ({ id: c.id, name: c.name, quantities: readSizeCounts(c.quantities) }));
+    const mks = markers.filter((m) => m.product_id === p.id).sort((a, b) => b.number - a.number);
+    return {
+      id: p.id,
+      label: p.reference ? `${p.reference} · ${p.name}` : p.name,
+      sizes: orderSizes(sizesFor(p.id), [
+        ...new Set([...cws.flatMap((c) => Object.keys(c.quantities)), ...Object.keys(mks[0] ? readSizeCounts(mks[0].demand) : {})]),
+      ]),
+      colorways: cws,
+      markers: mks.map((m) => ({ id: m.id, number: m.number })),
+    };
+  });
+}

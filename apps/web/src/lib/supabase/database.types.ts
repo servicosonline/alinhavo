@@ -482,8 +482,42 @@ export type ProductSubcontractLotRow = {
   contractor_id: string | null;
   /** % da 2ª escolha combinada na remessa (copiada da facção). */
   second_quality_pct: number;
+  /** OP de onde a remessa saiu (Fase 11.8). */
+  order_id: string | null;
   created_at: string;
   updated_at: string;
+};
+
+/** Etapa da OP (Fase 11.8). */
+export type ProductionStage = "corte" | "costura" | "faccao" | "acabamento" | "pronto" | "cancelada";
+
+/** Ordem de Produção (Fase 11.8): o número é do banco, por organização. */
+export type ProductionOrderRow = {
+  id: string;
+  org_id: string;
+  number: number;
+  product_id: string;
+  colorway_id: string | null;
+  colorway_name: string | null;
+  /** Objeto JSON `{ "P": 10, "M": 20 }`: peças a produzir por tamanho. */
+  quantities: Json;
+  due_on: string | null;
+  stage: ProductionStage;
+  marker_id: string | null;
+  notes: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+/** Entrada numa etapa da OP, gravada só pelo banco. */
+export type ProductionOrderEventRow = {
+  id: number;
+  org_id: string;
+  order_id: string;
+  stage: ProductionStage;
+  entered_at: string;
+  changed_by: string | null;
 };
 
 /** Facção cadastrada (Fase 11.7). */
@@ -1100,6 +1134,7 @@ export type Database = {
           sent_quantities?: Json;
           seam_notes?: string | null;
           contractor_id?: string | null;
+          order_id?: string | null;
         };
         Update: {
           contractor_id?: string | null;
@@ -1119,7 +1154,40 @@ export type Database = {
         Relationships: [
           OrgFk<"product_subcontract_lots_product_fk", "product_id", "products">,
           OrgFk<"product_subcontract_lots_contractor_fk", "contractor_id", "contractors">,
+          OrgFk<"product_subcontract_lots_order_fk", "order_id", "production_orders">,
         ];
+      };
+      production_orders: {
+        Row: ProductionOrderRow;
+        Insert: {
+          org_id: string;
+          product_id: string;
+          quantities: Json;
+          colorway_id?: string | null;
+          due_on?: string | null;
+          stage?: ProductionStage;
+          marker_id?: string | null;
+          notes?: string | null;
+        };
+        Update: {
+          colorway_id?: string | null;
+          quantities?: Json;
+          due_on?: string | null;
+          stage?: ProductionStage;
+          marker_id?: string | null;
+          notes?: string | null;
+        };
+        Relationships: [
+          OrgFk<"production_orders_product_id_org_id_fkey", "product_id", "products">,
+          OrgFk<"production_orders_colorway_id_org_id_fkey", "colorway_id", "product_colorways">,
+          OrgFk<"production_orders_marker_id_org_id_fkey", "marker_id", "markers">,
+        ];
+      };
+      production_order_events: {
+        Row: ProductionOrderEventRow;
+        Insert: never;
+        Update: never;
+        Relationships: [OrgFk<"production_order_events_order_id_org_id_fkey", "order_id", "production_orders">];
       };
       contractors: {
         Row: ContractorRow;

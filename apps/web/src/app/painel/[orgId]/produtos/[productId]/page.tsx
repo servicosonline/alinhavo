@@ -23,11 +23,13 @@ import { isUuid } from "@/lib/ids";
 import {
   canEditPatterns,
   canEditProducts,
+  canManageProduction,
   canNest,
   getMyRole,
   getOrgPlan,
 } from "@/lib/org-access";
 import { PLAN_LOCK_TEXT, planAllows } from "@/lib/plans";
+import { orderProductOptions, productionReadiness, readSizeCounts } from "@/lib/production";
 import { PlanLock } from "@/components/plan-lock";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
@@ -79,6 +81,7 @@ import { shrinkageWarning } from "@/lib/fittings";
 import { FittingsView } from "./fittings-view";
 import { ColorwaysSection } from "./colorways-view";
 import { SubcontractLotsSection } from "./subcontract-view";
+import { ProductionOrdersSection } from "./production-orders-section";
 
 type Props = PageProps<"/painel/[orgId]/produtos/[productId]">;
 
@@ -196,6 +199,8 @@ async function Produto({
     subcontractRes,
     virtualRes,
     contractorsRes,
+    ordersRes,
+    markerListRes,
   ] = await Promise.all([
     supabase
       .from("fabrics")
@@ -269,7 +274,17 @@ async function Produto({
     supabase.from("product_virtual_fittings").select("*").eq("product_id", p.id).eq("org_id", orgId).order("number"),
     // Facções ativas para a remessa nova (Fase 11.7).
     supabase.from("contractors").select("id, name").eq("org_id", orgId).eq("active", true).order("name"),
+    // Ordens de produção do produto (Fase 11.8).
+    supabase
+      .from("production_orders")
+      .select("id, number, stage, colorway_name, quantities, due_on")
+      .eq("org_id", orgId)
+      .eq("product_id", p.id)
+      .order("number", { ascending: false }),
+    supabase.from("markers").select("id, product_id, number, demand").eq("org_id", orgId).eq("product_id", p.id),
   ]);
+  const productOrders = ordersRes.data ?? [];
+  const markerList = markerListRes.data ?? [];
   const contractorOptions = contractorsRes.data ?? [];
   // Só a informação de que há chave (nunca a chave) vai para a tela.
   const route = aiTextRoute();
@@ -372,6 +387,14 @@ async function Produto({
   const packSizes = (packs[0]?.data as unknown as TechPackData | undefined)?.pattern?.sizes;
   const markerDemandSizes = lastMarker ? Object.keys((lastMarker.demand as Record<string, number>) ?? {}) : [];
   const variantSizes = packSizes && packSizes.length > 0 ? packSizes : markerDemandSizes.length > 0 ? markerDemandSizes : ["PP", "P", "M", "G", "GG"];
+  const orderOption = orderProductOptions(
+    [{ id: p.id, name: p.name, reference: p.reference }],
+    colorways.map((c) => ({ id: c.id, product_id: p.id, name: c.name, quantities: c.quantities })),
+    markerList,
+    () => variantSizes,
+  )[0]!;
+  // Decisão 1 do plano 11: ir para produção sem OP, cor ou risco só avisa.
+  const readiness = productionReadiness({ orders: productOrders.length, colorways: colorways.length, markers: markerList.length });
   const colorwaySharedProps = {
     orgId,
     productId: p.id,
@@ -405,6 +428,7 @@ async function Produto({
           efficiency: Number(lastMarker.efficiency),
         }
       : null,
+    markerDemand: lastMarker ? readSizeCounts(lastMarker.demand) : null,
   };
 
   return (
@@ -551,6 +575,16 @@ async function Produto({
                   Mudar status
                 </SubmitButton>
               </form>
+            )}
+            {(p.status === "aprovado" || p.status === "producao") && readiness.length > 0 && (
+              <p className="rounded border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900" role="status" data-production-readiness>
+                {p.status === "producao" ? "Em produção sem " : "Para produzir, ainda falta "}
+                {readiness.join(", ")}. Está na{" "}
+                <Link href={`${back}?aba=producao`} className={ui.link}>
+                  aba Produção
+                </Link>
+                .
+              </p>
             )}
             {canEdit && (
               <form
@@ -1030,6 +1064,13 @@ async function Produto({
             </p>
           )}
           <ColorwaysSection {...colorwaySharedProps} />
+          <ProductionOrdersSection
+            orgId={orgId}
+            orders={productOrders}
+            option={orderOption}
+            canCreate={canManageProduction(role, plan)}
+            today={todayInBrazil()}
+          />
           <SubcontractLotsSection
             orgId={orgId}
             productId={p.id}
@@ -1041,6 +1082,7 @@ async function Produto({
             minuteCostCents={minuteCostCents}
             lots={subcontractLots}
             contractors={contractorOptions}
+            orders={productOrders.filter((o) => o.stage !== "pronto" && o.stage !== "cancelada")}
             productMeta={{
               reference: p.reference,
               name: p.name,

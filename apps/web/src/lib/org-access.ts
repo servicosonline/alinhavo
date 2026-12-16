@@ -47,6 +47,8 @@ export const canEditProducts = (role: OrgRole | null, plan: PlanId) =>
 /** Cadastro de facções (Fase 11.7): quem edita produtos, no plano com produção (Confecção). */
 export const canManageContractors = (role: OrgRole | null, plan: PlanId) =>
   (canEditPatterns(role) || role === "estilista") && planAllows(plan, "producao");
+/** Ordens de produção (Fase 11.8): as mesmas pessoas e o mesmo plano do cadastro de facções. */
+export const canManageProduction = canManageContractors;
 /** Pagamentos às facções: dinheiro, só dono e admin (ver e registrar), no plano com produção. */
 export const canSeeContractorMoney = (role: OrgRole | null) => role === "owner" || role === "admin";
 export const canPayContractors = (role: OrgRole | null, plan: PlanId) => canSeeContractorMoney(role) && planAllows(plan, "producao");

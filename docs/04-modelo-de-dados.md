@@ -132,6 +132,19 @@ Tecido (`fabrics`): além de largura, gramatura e preço, o comportamento na Pro
 - **Pagamento:** só dono e admin leem, registram e apagam (`private.can_pay_contractors`); ninguém altera. É um registro do que a confecção pagou, não move dinheiro. Saldo = 1ª × valor + 2ª × valor × % da remessa − pagamentos (`lib/contractors.ts`).
 - **Atividade:** `faccao_cadastrada`, `faccao_editada`, `faccao_desativada`, `faccao_reativada`, `pagamento_faccao`, `pagamento_faccao_apagado` (meta só com `amount_cents`, sem o nome da facção).
 
+## Ordem de Produção (Fase 11.8)
+
+| Tabela | Campos principais |
+|---|---|
+| `production_orders` | **(feito)** org_id, number (do banco, por organização), product_id, colorway_id? + colorway_name (foto), quantities (jsonb, tamanho → peças, inteiros, pelo menos 1), due_on, stage (`corte`, `costura`, `faccao`, `acabamento`, `pronto`, `cancelada`), marker_id?, notes, created_by |
+| `production_order_events` | **(feito)** org_id, order_id, stage, entered_at, changed_by. Só pelo gatilho: cada entrada numa etapa (o tempo por etapa) |
+| `product_subcontract_lots` | **(feito)** ganhou order_id (a remessa sai da OP) |
+
+- **OP:** todo membro lê; quem edita produtos cria, move e apaga, no plano Confecção (`private.can_manage_production`, recurso `producao`). O número é dado pelo gatilho com trava por organização; número, produto e organização não mudam. A cor e o risco precisam ser do mesmo produto (gatilho; chaves compostas com `on delete set null`).
+- **Remessa da OP:** o gatilho confere que a OP é do produto e está aberta (pronta ou cancelada recusa), copia a cor da OP quando a remessa não diz, e passa a OP de corte ou costura para facção na mesma transação (de acabamento não volta). Ligar remessa a OP exige o plano com produção. Apagar a OP deixa as remessas, sem a OP.
+- **Atividade:** `op_criada`, `op_etapa`, `op_apagada` (meta com o número e a etapa).
+- Ir para "produção" sem OP, cor ou risco só avisa na tela (`productionReadiness`, decisão 1 da Fase 11).
+
 ## Storage (buckets)
 
 - `textures`: privado por organização (caminho começa com `org_id/`).
