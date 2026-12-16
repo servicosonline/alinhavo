@@ -430,6 +430,7 @@ export async function generateTechPack(orgId: string, productId: string): Promis
     colorways: src.colorways,
     operationalSequence: src.operationalSequence,
     minuteCostCents: src.minuteCostCents,
+    referenceEfficiencyPct: src.referenceEfficiencyPct,
   });
 
   const { data: pack, error } = await c.supabase.rpc("create_tech_pack", {

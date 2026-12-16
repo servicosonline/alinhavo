@@ -2,7 +2,7 @@ import { cutPieces, polygonArea, type Point } from "@alinhavo/geometry";
 import { saia } from "./fixture";
 import { FillRule, area, intersect, union, type Path64 } from "clipper2-ts";
 import { describe, expect, it } from "vitest";
-import { applyAffine, convexParts, nest, placedOutline, type NestOptions, type NestPiece, type NestResult } from "./nest";
+import { applyAffine, convexParts, nest, nestSearch, placedOutline, type NestOptions, type NestPiece, type NestResult } from "./nest";
 import { patternNestPieces } from "./pattern";
 
 const rect = (w: number, h: number): Point[] => [
@@ -262,5 +262,146 @@ describe("patternNestPieces", () => {
     expect(forro.map((p) => p.id)).toEqual(["costas@M", "costas@M~par"]);
     const todas = patternNestPieces(doc, { M: 1 }, { fabricRole: "all" });
     expect(todas.map((p) => p.id)).toEqual(["frente@M", "costas@M", "costas@M~par"]);
+  });
+});
+
+describe("nestSearch (Fase 11.6)", () => {
+  const stars = (): NestPiece[] => {
+    const rand = rng(11);
+    return Array.from({ length: 6 }, (_, i) => ({
+      id: `s${i}`,
+      outline: star(rand, 60 + 60 * rand(), 9 + i),
+      grain: { x: rand() - 0.5, y: 1 },
+      mirrored: i % 2 === 1,
+      quantity: 1 + (i % 3),
+    }));
+  };
+
+  it("todo risco da busca cumpre as regras e nunca é mais comprido que a passada", () => {
+    const pieces = stars();
+    for (const options of [
+      { widthMm: 500 },
+      { widthMm: 400, gapMm: 3, oneWay: true },
+      { widthMm: 450, rotationMode: "cross_grain" },
+    ] satisfies NestOptions[]) {
+      const once = nest(pieces, options);
+      const r = nestSearch(pieces, { ...options, iterations: 40 });
+      expectValid(pieces, options, r);
+      expect(r.unplaced).toEqual([]);
+      expect(r.lengthMm).toBeLessThanOrEqual(once.lengthMm + 1e-6);
+    }
+  });
+
+  it("a saia: a busca encurta o risco que a passada deixa com uma coluna quase vazia", () => {
+    const pieces = patternNestPieces(saia(), { P: 2, M: 2, G: 2 });
+    const options = { widthMm: 1500 };
+    const once = nest(pieces, options);
+    const r = nestSearch(pieces, { ...options, iterations: 200 });
+    expectValid(pieces, options, r);
+    expect(r.lengthMm).toBeLessThan(once.lengthMm);
+  });
+
+  it("é determinística para a mesma semente e o mesmo número de tentativas", () => {
+    const pieces = stars();
+    const a = nestSearch(pieces, { widthMm: 500, iterations: 25, seed: 3 });
+    const b = nestSearch(pieces, { widthMm: 500, iterations: 25, seed: 3 });
+    expect(b.placements).toEqual(a.placements);
+    expect(b.lengthMm).toBe(a.lengthMm);
+  });
+
+  it("com 90° liberado, procura também só em 0° e 180° (nunca perde o risco de dois sentidos)", () => {
+    const pieces = stars();
+    const two = nestSearch(pieces, { widthMm: 450, iterations: 20 });
+    const cross = nestSearch(pieces, { widthMm: 450, rotationMode: "cross_grain", iterations: 40 });
+    expect(cross.lengthMm).toBeLessThanOrEqual(two.lengthMm + 1e-6);
+  });
+
+  it("critério de buraco: a peça pequena vai para o vão que não alonga o risco, encostada", () => {
+    // Uma peça em U de 300 × 100 deixa um vão de 60 × 60 aberto para cima (tecido de 110).
+    const u: Point[] = [
+      { x: 0, y: 0 },
+      { x: 300, y: 0 },
+      { x: 300, y: 100 },
+      { x: 180, y: 100 },
+      { x: 180, y: 40 },
+      { x: 120, y: 40 },
+      { x: 120, y: 100 },
+      { x: 0, y: 100 },
+    ];
+    const pieces: NestPiece[] = [
+      { id: "u", outline: u, grain: { x: 1, y: 0 }, quantity: 1 },
+      { id: "q", outline: rect(50, 50), grain: { x: 1, y: 0 }, quantity: 1 },
+    ];
+    const options: NestOptions = { widthMm: 110, oneWay: true, placement: "hole" };
+    const r = nest(pieces, options);
+    expectValid(pieces, options, r);
+    // O risco é só o U (a forma de cálculo, inchada 1 mm, afasta-o um pouco da ourela).
+    expect(r.lengthMm).toBeLessThan(303);
+    const q = placedOutline(pieces[1]!, r.placements.find((p) => p.pieceId === "q")!);
+    const xs = q.map((p) => p.x);
+    const ys = q.map((p) => p.y);
+    // Dentro do vão (x entre 120 e 180, y acima de 40), não depois do U.
+    expect(Math.min(...xs)).toBeGreaterThanOrEqual(119);
+    expect(Math.max(...xs)).toBeLessThanOrEqual(181);
+    expect(Math.min(...ys)).toBeGreaterThanOrEqual(39);
+  });
+
+  it("os três critérios de posição dão riscos válidos", () => {
+    const pieces = stars();
+    for (const placement of ["right", "left", "hole"] as const) {
+      const options: NestOptions = { widthMm: 500, gapMm: 2, placement };
+      const r = nest(pieces, options);
+      expectValid(pieces, options, r);
+      expect(r.unplaced).toEqual([]);
+    }
+  });
+
+  it("o prazo vale também no meio de uma tentativa: o relógio para a busca logo depois da passada", () => {
+    const pieces = stars();
+    const once = nest(pieces, { widthMm: 450, rotationMode: "cross_grain" });
+    let t = 0;
+    let calls = 0;
+    const r = nestSearch(pieces, {
+      widthMm: 450,
+      rotationMode: "cross_grain",
+      iterations: 1000,
+      timeLimitMs: 1,
+      now: () => {
+        calls++;
+        return (t += 5);
+      },
+    });
+    expectValid(pieces, { widthMm: 450, rotationMode: "cross_grain" }, r);
+    expect(r.lengthMm).toBeLessThanOrEqual(once.lengthMm + 1e-6);
+    // Sem o prazo dentro da tentativa, seriam milhares de leituras do relógio (uma por peça de cada ordem).
+    expect(calls).toBeLessThan(30);
+  });
+
+  it("passado o tempo ou pedido para parar, devolve o melhor até ali (no mínimo a passada)", () => {
+    const pieces = stars();
+    const once = nest(pieces, { widthMm: 500 });
+    let t = 0;
+    const timed = nestSearch(pieces, { widthMm: 500, iterations: 1000, timeLimitMs: 5, now: () => (t += 10) });
+    expectValid(pieces, { widthMm: 500 }, timed);
+    expect(timed.lengthMm).toBeLessThanOrEqual(once.lengthMm + 1e-6);
+    const stopped = nestSearch(pieces, { widthMm: 500, iterations: 1000, shouldStop: () => true });
+    expect(stopped.lengthMm).toBe(once.lengthMm);
+  });
+
+  it("avisa o progresso com o melhor risco, que só encurta", () => {
+    const pieces = stars();
+    const seen: number[] = [];
+    let last = 0;
+    nestSearch(pieces, {
+      widthMm: 500,
+      iterations: 20,
+      onProgress: (done, total, best) => {
+        expect(done).toBeGreaterThan(last);
+        expect(done).toBeLessThanOrEqual(total);
+        last = done;
+        seen.push(best.lengthMm);
+      },
+    });
+    for (let i = 1; i < seen.length; i++) expect(seen[i]).toBeLessThanOrEqual(seen[i - 1]! + 1e-6);
   });
 });

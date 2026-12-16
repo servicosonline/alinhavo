@@ -1,6 +1,6 @@
 import { PDFDocument, type PDFFont, type PDFPage, rgb, StandardFonts } from "pdf-lib";
 import { readFlatSketch, sketchPath, type SketchView } from "./flat-sketch";
-import { cm, consumptionNote, consumptionSource, defaultMeasurementToleranceMm, grams, meters, money, PRODUCT_STATUS_PT, squareMeters, toleranceCm, type TechPackData } from "./tech-pack";
+import { cm, consumptionNote, consumptionSource, defaultMeasurementToleranceMm, grams, meters, money, PRODUCT_STATUS_PT, squareMeters, stageMissingText, toleranceCm, type TechPackData, wasteAlertText } from "./tech-pack";
 
 /**
  * PDF da ficha técnica (A4 retrato). Fontes padrão do PDF (WinAnsi): o que
@@ -186,6 +186,8 @@ export async function exportTechPackPdf(data: TechPackData, opts: { number?: num
   text(ctx, `Grade: ${data.pattern.sizes.join(", ")} (base ${data.pattern.baseSize})   ·   Gerada em ${new Date(data.generatedAt).toLocaleDateString("pt-BR")}`, {
     color: SOFT,
   });
+  const stageMissing = data.stage === "piloto" ? stageMissingText(data.stageMissing ?? []) : null;
+  if (stageMissing) text(ctx, stageMissing, { size: 9, bold: true });
 
   const drawing = readFlatSketch(data.sketch);
   if (drawing && drawing.views.length > 0) {
@@ -270,7 +272,7 @@ export async function exportTechPackPdf(data: TechPackData, opts: { number?: num
     const cs = data.consumptionStages;
     text(
       ctx,
-      `Comparativo em 3 estágios (base ${data.pattern.baseSize}): Estimado ${meters(cs.estimatedBaseMeters)} · Piloto ${meters(cs.pilotMeters)} · Encaixe ${meters(cs.nestingBaseMeters)}${cs.nestingWastePct != null ? ` (desperdício ${String(cs.nestingWastePct).replace(".", ",")}%${cs.highWasteAlert ? " - ALERTA > 15%" : ""})` : ""}`,
+      `Comparativo em 3 estágios (base ${data.pattern.baseSize}): Estimado ${meters(cs.estimatedBaseMeters)} · Piloto ${meters(cs.pilotMeters)} · Encaixe ${meters(cs.nestingBaseMeters)}${cs.nestingWastePct != null ? ` (desperdício ${String(cs.nestingWastePct).replace(".", ",")}%${cs.highWasteAlert ? ` - ALERTA: ${wasteAlertText(cs)}` : ""})` : ""}`,
       { size: 8, bold: cs.highWasteAlert, color: cs.highWasteAlert ? INK : SOFT },
     );
   }

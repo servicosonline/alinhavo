@@ -8,10 +8,12 @@ import { ui } from "@/components/ui";
 import { saveMarker } from "@/app/painel/[orgId]/produtos/[productId]/encaixe/actions";
 import {
   COMMON_FABRIC_WIDTHS_CM,
-  COMMON_GRADE_RATIOS,
-  computeMarkerSavings,
+  COMMON_GRADE_CURVES,
   findUnpairedSymmetricPieces,
+  gradeCurveFor,
+  type MarkerReference,
   formatEfficiency,
+  referenceVerdict,
   formatMeters,
   formatPerGarment,
   isRotationMode,
@@ -22,14 +24,34 @@ import {
 } from "@/lib/encaixe/marker";
 import { createNestRunner, NestCancelled, type NestRunner } from "@/lib/encaixe/nest-runner";
 import { enqueueNestJob } from "@/app/painel/[orgId]/encaixes/actions";
-import { formatMoney } from "@/lib/money";
 import { formatCm, parseCmToMm } from "@/lib/units";
+import { MarkerEconomics } from "./marker-economics";
 import { MarkerView } from "./marker-view";
+
+/** Teto de tempo da busca de um risco melhor (no Worker, no navegador de quem usa). */
+const SEARCH_SECONDS = 20;
 
 type Status =
   | { kind: "idle" }
   | { kind: "running"; done: number; total: number }
-  | { kind: "done"; layout: MarkerLayout; input: MarkerInput; placements: NestPlacement[] }
+  | {
+      kind: "done";
+      layout: MarkerLayout;
+      input: MarkerInput;
+      placements: NestPlacement[];
+      /** Depois da busca: o aproveitamento de antes dela. */
+      searchedFrom?: number;
+    }
+  | {
+      kind: "searching";
+      /** Segundos desde o começo da busca. */
+      seconds: number;
+      /** O melhor risco até agora (começa pelo da passada). */
+      layout: MarkerLayout;
+      input: MarkerInput;
+      placements: NestPlacement[];
+      from: number;
+    }
   | { kind: "error"; message: string };
 
 /**
@@ -44,6 +66,8 @@ export function EncaixeStudio({
   defaultWidthMm,
   fabricWidthMm = null,
   fabricPriceCents = null,
+  fabricWeightGsm = null,
+  reference = { efficiency: 0.8, source: "default" },
   canSave,
 }: {
   orgId: string;
@@ -53,9 +77,15 @@ export function EncaixeStudio({
   defaultWidthMm: number;
   fabricWidthMm?: number | null;
   fabricPriceCents?: number | null;
+  fabricWeightGsm?: number | null;
+  /** Aproveitamento de referência da comparação (`markerReference`, pelo de antes da confecção). */
+  reference?: MarkerReference;
   canSave: boolean;
 }) {
   const [demand, setDemand] = useState<Record<string, string>>(() => Object.fromEntries(doc.sizes.map((s) => [s, "1"])));
+  // A curva que acabou de ser aplicada ("Curva 1-2-1: P 1 · M 2 · G 1"); some ao editar um tamanho à mão.
+  const [appliedCurve, setAppliedCurve] = useState<string | null>(null);
+  const gradeCurves = useMemo(() => COMMON_GRADE_CURVES.map((c) => ({ id: c.id, ...gradeCurveFor(c, doc.sizes) })), [doc.sizes]);
   const [width, setWidth] = useState(() => formatCm(defaultWidthMm));
   const [gap, setGap] = useState("0");
   const [rotationMode, setRotationMode] = useState<NestRotationMode>("two_way");
@@ -104,6 +134,7 @@ export function EncaixeStudio({
   const changed = () => {
     setSaved(null);
     setQueued(null);
+    if (status.kind === "searching") runnerRef.current?.cancel();
     if (status.kind !== "running") setStatus({ kind: "idle" });
   };
 
@@ -133,6 +164,50 @@ export function EncaixeStudio({
     setStatus({ kind: "idle" });
   };
 
+  /**
+   * Procura um risco melhor por até SEARCH_SECONDS, a partir do risco da passada. Só troca o risco da tela
+   * quando acha um mais curto; parar no meio fica com o melhor encontrado.
+   */
+  const search = async () => {
+    if (status.kind !== "done") return;
+    const start = status;
+    setSaved(null);
+    setStatus({ kind: "searching", seconds: 0, layout: start.layout, input: start.input, placements: start.placements, from: start.layout.efficiency });
+    const began = Date.now();
+    const shorter = (layout: MarkerLayout, than: MarkerLayout) => layout.lengthMm < than.lengthMm - 0.5;
+    try {
+      const { pieces, result } = await runnerRef.current!.search(
+        { doc, ...start.input },
+        SEARCH_SECONDS * 1000,
+        () => {
+          const seconds = Math.floor((Date.now() - began) / 1000);
+          setStatus((s) => (s.kind === "searching" && s.seconds !== seconds ? { ...s, seconds } : s));
+        },
+        ({ pieces: ps, result: r }) => {
+          const out = layoutFromRun(ps, r, start.input);
+          if ("error" in out) return;
+          setStatus((s) => (s.kind === "searching" && shorter(out.layout, s.layout) ? { ...s, layout: out.layout, placements: r.placements } : s));
+        },
+      );
+      const out = layoutFromRun(pieces, result, start.input);
+      const found = !("error" in out) && shorter(out.layout, start.layout);
+      // Só fecha a busca se a tela ainda está nela (mudou o formulário ou cancelou: fica como está).
+      setStatus((s) => {
+        if (s.kind !== "searching") return s;
+        if (found && shorter(out.layout, s.layout))
+          return { kind: "done", layout: out.layout, input: start.input, placements: result.placements, searchedFrom: start.layout.efficiency };
+        return { kind: "done", layout: s.layout, input: start.input, placements: s.placements, searchedFrom: start.layout.efficiency };
+      });
+    } catch (err) {
+      // Parar sem nenhuma melhora: volta ao risco da passada, com o aviso de que a busca não achou outro.
+      if (err instanceof NestCancelled) {
+        setStatus((s) => (s.kind === "searching" ? { ...start, searchedFrom: start.layout.efficiency } : s));
+        return;
+      }
+      setStatus((s) => (s.kind === "searching" ? { kind: "error", message: err instanceof Error ? err.message : "Erro no encaixe." } : s));
+    }
+  };
+
   const enqueue = () => {
     const r = read();
     setSaved(null);
@@ -153,7 +228,7 @@ export function EncaixeStudio({
     });
   };
 
-  const running = status.kind === "running";
+  const running = status.kind === "running" || status.kind === "searching";
 
   return (
     <section className={`${ui.card} space-y-4`} aria-labelledby="novo-encaixe" data-section="novo-encaixe">
@@ -182,22 +257,23 @@ export function EncaixeStudio({
             <legend className={ui.label}>Peças por tamanho</legend>
             <div className="flex flex-wrap items-center gap-1.5" data-grade-presets>
               <span className="text-xs text-tinta-suave">Proporção comercial:</span>
-              {COMMON_GRADE_RATIOS.map((preset) => (
+              {gradeCurves.map((curve) => (
                 <button
-                  key={preset.label}
+                  key={curve.id}
                   type="button"
-                  className="rounded border border-tinta/20 bg-papel px-2 py-0.5 text-xs text-tinta hover:bg-tinta/5"
-                  data-grade-preset={preset.label}
+                  className="rounded border border-tinta/20 bg-papel px-2 py-0.5 text-xs text-tinta hover:bg-tinta/5 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-papel"
+                  data-grade-preset={curve.id}
+                  disabled={!curve.ok}
+                  title={curve.ok ? curve.summary : curve.reason}
+                  aria-describedby={curve.ok ? undefined : `curva-${curve.id}-motivo`}
                   onClick={() => {
-                    setDemand(
-                      Object.fromEntries(
-                        doc.sizes.map((s, idx) => [s, String(preset.ratio[idx] ?? 1)]),
-                      ),
-                    );
+                    if (!curve.ok) return;
+                    setDemand(Object.fromEntries(doc.sizes.map((s) => [s, String(curve.demand[s] ?? 0)])));
+                    setAppliedCurve(`${curve.label}: ${curve.summary}`);
                     changed();
                   }}
                 >
-                  {preset.label}
+                  {curve.label}
                 </button>
               ))}
             </div>
@@ -212,6 +288,7 @@ export function EncaixeStudio({
                   value={demand[s] ?? ""}
                   onChange={(e) => {
                     setDemand((d) => ({ ...d, [s]: e.target.value }));
+                    setAppliedCurve(null);
                     changed();
                   }}
                   className={ui.input}
@@ -219,6 +296,16 @@ export function EncaixeStudio({
               </label>
             ))}
           </div>
+          <p className="text-xs text-tinta-suave" role="status" data-grade-curve-applied>
+            {appliedCurve}
+          </p>
+          {gradeCurves.map((curve) =>
+            curve.ok ? null : (
+              <p key={curve.id} id={`curva-${curve.id}-motivo`} className="text-xs text-tinta-suave" data-grade-curve-off={curve.id}>
+                {curve.label} desligada: {curve.reason}
+              </p>
+            ),
+          )}
         </fieldset>
         <fieldset className="grid gap-3 sm:grid-cols-3 sm:items-end" disabled={running}>
           <div className="space-y-1">
@@ -322,7 +409,7 @@ export function EncaixeStudio({
           <button type="submit" className={ui.buttonPrimary} disabled={running}>
             {running ? "Encaixando…" : "Encaixar"}
           </button>
-          {running && (
+          {status.kind === "running" && (
             <button type="button" className={ui.buttonGhost} onClick={cancel}>
               Cancelar
             </button>
@@ -332,7 +419,7 @@ export function EncaixeStudio({
               {queuing ? "Pondo na fila…" : "Pôr na fila"}
             </button>
           )}
-          {running && status.total > 0 && (
+          {status.kind === "running" && status.total > 0 && (
             <span className="text-sm text-tinta-suave" role="status">
               {status.done} de {status.total} peças
             </span>
@@ -360,8 +447,52 @@ export function EncaixeStudio({
         </p>
       )}
 
+      {status.kind === "searching" && (
+        <div className="space-y-3" data-searching>
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="text-sm" role="status">
+              Procurando um risco melhor… {formatEfficiency(status.from)} → <strong>{formatEfficiency(status.layout.efficiency)}</strong>
+              {` · ${status.seconds} de ${SEARCH_SECONDS} s`}
+            </p>
+            <button type="button" className={ui.buttonGhost} onClick={() => runnerRef.current?.stop()} data-stop-search>
+              Parar e ficar com o melhor
+            </button>
+          </div>
+          <MarkerView layout={status.layout} sizes={doc.sizes} />
+        </div>
+      )}
+
+      {status.kind === "done" && (
+        <div className="flex flex-wrap items-center gap-3 text-sm" data-search-panel>
+          {(() => {
+            const verdict = referenceVerdict(status.layout.efficiency, reference);
+            if (status.searchedFrom === undefined)
+              return (
+                <>
+                  <button type="button" className={verdict.above ? ui.buttonGhost : ui.buttonPrimary} onClick={search} disabled={saving || saved?.ok !== undefined} data-search>
+                    Procurar um risco melhor (até {SEARCH_SECONDS} s)
+                  </button>
+                  <span className="text-xs text-tinta-suave" data-reference-verdict={verdict.above ? "acima" : "abaixo"}>
+                    {verdict.text} A busca testa outras ordens, giros e encaixes nos buracos e fica com o risco mais curto.
+                  </span>
+                </>
+              );
+            if (status.layout.efficiency > status.searchedFrom + 1e-9)
+              return (
+                <p className={ui.success} role="status" data-search-result="melhorou">
+                  A busca melhorou o aproveitamento de {formatEfficiency(status.searchedFrom)} para {formatEfficiency(status.layout.efficiency)}. {verdict.text}
+                </p>
+              );
+            return (
+              <p className="text-tinta-suave" role="status" data-search-result="igual">
+                A busca não achou um risco mais curto que este. Com o tecido e a curva de agora, este é o melhor encontrado. {verdict.text}
+              </p>
+            );
+          })()}
+        </div>
+      )}
+
       {status.kind === "done" && (() => {
-        const savings = computeMarkerSavings(status.layout, fabricPriceCents);
         return (
           <div className="space-y-3" data-result>
             <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
@@ -386,21 +517,14 @@ export function EncaixeStudio({
                 <dd className="font-semibold">{status.layout.placements.length}</dd>
               </div>
             </dl>
-            <div className="rounded border border-tinta/15 bg-papel/60 px-3 py-2 text-xs text-tinta" data-marker-savings>
-              <strong>Comparativo com mesa manual (80% de aproveitamento):</strong>{" "}
-              {savings.savedMeters >= 0 ? (
-                <span>
-                  economia de <strong>{String(savings.savedMeters.toFixed(2)).replace(".", ",")} m</strong> neste risco
-                  {savings.savedCents !== null && savings.savedPerGarmentCents !== null
-                    ? ` (${formatMoney(savings.savedCents)} no enfesto · ${formatMoney(savings.savedPerGarmentCents)}/peça)`
-                    : ""}
-                </span>
-              ) : (
-                <span>
-                  consumo <strong>{String(Math.abs(savings.savedMeters).toFixed(2)).replace(".", ",")} m</strong> acima da referência de 80%
-                </span>
-              )}
-            </div>
+            <MarkerEconomics
+              orgId={orgId}
+              layout={status.layout}
+              sizes={doc.sizes}
+              priceCentsPerMeter={fabricPriceCents}
+              weightGsm={fabricWeightGsm}
+              reference={reference}
+            />
             <MarkerView layout={status.layout} sizes={doc.sizes} />
             {canSave ? (
               <div className="flex flex-wrap items-center gap-2">
