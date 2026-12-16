@@ -28,9 +28,16 @@ export interface RoiMonthInput {
   avgEfficiency: number | null;
   /** Mensalidade do Alinhavo no mês, em centavos; null = plano sem preço (a conta fica só bruta). */
   feeCents?: number | null;
+  /**
+   * A mensalidade é cobrada de verdade (plano ativo). Em teste e cortesia (false) ela aparece à parte e a
+   * líquida não a desconta (decisão do Paulo, 16/12/2026). Padrão: true.
+   */
+  feeCharged?: boolean;
 }
 
 export interface RoiMonth {
+  /** Mês sem dado nenhum (pilotos não informados e nenhum risco): a tela pede os dados, sem economia. */
+  empty: boolean;
   pilotsAvoided: number | null;
   fabricMm: number;
   hours: number;
@@ -41,7 +48,9 @@ export interface RoiMonth {
   totalCents: number;
   /** Mensalidade descontada; null sem preço. */
   feeCents: number | null;
-  /** Economia líquida: bruta − mensalidade (pode ser negativa); sem preço, igual à bruta. */
+  /** A mensalidade foi descontada da líquida (cobrada e com preço). */
+  feeDeducted: boolean;
+  /** Economia líquida: bruta − mensalidade cobrada (pode ser negativa); sem preço ou sem cobrança, igual à bruta. */
   netCents: number;
   /** Quantas vezes a economia bruta paga a mensalidade; null sem mensalidade. */
   paybackMultiple: number | null;
@@ -74,8 +83,10 @@ export function roiMonth(b: RoiBaseline, m: RoiMonthInput): RoiMonth {
   const nestingCents = Math.round((nestingFabricMm / 1000) * b.pricePerMeterCents);
   const totalCents = p.monthlyCents + nestingCents;
   const feeCents = m.feeCents ?? null;
-  const netCents = totalCents - (feeCents ?? 0);
+  const feeDeducted = feeCents !== null && m.feeCharged !== false;
+  const netCents = totalCents - (feeDeducted ? feeCents : 0);
   return {
+    empty: m.pilotsCut === null && m.avgEfficiency === null,
     pilotsAvoided: avoided,
     fabricMm: p.fabricMm,
     hours: p.hours,
@@ -84,10 +95,21 @@ export function roiMonth(b: RoiBaseline, m: RoiMonthInput): RoiMonth {
     nestingCents,
     totalCents,
     feeCents,
+    feeDeducted,
     netCents,
     paybackMultiple: feeCents ? totalCents / feeCents : null,
     goalProgress: b.goalMonthlyCents ? Math.max(0, netCents) / b.goalMonthlyCents : null,
   };
+}
+
+/**
+ * Projeção de 12 meses pela média da líquida dos meses com dado; sem nenhum mês com dado, null
+ * (um mês vazio nunca vira projeção, nem de prejuízo).
+ */
+export function roiYearProjection(months: readonly RoiMonth[]): number | null {
+  const withData = months.filter((m) => !m.empty);
+  if (withData.length === 0) return null;
+  return Math.round((withData.reduce((s, m) => s + m.netCents, 0) / withData.length) * 12);
 }
 
 export interface RoiFee {
