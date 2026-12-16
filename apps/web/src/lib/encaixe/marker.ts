@@ -20,7 +20,7 @@ export const DEFAULT_WIDTH_MM = 1500;
 
 export const ROTATION_MODES: readonly { value: NestRotationMode; label: string }[] = [
   { value: "two_way", label: "Fio nos dois sentidos (0° e 180°)" },
-  { value: "one_way", label: "Tecido com sentido/pé (só 0°)" },
+  { value: "one_way", label: "Tecido com sentido/pé (só 0°, não gira peças)" },
   { value: "cross_grain", label: "Permitir 90° na contrafita (0°, 90°, 180° e 270°)" },
 ];
 

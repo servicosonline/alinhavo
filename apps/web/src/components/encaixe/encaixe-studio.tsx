@@ -392,18 +392,6 @@ export function EncaixeStudio({
               </select>
             </label>
           )}
-          <label className="flex items-center gap-2 pb-2 text-sm sm:col-span-3">
-            <input
-              type="checkbox"
-              name="sentido"
-              checked={rotationMode === "one_way"}
-              onChange={(e) => {
-                setRotationMode(e.target.checked ? "one_way" : "two_way");
-                changed();
-              }}
-            />
-            Tecido com sentido (não gira peças)
-          </label>
         </fieldset>
         <div className="flex flex-wrap items-center gap-2">
           <button type="submit" className={ui.buttonPrimary} disabled={running}>

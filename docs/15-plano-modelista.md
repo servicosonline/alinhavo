@@ -64,7 +64,7 @@ Inclui a migração da trava de `pattern_versions.document` (schema 8) e a valid
 
 ### 12.2 Encaixe: um controle só para o sentido do tecido (Sonnet, pequeno)
 Branch: `fase-12-2-sentido-encaixe`.
-**Situação:** A fazer.
+**Situação:** Feito na branch. O risco salvo já mostrava "tecido com sentido" pelo `oneWay` gravado; a tela de risco salvo não tem formulário, então não havia o que abrir no modo.
 
 Tira a caixa "Tecido com sentido (não gira peças)". O modo de giro "Tecido com sentido/pé (só 0°)" passa a ser o único controle. Um risco salvo com `oneWay` abre no modo `one_way`.
 
