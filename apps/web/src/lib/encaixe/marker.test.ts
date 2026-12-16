@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkMarkerInput, computeMarkerSavings, findUnpairedSymmetricPieces, formatDemand, formatEfficiency, formatMeters, formatPerGarment, readMarkerInput } from "./marker";
+import { checkMarkerInput, COMMON_GRADE_CURVES, computeMarkerSavings, findUnpairedSymmetricPieces, formatDemand, gradeCurveFor, formatEfficiency, formatMeters, formatPerGarment, readMarkerInput } from "./marker";
 
 const sizes = ["P", "M", "G"];
 const raw = (demand: Record<string, string>, width = "150", gap = "", oneWay = false) => ({ demand, width, gap, oneWay });
@@ -72,5 +72,54 @@ describe("ganho na mesa de corte e Poka-Yoke de peças pares", () => {
         { id: "p4", name: "Manga Curta", cutPair: true },
       ]),
     ).toEqual(["Manga Longa", "Perna Direita"]);
+  });
+});
+
+describe("curvas da grade (Fase 11.2)", () => {
+  const curve = (id: string) => COMMON_GRADE_CURVES.find((c) => c.id === id)!;
+  const grades: Record<number, string[]> = {
+    1: ["U"],
+    2: ["P", "G"],
+    3: ["P", "M", "G"],
+    4: ["PP", "P", "M", "G"],
+    6: ["PP", "P", "M", "G", "GG", "XG"],
+    8: ["34", "36", "38", "40", "42", "44", "46", "48"],
+  };
+
+  it("a curva 1-2 se adapta à grade: pontas 1, meio 2", () => {
+    const expected: Record<number, string> = {
+      3: "Curva 1-2-1",
+      4: "Curva 1-2-2-1",
+      6: "Curva 1-2-2-2-2-1",
+      8: "Curva 1-2-2-2-2-2-2-1",
+    };
+    for (const [n, label] of Object.entries(expected)) {
+      const r = gradeCurveFor(curve("curva-1-2"), grades[Number(n)]!);
+      expect(r).toMatchObject({ ok: true, label });
+    }
+    const pmg = gradeCurveFor(curve("curva-1-2"), grades[3]!);
+    expect(pmg.ok && pmg.summary).toBe("P 1 · M 2 · G 1");
+  });
+
+  it("nenhum tamanho da grade fica sem peça, em nenhuma curva", () => {
+    for (const sizes of Object.values(grades)) {
+      for (const c of COMMON_GRADE_CURVES) {
+        const r = gradeCurveFor(c, sizes);
+        if (!r.ok) continue;
+        expect(Object.keys(r.demand)).toEqual(sizes);
+        for (const s of sizes) expect(r.demand[s]).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it("com menos de 3 tamanhos, a curva fica desligada e diz por quê; 1 por tamanho sempre vale", () => {
+    for (const n of [1, 2]) {
+      const r = gradeCurveFor(curve("curva-2-4"), grades[n]!);
+      expect(r.ok).toBe(false);
+      expect(!r.ok && r.reason).toContain(`esta grade tem ${n}`);
+      expect(gradeCurveFor(curve("um-por-tamanho"), grades[n]!).ok).toBe(true);
+    }
+    const g8 = gradeCurveFor(curve("curva-2-4"), grades[8]!);
+    expect(g8.ok && g8.demand).toEqual({ "34": 2, "36": 4, "38": 4, "40": 4, "42": 4, "44": 4, "46": 4, "48": 2 });
   });
 });
