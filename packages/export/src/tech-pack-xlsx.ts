@@ -1,4 +1,4 @@
-import { defaultMeasurementToleranceMm, type TechPackData } from "./tech-pack";
+import { defaultMeasurementToleranceMm, stageMissingText, TECH_PACK_STAGE_PT, type TechPackData } from "./tech-pack";
 
 // ---------------------------------------------------------------------------
 // Exportação da Ficha Técnica em planilha Excel (.xlsx — OOXML SpreadsheetML)
@@ -180,7 +180,8 @@ export function techPackSheets(data: TechPackData, opts: { number?: number } = {
     ["Campo", "Valor"],
     ["Ficha técnica nº", opts.number ?? null],
     ["Gerada em", data.generatedAt],
-    ["Estágio da ficha", data.stage ?? "—"],
+    ["Estágio da ficha", data.stage ? TECH_PACK_STAGE_PT[data.stage] : "—"],
+    ["Falta para a definitiva", (data.stage === "piloto" && stageMissingText(data.stageMissing ?? [])) || "—"],
     ["Referência", p.reference ?? "—"],
     ["Produto", p.name],
     ["Estágio", p.status],
