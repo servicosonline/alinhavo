@@ -35,19 +35,19 @@ export function NewRollForm({ orgId, fabricId, fabricWidthMm, lastLot }: { orgId
         </label>
         <label className="block">
           <span className={ui.label}>Largura útil (cm)</span>
-          <input name="width" required inputMode="decimal" defaultValue={fabricWidthMm ? formatCm(fabricWidthMm) : ""} className={ui.input} />
+          <input name="width" required inputMode="decimal" autoComplete="off" defaultValue={fabricWidthMm ? formatCm(fabricWidthMm) : ""} className={ui.input} />
         </label>
         <label className="block">
           <span className={ui.label}>Metros</span>
-          <input name="meters" required inputMode="decimal" placeholder="50" className={ui.input} />
+          <input name="meters" required inputMode="decimal" autoComplete="off" placeholder="ex.: 50…" className={`${ui.input} tabular-nums`} />
         </label>
         <label className="block">
           <span className={ui.label}>Cor (opcional)</span>
-          <input name="color" maxLength={80} className={ui.input} />
+          <input name="color" maxLength={80} autoComplete="off" className={ui.input} />
         </label>
         <label className="block">
           <span className={ui.label}>Observação (opcional)</span>
-          <input name="notes" maxLength={300} className={ui.input} />
+          <input name="notes" maxLength={300} autoComplete="off" className={ui.input} />
         </label>
       </div>
       <p className="text-xs text-tinta-suave">Meça a largura ourela a ourela no próprio rolo: ela muda de um rolo para outro, até na mesma partida.</p>
@@ -72,7 +72,7 @@ export function RollRowActions({ orgId, fabricId, rollId, meters, reserved }: { 
         <ActionForm action={action} state={state} pending={pending} resetOnOk={false} className="flex items-end gap-2">
           <label className="block">
             <span className="sr-only">Metros que restam</span>
-            <input name="meters" inputMode="decimal" defaultValue={String(meters).replace(".", ",")} className={`${ui.input} w-24`} autoFocus />
+            <input name="meters" inputMode="decimal" autoComplete="off" defaultValue={String(meters).replace(".", ",")} className={`${ui.input} w-24`} autoFocus />
           </label>
           <SubmitButton variant="ghost" pendingText="…">
             Salvar

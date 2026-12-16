@@ -81,7 +81,8 @@ export function ConfirmRollUsageForm({
                 name={`used-${r.id}`}
                 required
                 inputMode="decimal"
-                className={`${ui.input} w-28`}
+                autoComplete="off"
+                className={`${ui.input} w-28 tabular-nums`}
                 aria-describedby={`tem-${r.id}`}
               />
               <span id={`tem-${r.id}`} className="sr-only">

@@ -118,6 +118,11 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
         .in("roll_id", fabricRolls.map((r) => r.id))
     : { data: [] };
   const reservedRollIds = new Set((openElsewhere ?? []).map((r) => r.roll_id));
+  // Com rolos reservados, a mesa é a do rolo mais estreito deles (o alerta de largura do enfesto usa ele).
+  const reservedWidths = orderReservations
+    .filter((r) => !r.confirmed_at)
+    .flatMap((r) => fabricRolls.filter((x) => x.id === r.roll_id).map((x) => x.width_mm));
+  const tableWidthMm = reservedWidths.length > 0 ? Math.min(...reservedWidths) : null;
 
   const today = todayInBrazil();
   const quantities = readSizeCounts(o.quantities);
@@ -136,7 +141,7 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
       ? {
           name: fabric.name,
           composition: fabric.composition ?? null,
-          widthMm: fabric.width_mm,
+          widthMm: tableWidthMm ?? fabric.width_mm,
           weightGsm: fabric.weight_gsm ?? null,
           shrinkageWarpPct: fabric.shrinkage_warp_pct != null ? Number(fabric.shrinkage_warp_pct) : null,
           shrinkageWeftPct: fabric.shrinkage_weft_pct != null ? Number(fabric.shrinkage_weft_pct) : null,
