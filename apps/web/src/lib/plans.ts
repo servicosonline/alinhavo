@@ -164,6 +164,7 @@ export type PlanFeature =
   | "equipe" // mais de 1 pessoa na organização
   | "aprovacao" // aprovação por link
   | "scan" // Scan de molde de papel
+  | "importar" // importar DXF-AAMA (versão com origem `importacao`)
   | "exportar" // DXF-AAMA e PDF 1:1 (só na tela: o arquivo sai do navegador)
   | "colecao" // coleção, produtos, ficha técnica, tecidos, comentários, IA, acompanhamento
   | "encaixe" // encaixe e fila de riscos
@@ -172,9 +173,9 @@ export type PlanFeature =
 
 const FEATURES: Record<PlanId, readonly PlanFeature[]> = {
   gratis: [],
-  modelista: ["moldes", "equipe", "aprovacao", "scan", "exportar"],
+  modelista: ["moldes", "equipe", "aprovacao", "scan", "importar", "exportar"],
   estilista: ["moldes", "equipe", "aprovacao", "colecao"],
-  confeccao: ["moldes", "equipe", "aprovacao", "scan", "exportar", "colecao", "encaixe", "api", "producao"],
+  confeccao: ["moldes", "equipe", "aprovacao", "scan", "importar", "exportar", "colecao", "encaixe", "api", "producao"],
 };
 
 export function planAllows(plan: PlanId, feature: PlanFeature): boolean {
@@ -197,6 +198,7 @@ export const PLAN_LOCK_TEXT: Record<PlanFeature, string> = {
   equipe: "O plano Grátis é para 1 pessoa. Para chamar a equipe, assine o plano Modelista ou o Confecção.",
   aprovacao: "A aprovação por link é do plano Modelista ou do Confecção.",
   scan: "O Scan de molde de papel é do plano Modelista ou do Confecção.",
+  importar: "Importar DXF é do plano Modelista ou do Confecção.",
   exportar: "Exportar em DXF-AAMA e PDF é do plano Modelista ou do Confecção.",
   colecao: "Coleção, produtos e ficha técnica são do plano Confecção.",
   encaixe: "O encaixe e a fila de riscos são do plano Confecção.",

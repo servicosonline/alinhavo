@@ -70,7 +70,7 @@ Tira a caixa "Tecido com sentido (não gira peças)". O modo de giro "Tecido com
 
 ### 12.3 Importar DXF-AAMA (Sonnet na tela, Opus se o leitor precisar de ajuste; médio)
 Branch: `fase-12-3-importar-dxf`.
-**Situação:** A fazer.
+**Situação:** Feito na branch. Recurso de plano `importar` (migração `20261216210000_importar_dxf.sql`), tela `components/import/dxf-import-studio.tsx`, regras em `lib/import-dxf.ts`. Visto no navegador com o DXF da calça exportado pelo próprio app. **Melhoria a fazer:** o leitor traz cada vértice da curva como um ponto (dezenas por borda); para editar e graduar bem, as curvas precisam virar cúbicas sem perder a correspondência dos pontos entre os tamanhos.
 
 - **No painel:** "Importar DXF" em Moldes, para quem edita moldes, no plano Modelista ou acima. O DXF é lido no navegador por `importDxfAama`, a tela mostra as peças (camadas lidas, tamanhos achados, avisos) e a pessoa confirma. Isso grava um molde novo na versão 1, com `origin: "importacao"`, por uma ação no molde de `createPatternFromScan`, e o servidor valida o documento de novo.
 - **Sem login:** `/experimentar/importar` abre o DXF direto no editor público.

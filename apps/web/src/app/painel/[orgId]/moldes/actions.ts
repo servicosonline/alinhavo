@@ -8,6 +8,7 @@ import type { FormState } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
 import { EXAMPLES, exampleDocument, isExampleId } from "@/lib/examples";
 import { isUuid } from "@/lib/ids";
+import { MAX_IMPORTED_PIECES } from "@/lib/import-dxf";
 import { MAX_SCANNED_PIECES } from "@/lib/scan/document";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import type { Json } from "@/lib/supabase/database.types";
@@ -56,6 +57,36 @@ export async function createPattern(orgId: string, _prev: FormState, formData: F
  * novo (vem do navegador) e vira a versão 1 com origem "scan".
  */
 export async function createPatternFromScan(orgId: string, name: unknown, document: unknown): Promise<FormState> {
+  return createPatternFromDocument(orgId, name, document, {
+    origin: "scan",
+    feature: "scan",
+    maxPieces: MAX_SCANNED_PIECES,
+    piecesError: `De 1 a ${MAX_SCANNED_PIECES} peças por molde escaneado.`,
+    message: (n) => `Escaneado: ${n} ${n === 1 ? "peça" : "peças"}`,
+  });
+}
+
+/**
+ * Molde novo a partir de um DXF-AAMA lido no navegador (`importDxfAama`): o
+ * documento é conferido aqui de novo e vira a versão 1 com origem "importacao".
+ */
+export async function createPatternFromImport(orgId: string, name: unknown, document: unknown): Promise<FormState> {
+  return createPatternFromDocument(orgId, name, document, {
+    origin: "importacao",
+    feature: "importar",
+    maxPieces: MAX_IMPORTED_PIECES,
+    piecesError: `De 1 a ${MAX_IMPORTED_PIECES} peças por molde importado.`,
+    message: (n) => `Importado de DXF: ${n} ${n === 1 ? "peça" : "peças"}`,
+  });
+}
+
+/** Cria o molde e grava o documento vindo do navegador como versão 1. */
+async function createPatternFromDocument(
+  orgId: string,
+  name: unknown,
+  document: unknown,
+  opts: { origin: "scan" | "importacao"; feature: "scan" | "importar"; maxPieces: number; piecesError: string; message: (pieces: number) => string },
+): Promise<FormState> {
   if (!getSupabaseConfig()) return { error: "O Supabase ainda não foi configurado neste ambiente." };
   if (!isUuid(orgId)) return { error: "Organização inválida." };
   const user = await getCurrentUser();
@@ -65,23 +96,23 @@ export async function createPatternFromScan(orgId: string, name: unknown, docume
   const doc = migratePattern(document);
   const erros = doc && isPatternShape(doc) ? validatePattern(doc) : ["Documento do molde inválido."];
   if (!doc || erros.length > 0) return { error: erros[0] ?? "Documento do molde inválido." };
-  if (doc.pieces.length === 0 || doc.pieces.length > MAX_SCANNED_PIECES) return { error: `De 1 a ${MAX_SCANNED_PIECES} peças por molde escaneado.` };
+  if (doc.pieces.length === 0 || doc.pieces.length > opts.maxPieces) return { error: opts.piecesError };
 
   const supabase = await createClient();
-  // Confere o plano antes de criar: sem Scan no plano, o molde ficaria vazio.
-  if (!planAllows(await getOrgPlan(supabase, orgId), "scan")) return { error: PLAN_LOCK_TEXT.scan };
+  // Confere o plano antes de criar: sem o recurso no plano, o molde ficaria vazio.
+  if (!planAllows(await getOrgPlan(supabase, orgId), opts.feature)) return { error: PLAN_LOCK_TEXT[opts.feature] };
   const { data, error } = await supabase.from("patterns").insert({ org_id: orgId, name: title }).select("id").single();
   if (error || !data) return { error: error?.code === "42501" ? "Só donos, admins e modelistas criam moldes." : (planError(error) ?? "Não foi possível criar o molde.") };
   const { error: saveError } = await supabase.rpc("save_pattern_version", {
     p_pattern_id: data.id,
     p_document: doc as unknown as Json,
-    p_origin: "scan",
+    p_origin: opts.origin,
     p_expected_version: 0,
-    p_message: `Escaneado: ${doc.pieces.length} ${doc.pieces.length === 1 ? "peça" : "peças"}`,
+    p_message: opts.message(doc.pieces.length),
   });
   // O molde já existe: se a versão não entrou, ele abre vazio e avisa como de costume.
   if (saveError) {
-    console.error(`[moldes] Scan não gravado: code=${saveError.code ?? "?"}`);
+    console.error(`[moldes] ${opts.origin} não gravado: code=${saveError.code ?? "?"}`);
     return { error: "O molde foi criado, mas as peças não foram gravadas. Abra Moldes e tente de novo." };
   }
   revalidatePath(`/painel/${orgId}/moldes`);

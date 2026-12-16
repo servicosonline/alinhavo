@@ -68,6 +68,14 @@ async function Moldes({ params }: { params: PageProps<"/painel/[orgId]/moldes">[
               </Link>
             </p>
           )}
+          {planAllows(plan, "importar") && (
+            <p className="text-sm text-tinta-suave">
+              Tem o molde em outro CAD (Audaces, Lectra)?{" "}
+              <Link href={`/painel/${orgId}/moldes/importar`} className={ui.link} data-import-link>
+                Importar DXF
+              </Link>
+            </p>
+          )}
         </section>
       )}
 

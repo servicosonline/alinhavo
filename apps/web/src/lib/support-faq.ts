@@ -17,6 +17,11 @@ export const SUPPORT_FAQ: FaqItem[] = [
     tags: "criar molde novo começar exemplo",
   },
   {
+    q: "Como trago um molde do Audaces ou do Lectra?",
+    a: "No seu CAD, exporte o modelo em DXF-AAMA. Em Moldes, clique em Importar DXF, escolha o arquivo e confira as peças antes de criar o molde. Costuras, dobra e posição na Prova você marca no editor depois. É do plano Modelista ou do Confecção.",
+    tags: "importar dxf aama astm audaces lectra cad arquivo trazer",
+  },
+  {
     q: "Como provo o molde em 3D?",
     a: "No editor, escolha em cada parte o lado do corpo (seção Na Prova) e clique em Provar. Ligue uma tabela de medidas ao molde para o manequim ter as medidas certas.",
     tags: "prova 3d manequim vestir simular",

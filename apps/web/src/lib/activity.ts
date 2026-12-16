@@ -28,7 +28,7 @@ export function activityText(action: string, meta: Record<string, unknown>): str
     case "molde_criado":
       return `criou o molde ${str(meta.nome)}`.trim();
     case "versao_salva":
-      return `salvou a versão ${String(meta.versao ?? "")} de um molde${meta.origem === "prova" ? " (ajuste da Prova)" : meta.origem === "scan" ? " (Scan)" : ""}`;
+      return `salvou a versão ${String(meta.versao ?? "")} de um molde${meta.origem === "prova" ? " (ajuste da Prova)" : meta.origem === "scan" ? " (Scan)" : meta.origem === "importacao" ? " (importado de DXF)" : ""}`;
     case "colecao_criada":
       return `criou a coleção ${str(meta.nome)}`.trim();
     case "produto_criado":

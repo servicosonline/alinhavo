@@ -81,6 +81,7 @@ describe("bloqueio por plano", () => {
     await salvarVersao(a.dono, a.patternId);
     await expect(salvarVersao(a.dono, segundo)).rejects.toThrow(/plano Grátis guarda 1 molde/);
     await expect(salvarVersao(a.dono, a.patternId, "scan")).rejects.toThrow(/Scan/);
+    await expect(salvarVersao(a.dono, a.patternId, "importacao")).rejects.toThrow(/Importar DXF/);
     await expect(aprovacao(a.dono, a.patternId)).rejects.toThrow(/aprovação por link/);
     expect(await contar(db, a.modelista, "select 1 from public.patterns where org_id = $1", [a.orgId])).toBe(2);
   });
@@ -107,6 +108,7 @@ describe("bloqueio por plano", () => {
 
     await novoMolde(a.modelista, a.orgId, "Calça");
     await salvarVersao(a.modelista, a.patternId, "scan");
+    await salvarVersao(a.modelista, a.patternId, "importacao");
     await aprovacao(a.modelista, a.patternId);
     await entrarComo(db, a.dono, a.orgId, await createUser(db, `equipe${a.n}@p.com`), "leitura");
 
