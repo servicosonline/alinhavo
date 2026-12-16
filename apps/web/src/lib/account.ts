@@ -78,6 +78,7 @@ export interface OnboardingProgress {
   has_prova: boolean;
   has_approval: boolean;
   has_invite: boolean;
+  has_minute_cost: boolean;
 }
 
 export interface OnboardingStep {
@@ -96,6 +97,12 @@ const STEPS: Omit<OnboardingStep, "done">[] = [
   { id: "has_prova", title: "Prove em 3D", hint: "Veja a peça vestida no corpo da sua tabela.", href: "/painel/{org}/moldes" },
   { id: "has_approval", title: "Peça uma aprovação", hint: "Mande o link para a cliente aprovar sem criar conta.", href: "/painel/{org}/moldes" },
   { id: "has_invite", title: "Convide alguém da equipe", hint: "Modelista, estilista ou só leitura.", href: "/painel/{org}" },
+  {
+    id: "has_minute_cost",
+    title: "Calcule o seu custo-minuto",
+    hint: "Folha, despesas, costureiras e eficiência: com ele o romaneio avisa quando a facção recebe abaixo do custo.",
+    href: "/painel/{org}/configuracoes#custo-minuto",
+  },
 ];
 
 /** Os passos na ordem, marcados pelo que a pessoa já fez. Sem organização, os que dependem dela levam ao painel. */
