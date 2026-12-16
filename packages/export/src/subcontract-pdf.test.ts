@@ -19,11 +19,23 @@ describe("subcontract-pdf", () => {
       secondQualityPct: 3.8,
       grossPayableCents: 68000,
       netPayableCents: 64600,
+      secondPayableCents: 0,
       highLossAlert: true,
       calculatedMinuteCostCents: null,
       belowMinuteCostAlert: false,
       minuteCostDeficitPerPieceCents: 0,
     });
+  });
+
+  it("paga a 2ª escolha pela % combinada com a facção (Fase 11.7), arredondando ao centavo", () => {
+    const lot = { rateCents: 850, sentQuantities: { P: 20, M: 40, G: 20 }, returnedFirstQty: 76, returnedSecondQty: 3, lostQty: 1 };
+    // 3 × 8,50 × 50% = 12,75
+    expect(summarizeSubcontractLot({ ...lot, secondQualityPct: 50 })).toMatchObject({ secondPayableCents: 1275, netPayableCents: 64600 + 1275 });
+    // 3 × 8,50 × 33% = 8,415 → 8,42
+    expect(summarizeSubcontractLot({ ...lot, secondQualityPct: 33 }).secondPayableCents).toBe(842);
+    // Fora de 0–100 fica no limite.
+    expect(summarizeSubcontractLot({ ...lot, secondQualityPct: 150 }).secondPayableCents).toBe(2550);
+    expect(summarizeSubcontractLot({ ...lot, secondQualityPct: -5 }).secondPayableCents).toBe(0);
   });
 
   it("dispara alerta quando o valor pago por peça na facção é inferior ao custo-minuto da sequência operacional", () => {

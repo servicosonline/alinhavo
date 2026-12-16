@@ -25,7 +25,10 @@ export type SubcontractLotSummary = {
   lossPct: number;
   secondQualityPct: number;
   grossPayableCents: number;
+  /** A pagar pelo que voltou conferido: 1ª escolha × valor + a parte combinada da 2ª escolha. */
   netPayableCents: number;
+  /** Quanto da conta acima vem da 2ª escolha (0 quando a % é 0). */
+  secondPayableCents: number;
   highLossAlert: boolean;
   /** Custo por peça calculado pelo minuto costurado (tempo padrão × custo-minuto); null sem os dois dados. */
   calculatedMinuteCostCents: number | null;
@@ -62,6 +65,7 @@ export type SubcontractNoteInput = {
     lostQty: number;
     seamNotes: string | null;
     returnNotes: string | null;
+    secondQualityPct?: number | null;
   };
 };
 
@@ -73,6 +77,8 @@ export function summarizeSubcontractLot(
     returnedFirstQty: number;
     returnedSecondQty: number;
     lostQty: number;
+    /** % do valor por peça paga pela 2ª escolha (Fase 11.7, combinada com a facção); padrão 0. */
+    secondQualityPct?: number | null;
   },
   opts?: { totalSewingMinutes?: number | null; minuteCostCents?: number | null },
 ): SubcontractLotSummary {
@@ -86,7 +92,9 @@ export function summarizeSubcontractLot(
   const secondQualityPct = sentTotal > 0 ? Math.round((second / sentTotal) * 1000) / 10 : 0;
   const rate = Math.max(0, Math.trunc(lot.rateCents || 0));
   const grossPayableCents = sentTotal * rate;
-  const netPayableCents = first * rate;
+  const secondPct = Math.min(100, Math.max(0, Number(lot.secondQualityPct) || 0));
+  const secondPayableCents = Math.round((second * rate * secondPct) / 100);
+  const netPayableCents = first * rate + secondPayableCents;
   const mins = opts?.totalSewingMinutes != null && Number.isFinite(opts.totalSewingMinutes) && opts.totalSewingMinutes > 0 ? opts.totalSewingMinutes : null;
   const minCost = opts?.minuteCostCents != null && Number.isFinite(opts.minuteCostCents) && opts.minuteCostCents > 0 ? Math.trunc(opts.minuteCostCents) : null;
   const calculatedMinuteCostCents = mins !== null && minCost !== null ? Math.round(mins * minCost) : null;
@@ -100,6 +108,7 @@ export function summarizeSubcontractLot(
     secondQualityPct,
     grossPayableCents,
     netPayableCents,
+    secondPayableCents,
     highLossAlert: lossPct > 3,
     calculatedMinuteCostCents,
     belowMinuteCostAlert: minuteCostDeficitPerPieceCents > 0,
@@ -227,7 +236,7 @@ export async function exportSubcontractNotePdf(input: SubcontractNoteInput): Pro
   );
   drawLine(
     ctx,
-    `Indice de nao-conformidade (2a escolha + perdas): ${String(summary.lossPct).replace(".", ",")}%   ·   VALOR LIQUIDO A PAGAR (1a escolha): ${formatBrl(summary.netPayableCents)}`,
+    `Indice de nao-conformidade (2a escolha + perdas): ${String(summary.lossPct).replace(".", ",")}%   ·   VALOR LIQUIDO A PAGAR (${summary.secondPayableCents > 0 ? `1a escolha + ${String(lot.secondQualityPct).replace(".", ",")}% da 2a` : "1a escolha"}): ${formatBrl(summary.netPayableCents)}`,
     { size: 10, bold: true, color: summary.highLossAlert ? WARN_TEXT : INK },
   );
 

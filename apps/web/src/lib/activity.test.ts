@@ -10,6 +10,9 @@ describe("registro de atividade na tela", () => {
     expect(activityText("aprovacao_decidida", { status: "ajustes" })).toBe("pediu ajustes pelo link");
     expect(activityText("prova_registrada", { rodada: 2, resultado: "aprovada" })).toBe("registrou a 2ª prova de caimento (aprovada)");
     expect(activityText("prova_virtual_registrada", { rodada: 1, versao: 4 })).toBe("registrou a prova virtual 1 (molde v4)");
+    expect(activityText("faccao_cadastrada", {})).toBe("cadastrou uma facção");
+    expect(activityText("pagamento_faccao", { amount_cents: 35000 })).toBe("registrou um pagamento de R$\u00a0350,00 a uma facção");
+    expect(activityText("pagamento_faccao_apagado", {})).toBe("apagou um pagamento a uma facção");
     expect(activityText("piloto_lacrada", { revisao: 1 })).toBe("lacrou a peça-piloto (revisão 1)");
     expect(activityText("piloto_destravada", { revisao: 2 })).toBe("destravou a peça-piloto (revisão 2)");
     expect(activityText("acao_nova", {})).toBe("acao nova");
