@@ -84,7 +84,7 @@ type Running = {
   /** Os obstáculos de em pé (voltam depois do movimento). */
   colliders: Collider[];
   /** Folga por região (só em pé): planos no corpo, o que é cada vértice do molde em prova, o tecido plano e as bordas. */
-  ease: { body: Body; planes: EasePlane[]; mask: EaseVertexMask; rest: Float64Array; edges: { lines: Uint32Array; owner: Int32Array; gancho: number[] } } | null;
+  ease: { body: Body; planes: EasePlane[]; mask: EaseVertexMask; rest: Float64Array; edges: { lines: Uint32Array; owner: Int32Array; t: Float64Array; gancho: number[] } } | null;
 };
 
 let current: Running | null = null;

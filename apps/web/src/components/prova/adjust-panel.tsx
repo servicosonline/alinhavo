@@ -3,7 +3,7 @@
 import { continuationSegments, segmentLengths, type PatternDocument, type SeamEdge } from "@alinhavo/geometry";
 import { useMemo, useState } from "react";
 import type { SaveResult } from "@/components/editor/pattern-editor";
-import { applyProvaAdjustment, describeAdjustment, edgeTitle } from "@/lib/prova/adjustment";
+import { LOCAL_SKIP_TEXT, applyProvaAdjustment, describeAdjustment, edgeTitle, localAdjustmentWorks } from "@/lib/prova/adjustment";
 import { formatCm, parseCmToMm } from "@/lib/units";
 import { ui } from "../ui";
 
@@ -54,11 +54,24 @@ type Props = {
   disabled: boolean;
 };
 
-/** Ajuste pronto para conferir: bordas (índices em `edges`), quanto em mm e de onde veio. */
-export type AdjustPreset = { id: number; edges: number[]; mm: number; note: string };
+/**
+ * Ajuste pronto para conferir: bordas (índices em `edges`), quanto em mm e de onde veio. `at`: onde cada
+ * borda atravessa a região (fração do comprimento, na ordem de `edges`; null = sem lugar só), para mover
+ * só aquele trecho; `place` é o nome dele com o artigo ("do joelho").
+ */
+export type AdjustPreset = { id: number; edges: number[]; mm: number; note: string; at?: (number | null)[]; place?: string };
 
 export function AdjustPanel({ doc, edges, selected, onSelect, mode, onApplied, onPreview, preset = null, disabled }: Props) {
   const presetEdges = preset ? preset.edges.map((i) => edges[i]).filter((e): e is SeamEdge => !!e) : [];
+  const presetAt = useMemo(() => {
+    const at = new Map<string, number>();
+    preset?.edges.forEach((i, k) => {
+      const e = edges[i];
+      const t = preset.at?.[k];
+      if (e && t !== null && t !== undefined) at.set(key(e), t);
+    });
+    return at;
+  }, [preset, edges]);
   const edge = presetEdges[0] ?? (selected === null ? null : (edges[selected] ?? null));
   return (
     <div className={`${ui.card} space-y-3 p-4`} data-adjust>
@@ -92,6 +105,8 @@ export function AdjustPanel({ doc, edges, selected, onSelect, mode, onApplied, o
           initialAlso={preset ? presetEdges.slice(1) : undefined}
           initialMm={preset?.mm}
           hint={preset?.note}
+          initialAt={presetAt}
+          place={preset?.place}
           onCancel={() => onSelect(null)}
           disabled={disabled}
         />
@@ -109,6 +124,8 @@ function AdjustForm({
   initialAlso,
   initialMm,
   hint,
+  initialAt,
+  place,
   onCancel,
   disabled,
 }: {
@@ -120,6 +137,8 @@ function AdjustForm({
   initialAlso?: SeamEdge[];
   initialMm?: number;
   hint?: string;
+  initialAt?: ReadonlyMap<string, number>;
+  place?: string;
   onCancel: () => void;
   disabled: boolean;
 }) {
@@ -132,22 +151,38 @@ function AdjustForm({
   const [also, setAlso] = useState<Set<string>>(() => new Set((initialAlso ?? continuation).map(key)));
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Só o trecho: a borda ganha um ponto na altura da região e só ele se move (as pontas ficam). Só aparece se
+  // dá certo em todas as bordas da sugestão (no quadril e na coxa, o gancho recusa; perto da cintura, o canto).
+  const canLocal = useMemo(
+    () => !!initialAt && initialAt.size > 0 && !!place && localAdjustmentWorks(doc, [edge, ...(initialAlso ?? [])], initialAt, initialMm || -1),
+    [doc, edge, initialAlso, initialAt, place, initialMm],
+  );
+  const [onlyHere, setOnlyHere] = useState(canLocal);
+  const local = canLocal && onlyHere;
 
   const mm = parseSignedCm(text);
   const chosen = [edge, ...continuation.filter((e) => also.has(key(e)))];
-  const preview = mm !== null && mm !== 0 ? describeAdjustment(doc, chosen, mm) : "";
+  const localPlace = local && chosen.some((e) => initialAt!.has(key(e))) ? place : undefined;
+  const preview = mm !== null && mm !== 0 ? describeAdjustment(doc, chosen, mm, localPlace) : "";
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     if (mm === null || mm === 0) return setError("Digite quantos cm, por exemplo 4 para alongar ou -3 para encurtar.");
     if (Math.abs(mm) > 500) return setError("Ajuste de até 50 cm por vez.");
-    const result = applyProvaAdjustment(doc, { edges: chosen, mm });
+    const result = applyProvaAdjustment(doc, local ? { edges: chosen, mm, at: initialAt, place } : { edges: chosen, mm });
+    const why = (s: SeamEdge) => {
+      const reason = result.reasons.get(key(s));
+      return reason ? `${edgeLabel(doc, s)} (${LOCAL_SKIP_TEXT[reason]})` : edgeLabel(doc, s);
+    };
     if (result.applied.length === 0) {
-      return setError("Este segmento não pode ser movido assim (dobra, ou encurtar mais do que a peça mede).");
+      return setError(
+        result.reasons.size > 0
+          ? `Não deu para mover só o trecho: ${result.skipped.map(why).join("; ")}. Desmarque "Só na altura" para mover a borda inteira.`
+          : "Este segmento não pode ser movido assim (dobra, ou encurtar mais do que a peça mede).",
+      );
     }
-    const skippedNote =
-      result.skipped.length > 0 ? ` Não deu para mover: ${result.skipped.map((s) => edgeLabel(doc, s)).join("; ")}.` : "";
+    const skippedNote = result.skipped.length > 0 ? ` Não deu para mover: ${result.skipped.map(why).join("; ")}.` : "";
     if (mode.kind === "editor") {
       mode.onApply(result.doc, result.message);
       onApplied(result.doc, `Ajuste levado ao molde: ${result.message.replace(/^Prova: /, "")}. Ctrl+Z desfaz; salve no editor.${skippedNote}`);
@@ -217,6 +252,19 @@ function AdjustForm({
             </label>
           ))}
         </fieldset>
+      )}
+
+      {canLocal && (
+        <label className="flex items-start gap-2 text-xs">
+          <input type="checkbox" className="mt-0.5" checked={onlyHere} onChange={(e) => setOnlyHere(e.target.checked)} data-adjust-local />
+          <span>
+            <span className="font-medium">Só na altura {place}</span>
+            <span className="block text-[11px] text-tinta-suave">
+              A borda ganha um ponto ali, e a borda costurada a ela outro no mesmo lugar; só esse ponto se move e as
+              pontas ficam. Sem marcar, a borda inteira se move.
+            </span>
+          </span>
+        </label>
       )}
 
       {preview && (

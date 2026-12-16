@@ -4,7 +4,7 @@ import type { PatternDocument } from "@alinhavo/geometry";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { EASE_REGION_PT, FABRIC_PRESETS, LIMB_WHOLE, type BodyConditions, type BodyKind, type BodyOverrides, type BodySex, type EaseReading, type EaseRegion, type MapSummary } from "@alinhavo/cloth";
-import { EASE_TOLERANCE_MM, easeChanges, readTargets, targetsStorageKey, type EaseSuggestion, type EaseTargets } from "@/lib/prova/ease";
+import { EASE_REGION_AT, EASE_TOLERANCE_MM, easeChanges, readTargets, targetsStorageKey, type EaseSuggestion, type EaseTargets } from "@/lib/prova/ease";
 import { addPreview, pendingMessage as joinPending, type PendingAdjustment } from "@/lib/prova/pending";
 import { heat, LOOSE_MM } from "@/lib/prova/colors";
 import type { ProvaEdges } from "@/lib/prova/edges";
@@ -545,17 +545,22 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, saveMode, appr
   // O link de aprovação sai da versão salva: com ajuste em prova, salve ou desfaça antes.
   const approvalNow = approval && pendingNow ? { ...approval, blocked: "Salve ou desfaça o ajuste em prova antes de pedir aprovação." } : approval;
   const adjustFromEase = (region: EaseRegion, s: EaseSuggestion) => {
-    const name = EASE_REGION_PT[region].toLowerCase();
+    const name = EASE_REGION_AT[region];
+    const local = s.at.some((t) => t !== null);
     setSelected(null);
     setNotice(null);
     setPreset({
       id: Date.now(),
       edges: s.edges,
       mm: s.mmPerEdge,
+      at: s.at,
+      place: local ? name : undefined,
       note:
         `${EASE_REGION_PT[region]}: ${s.delta > 0 ? "alargar" : "estreitar"} ${formatCm(Math.round(Math.abs(s.delta)))} cm na volta. ` +
         `As bordas abaixo passam ${s.crossings} vezes pela volta (contando o outro lado e o par), então cada uma se move ${formatCm(Math.abs(s.mmPerEdge))} cm. ` +
-        `A borda inteira se move: a peça muda também acima e abaixo do ${name}, e outras regiões podem mudar junto. ` +
+        (local
+          ? `Marcado "só na altura ${name}", só aquele trecho se move; sem marcar, a peça muda também acima e abaixo e outras regiões podem mudar junto. `
+          : `A borda inteira se move: a peça muda também acima e abaixo ${name}, e outras regiões podem mudar junto. `) +
         "Depois de aplicar, a Prova mostra a folga de antes e de depois em cada região.",
     });
   };

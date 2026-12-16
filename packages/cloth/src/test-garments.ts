@@ -232,20 +232,25 @@ export function camiseta(): PatternDocument {
 export function testEaseEdges(
   doc: PatternDocument,
   garment: Pick<Garment, "origin" | "source">,
-  meshes: readonly { pieceId: string; boundaryCount: number; boundarySegment: ArrayLike<number> }[],
+  meshes: readonly { pieceId: string; boundaryCount: number; boundarySegment: ArrayLike<number>; boundaryT: ArrayLike<number> }[],
   offsets: ReadonlyMap<string, number>,
 ): EaseEdges & { list: string[] } {
   const list: string[] = [];
   const lines: number[] = [];
   const owner: number[] = [];
+  const t: number[] = [];
   for (const mesh of meshes) {
     const off = offsets.get(mesh.pieceId)!;
     for (let b = 0; b < mesh.boundaryCount; b++) {
       const o = garment.origin[mesh.pieceId]![mesh.boundarySegment[b]!]!;
       const key = `${garment.source[mesh.pieceId]}#${o.segment}`;
       if (!list.includes(key)) list.push(key);
-      lines.push(off + b, off + ((b + 1) % mesh.boundaryCount));
+      const nb = (b + 1) % mesh.boundaryCount;
+      lines.push(off + b, off + nb);
       owner.push(list.indexOf(key));
+      const t0 = mesh.boundaryT[b]!;
+      const t1 = mesh.boundarySegment[nb] === mesh.boundarySegment[b] ? mesh.boundaryT[nb]! : 1;
+      t.push(o.mirrored ? 1 - t0 : t0, o.mirrored ? 1 - t1 : t1);
     }
   }
   const names = edgeNames(doc);
@@ -253,6 +258,6 @@ export function testEaseEdges(
     const [piece, segment] = key.split("#");
     return names[piece!]?.[Number(segment)] === "gancho" ? [i] : [];
   });
-  return { list, lines, owner, gancho };
+  return { list, lines, owner, gancho, t };
 }
 

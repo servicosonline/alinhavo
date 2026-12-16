@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { garmentAtSize, segmentLengths } from "@alinhavo/geometry";
+import { garmentAtSize, moveEdgesAt, segmentLengths, type PatternDocument } from "@alinhavo/geometry";
 import { createMannequin } from "./body/mannequin";
 import { floorCollider } from "./collider";
 import { easeMask, easePlanes, easeReadings, garmentCut, restPositions } from "./ease";
@@ -112,4 +112,60 @@ describe("folga por região", () => {
     expect(bracos).toHaveLength(2);
     for (const b of bracos) expect(Math.abs(b.body - 2 * Math.PI * r) / (2 * Math.PI * r)).toBeLessThan(0.08);
   });
+
+  it("estreitar só o joelho (Fase 10.5): a volta do joelho cai perto do pedido, o quadril não muda no molde e a boca muda pouco", () => {
+    const body = createMannequin({ busto: 880, cintura: 720, quadril: 900, altura: 1650 }, "em-pe");
+    const read = (doc: PatternDocument) => {
+      const garment = garmentAtSize(doc, "M");
+      const { pieces, seams, foldLine } = garment;
+      const meshes = pieces.map((p) => meshPiece(p, { spacing: 30, mirror: foldLine[p.id] }));
+      const initial = placeGarment(meshes.map((mesh, i) => ({ mesh, placement: pieces[i]!.placement!, half: pieceHalf(pieces[i]!) })), body.landmarks);
+      const sim = createSimulation(
+        meshes.map((mesh, i) => ({ mesh, initial: initial[i] })),
+        { fabric: FABRICS.planoLeve, seams, colliders: [body.collider, floorCollider(0)], iterations: 2, sewingTime: 2 },
+      );
+      for (let f = 0; f < 240; f++) sim.step();
+      const edges = testEaseEdges(doc, garment, meshes, sim.pieceOffset);
+      const mask = easeMask(meshes, pieces.map((p) => p.placement));
+      const readings = easeReadings(easePlanes(body), body, sim.positions, sim.triangles, sim.triangles.length / 3, restPositions(meshes), mask, edges);
+      return { by: Object.fromEntries(readings.map((r) => [r.region, r])), list: edges.list, gap: sim.seamGap() };
+    };
+    const doc = calca();
+    const before = read(doc);
+    const joelho = before.by.joelho!;
+    // As 4 bordas (lateral e entrepernas da frente e das costas), cada uma num lugar só.
+    expect(joelho.crossings).toHaveLength(4);
+    for (const c of joelho.crossings) {
+      expect(c.at).toHaveLength(1);
+      expect(c.at![0]!).toBeGreaterThan(0.2);
+      expect(c.at![0]!).toBeLessThan(0.8);
+    }
+    // Estreitar 4 cm na volta: 1 cm em cada borda.
+    const moves = joelho.crossings.map((c) => {
+      const [piece, segment] = before.list[c.edge]!.split("#");
+      return { edge: { piece: piece!, segment: Number(segment) }, at: c.at![0]!, mm: -10 };
+    });
+    const { doc: narrowed, applied } = moveEdgesAt(doc, moves);
+    expect(applied).toHaveLength(4);
+    // Lateral e entrepernas ganham um ponto em cada parte (a costurada usa o da vizinha).
+    for (const id of ["frente", "costas"]) {
+      expect(narrowed.pieces.find((p) => p.id === id)!.outline.length).toBe(doc.pieces.find((p) => p.id === id)!.outline.length + 2);
+    }
+    const after = read(narrowed);
+    expect(after.gap).toBeLessThan(5);
+    expect(after.by.joelho!.garment - joelho.garment).toBeGreaterThan(-48);
+    expect(after.by.joelho!.garment - joelho.garment).toBeLessThan(-32);
+    // O quadril e a cintura não mudam no molde: os pontos de cima da lateral e da entrepernas e as curvas do quadril.
+    for (const id of ["frente", "costas"]) {
+      const a = doc.pieces.find((p) => p.id === id)!;
+      const b = narrowed.pieces.find((p) => p.id === id)!;
+      for (const [name, pt] of Object.entries(a.points)) expect(b.points[name], `${id}.${name}`).toEqual(pt);
+    }
+    // A calça assenta uns mm diferente a cada molde, e as voltas perto do gancho mudam rápido com a altura: o
+    // quadril na Prova varia um pouco por isso, não pelo molde.
+    expect(Math.abs(after.by.quadril!.garment - before.by.quadril!.garment)).toBeLessThan(15);
+    // A boca fica 2 cm acima do tornozelo, ainda na transição do joelho à barra: muda bem menos que o joelho.
+    const knee = after.by.joelho!.garment - joelho.garment;
+    expect(Math.abs(after.by.boca!.garment - before.by.boca!.garment)).toBeLessThan(Math.abs(knee) * 0.4);
+  }, 120_000);
 });

@@ -322,7 +322,7 @@ export type EaseReading = {
   garment: number;
   body: number;
   ease: number;
-  crossings: { edge: number; count: number }[];
+  crossings: EaseCrossing[];
   /**
    * Cintura: a roupa desceu e assentou esses mm abaixo da linha da cintura. A
    * folga ali sai perto de zero por construção (a roupa para onde agarra);
@@ -336,13 +336,30 @@ export type EaseReading = {
  * `gancho`: as bordas (índices dos donos) com esse nome no molde (`edgeNames`); sem elas, o gancho
  * não é medido.
  */
-export type EaseEdges = { lines: ArrayLike<number>; owner: ArrayLike<number>; gancho?: readonly number[] };
+export type EaseEdges = {
+  lines: ArrayLike<number>;
+  owner: ArrayLike<number>;
+  gancho?: readonly number[];
+  /**
+   * Onde fica cada ponta de cada linha no segmento do molde (fração do comprimento, 0 = início do segmento
+   * no molde, já desvirada na metade espelhada e na cópia do par), duas por linha como `lines`. Com ela, o
+   * cruzamento diz onde a borda atravessa a volta (`EaseCrossing.at`), para mover só aquele trecho.
+   */
+  t?: ArrayLike<number>;
+};
+
+/**
+ * Borda que atravessa a volta: quantas vezes e, com `EaseEdges.t`, onde (fração do comprimento do segmento
+ * do molde, uma por vez).
+ */
+export type EaseCrossing = { edge: number; count: number; at?: number[] };
 
 function crossingsOf(edges: EaseEdges | undefined, positions: ArrayLike<number>, mask: EaseVertexMask, plane: EasePlane, radius: number) {
   if (!edges) return [];
   const bit = limbBit(plane.limb);
   const { o, n } = plane;
   const count = new Map<number, number>();
+  const at = new Map<number, number[]>();
   const dist = (i: number) => (positions[i * 3]! - o.x) * n.x + (positions[i * 3 + 1]! - o.y) * n.y + (positions[i * 3 + 2]! - o.z) * n.z;
   for (let k = 0; k * 2 + 1 < edges.lines.length; k++) {
     const i = edges.lines[k * 2]!;
@@ -358,8 +375,16 @@ function crossingsOf(edges: EaseEdges | undefined, positions: ArrayLike<number>,
     if (dx * dx + dy * dy + dz * dz > radius * radius) continue;
     const e = edges.owner[k]!;
     count.set(e, (count.get(e) ?? 0) + 1);
+    if (edges.t) {
+      const s = di / (di - dj);
+      const ti = edges.t[k * 2]!;
+      const tj = edges.t[k * 2 + 1]!;
+      at.set(e, [...(at.get(e) ?? []), ti + (tj - ti) * s]);
+    }
   }
-  return [...count].map(([edge, c]) => ({ edge, count: c })).sort((a, b) => a.edge - b.edge);
+  return [...count]
+    .map(([edge, c]): EaseCrossing => (at.has(edge) ? { edge, count: c, at: at.get(edge)!.sort((a, b) => a - b) } : { edge, count: c }))
+    .sort((a, b) => a.edge - b.edge);
 }
 
 /** A roupa precisa dar a volta no corpo ali (um top que acaba acima da cintura não tem folga na cintura). */
