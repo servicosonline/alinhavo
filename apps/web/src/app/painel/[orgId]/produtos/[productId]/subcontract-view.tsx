@@ -65,6 +65,8 @@ type Props = {
   lots: SubcontractLotItem[];
   /** Facções ativas, para a remessa nova. */
   contractors: { id: string; name: string }[];
+  /** OPs abertas do produto, para a remessa sair de uma (Fase 11.8). */
+  orders?: { id: string; number: number }[];
   productMeta: {
     reference: string | null;
     name: string;
@@ -142,13 +144,18 @@ function DownloadSubcontractPdfButton({
   );
 }
 
-function NewSubcontractLotForm({
+/** OP de onde a remessa sai (Fase 11.8): a cor e o que falta mandar já vêm preenchidos. */
+export type LotOrderPreset = { id: string; number: number; colorwayName: string | null; remaining: Record<string, number> };
+
+export function NewSubcontractLotForm({
   orgId,
   productId,
   sizes,
   colorwayNames,
   defaultRateCents,
   contractors,
+  order,
+  orders = [],
 }: {
   orgId: string;
   productId: string;
@@ -156,6 +163,10 @@ function NewSubcontractLotForm({
   colorwayNames: string[];
   defaultRateCents: number | null;
   contractors: { id: string; name: string }[];
+  /** Na página da OP: a remessa sai dela. */
+  order?: LotOrderPreset;
+  /** Na aba Produção: as OPs abertas do produto, para escolher (opcional). */
+  orders?: { id: string; number: number }[];
 }) {
   const [state, action, pending] = useActionState(createSubcontractLot.bind(null, orgId, productId), undefined);
   // Sem facção cadastrada, começa em "nova facção".
@@ -169,7 +180,24 @@ function NewSubcontractLotForm({
       className="space-y-3 rounded border border-tinta/15 bg-papel/40 p-3"
       data-new-subcontract-form
     >
-      <p className="text-xs font-semibold text-tinta">Nova remessa para facção</p>
+      <p className="text-xs font-semibold text-tinta">{order ? `Mandar a OP nº ${order.number} para a facção` : "Nova remessa para facção"}</p>
+      {order ? (
+        <input type="hidden" name="orderId" value={order.id} />
+      ) : (
+        orders.length > 0 && (
+          <label className="block max-w-xs">
+            <span className={ui.label}>Da ordem de produção (opcional)</span>
+            <select name="orderId" defaultValue="" className={ui.input}>
+              <option value="">Sem OP</option>
+              {orders.map((o) => (
+                <option key={o.id} value={o.id}>
+                  OP nº {o.number}
+                </option>
+              ))}
+            </select>
+          </label>
+        )
+      )}
       <div className="grid gap-2 sm:grid-cols-4">
         <label className={`block ${contractorId === "nova" ? "" : "sm:col-span-3"}`}>
           <span className={ui.label}>Facção destinatária</span>
@@ -209,6 +237,7 @@ function NewSubcontractLotForm({
           <span className={ui.label}>Variante / Cor (opcional)</span>
           <input
             name="colorwayName"
+            defaultValue={order?.colorwayName ?? undefined}
             list={`cw-list-${productId}`}
             maxLength={80}
             placeholder="Ex.: Azul Marinho"
@@ -248,7 +277,7 @@ function NewSubcontractLotForm({
           {sizes.map((s) => (
             <label key={s} className="block">
               <span className="text-xs text-tinta-suave">{s}</span>
-              <input name={`qty_${s}`} type="number" min={0} max={100000} defaultValue={0} className={ui.input} />
+              <input name={`qty_${s}`} type="number" min={0} max={100000} defaultValue={order?.remaining[s] ?? 0} className={ui.input} />
             </label>
           ))}
         </div>
@@ -420,6 +449,7 @@ export function SubcontractLotsSection({
   minuteCostCents,
   lots,
   contractors,
+  orders,
   productMeta,
 }: Props) {
   return (
@@ -459,6 +489,7 @@ export function SubcontractLotsSection({
           colorwayNames={colorwayNames}
           defaultRateCents={defaultRateCents}
           contractors={contractors}
+          orders={orders}
         />
       )}
     </section>

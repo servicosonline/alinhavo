@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PDFDocument } from "pdf-lib";
-import { computeSpreadPlan, exportCutOrderPdf } from "./cut-order-pdf";
+import { computeSpreadPlan, exportCutOrderPdf, pliesForTargets, type CutOrderInput } from "./cut-order-pdf";
 
 describe("exportCutOrderPdf", () => {
   it("gera a Ordem de Corte em PDF para produto com 3 cores, grade por variante e avisos em destaque", async () => {
@@ -115,5 +115,55 @@ describe("exportCutOrderPdf", () => {
     expect(plan?.totalKg).toBeCloseTo(13.63, 2);
     expect(plan?.relaxationNotice).toContain("24h a 48h");
     expect(plan?.widthMismatchWarning).toContain("POKA-YOKE DE LARGURA DO ROLO");
+  });
+
+  it("folhas pela grade e pelas peças por folha do risco (P10 M20 G10 num risco P1 M2 G2 = 10 folhas, G sobra 10)", () => {
+    const input: CutOrderInput = {
+      generatedAt: "2026-12-16T12:00:00Z",
+      product: { reference: null, name: "Saia midi", collection: null },
+      pattern: { name: "Saia", version: 1, sizes: ["P", "M", "G"] },
+      fabric: { name: "Linho", composition: "100% linho", widthMm: 1500, weightGsm: null },
+      marker: { number: 1, widthMm: 1500, lengthMm: 2970, efficiency: 0.8 },
+      markerDemand: { P: 1, M: 2, G: 2 },
+      orderNumber: 7,
+      colorways: [
+        { name: "Azul", colorHex: null, mainFabric: null, lining: null, zipper: null, biasTape: null, thread: null, careWarnings: null, quantities: { P: 10, M: 20, G: 10 } },
+      ],
+    };
+    const plan = computeSpreadPlan(input, 40)!;
+    expect(plan.plies).toBe(10);
+    expect(plan.overcut).toEqual({ G: 10 });
+    expect(plan.missingSizes).toEqual([]);
+    // 10 folhas × (2,97 m + 3 cm) = 30 m; 5 peças por folha = 0,6 m/pç.
+    expect(plan.totalMeters).toBe(30);
+    expect(plan.metersPerGarment).toBe(0.6);
+    // Sem as peças por folha, a conta antiga continua (uma por tamanho).
+    expect(computeSpreadPlan({ ...input, markerDemand: null }, 40)!.plies).toBeNull();
+    // Duas cores: cada folha é de uma cor, então as folhas somam (10 de A + 10 de B).
+    const blank = { colorHex: null, mainFabric: null, lining: null, zipper: null, biasTape: null, thread: null, careWarnings: null };
+    const two = computeSpreadPlan(
+      { ...input, markerDemand: { P: 1, G: 1 }, colorways: [{ ...blank, name: "A", quantities: { P: 10 } }, { ...blank, name: "B", quantities: { G: 10 } }] },
+      20,
+    )!;
+    expect(two.plies).toBe(20);
+    expect(two.overcut).toEqual({ P: 10, G: 10 });
+    expect(two.totalMeters).toBe(60);
+    // Tamanho que o risco não tem.
+    expect(pliesForTargets({ P: 1, M: 2 }, { P: 3, M: 2, GG: 4 })).toEqual({ plies: 3, impossible: ["GG"] });
+  });
+
+  it("a Ordem de Corte da OP leva o número da OP", async () => {
+    const bytes = await exportCutOrderPdf({
+      generatedAt: "2026-12-16T12:00:00Z",
+      product: { reference: "REF-1", name: "Saia midi", collection: null },
+      pattern: null,
+      fabric: null,
+      orderNumber: 12,
+      colorways: [
+        { name: "Azul", colorHex: null, mainFabric: null, lining: null, zipper: null, biasTape: null, thread: null, careWarnings: null, quantities: { P: 1 } },
+      ],
+    });
+    const doc = await PDFDocument.load(bytes);
+    expect(doc.getPageCount()).toBeGreaterThan(0);
   });
 });

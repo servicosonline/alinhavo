@@ -12,6 +12,14 @@ const PRODUCT_STATUS: Record<string, string> = {
 };
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
+const OP_STAGE: Record<string, string> = {
+  corte: "o corte",
+  costura: "a costura interna",
+  faccao: "a facção",
+  acabamento: "o acabamento",
+  pronto: "pronto",
+  cancelada: "cancelada",
+};
 const money = (cents: unknown) =>
   typeof cents === "number" ? new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(cents / 100) : "";
 
@@ -57,6 +65,18 @@ export function activityText(action: string, meta: Record<string, unknown>): str
       return "provou a grade inteira";
     case "prova_registrada":
       return `registrou a ${String(meta.rodada ?? "")}ª prova de caimento (${str(meta.resultado) || "prova"})`;
+    // Ordens de produção (Fase 11.8).
+    case "op_criada":
+      return `criou a OP nº ${String(meta.numero ?? "")}`.trim();
+    case "op_etapa": {
+      const etapa = str(meta.etapa);
+      const op = `a OP nº ${String(meta.numero ?? "")}`;
+      if (etapa === "cancelada") return `cancelou ${op}`;
+      if (etapa === "pronto") return `marcou ${op} como pronta`;
+      return `passou ${op} para ${OP_STAGE[etapa] ?? "outra etapa"}`;
+    }
+    case "op_apagada":
+      return `apagou a OP nº ${String(meta.numero ?? "")}`.trim();
     // Facções (Fase 11.7): sem o nome da facção no registro (muitas são pessoa física).
     case "faccao_cadastrada":
       return "cadastrou uma facção";

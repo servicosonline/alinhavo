@@ -32,8 +32,34 @@ export type CutOrderInput = {
     shrinkageWeftPct?: number | null;
   } | null;
   marker?: TechPackMarker | null;
+  /**
+   * Peças por tamanho numa folha do risco (`markers.demand`). Com ela, as folhas saem da grade
+   * (o maior ceil(pedido ÷ peças por folha) entre os tamanhos); sem ela, a conta antiga (uma peça por tamanho).
+   */
+  markerDemand?: Record<string, number> | null;
+  /** Número da Ordem de Produção (Fase 11.8), no cabeçalho. */
+  orderNumber?: number | null;
   colorways: TechPackColorway[];
 };
+
+/** Folhas para cortar ao menos `targets` de cada tamanho com o risco de `demand` peças por folha. */
+export function pliesForTargets(
+  demand: Record<string, number>,
+  targets: Record<string, number>,
+): { plies: number; impossible: string[] } {
+  let plies = 0;
+  const impossible: string[] = [];
+  for (const [size, want] of Object.entries(targets)) {
+    if (!(want > 0)) continue;
+    const per = demand[size] ?? 0;
+    if (per <= 0) {
+      impossible.push(size);
+      continue;
+    }
+    plies = Math.max(plies, Math.ceil(want / per));
+  }
+  return { plies, impossible };
+}
 
 const PAGE = { w: 595.28, h: 841.89 };
 const MARGIN = 36;
@@ -93,6 +119,12 @@ export type SpreadPlan = {
   metersPerGarment: number;
   /** Total de metros estimados para toda a Ordem de Corte. */
   totalMeters: number;
+  /** Folhas do enfesto, somadas por cor (cada folha é de uma cor); null sem as peças por folha do risco. */
+  plies: number | null;
+  /** Peças a mais por tamanho que as folhas cortam além do pedido. */
+  overcut: Record<string, number>;
+  /** Tamanhos pedidos que o risco não tem (não saem deste enfesto). */
+  missingSizes: string[];
   /** Peso total estimado em kg (quando há largura e gramatura do tecido); null sem eles. */
   totalKg: number | null;
   /** Alerta Poka-Yoke quando a largura útil do tecido diverge da largura do risco (> 5 mm). */
@@ -126,6 +158,9 @@ export function computeSpreadPlan(input: CutOrderInput, totalGarments: number): 
           sheetLengthMm: 0,
           metersPerGarment: 0,
           totalMeters: 0,
+          plies: null,
+          overcut: {},
+          missingSizes: [],
           totalKg: null,
           widthMismatchWarning: null,
           relaxationNotice,
@@ -134,9 +169,39 @@ export function computeSpreadPlan(input: CutOrderInput, totalGarments: number): 
   }
 
   const sheetLengthMm = m.lengthMm + SPREAD_END_ALLOWANCE_MM;
-  const garmentsInMarker = Math.max(1, input.pattern?.sizes.length ?? 1);
-  const metersPerGarment = Math.round(((sheetLengthMm / 1000) / garmentsInMarker) * 1000) / 1000;
-  const totalMeters = Math.round(metersPerGarment * Math.max(0, totalGarments) * 100) / 100;
+  const demand = Object.fromEntries(
+    Object.entries(input.markerDemand ?? {}).filter(([, n]) => Number.isFinite(n) && n > 0),
+  ) as Record<string, number>;
+  const perSheet = Object.values(demand).reduce((s, n) => s + n, 0);
+  let plies: number | null = null;
+  const overcut: Record<string, number> = {};
+  let missingSizes: string[] = [];
+  let metersPerGarment: number;
+  let totalMeters: number;
+  if (perSheet > 0) {
+    // Cada folha é de uma cor só: as folhas saem por variante (o tamanho que mais pede manda) e somam.
+    let total = 0;
+    const missing = new Set<string>();
+    for (const cw of input.colorways) {
+      const targets: Record<string, number> = {};
+      for (const [s, q] of Object.entries(cw.quantities ?? {})) if (q > 0) targets[s] = q;
+      const r = pliesForTargets(demand, targets);
+      total += r.plies;
+      r.impossible.forEach((s) => missing.add(s));
+      for (const [s, per] of Object.entries(demand)) {
+        const extra = r.plies * per - (targets[s] ?? 0);
+        if (extra > 0) overcut[s] = (overcut[s] ?? 0) + extra;
+      }
+    }
+    plies = total;
+    missingSizes = [...missing];
+    metersPerGarment = Math.round(((sheetLengthMm / 1000) / perSheet) * 1000) / 1000;
+    totalMeters = Math.round(((total * sheetLengthMm) / 1000) * 100) / 100;
+  } else {
+    const garmentsInMarker = Math.max(1, input.pattern?.sizes.length ?? 1);
+    metersPerGarment = Math.round(((sheetLengthMm / 1000) / garmentsInMarker) * 1000) / 1000;
+    totalMeters = Math.round(metersPerGarment * Math.max(0, totalGarments) * 100) / 100;
+  }
   const fWidth = input.fabric?.widthMm ?? m.widthMm;
   const gsm = input.fabric?.weightGsm ?? null;
   const totalKg =
@@ -155,6 +220,9 @@ export function computeSpreadPlan(input: CutOrderInput, totalGarments: number): 
     sheetLengthMm,
     metersPerGarment,
     totalMeters,
+    plies,
+    overcut,
+    missingSizes,
     totalKg,
     widthMismatchWarning,
     relaxationNotice,
@@ -188,6 +256,7 @@ export async function exportCutOrderPdf(input: CutOrderInput): Promise<Uint8Arra
   drawLine(ctx, title, { size: 16, bold: true });
 
   const metaParts = [
+    input.orderNumber != null && `OP nº ${input.orderNumber}`,
     input.product.collection && `Coleção: ${input.product.collection}`,
     input.pattern && `Molde: ${input.pattern.name} (v${input.pattern.version})`,
     `Emitida em ${input.generatedAt.slice(0, 10)}`,
@@ -243,11 +312,21 @@ export async function exportCutOrderPdf(input: CutOrderInput): Promise<Uint8Arra
       const perGarmentM = spreadPlan.metersPerGarment.toFixed(2).replace(".", ",");
       const totalM = spreadPlan.totalMeters.toFixed(1).replace(".", ",");
       const kgPart = spreadPlan.totalKg != null ? ` (~${String(spreadPlan.totalKg).replace(".", ",")} kg)` : "";
+      const pliesPart = spreadPlan.plies != null ? `${spreadPlan.plies} folha(s) de ` : "folha na mesa ";
       drawLine(
         ctx,
-        `Plano de enfesto: folha na mesa ${sheetM} m (risco + 3 cm de pontas) · ~${perGarmentM} m/pç · consumo total estimado ${totalM} m${kgPart}`,
+        `Plano de enfesto: ${pliesPart}${sheetM} m (risco + 3 cm de pontas) · ~${perGarmentM} m/pç · consumo total estimado ${totalM} m${kgPart}`,
         { size: 9, color: SOFT },
       );
+      const over = Object.entries(spreadPlan.overcut).map(([s, n]) => `${s} +${n}`);
+      if (over.length > 0) drawLine(ctx, `Sobra do enfesto (peças a mais): ${over.join(", ")}`, { size: 8.5, color: SOFT });
+    }
+    if (spreadPlan.missingSizes.length > 0) {
+      drawLine(ctx, `O risco não tem o(s) tamanho(s) ${spreadPlan.missingSizes.join(", ")}: eles não saem deste enfesto.`, {
+        size: 8.5,
+        bold: true,
+        color: WARN_TEXT,
+      });
     }
     if (spreadPlan.relaxationNotice) {
       drawLine(ctx, spreadPlan.relaxationNotice, { size: 8.5, bold: true, color: WARN_TEXT });

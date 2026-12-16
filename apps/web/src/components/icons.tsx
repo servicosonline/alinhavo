@@ -2,7 +2,7 @@
  * Ícones dos módulos (marca/README.md, seção 7): traço 1,6, cantos redondos, grade 24.
  * Desenhados aqui, sem biblioteca: cada um é um objeto do ofício (cabide, molde, fita, rolo…).
  */
-export type ModuleIconName = "inicio" | "colecoes" | "moldes" | "medidas" | "tecidos" | "encaixes" | "prova" | "scan" | "resultados" | "faccoes";
+export type ModuleIconName = "inicio" | "colecoes" | "moldes" | "medidas" | "tecidos" | "encaixes" | "prova" | "scan" | "resultados" | "faccoes" | "producao";
 
 const PATHS: Record<ModuleIconName, React.ReactNode> = {
   // Fita métrica subindo: os resultados (economia medida).
@@ -68,6 +68,14 @@ const PATHS: Record<ModuleIconName, React.ReactNode> = {
     </>
   ),
   // Agulha com a linha passando: a facção (quem costura fora).
+  // Prancheta da OP com a lista das etapas.
+  producao: (
+    <>
+      <path d="M8 4.5H6.5A1.5 1.5 0 0 0 5 6v13.5A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V6a1.5 1.5 0 0 0-1.5-1.5H16" />
+      <path d="M9 3h6v3H9z" />
+      <path d="m8.5 11 1.2 1.2 2.3-2.4M8.5 16l1.2 1.2 2.3-2.4M14 11.2h2.5M14 16.2h2.5" />
+    </>
+  ),
   faccoes: (
     <>
       <path d="M4 20 15.2 8.8" />

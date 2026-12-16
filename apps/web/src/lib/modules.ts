@@ -9,6 +9,7 @@ export const MODULES: { slug: string; label: string; icon: ModuleIconName; also?
   { slug: "medidas", label: "Medidas", icon: "medidas" },
   { slug: "tecidos", label: "Tecidos", icon: "tecidos" },
   { slug: "encaixes", label: "Fila de encaixes", icon: "encaixes" },
+  { slug: "producao", label: "Produção", icon: "producao" },
   { slug: "faccoes", label: "Facções", icon: "faccoes" },
   { slug: "resultados", label: "Resultados", icon: "resultados" },
 ];
