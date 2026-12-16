@@ -183,6 +183,17 @@ export function markerReference(orgEfficiencyPct: number | null | undefined): Ma
   return pct > 0 && pct <= 100 ? { efficiency: pct / 100, source: "org" } : { efficiency: DEFAULT_REFERENCE_EFFICIENCY, source: "default" };
 }
 
+/**
+ * O risco frente à referência (Fase 11.6): a frase da busca de um risco melhor. `above` diz se o risco
+ * passa da referência; o texto nomeia de onde ela vem (a mesa da confecção, em Resultados, ou os 80% comuns).
+ */
+export function referenceVerdict(efficiency: number, reference: MarkerReference): { above: boolean; text: string } {
+  const name = reference.source === "org" ? `da mesa da confecção (${formatEfficiency(reference.efficiency)})` : `de referência (${formatEfficiency(reference.efficiency)}, a média comum de mesa manual)`;
+  const diff = (efficiency - reference.efficiency) * 100;
+  if (diff >= 0) return { above: true, text: `Acima do aproveitamento ${name}.` };
+  return { above: false, text: `${pct.format(-diff)} ponto${-diff >= 1.95 ? "s" : ""} abaixo do aproveitamento ${name}.` };
+}
+
 export type MarkerSavingsSummary = {
   /** Aproveitamento de referência usado (0..1). */
   referenceEfficiency: number;
