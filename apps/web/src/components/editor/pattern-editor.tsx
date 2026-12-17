@@ -21,6 +21,8 @@ import {
   setHoleDiameter,
   setInternalLineLabel,
   type AnchoredPoint,
+  cutPieceByLine,
+  joinPieces,
   applyShrinkageCompensation,
   blockBreakWarning,
   BODY_ANCHORS,
@@ -274,7 +276,7 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
-      if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable)) return;
+      if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable)) return;
       const mod = e.ctrlKey || e.metaKey;
       if (mod && e.key.toLowerCase() === "z") {
         e.preventDefault();
@@ -706,6 +708,16 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
                   onRemoveLine={(id) => apply(removeInternalLine(doc, piece.id, id))}
                   onDiameter={(id, mm) => apply(setHoleDiameter(doc, piece.id, id, mm))}
                   onRemoveHole={(id) => apply(removeHole(doc, piece.id, id))}
+                  onCutByLine={(lineId) => {
+                    const r = cutPieceByLine(doc, piece.id, lineId);
+                    if (r.error || !r.pieces) {
+                      setStatus({ tone: "error", text: r.error ?? "Não deu para cortar." });
+                      return;
+                    }
+                    apply(r.doc);
+                    setSelection({ kind: "piece", pieceId: r.pieces[1] });
+                    setStatus({ tone: "ok", text: ["A parte virou duas, costuradas pela borda nova.", ...r.warnings].join(" ") });
+                  }}
                   onParallelPiece={(distance, name) => {
                     const r = parallelPiece(doc, piece.id, distance, name);
                     if (!r.pieceId) return;
@@ -771,6 +783,17 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
                   }}
                   onUnsew={(id) => apply(removeSeam(doc, id))}
                   onFlip={(id) => apply(flipSeam(doc, id))}
+                  onJoin={(id) => {
+                    const r = joinPieces(doc, id);
+                    if (r.error || !r.pieceId) {
+                      setStatus({ tone: "error", text: r.error ?? "Não deu para juntar." });
+                      return;
+                    }
+                    apply(r.doc);
+                    setSelection({ kind: "piece", pieceId: r.pieceId });
+                    setFitKey((k) => k + 1);
+                    setStatus({ tone: "ok", text: ["As duas partes viraram uma.", ...r.warnings].join(" ") });
+                  }}
                   onFold={(on) => apply(setFold(doc, piece.id, on ? sel.index : null))}
                   onToggle={() => apply(toggleCurve(doc, piece.id, sel.index))}
                   onMirror={() => {
@@ -1289,6 +1312,7 @@ function SegmentInspector({
   onSewPair,
   onUnsew,
   onFlip,
+  onJoin,
   onFold,
   onAddNotch,
   onUpdateNotch,
@@ -1314,6 +1338,7 @@ function SegmentInspector({
   onSewPair: () => void;
   onUnsew: (seamId: string) => void;
   onFlip: (seamId: string) => void;
+  onJoin?: (seamId: string) => void;
   onFold: (on: boolean) => void;
   onAddNotch: (n: NewNotch) => void;
   onUpdateNotch: (id: string, patch: Partial<NewNotch>) => void;
@@ -1344,7 +1369,20 @@ function SegmentInspector({
         />
       )}
       {seam ? (
-        <SeamInfo doc={doc} seam={seam} pieceId={piece.id} index={index} readOnly={readOnly} onUnsew={onUnsew} onFlip={onFlip} />
+        <>
+          <SeamInfo doc={doc} seam={seam} pieceId={piece.id} index={index} readOnly={readOnly} onUnsew={onUnsew} onFlip={onFlip} />
+          {!readOnly && viewingBase && onJoin && seam.a.piece !== seam.b.piece && (
+            <button
+              type="button"
+              className={`${ui.buttonGhost} w-full`}
+              data-join-seam={seam.id}
+              title="Une as duas partes numa só por esta costura (a outra parte gira até encostar)"
+              onClick={() => onJoin(seam.id)}
+            >
+              Juntar as duas partes por esta costura
+            </button>
+          )}
+        </>
       ) : (
         !readOnly && (
           <div className="grid grid-cols-2 gap-2">

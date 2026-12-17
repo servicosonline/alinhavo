@@ -18,6 +18,7 @@ export function InternalsPanel({
   onDiameter,
   onRemoveHole,
   onParallelPiece,
+  onCutByLine,
 }: {
   piece: Piece;
   readOnly: boolean;
@@ -27,6 +28,8 @@ export function InternalsPanel({
   onRemoveHole: (holeId: string) => void;
   /** distance em mm, positivo para fora. */
   onParallelPiece: (distance: number, name: string) => void;
+  /** Corta a parte pela linha (reta), prolongada até o contorno. */
+  onCutByLine?: (lineId: string) => void;
 }) {
   const lines = piece.lines ?? [];
   const holes = piece.holes ?? [];
@@ -56,6 +59,17 @@ export function InternalsPanel({
                   if (e.target.value.trim() !== (l.label ?? "")) onLabel(l.id, e.target.value);
                 }}
               />
+              {!readOnly && onCutByLine && !l.c1 && (
+                <button
+                  type="button"
+                  className="text-xs text-tinta hover:underline"
+                  title="Divide a parte em duas por esta linha, prolongada até o contorno, e costura as duas metades"
+                  data-cut-line={l.id}
+                  onClick={() => onCutByLine(l.id)}
+                >
+                  Cortar aqui
+                </button>
+              )}
               {!readOnly && (
                 <button type="button" className="text-xs text-linha hover:underline" onClick={() => onRemoveLine(l.id)}>
                   Apagar

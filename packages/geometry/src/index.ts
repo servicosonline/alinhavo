@@ -18,3 +18,4 @@ export * from "./grading";
 export * from "./cut";
 export * from "./presets";
 export * from "./edge-names";
+export * from "./cut-join";

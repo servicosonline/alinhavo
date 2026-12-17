@@ -95,7 +95,7 @@ Branch: `fase-12-5-linhas-furos-paralela`.
 
 ### 12.6 Construção III: cortar e juntar partes (Opus, `packages/geometry`; grande)
 Branch: `fase-12-6-cortar-juntar`.
-**Situação:** A fazer. Depende da 12.5.
+**Situação:** Feito na branch. `packages/geometry/src/cut-join.ts`: `cutPiece` (reta entre dois lugares do contorno), `cutPieceByLine` (linha interna reta, prolongada até o contorno; a linha some) e `joinPieces` (por uma costura de sentido oposto; a segunda parte gira até a borda da primeira). Testes em `cut-join.test.ts`: área nos três tamanhos, dobra nas duas metades, pique e zíper na metade certa, costura nova sem diferença em nenhum tamanho, cortar e juntar volta ao contorno (reta, curva e pala na dobra, que volta com uma dobra só). No editor: "Cortar aqui" em cada linha reta do painel de linhas e "Juntar as duas partes por esta costura" no segmento costurado. **Limites e avisos:** a costura do segmento cortado se desfaz (aviso); zíper que atravessa o corte sai (aviso); as duas metades ficam com a mesma posição na Prova (aviso para conferir); juntar recusa bordas de comprimentos diferentes (mais de 1 mm), embebimento, costura de sentido igual, partes desenhadas em sentidos contrários e cortar par diferente; ao juntar, bordas retas que continuam uma na outra viram um segmento só (a curva cortada fica em dois pedaços, mesmo contorno). As pernas de pence exportadas no DXF (camada 8) voltam no import como linhas internas.
 
 - **Cortar** uma parte por uma reta ou por uma linha interna. Exemplos: o recorte do pala, a vista da frente.
 - **Juntar** duas partes por uma costura entre elas.
