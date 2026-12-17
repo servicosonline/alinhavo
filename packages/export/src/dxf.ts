@@ -1,4 +1,4 @@
-import { dartShapes, FABRIC_ROLE_PT, notchMarks, pieceAtSize, type PatternDocument, type Point } from "@alinhavo/geometry";
+import { dartShapes, FABRIC_ROLE_PT, flattenCubic, holeShapes, internalLineShapes, notchMarks, pieceAtSize, type PatternDocument, type Point } from "@alinhavo/geometry";
 import { DxfWriter, dxfBegin, dxfLine, dxfPoint, dxfPolyline, dxfText, flipY } from "./dxf-writer";
 import { ascii, bounds, pieceOutlines, type Outline } from "./outlines";
 
@@ -10,7 +10,9 @@ import { ascii, bounds, pieceOutlines, type Outline } from "./outlines";
  *   1  linha de corte (contorno com margem) e textos do molde/peça
  *   2  pontos de quina      3  pontos de curva
  *   4  piques (notches)     7  fio
- *   8  linhas internas (pences)
+ *   8  linhas internas (pernas das pences e linhas internas do molde:
+ *      reta = LINE, curva = POLYLINE aberta)
+ *   13 furos (drill holes, POINT no centro; o DXF-AAMA não guarda o diâmetro)
  *   14 linha de costura (sem margem)
  * Uma BLOCK por peça e por tamanho ("Frente_M"), inserida na origem.
  * Medidas em mm ("Units: METRIC"). O eixo Y do DXF cresce para cima; o do
@@ -31,7 +33,7 @@ export type DxfOptions = {
 
 export { importDxfAama, type DxfImportResult } from "./dxf-import";
 
-const LAYERS = ["0", "1", "2", "3", "4", "7", "8", "14"] as const;
+const LAYERS = ["0", "1", "2", "3", "4", "7", "8", "13", "14"] as const;
 const TEXT_HEIGHT = 5; // mm
 
 function polyline(w: DxfWriter, layer: string, outline: Outline) {
@@ -101,6 +103,11 @@ export function exportDxfAama(doc: PatternDocument, options: DxfOptions): string
         line(w, "8", flipY(dart.left), flipY(dart.apex));
         line(w, "8", flipY(dart.right), flipY(dart.apex));
       }
+      for (const l of internalLineShapes(graded)) {
+        if (l.c1 && l.c2) dxfPolyline(w, "8", [l.from, ...flattenCubic({ p0: l.from, c1: l.c1, c2: l.c2, p3: l.to }, 0.2)].map(flipY), false);
+        else line(w, "8", flipY(l.from), flipY(l.to));
+      }
+      for (const h of holeShapes(graded)) dxfPoint(w, "13", flipY(h.center));
 
       // Textos da peça, perto do centro.
       const b = bounds(sew.points.map(flipY));

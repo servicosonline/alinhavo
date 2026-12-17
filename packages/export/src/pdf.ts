@@ -1,4 +1,4 @@
-import { dartShapes, notchMarks, pieceAtSize, type PatternDocument, type Point } from "@alinhavo/geometry";
+import { dartShapes, holeShapes, internalLineShapes, notchMarks, pieceAtSize, type PatternDocument, type Point } from "@alinhavo/geometry";
 import {
   clip,
   degrees,
@@ -174,6 +174,19 @@ export async function exportPdf(doc: PatternDocument, options: PdfOptions): Prom
           borderColor: INK,
           borderWidth: 0.3,
         });
+      }
+      for (const l of internalLineShapes(piece)) {
+        const path = l.c1 && l.c2 ? `M${l.from.x} ${l.from.y}C${l.c1.x} ${l.c1.y} ${l.c2.x} ${l.c2.y} ${l.to.x} ${l.to.y}` : `M${l.from.x} ${l.from.y}L${l.to.x} ${l.to.y}`;
+        page.drawSvgPath(path, { x: origin.x, y: origin.y, scale: MM_TO_PT, borderColor: INK, borderWidth: 0.3, borderDashArray: [4, 1.5] });
+      }
+      for (const h of holeShapes(piece)) {
+        // Círculo no diâmetro e uma cruz de 2× o diâmetro, para achar a broca.
+        const r = h.diameter / 2;
+        const { x, y } = h.center;
+        const k = 0.5523 * r;
+        const circle = `M${x + r} ${y}C${x + r} ${y + k} ${x + k} ${y + r} ${x} ${y + r}C${x - k} ${y + r} ${x - r} ${y + k} ${x - r} ${y}C${x - r} ${y - k} ${x - k} ${y - r} ${x} ${y - r}C${x + k} ${y - r} ${x + r} ${y - k} ${x + r} ${y}Z`;
+        const cross = `M${x - 2 * r} ${y}L${x + 2 * r} ${y}M${x} ${y - 2 * r}L${x} ${y + 2 * r}`;
+        page.drawSvgPath(circle + cross, { x: origin.x, y: origin.y, scale: MM_TO_PT, borderColor: INK, borderWidth: 0.3 });
       }
       const b = bounds(sew.points);
       const center = toPage(layout, tile, { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 });

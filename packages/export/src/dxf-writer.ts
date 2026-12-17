@@ -64,12 +64,12 @@ export function dxfBegin(w: DxfWriter, layers: readonly string[]) {
   w.pair(0, "ENDSEC");
 }
 
-/** Polilinha fechada; os pontos já vêm no sistema do DXF (Y para cima). */
-export function dxfPolyline(w: DxfWriter, layer: string, points: readonly Point[]) {
+/** Polilinha fechada (ou aberta, com `closed: false`); os pontos já vêm no sistema do DXF (Y para cima). */
+export function dxfPolyline(w: DxfWriter, layer: string, points: readonly Point[], closed = true) {
   w.pair(0, "POLYLINE");
   w.pair(8, layer);
   w.pair(66, "1");
-  w.pair(70, "1"); // fechada
+  w.pair(70, closed ? "1" : "0");
   w.pair(10, 0);
   w.pair(20, 0);
   w.pair(30, 0);

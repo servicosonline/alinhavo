@@ -80,13 +80,26 @@ describe("formato 8", () => {
     expect(next.seams).toEqual([{ ...doc.seams[0], a: { piece: "frente", segment: 2 } }]);
   });
 
-  it("a parte aberta pela dobra e a cópia do par ainda não levam linhas nem furos", () => {
+  it("a parte aberta pela dobra e a cópia do par levam as linhas e os furos espelhados", () => {
+    const flip = (p: { x: number; y: number }, c: number) => ({ x: 2 * c - p.x + 0, y: p.y });
+    // Dobra no centro da frente (segmento 3, x = 0).
     const naDobra = { ...comInternos().pieces[0]!, fold: 3 };
-    expect(unfoldPiece(naDobra).piece.lines).toBeUndefined();
-    expect(unfoldPiece(naDobra).piece.holes).toBeUndefined();
+    const aberta = unfoldPiece(naDobra).piece;
+    expect(validatePattern(documento([aberta]))).toEqual([]);
+    const linhas = internalLineShapes(aberta);
+    const [orig] = internalLineShapes(naDobra);
+    expect(linhas.map((l) => l.id)).toEqual(["l1", "l1~"]);
+    expect(linhas[1]!.from).toEqual(flip(orig!.from, 0));
+    expect(linhas[1]!.to).toEqual(flip(orig!.to, 0));
+    expect(linhas[1]!.c1).toEqual(flip(orig!.c1!, 0));
+    expect(holeShapes(aberta).map((h) => h.center)).toEqual([{ x: 150, y: 200 }, { x: -150, y: 200 }]);
+    // Furo em cima da dobra não se repete.
+    const naLinha = unfoldPiece({ ...naDobra, holes: [{ id: "h2", anchor: "A", offset: { x: 0, y: 100 }, diameter: 3 }] }).piece;
+    expect(naLinha.holes?.map((h) => h.id)).toEqual(["h2"]);
+    // Par: espelhado pelo meio da caixa (x = 100).
     const par = pairCopy({ ...comInternos().pieces[0]!, cutPair: true }).piece;
-    expect(par.lines).toBeUndefined();
-    expect(par.holes).toBeUndefined();
+    expect(internalLineShapes(par)[0]!.from).toEqual(flip(orig!.from, 100));
+    expect(holeShapes(par)[0]!.center).toEqual({ x: 50, y: 200 });
     expect(garmentAtSize(comInternos(), "M").pieces.length).toBe(1);
   });
 

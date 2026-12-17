@@ -11,6 +11,16 @@ import {
   duplicatePiece,
   mirrorPiece,
   type MirrorAxis,
+  addHole,
+  addInternalLine,
+  addParallelLine,
+  anchorAt,
+  parallelPiece,
+  removeHole,
+  removeInternalLine,
+  setHoleDiameter,
+  setInternalLineLabel,
+  type AnchoredPoint,
   applyShrinkageCompensation,
   blockBreakWarning,
   BODY_ANCHORS,
@@ -72,6 +82,7 @@ import { ModuleIcon, type ModuleIconName } from "../icons";
 import { ui } from "../ui";
 import { PatternCanvas, type CanvasHit, type DragTarget, type EditorTool, type Selection } from "./canvas";
 import { measureReading, measureText, nextPicks, type MeasurePick } from "@/lib/editor/measure";
+import { InternalsPanel, ParallelLineControl } from "./internals-panel";
 import { ExportMenu } from "./export-menu";
 import { FinishesPanel } from "./finishes-panel";
 import { SegmentNotchesAndDartsPanel } from "./notches-darts-panel";
@@ -160,6 +171,8 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
   const [sewFrom, setSewFrom] = useState<{ pieceId: string; index: number } | null>(null);
   const [tool, setToolState] = useState<EditorTool>("select");
   const [measurePicks, setMeasurePicks] = useState<MeasurePick[]>([]);
+  /** Ferramenta Linha: a primeira ponta, esperando a segunda. */
+  const [lineStart, setLineStart] = useState<{ pieceId: string; at: AnchoredPoint; pos: Point } | null>(null);
   const dragStart = useRef<PatternDocument | null>(null);
   const [split, setSplit] = useState(false);
   const [sideTab, setSideTab] = useState<SideTab>("molde");
@@ -189,33 +202,6 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
   }, [selection, doc]);
   const piece = sel ? doc.pieces.find((p) => p.id === sel.pieceId) : undefined;
 
-  const setTool = useCallback((t: EditorTool) => {
-    setToolState(t);
-    setMeasurePicks([]);
-    setSewFrom(null);
-  }, []);
-  const reading = useMemo(() => (tool === "measure" ? measureReading(doc, viewSize, measurePicks) : null), [tool, doc, viewSize, measurePicks]);
-  const onToolClick = useCallback(
-    ({ hit }: { hit: CanvasHit | null; at: Point }) => {
-      if (tool === "measure" && hit?.kind === "point") setMeasurePicks((p) => nextPicks(p, { pieceId: hit.pieceId, pointId: hit.pointId }));
-    },
-    [tool],
-  );
-  const toolOverlay = useMemo(() => {
-    if (tool !== "measure" || !reading) return undefined;
-    const r = reading;
-    // eslint-disable-next-line react/display-name
-    return (px: (n: number) => number) => <MeasureOverlay reading={r} px={px} />;
-  }, [tool, reading]);
-
-  // Avisa antes de sair com alterações não salvas.
-  useEffect(() => {
-    if (!dirty || !onSave) return;
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty, onSave]);
-
   const apply = useCallback(
     (next: PatternDocument) => {
       if (readOnly) return;
@@ -224,6 +210,65 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
     },
     [history, readOnly],
   );
+
+  const setTool = useCallback((t: EditorTool) => {
+    setToolState(t);
+    setMeasurePicks([]);
+    setLineStart(null);
+    setSewFrom(null);
+  }, []);
+  // Linha e Furo editam o desenho: só no tamanho base e fora da leitura.
+  const editTools = !readOnly && viewingBase;
+  const activeTool: EditorTool = !editTools && (tool === "line" || tool === "hole") ? "select" : tool;
+  const reading = useMemo(() => (tool === "measure" ? measureReading(doc, viewSize, measurePicks) : null), [tool, doc, viewSize, measurePicks]);
+  const onToolClick = useCallback(
+    ({ hit, at }: { hit: CanvasHit | null; at: Point }) => {
+      if (activeTool === "measure" && hit?.kind === "point") setMeasurePicks((p) => nextPicks(p, { pieceId: hit.pieceId, pointId: hit.pointId }));
+      if ((activeTool !== "line" && activeTool !== "hole") || !hit) return;
+      const current = history.value;
+      const target = current.pieces.find((p) => p.id === hit.pieceId);
+      if (!target) return;
+      const anchored: AnchoredPoint | null = hit.kind === "point" ? { anchor: hit.pointId, offset: { x: 0, y: 0 } } : anchorAt(target, at);
+      if (!anchored) return;
+      const base = target.points[anchored.anchor]!;
+      const pos = { x: base.x + anchored.offset.x, y: base.y + anchored.offset.y };
+      if (activeTool === "hole") {
+        const r = addHole(current, target.id, anchored);
+        if (r.holeId) apply(r.doc);
+        return;
+      }
+      if (!lineStart || lineStart.pieceId !== target.id) {
+        if (lineStart) setStatus({ tone: "error", text: "As duas pontas da linha precisam ficar na mesma parte. Começando de novo nesta." });
+        setLineStart({ pieceId: target.id, at: anchored, pos });
+        return;
+      }
+      const r = addInternalLine(current, target.id, { from: lineStart.at, to: anchored });
+      if (r.lineId) apply(r.doc);
+      setLineStart(null);
+    },
+    [activeTool, history.value, lineStart, apply],
+  );
+  const toolOverlay = useMemo(() => {
+    if (activeTool === "line" && lineStart) {
+      const p = lineStart.pos;
+      // eslint-disable-next-line react/display-name
+      return (px: (n: number) => number) => (
+        <circle cx={p.x} cy={p.y} r={px(6)} fill="none" stroke="var(--linha)" strokeWidth={2} vectorEffect="non-scaling-stroke" data-line-start />
+      );
+    }
+    if (tool !== "measure" || !reading) return undefined;
+    const r = reading;
+    // eslint-disable-next-line react/display-name
+    return (px: (n: number) => number) => <MeasureOverlay reading={r} px={px} />;
+  }, [tool, activeTool, reading, lineStart]);
+
+  // Avisa antes de sair com alterações não salvas.
+  useEffect(() => {
+    if (!dirty || !onSave) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty, onSave]);
 
   // Atalhos de teclado (fora de campos de texto).
   useEffect(() => {
@@ -249,6 +294,10 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
         setTool(tool === "measure" ? "select" : "measure");
       } else if (!mod && e.key.toLowerCase() === "v") {
         setTool("select");
+      } else if (!mod && e.key.toLowerCase() === "l" && !readOnly && viewingBase) {
+        setTool(tool === "line" ? "select" : "line");
+      } else if (!mod && e.key.toLowerCase() === "f" && !readOnly && viewingBase) {
+        setTool(tool === "hole" ? "select" : "hole");
       }
     };
     window.addEventListener("keydown", onKey);
@@ -406,7 +455,7 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
           Enquadrar
         </button>
         <span className="mx-1 hidden h-6 w-px bg-tinta/15 sm:block" aria-hidden="true" />
-        <ToolPicker tool={tool} onTool={setTool} />
+        <ToolPicker tool={activeTool} onTool={setTool} editable={editTools} />
         <span className="mx-1 hidden h-6 w-px bg-tinta/15 sm:block" aria-hidden="true" />
         <label className="flex items-center gap-1.5 text-sm">
           <span className="text-tinta-suave">Tamanho</span>
@@ -443,6 +492,25 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
         <p className="flex flex-wrap items-center justify-between gap-2 border-b border-tinta/10 bg-linha/5 px-4 py-2 text-xs text-tinta" role="status" data-measure-readout>
           <span>
             <strong>Medir</strong> ({viewSize}): {measureText(reading)}
+          </span>
+          <button type="button" className="underline" onClick={() => setTool("select")}>
+            Sair (Esc)
+          </button>
+        </p>
+      )}
+      {(activeTool === "line" || activeTool === "hole") && (
+        <p className="flex flex-wrap items-center justify-between gap-2 border-b border-tinta/10 bg-linha/5 px-4 py-2 text-xs text-tinta" role="status" data-tool-hint>
+          <span>
+            {activeTool === "hole" ? (
+              <>
+                <strong>Furo</strong>: clique na parte onde vai o furo. Ele fica preso ao ponto mais perto e segue a gradação dele.
+              </>
+            ) : (
+              <>
+                <strong>Linha</strong>:{" "}
+                {lineStart ? "clique na outra ponta, na mesma parte." : "clique na primeira ponta, dentro de uma parte (num ponto, ela começa exatamente nele)."}
+              </>
+            )}
           </span>
           <button type="button" className="underline" onClick={() => setTool("select")}>
             Sair (Esc)
@@ -513,7 +581,7 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
             readOnly={readOnly}
             fitKey={fitKey}
             sewing={sewFrom !== null}
-            tool={tool}
+            tool={activeTool}
             onToolClick={onToolClick}
             overlay={toolOverlay}
             onSelect={onCanvasSelect}
@@ -631,6 +699,24 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
               )}
 
               {sel.kind === "piece" && (
+                <InternalsPanel
+                  piece={piece}
+                  readOnly={readOnly || !viewingBase}
+                  onLabel={(id, label) => apply(setInternalLineLabel(doc, piece.id, id, label))}
+                  onRemoveLine={(id) => apply(removeInternalLine(doc, piece.id, id))}
+                  onDiameter={(id, mm) => apply(setHoleDiameter(doc, piece.id, id, mm))}
+                  onRemoveHole={(id) => apply(removeHole(doc, piece.id, id))}
+                  onParallelPiece={(distance, name) => {
+                    const r = parallelPiece(doc, piece.id, distance, name);
+                    if (!r.pieceId) return;
+                    apply(r.doc);
+                    setSelection({ kind: "piece", pieceId: r.pieceId });
+                    setFitKey((k) => k + 1);
+                  }}
+                />
+              )}
+
+              {sel.kind === "piece" && (
                 <FinishesPanel
                   piece={piece}
                   readOnly={readOnly || !viewingBase}
@@ -721,6 +807,15 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
                     if (next !== doc) apply(next);
                   }}
                   onRemoveDart={(id) => apply(removeDart(doc, piece.id, id))}
+                />
+              )}
+              {sel.kind === "segment" && !readOnly && viewingBase && (
+                <ParallelLineControl
+                  onCreate={(distance) => {
+                    const r = addParallelLine(doc, piece.id, sel.index, distance);
+                    if (r.lineId) apply(r.doc);
+                    else setStatus({ tone: "error", text: "Não deu para criar a paralela com essa distância." });
+                  }}
                 />
               )}
             </div>
@@ -1583,13 +1678,15 @@ function freeSpot(doc: PatternDocument): Point {
   return { x: xs.length ? Math.round(Math.max(...xs) + 80) : 0, y: 0 };
 }
 
-/** Ferramentas do quadro: Selecionar (V) e Medir (M). Cada etapa da Fase 12 acrescenta as suas. */
-const TOOLS: { id: EditorTool; label: string; key: string; hint: string }[] = [
+/** Ferramentas do quadro. Cada etapa da Fase 12 acrescenta as suas; as que editam (`edits`) só no tamanho base. */
+const TOOLS: { id: EditorTool; label: string; key: string; hint: string; edits?: boolean }[] = [
   { id: "select", label: "Selecionar", key: "V", hint: "Selecionar e arrastar pontos, alças e partes" },
   { id: "measure", label: "Medir", key: "M", hint: "Medir entre dois pontos: reta, ΔX, ΔY e pelo contorno" },
+  { id: "line", label: "Linha", key: "L", hint: "Linha interna: bolso, vinco, recorte (as duas pontas na mesma parte)", edits: true },
+  { id: "hole", label: "Furo", key: "F", hint: "Furo de broca: ponta de pence, posição de bolso", edits: true },
 ];
 
-function ToolPicker({ tool, onTool }: { tool: EditorTool; onTool: (t: EditorTool) => void }) {
+function ToolPicker({ tool, onTool, editable }: { tool: EditorTool; onTool: (t: EditorTool) => void; editable: boolean }) {
   return (
     <div className="flex items-center gap-1" role="group" aria-label="Ferramenta">
       {TOOLS.map((t) => (
@@ -1599,7 +1696,8 @@ function ToolPicker({ tool, onTool }: { tool: EditorTool; onTool: (t: EditorTool
           aria-pressed={tool === t.id}
           title={`${t.hint} (${t.key})`}
           data-tool-button={t.id}
-          className={`rounded-md border px-2.5 py-1 text-sm ${tool === t.id ? "border-tinta bg-tinta text-papel" : "border-tinta/20 bg-white hover:bg-papel-escuro"}`}
+          disabled={t.edits && !editable}
+          className={`rounded-md border px-2.5 py-1 text-sm disabled:opacity-40 ${tool === t.id ? "border-tinta bg-tinta text-papel" : "border-tinta/20 bg-white hover:bg-papel-escuro"}`}
           onClick={() => onTool(t.id)}
         >
           {t.label}

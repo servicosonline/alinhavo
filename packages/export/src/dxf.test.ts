@@ -30,7 +30,7 @@ describe("DXF-AAMA", () => {
   const parsed = ler(dxf);
 
   it("abre num leitor DXF independente, com as camadas numeradas", () => {
-    expect(Object.keys(parsed.tables.layer.layers).sort()).toEqual(["0", "1", "14", "2", "3", "4", "7", "8"]);
+    expect(Object.keys(parsed.tables.layer.layers).sort()).toEqual(["0", "1", "13", "14", "2", "3", "4", "7", "8"]);
     expect(dxf.startsWith("0\r\nSECTION\r\n")).toBe(true);
     expect(dxf.trimEnd().endsWith("EOF")).toBe(true);
   });

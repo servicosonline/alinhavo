@@ -86,7 +86,7 @@ Branch: `fase-12-4-duplicar-medir`.
 
 ### 12.5 Construção básica II: linhas internas, furos e paralela (Opus em `geometry`, Sonnet na tela; médio)
 Branch: `fase-12-5-linhas-furos-paralela`.
-**Situação:** A fazer. Depende da 12.1.
+**Situação:** Feito na branch. Edição em `packages/geometry/src/internal-edit.ts` (`anchorAt`, linha, furo, `addParallelLine`) e `parallelPiece` em `construct.ts` (testes em `internal-edit.test.ts`); parte aberta e par espelham linhas e furos (`unfold.ts`, teste em `schema-8.test.ts`); DXF-AAMA com linhas na camada 8 e furos na 13, lidas de volta pelo import (teste de ida e volta em `dxf-import.test.ts`); PDF 1:1 com linhas tracejadas e furos. No editor: ferramentas Linha (L) e Furo (F), camada `internals-layer.tsx`, painel `internals-panel.tsx` (rótulo, diâmetro, apagar, paralela da parte) e "Paralela deste segmento". **Limites:** o furo novo entra com 4 mm (`HOLE_DIAMETER_DEFAULT`, a pessoa troca; o DXF não guarda diâmetro); a paralela da parte usa a mesma gradação da parte de origem (boa para distâncias pequenas); a paralela de curva é aproximada (Tiller-Hanson, ~2 mm na curva da saia de teste a 2 cm).
 
 - desenhar e editar `lines` e `holes` no canvas, com a gradação pelos pontos de origem;
 - **paralela:** a partir de um segmento ou da peça inteira, a uma distância escolhida, criar uma linha interna ou uma parte nova (pertingal, vista, forro), pelo mesmo offset da margem de costura (`seam-allowance.ts`);

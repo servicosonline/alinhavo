@@ -1,4 +1,4 @@
-import { remapFinishes } from "./finishes";
+import { interiorSide, remapFinishes } from "./finishes";
 import { transformInternals } from "./internal";
 import { segmentLengths, type BodyArm, type BodyLeg, type BodySide, type Finish, type PatternDocument, type Piece, type Seam, type Segment } from "./pattern";
 import { distance, type Point } from "./polygon";
@@ -218,4 +218,116 @@ export function outlineMeasure(piece: Piece, fromId: string, toId: string): { fo
   let forward = 0;
   for (let k = i; k !== j; k = (k + 1) % lengths.length) forward += lengths[k]!;
   return { forward, backward: total - forward };
+}
+
+// ---------------------------------------------------------------------------
+// Paralela da parte inteira
+// ---------------------------------------------------------------------------
+
+/**
+ * Parte nova com o contorno da parte afastado `distance` mm (positivo para
+ * fora, negativo para dentro): forro, entretela, vista. Os pontos e os
+ * segmentos são os mesmos (cada quina vai para o encontro das duas bordas
+ * afastadas, com limite de 4× a distância nos cantos agudos), então a
+ * gradação é a mesma da parte de origem: vale como aproximação para
+ * distâncias pequenas perto da diferença entre os tamanhos. A dobra fica na
+ * dobra (não se afasta). Vai para a direita de todas as partes, sem costuras,
+ * piques, pences, acabamentos, linhas, furos e sem a posição na Prova.
+ */
+export function parallelPiece(doc: PatternDocument, pieceId: string, distance: number, name?: string): { doc: PatternDocument; pieceId: string | null } {
+  const piece = doc.pieces.find((p) => p.id === pieceId);
+  if (!piece || !Number.isFinite(distance) || distance === 0 || Math.abs(distance) > 500) return { doc, pieceId: null };
+  const n = piece.outline.length;
+  const side = interiorSide(piece);
+  const startOf = (i: number) => (i === 0 ? piece.start : piece.outline[i - 1]!.to);
+  const P = (id: string) => piece.points[id]!;
+  const unit = (d: Point): Point => {
+    const len = Math.hypot(d.x, d.y) || 1;
+    return { x: d.x / len, y: d.y / len };
+  };
+  /** Normal para fora já vezes a distância daquele segmento (0 na dobra). */
+  const outward = (dir: Point, i: number): Point => {
+    const u = unit(dir);
+    const d = piece.fold === i ? 0 : distance;
+    return { x: u.y * side * d, y: -u.x * side * d };
+  };
+  const tangents = piece.outline.map((s, i) => {
+    const a = P(startOf(i));
+    const b = P(s.to);
+    const chord = { x: b.x - a.x, y: b.y - a.y };
+    const pick = (d: Point) => (Math.hypot(d.x, d.y) > 1e-9 ? d : chord);
+    return s.kind === "cubic"
+      ? { start: pick({ x: s.c1.x - a.x, y: s.c1.y - a.y }), end: pick({ x: b.x - s.c2.x, y: b.y - s.c2.y }) }
+      : { start: chord, end: chord };
+  });
+
+  const points: Record<string, Point> = { ...piece.points };
+  for (let i = 0; i < n; i++) {
+    // Quina no fim do segmento i (= início do i + 1).
+    const j = (i + 1) % n;
+    const id = piece.outline[i]!.to;
+    const n1 = outward(tangents[i]!.end, i);
+    const n2 = outward(tangents[j]!.start, j);
+    // (X − p)·n̂1 = |n1| e (X − p)·n̂2 = |n2|: encontro das duas bordas afastadas.
+    const l1 = Math.hypot(n1.x, n1.y);
+    const l2 = Math.hypot(n2.x, n2.y);
+    const u1 = l1 > 0 ? { x: n1.x / l1, y: n1.y / l1 } : unit({ x: tangents[i]!.end.y, y: -tangents[i]!.end.x });
+    const u2 = l2 > 0 ? { x: n2.x / l2, y: n2.y / l2 } : unit({ x: tangents[j]!.start.y, y: -tangents[j]!.start.x });
+    const det = u1.x * u2.y - u1.y * u2.x;
+    let move: Point;
+    if (Math.abs(det) < 1e-6) move = l1 >= l2 ? n1 : n2;
+    else move = { x: (l1 * u2.y - l2 * u1.y) / det, y: (u1.x * l2 - u2.x * l1) / det };
+    const limit = 4 * Math.abs(distance);
+    const ml = Math.hypot(move.x, move.y);
+    if (ml > limit) move = { x: (move.x / ml) * limit, y: (move.y / ml) * limit };
+    const p = P(id);
+    points[id] = { x: round(p.x + move.x), y: round(p.y + move.y) };
+  }
+  const outline: Segment[] = piece.outline.map((s, i) => {
+    if (s.kind === "line") return { ...s };
+    const ns = outward(tangents[i]!.start, i);
+    const ne = outward(tangents[i]!.end, i);
+    return { kind: "cubic", c1: { x: round(s.c1.x + ns.x), y: round(s.c1.y + ns.y) }, c2: { x: round(s.c2.x + ne.x), y: round(s.c2.y + ne.y) }, to: s.to };
+  });
+
+  const used = new Set(doc.pieces.map((p) => p.id));
+  let id = `${piece.id}-paralela`;
+  for (let k = 2; used.has(id); k++) id = `${piece.id}-paralela${k}`;
+  const next: Piece = {
+    id,
+    name: (name?.trim() || `${piece.name} (paralela)`).slice(0, 80),
+    points,
+    start: piece.start,
+    outline,
+    seamAllowance: piece.seamAllowance,
+  };
+  if (piece.grading) next.grading = structuredClone(piece.grading);
+  if (piece.seamAllowanceByEdge) next.seamAllowanceByEdge = { ...piece.seamAllowanceByEdge };
+  if (piece.fold !== undefined) next.fold = piece.fold;
+  if (piece.cutPair) next.cutPair = true;
+  if (piece.grainline) next.grainline = structuredClone(piece.grainline);
+  if (piece.fabricRole) next.fabricRole = piece.fabricRole;
+
+  // À direita de todas as partes, como a cópia.
+  const right = Math.max(...doc.pieces.map((p) => box(p).maxX));
+  const placed = { ...doc, pieces: [...doc.pieces, next] };
+  const dx = round(right + 50 - box(next).minX);
+  return { doc: translateNew(placed, id, dx), pieceId: id };
+}
+
+function translateNew(doc: PatternDocument, id: string, dx: number): PatternDocument {
+  const mv = (p: Point): Point => ({ x: round(p.x + dx), y: p.y });
+  return {
+    ...doc,
+    pieces: doc.pieces.map((p) => {
+      if (p.id !== id) return p;
+      const out: Piece = {
+        ...p,
+        points: Object.fromEntries(Object.entries(p.points).map(([k, v]) => [k, mv(v)])),
+        outline: p.outline.map((s) => (s.kind === "cubic" ? { ...s, c1: mv(s.c1), c2: mv(s.c2) } : s)),
+      };
+      if (p.grainline) out.grainline = { from: mv(p.grainline.from), to: mv(p.grainline.to) };
+      return out;
+    }),
+  };
 }

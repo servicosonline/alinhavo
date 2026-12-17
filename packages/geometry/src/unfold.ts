@@ -1,4 +1,5 @@
 import { finishExtras, finishShapes, mapFinishShape, type GarmentFinish } from "./finishes";
+import { transformInternals, type AnchoredPoint, type Hole, type InternalLine } from "./internal";
 import { pieceAtSize, type PatternDocument, type Piece, type Seam, type SeamEdge, type Segment } from "./pattern";
 import type { Point } from "./polygon";
 
@@ -95,10 +96,33 @@ export function unfoldPiece(piece: Piece): UnfoldedPiece {
 
   const unfolded: Piece = { ...piece, points, start: qId, outline };
   delete unfolded.fold;
-  // Linhas internas e furos ainda não são abertos pela dobra (etapa 12.5): sem
-  // isso a metade espelhada levaria deslocamentos sem espelhar.
-  delete unfolded.lines;
-  delete unfolded.holes;
+  // Linhas internas e furos: os de antes e os espelhados, presos ao ponto
+  // espelhado com o deslocamento espelhado (id com "~"). O que fica sobre a
+  // dobra (ponto e deslocamento iguais no espelho) não se repete.
+  const reflectAnchored = (a: AnchoredPoint): AnchoredPoint => ({ anchor: mirrorId.get(a.anchor)!, offset: reflectVector(a.offset) });
+  const sameAnchored = (a: AnchoredPoint, b: AnchoredPoint) =>
+    a.anchor === b.anchor && Math.abs(a.offset.x - b.offset.x) < 0.05 && Math.abs(a.offset.y - b.offset.y) < 0.05;
+  if (piece.lines) {
+    const lines: InternalLine[] = [...piece.lines];
+    for (const l of piece.lines) {
+      const m: InternalLine = { ...l, id: `${l.id}~`, from: reflectAnchored(l.from), to: reflectAnchored(l.to) };
+      if (l.c1 && l.c2) {
+        m.c1 = reflectVector(l.c1);
+        m.c2 = reflectVector(l.c2);
+      }
+      const onFold = (sameAnchored(m.from, l.from) && sameAnchored(m.to, l.to)) || (sameAnchored(m.from, l.to) && sameAnchored(m.to, l.from));
+      if (!onFold) lines.push(m);
+    }
+    unfolded.lines = lines;
+  }
+  if (piece.holes) {
+    const holes: Hole[] = [...piece.holes];
+    for (const h of piece.holes) {
+      const m = { ...h, id: `${h.id}~`, ...reflectAnchored(h) };
+      if (!sameAnchored(m, h)) holes.push(m);
+    }
+    unfolded.holes = holes;
+  }
 
   const byEdge: Record<number, number> = {};
   origin.forEach((o, i) => {
@@ -198,9 +222,10 @@ export function pairCopy(piece: Piece): UnfoldedPiece {
 
   const copy: Piece = { ...piece, id: piece.id + PAIR_SUFFIX, name: `${piece.name} (par)`, points, start: piece.start, outline };
   delete copy.cutPair;
-  // Linhas internas e furos ainda não vão para o par (etapa 12.5), pelo mesmo motivo da dobra.
-  delete copy.lines;
-  delete copy.holes;
+  // Linhas internas e furos: os mesmos pontos, deslocamentos espelhados.
+  const pairCopyInternals = transformInternals(copy, (v) => ({ x: clean(-v.x), y: v.y }));
+  if (pairCopyInternals.lines) copy.lines = pairCopyInternals.lines;
+  if (pairCopyInternals.holes) copy.holes = pairCopyInternals.holes;
   const byEdge: Record<number, number> = {};
   origin.forEach((o, i) => {
     const v = piece.seamAllowanceByEdge?.[o.segment];
