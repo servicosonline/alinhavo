@@ -34,7 +34,7 @@ type Viewport = { cx: number; cy: number; scale: number }; // centro em mm, px p
  * vai para `onToolClick` com o alvo (ponto, segmento, parte ou nada) e a
  * posição em mm; arrastar o fundo continua movendo a vista.
  */
-export type EditorTool = "select" | "measure" | "line" | "hole";
+export type EditorTool = "select" | "measure" | "line" | "hole" | "transfer";
 
 /** Alvo de um clique no quadro. */
 export type CanvasHit = DragTarget | { kind: "segment"; pieceId: string; index: number };

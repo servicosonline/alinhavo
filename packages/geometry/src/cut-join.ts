@@ -237,6 +237,94 @@ function snapPosition(piece: Piece, pos: ContourPosition): ContourPosition {
 }
 
 /**
+ * Divide o contorno nos lugares dados, levando o que mora em cada segmento
+ * (piques, pences, acabamentos de borda, margem) para o pedaço certo pela
+ * fração do comprimento. A dobra dividida em mais de um pedaço volta em
+ * `folds` (quem chama decide); com um pedaço só, fica na parte. Costuras nos
+ * segmentos divididos se desfazem (com aviso). `ids` são os pontos de cada
+ * lugar, na ordem pedida (perto de um ponto do contorno, o próprio ponto).
+ */
+export function splitContour(
+  doc: PatternDocument,
+  pieceId: string,
+  positions: readonly ContourPosition[],
+): { doc: PatternDocument; piece: Piece; ids: string[]; folds: Set<number>; warnings: string[] } | { error: string } {
+  const original = doc.pieces.find((p) => p.id === pieceId);
+  if (!original) return { error: "A parte não existe." };
+  const n0 = original.outline.length;
+  const norm = (p: ContourPosition): ContourPosition => {
+    const s = snapPosition(original, p);
+    return s.t === 1 ? { segment: (s.segment + 1) % n0, t: 0 } : s;
+  };
+  const places = positions.map(norm);
+  const warnings: string[] = [];
+  const pieceName = original.name || original.id;
+
+  const stuff = new Map<number, SegmentStuff>();
+  for (let i = 0; i < n0; i++) {
+    stuff.set(i, {
+      notches: (original.notches ?? []).filter((x) => x.segment === i),
+      darts: (original.darts ?? []).filter((x) => x.segment === i),
+      finishes: (original.finishes ?? []).filter((f) => "segment" in f && f.segment === i),
+      fold: original.fold === i,
+      allowance: original.seamAllowanceByEdge?.[i],
+    });
+  }
+  const stripped: Piece = { ...original };
+  delete stripped.notches;
+  delete stripped.darts;
+  delete stripped.fold;
+  delete stripped.seamAllowanceByEdge;
+  const anchored = (original.finishes ?? []).filter((f) => !("segment" in f));
+  if (anchored.length) stripped.finishes = anchored;
+  else delete stripped.finishes;
+  let work: PatternDocument = { ...doc, pieces: doc.pieces.map((p) => (p.id === pieceId ? stripped : p)) };
+
+  // Divide do fim para o começo: os índices de antes não mudam.
+  const key = (p: ContourPosition) => `${p.segment}:${p.t}`;
+  const splits = [...new Map(places.filter((p) => p.t > 0).map((p) => [key(p), p])).values()].sort((x, y) => y.segment - x.segment || y.t - x.t);
+  const upper = new Map<number, number>();
+  const idOf = new Map<string, string>();
+  for (const p of splits) {
+    const top = upper.get(p.segment) ?? 1;
+    const r = splitSegment(work, pieceId, p.segment, p.t / top);
+    if (!r.pointId) return { error: "Não deu para dividir o contorno." };
+    work = r.doc;
+    idOf.set(key(p), r.pointId);
+    upper.set(p.segment, p.t);
+  }
+  if (work.seams.length < doc.seams.length) warnings.push(`${pieceName}: a costura do segmento dividido se desfez; costure de novo os pedaços.`);
+  const split = work.pieces.find((p) => p.id === pieceId)!;
+  const lens = segmentLengths(split);
+
+  const subsOf = new Map<number, Sub[]>();
+  for (let i = 0; i < n0; i++) {
+    const before = splits.filter((p) => p.segment < i).length;
+    const parts = 1 + splits.filter((p) => p.segment === i).length;
+    const idx = i + before;
+    const pieceLens = Array.from({ length: parts }, (_, k) => lens[idx + k]!);
+    const total = pieceLens.reduce((sum, v) => sum + v, 0) || 1;
+    const subs: Sub[] = [];
+    let acc = 0;
+    pieceLens.forEach((l, k) => {
+      subs.push({ index: idx + k, from: acc / total, to: k === parts - 1 ? 1 : (acc + l) / total });
+      acc += l;
+    });
+    subsOf.set(i, subs);
+  }
+  const sliced = sliceStuff(stuff, subsOf, warnings, pieceName);
+  const piece: Piece = { ...split };
+  if (sliced.notches.length) piece.notches = sliced.notches;
+  if (sliced.darts.length) piece.darts = sliced.darts;
+  const finishes = [...anchored, ...sliced.finishes];
+  if (finishes.length) piece.finishes = finishes;
+  if (Object.keys(sliced.allowance).length) piece.seamAllowanceByEdge = sliced.allowance;
+  if (sliced.fold.size === 1) piece.fold = [...sliced.fold][0]!;
+  const ids = places.map((p) => (p.t > 0 ? idOf.get(key(p))! : segmentStart(original, p.segment)));
+  return { doc: { ...work, pieces: work.pieces.map((p) => (p.id === pieceId ? piece : p)) }, piece, ids, folds: sliced.fold, warnings };
+}
+
+/**
  * Corta a parte pela reta entre dois lugares do contorno. A primeira parte que
  * sai (de `a` até `b` pelo contorno) fica com o id da original; a segunda ganha
  * um id novo. As duas ficam no mesmo lugar, costuradas pela borda nova.
@@ -274,80 +362,26 @@ export function cutPiece(doc: PatternDocument, pieceId: string, a: ContourPositi
   const warnings: string[] = [];
   const pieceName = original.name || original.id;
 
-  // 1. Guarda o que mora em cada segmento e tira da parte, para a divisão não desfazer.
-  const stuff = new Map<number, SegmentStuff>();
-  for (let i = 0; i < n0; i++) {
-    stuff.set(i, {
-      notches: (original.notches ?? []).filter((x) => x.segment === i),
-      darts: (original.darts ?? []).filter((x) => x.segment === i),
-      finishes: (original.finishes ?? []).filter((f) => "segment" in f && f.segment === i),
-      fold: original.fold === i,
-      allowance: original.seamAllowanceByEdge?.[i],
-    });
-  }
-  const stripped: Piece = { ...original };
+  const r = splitContour(doc, pieceId, [pa, pb]);
+  if ("error" in r) return refuse(r.error);
+  warnings.push(...r.warnings);
+  const work = r.doc;
+  const split = r.piece;
+  const [idA, idB] = r.ids as [string, string];
+  const sliced = {
+    notches: split.notches ?? [],
+    darts: split.darts ?? [],
+    finishes: (split.finishes ?? []).filter((f) => "segment" in f),
+    fold: r.folds,
+    allowance: split.seamAllowanceByEdge ?? {},
+  };
+  const anchoredFinishes = (split.finishes ?? []).filter((f) => !("segment" in f));
+  const stripped: Piece = { ...split };
   delete stripped.notches;
   delete stripped.darts;
+  delete stripped.finishes;
   delete stripped.fold;
   delete stripped.seamAllowanceByEdge;
-  const anchoredFinishes = (original.finishes ?? []).filter((f) => !("segment" in f));
-  delete stripped.finishes;
-  let work: PatternDocument = { ...doc, pieces: doc.pieces.map((p) => (p.id === pieceId ? stripped : p)) };
-
-  // Costuras no segmento que vai ser dividido se desfazem (o splitSegment tira).
-  const seamsBefore = doc.seams.length;
-
-  // 2. Divide nos dois lugares. `subsOf` diz em que pedaços cada segmento original virou.
-  const subsOf = new Map<number, Sub[]>();
-  const lengthsAt = (p: Piece) => segmentLengths(p);
-  let idA: string;
-  let idB: string;
-  let shiftAfterA = 0;
-  if (pa.t > 0) {
-    const r = splitSegment(work, pieceId, pa.segment, pa.t);
-    if (!r.pointId) return refuse("Não deu para dividir o contorno no começo do corte.");
-    work = r.doc;
-    idA = r.pointId;
-    shiftAfterA = 1;
-  } else {
-    idA = segmentStart(stripped, pa.segment);
-  }
-  if (pb.t > 0) {
-    let seg = pb.segment + (pb.segment > pa.segment ? shiftAfterA : 0);
-    let t = pb.t;
-    if (pb.segment === pa.segment && pa.t > 0) {
-      seg = pa.segment + 1;
-      t = (pb.t - pa.t) / (1 - pa.t);
-    }
-    const r = splitSegment(work, pieceId, seg, t);
-    if (!r.pointId) return refuse("Não deu para dividir o contorno no fim do corte.");
-    work = r.doc;
-    idB = r.pointId;
-  } else {
-    const p = work.pieces.find((x) => x.id === pieceId)!;
-    idB = segmentStart(p, pb.segment + (pb.segment > pa.segment ? shiftAfterA : 0));
-  }
-  if (work.seams.length < seamsBefore) warnings.push(`${pieceName}: a costura do segmento cortado se desfez; costure de novo cada metade.`);
-  const split = work.pieces.find((p) => p.id === pieceId)!;
-  const lens = lengthsAt(split);
-
-  // Índice de cada segmento original na parte dividida.
-  const splitA = pa.t > 0;
-  const splitB = pb.t > 0;
-  for (let i = 0; i < n0; i++) {
-    const idx = i + (splitA && i > pa.segment ? 1 : 0) + (splitB && i > pb.segment ? 1 : 0);
-    const parts = 1 + (splitA && i === pa.segment ? 1 : 0) + (splitB && i === pb.segment ? 1 : 0);
-    const pieceLens = Array.from({ length: parts }, (_, k) => lens[idx + k]!);
-    const total = pieceLens.reduce((s, v) => s + v, 0) || 1;
-    const subs: Sub[] = [];
-    let acc = 0;
-    pieceLens.forEach((l, k) => {
-      subs.push({ index: idx + k, from: acc / total, to: k === parts - 1 ? 1 : (acc + l) / total });
-      acc += l;
-    });
-    subsOf.set(i, subs);
-  }
-  const sliced = sliceStuff(stuff, subsOf, warnings, pieceName);
 
   // 3. As duas metades.
   const n = split.outline.length;

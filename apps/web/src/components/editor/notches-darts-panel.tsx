@@ -17,6 +17,8 @@ type Props = {
   onAddDart: (dart: NewDart) => void;
   onUpdateDart: (id: string, patch: Partial<NewDart>) => void;
   onRemoveDart: (id: string) => void;
+  /** Começa a transferir a pence (o lugar novo é escolhido no quadro). */
+  onTransferDart?: (id: string) => void;
 };
 
 /**
@@ -35,6 +37,7 @@ export function SegmentNotchesAndDartsPanel({
   onAddDart,
   onUpdateDart,
   onRemoveDart,
+  onTransferDart,
 }: Props) {
   if (piece.fold === segment) return null;
   const notches = (piece.notches ?? []).filter((n) => n.segment === segment);
@@ -103,6 +106,7 @@ export function SegmentNotchesAndDartsPanel({
             readOnly={readOnly}
             onUpdate={(patch) => onUpdateDart(d.id, patch)}
             onRemove={() => onRemoveDart(d.id)}
+            onTransfer={onTransferDart ? () => onTransferDart(d.id) : undefined}
           />
         ))}
         {!readOnly && (
@@ -180,6 +184,7 @@ function DartRow({
   readOnly,
   onUpdate,
   onRemove,
+  onTransfer,
 }: {
   dart: Dart;
   number: number;
@@ -187,6 +192,7 @@ function DartRow({
   readOnly: boolean;
   onUpdate: (patch: Partial<NewDart>) => void;
   onRemove: () => void;
+  onTransfer?: () => void;
 }) {
   return (
     <div className="space-y-2 rounded-md border border-tinta/15 p-2 text-xs" data-dart-row={dart.id}>
@@ -195,9 +201,22 @@ function DartRow({
           Pence {number} ({formatCm(dart.width)} × {formatCm(dart.depth)} cm)
         </span>
         {!readOnly && (
-          <button type="button" className="text-linha hover:underline" onClick={onRemove} aria-label={`Tirar pence ${number}`}>
-            Tirar
-          </button>
+          <span className="flex gap-3">
+            {onTransfer && (
+              <button
+                type="button"
+                className="text-tinta hover:underline"
+                onClick={onTransfer}
+                data-transfer-dart={dart.id}
+                title="Leva a pence para outro lugar do contorno, girando em volta da ponta (o ângulo não muda)"
+              >
+                Transferir
+              </button>
+            )}
+            <button type="button" className="text-linha hover:underline" onClick={onRemove} aria-label={`Tirar pence ${number}`}>
+              Tirar
+            </button>
+          </span>
         )}
       </div>
       <div className="grid grid-cols-3 gap-2">

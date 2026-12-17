@@ -23,6 +23,9 @@ import {
   type AnchoredPoint,
   cutPieceByLine,
   joinPieces,
+  nearestParam,
+  spreadPiece,
+  transferDart,
   applyShrinkageCompensation,
   blockBreakWarning,
   BODY_ANCHORS,
@@ -85,6 +88,7 @@ import { ui } from "../ui";
 import { PatternCanvas, type CanvasHit, type DragTarget, type EditorTool, type Selection } from "./canvas";
 import { measureReading, measureText, nextPicks, type MeasurePick } from "@/lib/editor/measure";
 import { InternalsPanel, ParallelLineControl } from "./internals-panel";
+import { SpreadControl } from "./spread-panel";
 import { ExportMenu } from "./export-menu";
 import { FinishesPanel } from "./finishes-panel";
 import { SegmentNotchesAndDartsPanel } from "./notches-darts-panel";
@@ -175,6 +179,8 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
   const [measurePicks, setMeasurePicks] = useState<MeasurePick[]>([]);
   /** Ferramenta Linha: a primeira ponta, esperando a segunda. */
   const [lineStart, setLineStart] = useState<{ pieceId: string; at: AnchoredPoint; pos: Point } | null>(null);
+  /** Transferir pence: a pence que vai para o lugar clicado. */
+  const [transferFrom, setTransferFrom] = useState<{ pieceId: string; dartId: string } | null>(null);
   const dragStart = useRef<PatternDocument | null>(null);
   const [split, setSplit] = useState(false);
   const [sideTab, setSideTab] = useState<SideTab>("molde");
@@ -217,15 +223,40 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
     setToolState(t);
     setMeasurePicks([]);
     setLineStart(null);
+    setTransferFrom(null);
     setSewFrom(null);
   }, []);
   // Linha e Furo editam o desenho: só no tamanho base e fora da leitura.
   const editTools = !readOnly && viewingBase;
-  const activeTool: EditorTool = !editTools && (tool === "line" || tool === "hole") ? "select" : tool;
+  const activeTool: EditorTool =
+    (!editTools && (tool === "line" || tool === "hole" || tool === "transfer")) || (tool === "transfer" && !transferFrom) ? "select" : tool;
   const reading = useMemo(() => (tool === "measure" ? measureReading(doc, viewSize, measurePicks) : null), [tool, doc, viewSize, measurePicks]);
   const onToolClick = useCallback(
     ({ hit, at }: { hit: CanvasHit | null; at: Point }) => {
       if (activeTool === "measure" && hit?.kind === "point") setMeasurePicks((p) => nextPicks(p, { pieceId: hit.pieceId, pointId: hit.pointId }));
+      if (activeTool === "transfer" && transferFrom && hit && hit.pieceId === transferFrom.pieceId) {
+        const current = history.value;
+        const target = current.pieces.find((p) => p.id === hit.pieceId);
+        if (!target) return;
+        let to: { segment: number; t: number } | null = null;
+        if (hit.kind === "segment") to = { segment: hit.index, t: nearestParam(target, hit.index, at) };
+        else if (hit.kind === "point") {
+          const i = target.outline.findIndex((_, k) => (k === 0 ? target.start : target.outline[k - 1]!.to) === hit.pointId);
+          if (i >= 0) to = { segment: i, t: 0 };
+        }
+        if (!to) return;
+        const r = transferDart(current, target.id, transferFrom.dartId, to);
+        if (r.error) {
+          setStatus({ tone: "error", text: r.error });
+          return;
+        }
+        apply(r.doc);
+        setToolState("select");
+        setTransferFrom(null);
+        setSelection({ kind: "piece", pieceId: target.id });
+        setStatus({ tone: "ok", text: ["A pence foi para o lugar novo, com o mesmo ângulo.", ...r.warnings].join(" ") });
+        return;
+      }
       if ((activeTool !== "line" && activeTool !== "hole") || !hit) return;
       const current = history.value;
       const target = current.pieces.find((p) => p.id === hit.pieceId);
@@ -248,7 +279,7 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
       if (r.lineId) apply(r.doc);
       setLineStart(null);
     },
-    [activeTool, history.value, lineStart, apply],
+    [activeTool, history.value, lineStart, apply, transferFrom],
   );
   const toolOverlay = useMemo(() => {
     if (activeTool === "line" && lineStart) {
@@ -497,6 +528,16 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
           </span>
           <button type="button" className="underline" onClick={() => setTool("select")}>
             Sair (Esc)
+          </button>
+        </p>
+      )}
+      {activeTool === "transfer" && (
+        <p className="flex flex-wrap items-center justify-between gap-2 border-b border-tinta/10 bg-linha/5 px-4 py-2 text-xs text-tinta" role="status" data-tool-hint>
+          <span>
+            <strong>Transferir pence</strong>: clique no lugar novo, no contorno da mesma parte. Ela gira em volta da ponta e abre lá com o mesmo ângulo.
+          </span>
+          <button type="button" className="underline" onClick={() => setTool("select")}>
+            Cancelar (Esc)
           </button>
         </p>
       )}
@@ -830,6 +871,28 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
                     if (next !== doc) apply(next);
                   }}
                   onRemoveDart={(id) => apply(removeDart(doc, piece.id, id))}
+                  onTransferDart={(id) => {
+                    setTool("transfer");
+                    setTransferFrom({ pieceId: piece.id, dartId: id });
+                  }}
+                />
+              )}
+              {sel.kind === "segment" && !readOnly && viewingBase && (
+                <SpreadControl
+                  key={`${piece.id}:${sel.index}`}
+                  piece={piece}
+                  segment={sel.index}
+                  onSpread={(spec) => {
+                    const r = spreadPiece(doc, piece.id, spec);
+                    if (r.error) {
+                      setStatus({ tone: "error", text: r.error });
+                      return;
+                    }
+                    apply(r.doc);
+                    setSelection({ kind: "piece", pieceId: piece.id });
+                    setFitKey((k) => k + 1);
+                    setStatus({ tone: "ok", text: r.warnings.join(" ") });
+                  }}
                 />
               )}
               {sel.kind === "segment" && !readOnly && viewingBase && (
@@ -1321,6 +1384,7 @@ function SegmentInspector({
   onAddDart,
   onUpdateDart,
   onRemoveDart,
+  onTransferDart,
 }: {
   doc: PatternDocument;
   piece: Piece;
@@ -1347,6 +1411,7 @@ function SegmentInspector({
   onAddDart: (d: NewDart) => void;
   onUpdateDart: (id: string, patch: Partial<NewDart>) => void;
   onRemoveDart: (id: string) => void;
+  onTransferDart?: (id: string) => void;
 }) {
   const seg = piece.outline[index]!;
   const len = segmentLengths(piece)[index] ?? 0;
@@ -1448,6 +1513,7 @@ function SegmentInspector({
         onAddDart={onAddDart}
         onUpdateDart={onUpdateDart}
         onRemoveDart={onRemoveDart}
+        onTransferDart={readOnly || !viewingBase ? undefined : onTransferDart}
       />
       {seg.kind === "cubic" && !readOnly && <p className="text-xs text-tinta-suave">Arraste os quadradinhos vermelhos para ajustar a curva.</p>}
     </div>
