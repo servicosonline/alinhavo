@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { spreadPiece, transferDart } from "./dart-spread";
+import { evenSpreadCuts, spreadPiece, transferDart } from "./dart-spread";
 import { documento, saiaCurva, saiaReta } from "./fixtures";
 import { dartShapes } from "./notches-darts";
 import { segmentLengths, validatePattern, type PatternDocument, type Piece } from "./pattern";
@@ -42,6 +42,36 @@ describe("transferir pence", () => {
     }
   });
 
+  it("as pernas desenhadas da pence batem nas pontas da boca nova", () => {
+    const r = transferDart(comPence(), "frente", "d1", { segment: 1, t: 0.3 });
+    const after = frente(r.doc);
+    const d = after.darts![0]!;
+    const shape = dartShapes(after)[0]!;
+    const from = after.points[d.segment === 0 ? after.start : after.outline[d.segment - 1]!.to]!;
+    const to = after.points[after.outline[d.segment]!.to]!;
+    expect(Math.hypot(shape.left.x - from.x, shape.left.y - from.y)).toBeLessThan(0.1);
+    expect(Math.hypot(shape.right.x - to.x, shape.right.y - to.y)).toBeLessThan(0.1);
+  });
+
+  it("transferir e voltar: mesmo ângulo, mesmo contorno de fora, a parte volta ao desenho e nenhum segmento minúsculo", () => {
+    const doc = comPence();
+    const before = frente(doc);
+    const ida = transferDart(doc, "frente", "d1", { segment: 1, t: 0.3 }, "after");
+    const meio = frente(ida.doc);
+    // A pence volta para o ponto onde ela fechou na cintura (começo do contorno agora).
+    const volta = transferDart(ida.doc, "frente", "d1", { segment: 0, t: 0 }, "before");
+    expect(volta.error).toBeUndefined();
+    expect(validatePattern(volta.doc)).toEqual([]);
+    const after = frente(volta.doc);
+    const d = after.darts![0]!;
+    expect(angleOf(d.width, d.depth)).toBeCloseTo(angleOf(30, 100), 2);
+    expect(outerLength(after)).toBeCloseTo(outerLength(before), 0);
+    expect(outerLength(meio)).toBeCloseTo(outerLength(before), 0);
+    expect(Math.min(...segmentLengths(after))).toBeGreaterThan(1);
+    expect(after.points.B!.x).toBeCloseTo(200, 0);
+    expect(after.points.B!.y).toBeCloseTo(0, 0);
+  });
+
   it("gira o lado sem a dobra e não deixa a pence ir para a dobra nem para dentro da boca", () => {
     const doc = comPence({ ...saiaReta(), fold: 3 });
     const r = transferDart(doc, "frente", "d1", { segment: 1, t: 0.3 });
@@ -75,7 +105,7 @@ describe("abrir e girar", () => {
   it("abre a barra do godê presa na cintura: a dobra fica parada, a lateral não muda e a barra cresce", () => {
     const piece = { ...saiaReta(), fold: 3 };
     const doc = documento([piece]);
-    const r = spreadPiece(doc, "frente", { segment: 2, pivotSegment: 0, count: 3, amount: 40 });
+    const r = spreadPiece(doc, "frente", { segment: 2, pivotSegment: 0, cuts: evenSpreadCuts(3, 40) });
     expect(r.error).toBeUndefined();
     expect(validatePattern(r.doc)).toEqual([]);
     const after = frente(r.doc);
@@ -101,7 +131,7 @@ describe("abrir e girar", () => {
 
   it("sem dobra, a fatia do começo da barra fica parada e a outra ponta gira", () => {
     const doc = documento([saiaReta()]);
-    const r = spreadPiece(doc, "frente", { segment: 2, pivotSegment: 0, count: 2, amount: 30 });
+    const r = spreadPiece(doc, "frente", { segment: 2, pivotSegment: 0, cuts: evenSpreadCuts(2, 30) });
     expect(r.error).toBeUndefined();
     expect(validatePattern(r.doc)).toEqual([]);
     const after = frente(r.doc);
@@ -113,11 +143,52 @@ describe("abrir e girar", () => {
     expect(after.points.D!.x).toBeLessThan(-20);
   });
 
+  it("cada corte abre a sua medida; a cabeça da manga (dois segmentos) abre presa na barra", () => {
+    // Manga simples: cabeça em duas curvas (A→T→B), barra C→D.
+    const manga: Piece = {
+      id: "frente",
+      name: "Manga",
+      points: { A: { x: 0, y: 150 }, T: { x: 200, y: 0 }, B: { x: 400, y: 150 }, C: { x: 350, y: 600 }, D: { x: 50, y: 600 } },
+      start: "A",
+      outline: [
+        { kind: "cubic", c1: { x: 60, y: 40 }, c2: { x: 140, y: 0 }, to: "T" },
+        { kind: "cubic", c1: { x: 260, y: 0 }, c2: { x: 340, y: 40 }, to: "B" },
+        { kind: "line", to: "C" },
+        { kind: "line", to: "D" },
+        { kind: "line", to: "A" },
+      ],
+      seamAllowance: 10,
+    };
+    const doc = documento([manga]);
+    const cuts = [
+      { at: 0.25, pivotAt: 0.75, amount: 20 },
+      { at: 0.5, pivotAt: 0.5, amount: 40 },
+      { at: 0.75, pivotAt: 0.25, amount: 20 },
+    ];
+    const r = spreadPiece(doc, "frente", { segment: 0, segmentCount: 2, pivotSegment: 3, cuts });
+    expect(r.error).toBeUndefined();
+    expect(validatePattern(r.doc)).toEqual([]);
+    expect(r.openings!.map((x) => Math.round(x))).toEqual([20, 40, 20]);
+    const capBefore = segmentLengths(manga).slice(0, 2).reduce((a, b) => a + b, 0);
+    const after = frente(r.doc);
+    const lens = segmentLengths(after);
+    // A cabeça vai do começo (A) até o segmento que chega em B.
+    const capEnd = after.outline.findIndex((x) => x.to === "B");
+    const capAfter = lens.slice(0, capEnd + 1).reduce((a, b) => a + b, 0);
+    expect(capAfter - capBefore).toBeGreaterThan(60);
+    expect(capAfter - capBefore).toBeLessThan(100);
+    // A borda da esquerda (fatia parada) não anda.
+    expect(after.points.A).toEqual({ x: 0, y: 150 });
+    expect(after.points.D).toEqual({ x: 50, y: 600 });
+    // Cortes que se cruzam são recusados.
+    expect(spreadPiece(doc, "frente", { segment: 0, segmentCount: 2, pivotSegment: 3, cuts: [{ at: 0.3, pivotAt: 0.3, amount: 20 }, { at: 0.6, pivotAt: 0.6, amount: 20 }] }).error).toMatch(/cruzam/);
+  });
+
   it("recusa bordas iguais, a dobra e quantidades fora da faixa", () => {
     const doc = documento([{ ...saiaReta(), fold: 3 }]);
-    expect(spreadPiece(doc, "frente", { segment: 2, pivotSegment: 2, count: 3, amount: 40 }).error).toBeDefined();
-    expect(spreadPiece(doc, "frente", { segment: 3, pivotSegment: 1, count: 3, amount: 40 }).error).toMatch(/dobra/);
-    expect(spreadPiece(doc, "frente", { segment: 2, pivotSegment: 0, count: 0, amount: 40 }).error).toBeDefined();
-    expect(spreadPiece(doc, "frente", { segment: 2, pivotSegment: 0, count: 3, amount: 0 }).error).toBeDefined();
+    expect(spreadPiece(doc, "frente", { segment: 2, pivotSegment: 2, cuts: evenSpreadCuts(3, 40) }).error).toBeDefined();
+    expect(spreadPiece(doc, "frente", { segment: 3, pivotSegment: 1, cuts: evenSpreadCuts(3, 40) }).error).toMatch(/dobra/);
+    expect(spreadPiece(doc, "frente", { segment: 2, pivotSegment: 0, cuts: [] }).error).toBeDefined();
+    expect(spreadPiece(doc, "frente", { segment: 2, pivotSegment: 0, cuts: evenSpreadCuts(3, 0) }).error).toBeDefined();
   });
 });

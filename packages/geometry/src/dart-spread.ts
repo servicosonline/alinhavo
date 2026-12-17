@@ -15,9 +15,12 @@ import type { Point } from "./polygon";
  */
 
 const round = (v: number) => Math.round(v * 10) / 10 + 0;
+/** Medida em mm escrita em cm com vírgula, como a tela (o pacote não importa `units.ts` do app). */
+const cmText = (mm: number) => String(Math.round(mm) / 10).replace(".", ",");
+const round3 = (v: number) => Math.round(v * 1000) / 1000 + 0;
 
 export type TransferResult = { doc: PatternDocument; dartId: string | null; warnings: string[]; error?: string };
-export type SpreadResult = { doc: PatternDocument; warnings: string[]; error?: string };
+export type SpreadResult = { doc: PatternDocument; warnings: string[]; error?: string; /** A abertura medida em cada corte (mm), na ordem da borda que abre. */ openings?: number[] };
 
 /** Qual lado gira na transferência: o que vem depois da pence pelo contorno, o de antes, ou o que não tem a dobra (senão o mais curto). */
 export type TransferSide = "auto" | "after" | "before";
@@ -260,8 +263,8 @@ export function transferDart(doc: PatternDocument, pieceId: string, dartId: stri
   const mid = { x: (Q.x + QN.x) / 2, y: (Q.y + QN.y) / 2 };
   const width = round(Math.hypot(Q.x - QN.x, Q.y - QN.y));
   const depth = round(Math.hypot(P.x - mid.x, P.y - mid.y));
-  if (width < 2 || width > 120) return refuse(`A pence ficaria com ${round(width / 10)} cm de boca (de 0,2 a 12 cm).`);
-  if (depth < 5 || depth > 500) return refuse(`A pence ficaria com ${round(depth / 10)} cm de profundidade (de 0,5 a 50 cm).`);
+  if (width < 2 || width > 120) return refuse(`A pence ficaria com ${cmText(width)} cm de boca (de 0,2 a 12 cm).`);
+  if (depth < 5 || depth > 500) return refuse(`A pence ficaria com ${cmText(depth)} cm de profundidade (de 0,5 a 50 cm).`);
   const newDart: Dart = { ...dart, segment: mouth, t: 0.5, width, depth };
   next.darts = [...remap(S.darts, "Uma pence"), newDart];
 
@@ -335,16 +338,34 @@ export function transferDart(doc: PatternDocument, pieceId: string, dartId: stri
 // Abrir e girar
 // ---------------------------------------------------------------------------
 
-export type SpreadSpec = {
-  /** A borda que abre (a barra do godê, a cabeça da manga bufante). */
-  segment: number;
-  /** A borda oposta, onde as fatias ficam presas (a cintura). */
-  pivotSegment: number;
-  /** Quantos cortes, igualmente espaçados (1 a SPREAD_MAX_SLASHES). */
-  count: number;
-  /** Quanto cada corte abre na borda, em mm. */
+/** Um corte do abrir e girar: onde fica em cada borda (fração do comprimento) e quanto abre (mm). */
+export type SpreadCut = {
+  /** Na borda que abre, de 0 (começo) a 1 (fim), pelo comprimento. */
+  at: number;
+  /** Na borda presa, de 0 a 1 pelo comprimento, no sentido do contorno (que anda ao contrário da que abre). */
+  pivotAt: number;
+  /** Quanto o corte abre na borda, em mm. */
   amount: number;
 };
+
+export type SpreadSpec = {
+  /** A borda que abre (a barra do godê, a cabeça da manga bufante): o primeiro segmento e quantos seguidos (padrão 1). */
+  segment: number;
+  segmentCount?: number;
+  /** A borda oposta, onde as fatias ficam presas (a cintura, a barra da manga): o primeiro segmento e quantos seguidos. */
+  pivotSegment: number;
+  pivotCount?: number;
+  /** Os cortes, cada um com a sua posição e a sua abertura. */
+  cuts: SpreadCut[];
+};
+
+/** `count` cortes igualmente espaçados, todos abrindo `amount` mm (o ponto de partida da tela). */
+export function evenSpreadCuts(count: number, amount: number): SpreadCut[] {
+  return Array.from({ length: count }, (_, k) => {
+    const at = round3((k + 1) / (count + 1));
+    return { at, pivotAt: round3(1 - at), amount };
+  });
+}
 
 /** Curva lisa (Catmull-Rom) pelos pontos: um cúbico entre cada par. */
 function smoothThrough(pts: readonly Point[]): { c1: Point; c2: Point }[] {
@@ -371,12 +392,30 @@ function smoothThrough(pts: readonly Point[]): { c1: Point; c2: Point }[] {
   return out;
 }
 
+/** Segmentos seguidos a partir de `first` (contorno fechado). */
+function run(first: number, count: number, n: number) {
+  return Array.from({ length: count }, (_, k) => (first + k) % n);
+}
+
+/** Lugar a uma fração do comprimento de uma sequência de segmentos. */
+function positionAlong(piece: Piece, segs: readonly number[], f: number): ContourPosition | null {
+  const lens = segmentLengths(piece);
+  const total = segs.reduce((a, s) => a + lens[s]!, 0);
+  let d = Math.max(0, Math.min(1, f)) * total;
+  for (let k = 0; k < segs.length; k++) {
+    const l = lens[segs[k]!]!;
+    if (d <= l || k === segs.length - 1) return positionAtFraction(piece, segs[k]!, l > 0 ? Math.min(1, d / l) : 0);
+    d -= l;
+  }
+  return null;
+}
+
 /**
- * Abre a parte em fatias (slash and spread): `count` cortes da borda que abre
- * até a borda oposta, cada um girado em volta da ponta na borda oposta até
- * abrir `amount` mm. A fatia da dobra fica parada (sem dobra, a do começo da
- * borda). A borda que abriu é redesenhada como curva lisa; a oposta continua
- * com o mesmo comprimento, alisada nas emendas.
+ * Abre a parte em fatias (slash and spread): cada corte vai da borda que abre
+ * até a borda presa e a fatia além dele gira em volta da ponta na borda presa
+ * até abrir a medida do corte. A fatia da dobra fica parada (sem dobra, a do
+ * começo da borda que abre). A borda que abriu é redesenhada lisa, passando
+ * pelo meio de cada abertura; a presa é alisada nas emendas.
  */
 export function spreadPiece(doc: PatternDocument, pieceId: string, spec: SpreadSpec): SpreadResult {
   const refuse = (error: string): SpreadResult => ({ doc, warnings: [], error });
@@ -384,22 +423,37 @@ export function spreadPiece(doc: PatternDocument, pieceId: string, spec: SpreadS
   if (!piece) return refuse("A parte não existe.");
   const n0 = piece.outline.length;
   const okSeg = (s: number) => Number.isInteger(s) && s >= 0 && s < n0;
-  if (!okSeg(spec.segment) || !okSeg(spec.pivotSegment) || spec.segment === spec.pivotSegment) return refuse("Escolha duas bordas diferentes: a que abre e a que fica presa.");
-  if (!Number.isInteger(spec.count) || spec.count < 1 || spec.count > SPREAD_MAX_SLASHES) return refuse(`De 1 a ${SPREAD_MAX_SLASHES} cortes.`);
-  if (!(spec.amount > 0) || spec.amount > SPREAD_MAX_MM) return refuse(`Cada corte abre de 0,1 a ${SPREAD_MAX_MM / 10} cm.`);
-  if (piece.fold === spec.segment || piece.fold === spec.pivotSegment) return refuse("A dobra não abre: escolha outras bordas.");
+  const openCount = spec.segmentCount ?? 1;
+  const pivCount = spec.pivotCount ?? 1;
+  if (!okSeg(spec.segment) || !okSeg(spec.pivotSegment) || !(openCount >= 1) || !(pivCount >= 1) || openCount + pivCount > n0) {
+    return refuse("Escolha duas bordas diferentes: a que abre e a que fica presa.");
+  }
+  const openRun = run(spec.segment, openCount, n0);
+  const pivRun = run(spec.pivotSegment, pivCount, n0);
+  if (openRun.some((s) => pivRun.includes(s))) return refuse("A borda que abre e a presa não podem ter segmento em comum.");
+  if (piece.fold !== undefined && (openRun.includes(piece.fold) || pivRun.includes(piece.fold))) return refuse("A dobra não abre: escolha outras bordas.");
+  const N = spec.cuts.length;
+  if (N < 1 || N > SPREAD_MAX_SLASHES) return refuse(`De 1 a ${SPREAD_MAX_SLASHES} cortes.`);
+  for (const c of spec.cuts) {
+    if (!(c.amount > 0) || c.amount > SPREAD_MAX_MM) return refuse(`Cada corte abre de 0,1 a ${SPREAD_MAX_MM / 10} cm.`);
+    if (!(c.at > 0 && c.at < 1) || !(c.pivotAt > 0 && c.pivotAt < 1)) return refuse("Cada corte precisa ficar dentro das duas bordas (sem encostar nas pontas).");
+  }
+  // Pela borda que abre, em ordem; na presa (que anda ao contrário) a ordem se inverte, senão os cortes se cruzam.
+  const cuts = [...spec.cuts].sort((a, b) => a.at - b.at);
+  for (let k = 1; k < N; k++) {
+    if (cuts[k]!.at - cuts[k - 1]!.at < 1e-3) return refuse("Dois cortes no mesmo lugar da borda que abre.");
+    if (cuts[k]!.pivotAt >= cuts[k - 1]!.pivotAt) return refuse("Os cortes se cruzam: na borda presa eles precisam ir na ordem contrária.");
+  }
 
-  const N = spec.count;
-  const fr = Array.from({ length: N }, (_, k) => (k + 1) / (N + 1));
-  const hemPos = fr.map((f) => positionAtFraction(piece, spec.segment, f));
-  const pivPos = fr.map((f) => positionAtFraction(piece, spec.pivotSegment, 1 - f));
-  if (hemPos.some((p) => !p) || pivPos.some((p) => !p)) return refuse("A borda é curta demais para tantos cortes.");
+  const hemPos = cuts.map((c) => positionAlong(piece, openRun, c.at));
+  const pivPos = cuts.map((c) => positionAlong(piece, pivRun, c.pivotAt));
+  if (hemPos.some((p) => !p) || pivPos.some((p) => !p)) return refuse("A borda é curta demais para esses cortes.");
   const r = splitContour(doc, pieceId, [...(hemPos as ContourPosition[]), ...(pivPos as ContourPosition[])]);
   if ("error" in r) return refuse(r.error);
   const S = r.piece;
   const H = r.ids.slice(0, N); // H[k-1] = H_k
   const V = r.ids.slice(N); // V[k-1] = V_k
-  if (new Set(r.ids).size < 2 * N) return refuse("Cortes demais para o tamanho das bordas.");
+  if (new Set(r.ids).size < 2 * N) return refuse("Um corte cai num ponto que já existe ou em outro corte: afaste os cortes.");
   const poly = flattenOutline(S, 0.2).polygon;
   for (let k = 0; k < N; k++) {
     if (!insideSegment(S.points[H[k]!]!, S.points[V[k]!]!, poly)) return refuse("Um dos cortes sai da parte: as duas bordas precisam se enxergar por dentro.");
@@ -408,18 +462,34 @@ export function spreadPiece(doc: PatternDocument, pieceId: string, spec: SpreadS
   const n = S.outline.length;
   const starts = S.outline.map((_, i) => segmentStart(S, i));
   const idx = (id: string) => starts.indexOf(id);
-  const hemStart = segmentStart(piece, spec.segment);
-  const hemEnd = piece.outline[spec.segment]!.to;
-  const pivStart = segmentStart(piece, spec.pivotSegment);
-  const pivEnd = piece.outline[spec.pivotSegment]!.to;
-  const hemChain = [hemStart, ...H, hemEnd]; // H_0 … H_{N+1}
-  const pivChain = [pivStart, ...[...V].reverse(), pivEnd]; // V_{N+1} … V_0 no sentido do contorno
+  const hemStart = segmentStart(piece, openRun[0]!);
+  const hemEnd = piece.outline[openRun.at(-1)!]!.to;
+  const pivStart = segmentStart(piece, pivRun[0]!);
+  const pivEnd = piece.outline[pivRun.at(-1)!]!.to;
+  const chainOf = (from: string, to: string) => {
+    const out = [from];
+    for (let i = idx(from); S.outline[i]!.to !== to; i = (i + 1) % n) out.push(S.outline[i]!.to);
+    out.push(to);
+    return out;
+  };
+  const hemChain = chainOf(hemStart, hemEnd);
+  const pivChain = chainOf(pivStart, pivEnd);
+  const Hset = new Map(H.map((id, k) => [id, k + 1]));
+  const Vset = new Map(V.map((id, k) => [id, k + 1]));
+  if (hemChain.filter((id) => Hset.has(id)).some((id, i) => Hset.get(id) !== i + 1)) return refuse("Não deu para ordenar os cortes na borda que abre.");
 
-  // Fatia de cada segmento.
+  // Fatia de cada segmento das duas bordas e do resto do contorno.
   const sliceOfSeg = new Array<number>(n).fill(-1);
-  for (let j = 0; j <= N; j++) sliceOfSeg[idx(hemChain[j]!)] = j;
-  for (let q = 0; q <= N; q++) sliceOfSeg[idx(pivChain[q]!)] = N - q;
-  // Entre o fim da barra e o começo da oposta: fatia N; entre o fim da oposta e o começo da barra: fatia 0.
+  let sl = 0;
+  for (let c = 0; c < hemChain.length - 1; c++) {
+    if (Hset.has(hemChain[c]!)) sl = Hset.get(hemChain[c]!)!;
+    sliceOfSeg[idx(hemChain[c]!)] = sl;
+  }
+  sl = N;
+  for (let c = 0; c < pivChain.length - 1; c++) {
+    if (Vset.has(pivChain[c]!)) sl = Vset.get(pivChain[c]!)! - 1;
+    sliceOfSeg[idx(pivChain[c]!)] = sl;
+  }
   for (let i = idx(hemEnd); i !== idx(pivStart); i = (i + 1) % n) sliceOfSeg[i] = N;
   for (let i = idx(pivEnd); i !== idx(hemStart); i = (i + 1) % n) sliceOfSeg[i] = 0;
   if (sliceOfSeg.some((x) => x < 0)) return refuse("Não deu para separar as fatias.");
@@ -427,99 +497,104 @@ export function spreadPiece(doc: PatternDocument, pieceId: string, spec: SpreadS
   const fixedSlice = S.fold !== undefined && sliceOfSeg[S.fold] === N ? N : 0;
   const pt = (id: string) => S.points[id]!;
   const T: Rigid[] = new Array(N + 1).fill(IDENTITY);
-  const alpha = (k: number) => 2 * Math.asin(Math.min(1, spec.amount / (2 * Math.hypot(pt(H[k - 1]!).x - pt(V[k - 1]!).x, pt(H[k - 1]!).y - pt(V[k - 1]!).y))));
+  const alpha = (k: number) => {
+    const h = pt(H[k - 1]!);
+    const v = pt(V[k - 1]!);
+    return 2 * Math.asin(Math.min(1, cuts[k - 1]!.amount / (2 * Math.hypot(h.x - v.x, h.y - v.y))));
+  };
+  // Vizinho de H_k na borda que abre, do lado da fatia `side` (para saber para onde a abertura anda).
+  const hemNeighbor = (k: number, before: boolean) => {
+    const c = hemChain.indexOf(H[k - 1]!);
+    return hemChain[before ? c - 1 : c + 1]!;
+  };
   if (fixedSlice === 0) {
     for (let k = 1; k <= N; k++) {
       const prev = T[k - 1]!;
       const hinge = apply(prev, pt(V[k - 1]!));
-      const hf = apply(prev, pt(hemChain[k]!));
-      const back = apply(prev, pt(hemChain[k - 1]!));
+      const hf = apply(prev, pt(H[k - 1]!));
+      const back = apply(prev, pt(hemNeighbor(k, true)));
       const a = alpha(k);
       const cand = [rotateAbout(hinge, a, prev), rotateAbout(hinge, -a, prev)];
-      T[k] = cand.find((m) => {
-        const hr = apply(m, pt(hemChain[k]!));
-        return (hr.x - hf.x) * (hf.x - back.x) + (hr.y - hf.y) * (hf.y - back.y) > 0;
-      }) ?? cand[0]!;
+      T[k] =
+        cand.find((m) => {
+          const hr = apply(m, pt(H[k - 1]!));
+          return (hr.x - hf.x) * (hf.x - back.x) + (hr.y - hf.y) * (hf.y - back.y) > 0;
+        }) ?? cand[0]!;
     }
   } else {
     for (let k = N; k >= 1; k--) {
       const prev = T[k]!;
       const hinge = apply(prev, pt(V[k - 1]!));
-      const hf = apply(prev, pt(hemChain[k]!));
-      const ahead = apply(prev, pt(hemChain[k + 1]!));
+      const hf = apply(prev, pt(H[k - 1]!));
+      const ahead = apply(prev, pt(hemNeighbor(k, false)));
       const a = alpha(k);
       const cand = [rotateAbout(hinge, a, prev), rotateAbout(hinge, -a, prev)];
-      T[k - 1] = cand.find((m) => {
-        const hr = apply(m, pt(hemChain[k]!));
-        return (hr.x - hf.x) * (hf.x - ahead.x) + (hr.y - hf.y) * (hf.y - ahead.y) > 0;
-      }) ?? cand[0]!;
+      T[k - 1] =
+        cand.find((m) => {
+          const hr = apply(m, pt(H[k - 1]!));
+          return (hr.x - hf.x) * (hf.x - ahead.x) + (hr.y - hf.y) * (hf.y - ahead.y) > 0;
+        }) ?? cand[0]!;
     }
   }
 
-  // Fatia de cada ponto (fora das duas bordas): a do segmento que chega nele.
+  // Cada ponto vai com a fatia do segmento que chega nele (os pivôs não andam entre as fatias vizinhas).
   const sliceOfPt = new Map<string, number>();
   S.outline.forEach((s, i) => sliceOfPt.set(s.to, sliceOfSeg[i]!));
-  const hemSet = new Set(hemChain);
-  const pivSet = new Set(pivChain);
-
   const points: Record<string, Point> = {};
   for (const [k, p] of Object.entries(S.points)) points[k] = r1(apply(T[sliceOfPt.get(k) ?? 0]!, p));
-  // Barra: começo, o meio de cada abertura e o fim.
-  const hemPts: Point[] = [apply(T[0]!, pt(hemStart))];
-  for (let k = 1; k <= N; k++) {
-    const a = apply(T[k - 1]!, pt(hemChain[k]!));
-    const b = apply(T[k]!, pt(hemChain[k]!));
-    hemPts.push({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
-  }
-  hemPts.push(apply(T[N]!, pt(hemEnd)));
-  hemChain.forEach((id, j) => (points[id] = r1(hemPts[j]!)));
-  // Oposta: os pivôs não andam entre as fatias vizinhas.
-  pivChain.forEach((id, q) => {
-    const slice = q === 0 ? N : N - q + 1; // V_{N+1}=pivStart na fatia N; V_k na fatia k−1 (= k, é o pivô)
-    points[id] = r1(apply(T[Math.min(N, slice)]!, pt(id)));
+  // Borda que abre: cada ponto na sua fatia e, em cada corte, o meio da abertura.
+  const hemPts = hemChain.map((id, c) => {
+    const k = Hset.get(id);
+    if (k !== undefined) {
+      const a = apply(T[k - 1]!, pt(id));
+      const b = apply(T[k]!, pt(id));
+      return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    }
+    return apply(T[c === 0 ? 0 : sliceOfSeg[idx(hemChain[c - 1]!)]!]!, pt(id));
+  });
+  hemChain.forEach((id, c) => (points[id] = r1(hemPts[c]!)));
+  const openings = cuts.map((_, i) => {
+    const a = apply(T[i]!, pt(H[i]!));
+    const b = apply(T[i + 1]!, pt(H[i]!));
+    return Math.hypot(a.x - b.x, a.y - b.y);
   });
 
-  const hemCurves = smoothThrough(hemPts.map(r1));
-  // Oposta alisada: cada pedaço vira cúbica e, nas emendas, as alças ficam na mesma direção.
-  const pivPts = pivChain.map((id) => points[id]!);
+  const hemCurves = smoothThrough(hemChain.map((id) => points[id]!));
   const outline: Segment[] = S.outline.map((s, i) => {
-    const slice = sliceOfSeg[i]!;
-    const j = hemChain.indexOf(starts[i]!);
-    if (j >= 0 && j <= N && hemChain[j + 1] === s.to) return { kind: "cubic", c1: hemCurves[j]!.c1, c2: hemCurves[j]!.c2, to: s.to };
-    if (s.kind === "cubic") return { kind: "cubic", c1: r1(apply(T[slice]!, s.c1)), c2: r1(apply(T[slice]!, s.c2)), to: s.to };
+    const c = hemChain.indexOf(starts[i]!);
+    if (c >= 0 && c < hemChain.length - 1 && hemChain[c + 1] === s.to) return { kind: "cubic", c1: hemCurves[c]!.c1, c2: hemCurves[c]!.c2, to: s.to };
+    if (s.kind === "cubic") return { kind: "cubic", c1: r1(apply(T[sliceOfSeg[i]!]!, s.c1)), c2: r1(apply(T[sliceOfSeg[i]!]!, s.c2)), to: s.to };
     return s;
   });
-  // Alças da borda oposta: direção média nas emendas (pivôs), mesmo comprimento de alça.
-  for (let q = 0; q <= N; q++) {
+  // Borda presa: nos pivôs, as alças dos dois lados ficam na mesma direção (mesmo comprimento de alça).
+  const pivPts = pivChain.map((id) => points[id]!);
+  const tanAt = (k: number): Point | null => {
+    if (k <= 0 || k >= pivPts.length - 1 || !Vset.has(pivChain[k]!)) return null;
+    const d = { x: pivPts[k + 1]!.x - pivPts[k - 1]!.x, y: pivPts[k + 1]!.y - pivPts[k - 1]!.y };
+    const l = Math.hypot(d.x, d.y) || 1;
+    return { x: d.x / l, y: d.y / l };
+  };
+  for (let q = 0; q < pivChain.length - 1; q++) {
     const i = idx(pivChain[q]!);
     const s = outline[i]!;
     const a = pivPts[q]!;
     const b = pivPts[q + 1]!;
-    const third = { x: (b.x - a.x) / 3, y: (b.y - a.y) / 3 };
-    const tanAt = (k: number): Point | null => {
-      if (k <= 0 || k >= pivPts.length - 1) return null;
-      const d = { x: pivPts[k + 1]!.x - pivPts[k - 1]!.x, y: pivPts[k + 1]!.y - pivPts[k - 1]!.y };
-      const l = Math.hypot(d.x, d.y) || 1;
-      return { x: d.x / l, y: d.y / l };
-    };
-    const len = Math.hypot(third.x, third.y);
     const ta = tanAt(q);
     const tb = tanAt(q + 1);
-    const cc1 = s.kind === "cubic" && !ta ? s.c1 : ta ? { x: a.x + ta.x * len, y: a.y + ta.y * len } : { x: a.x + third.x, y: a.y + third.y };
-    const cc2 = s.kind === "cubic" && !tb ? s.c2 : tb ? { x: b.x - tb.x * len, y: b.y - tb.y * len } : { x: b.x - third.x, y: b.y - third.y };
-    outline[i] = { kind: "cubic", c1: r1(cc1), c2: r1(cc2), to: s.to };
+    if (!ta && !tb) continue;
+    const third = { x: (b.x - a.x) / 3, y: (b.y - a.y) / 3 };
+    const len = Math.hypot(third.x, third.y);
+    const c1 = ta ? { x: a.x + ta.x * len, y: a.y + ta.y * len } : s.kind === "cubic" ? s.c1 : { x: a.x + third.x, y: a.y + third.y };
+    const c2 = tb ? { x: b.x - tb.x * len, y: b.y - tb.y * len } : s.kind === "cubic" ? s.c2 : { x: b.x - third.x, y: b.y - third.y };
+    outline[i] = { kind: "cubic", c1: r1(c1), c2: r1(c2), to: s.to };
   }
 
   const next: Piece = { ...S, points, outline };
-  const sliceOfAnyPt = (id: string) => (hemSet.has(id) || pivSet.has(id) ? -1 : (sliceOfPt.get(id) ?? 0));
   if (S.grading) {
     const grading: NonNullable<Piece["grading"]> = {};
     for (const [k, bySize] of Object.entries(S.grading)) {
-      let m: Rigid;
-      const sl = sliceOfAnyPt(k);
-      if (sl >= 0) m = T[sl]!;
-      else if (hemSet.has(k)) m = T[Math.min(N, hemChain.indexOf(k))]!;
-      else m = T[Math.max(0, N - pivChain.indexOf(k))]!;
+      const h = Hset.get(k);
+      const m = T[h !== undefined ? h : (sliceOfPt.get(k) ?? 0)]!;
       grading[k] = Object.fromEntries(Object.entries(bySize).map(([size, d]) => [size, r1(applyVec(m, d))]));
     }
     next.grading = grading;
@@ -540,26 +615,25 @@ export function spreadPiece(doc: PatternDocument, pieceId: string, spec: SpreadS
   const place = (a: AnchoredPoint): AnchoredPoint => {
     const pos = anchoredPos(S, a);
     if (!pos) return a;
-    const moved = apply(T[sideOf(pos)]!, pos);
-    return anchorAt(next, moved) ?? a;
+    return anchorAt(next, apply(T[sideOf(pos)]!, pos)) ?? a;
   };
-  const angleOf = (a: AnchoredPoint) => {
+  const turnOf = (a: AnchoredPoint) => {
     const pos = anchoredPos(S, a);
-    return pos ? T[sideOf(pos)]!.angle : 0;
+    return pos ? T[sideOf(pos)]! : IDENTITY;
   };
   if (S.finishes) {
     next.finishes = S.finishes.map((f) => {
       if ("segment" in f) return f;
       const at = place(f);
-      const deg = (angleOf(f) * 180) / Math.PI;
+      const deg = (turnOf(f).angle * 180) / Math.PI;
       return { ...f, anchor: at.anchor, offset: at.offset, rotation: round((((f.rotation + deg) % 360) + 360) % 360) };
     });
   }
   if (S.lines) {
     next.lines = S.lines.map((l) => {
       const out = { ...l, from: place(l.from), to: place(l.to) };
-      if (l.c1) out.c1 = r1(applyVec(T[sideOf(anchoredPos(S, l.from) ?? pt(hemStart))]!, l.c1));
-      if (l.c2) out.c2 = r1(applyVec(T[sideOf(anchoredPos(S, l.to) ?? pt(hemStart))]!, l.c2));
+      if (l.c1) out.c1 = r1(applyVec(turnOf(l.from), l.c1));
+      if (l.c2) out.c2 = r1(applyVec(turnOf(l.to), l.c2));
       return out;
     });
   }
@@ -568,14 +642,12 @@ export function spreadPiece(doc: PatternDocument, pieceId: string, spec: SpreadS
   const warnings = [...r.warnings];
   const lensBefore = segmentLengths(piece);
   const lensAfter = segmentLengths(next);
-  const sumChain = (from: number, count: number) => Array.from({ length: count }, (_, k) => lensAfter[(from + k) % n]!).reduce((a, b) => a + b, 0);
-  const hemBefore = lensBefore[spec.segment]!;
-  const hemAfter = sumChain(idx(hemStart), N + 1);
-  const pivBefore = lensBefore[spec.pivotSegment]!;
-  const pivAfter = sumChain(idx(pivStart), N + 1);
+  const sumOf = (chain: readonly string[], lens: number[]) => chain.slice(0, -1).reduce((a, id) => a + lens[idx(id)]!, 0);
+  const hemBefore = openRun.reduce((a, s) => a + lensBefore[s]!, 0);
+  const pivBefore = pivRun.reduce((a, s) => a + lensBefore[s]!, 0);
   warnings.push(
-    `A borda que abriu passou de ${round(hemBefore / 10)} para ${round(hemAfter / 10)} cm; a presa, de ${round(pivBefore / 10)} para ${round(pivAfter / 10)} cm.`,
+    `A borda que abriu passou de ${cmText(hemBefore)} para ${cmText(sumOf(hemChain, lensAfter))} cm; a presa, de ${cmText(pivBefore)} para ${cmText(sumOf(pivChain, lensAfter))} cm.`,
   );
   if (S.grading) warnings.push("A gradação dos pontos novos foi interpolada e girada com as fatias: confira os tamanhos.");
-  return { doc: { ...r.doc, pieces: r.doc.pieces.map((p) => (p.id === pieceId ? next : p)) }, warnings };
+  return { doc: { ...r.doc, pieces: r.doc.pieces.map((p) => (p.id === pieceId ? next : p)) }, warnings, openings };
 }

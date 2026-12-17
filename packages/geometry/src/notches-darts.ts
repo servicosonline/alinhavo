@@ -452,7 +452,8 @@ export function dartShapes(piece: Piece): DartShape[] {
   for (const d of piece.darts) {
     const frame = pointAndFrameOnSegment(piece, d.segment, d.t, side);
     if (!frame || frame.totalLength < 4) continue;
-    const halfDt = Math.min(0.45, (d.width / 2) / frame.totalLength);
+    // Até meia boca = meio segmento: a pence transferida ocupa o segmento inteiro (boca = segmento).
+    const halfDt = Math.min(0.5, (d.width / 2) / frame.totalLength);
     const leftFrame = pointAndFrameOnSegment(piece, d.segment, Math.max(0, d.t - halfDt), side);
     const rightFrame = pointAndFrameOnSegment(piece, d.segment, Math.min(1, d.t + halfDt), side);
     if (!leftFrame || !rightFrame) continue;

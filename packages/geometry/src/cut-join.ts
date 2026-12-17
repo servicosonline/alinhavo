@@ -19,6 +19,8 @@ import { polygonArea, signedArea, type Point } from "./polygon";
  */
 
 const round = (v: number) => Math.round(v * 10) / 10 + 0;
+/** Medida em mm escrita em cm com vírgula, como a tela (o pacote não importa `units.ts` do app). */
+const cmText = (mm: number) => String(Math.round(mm) / 10).replace(".", ",");
 const round3 = (v: number) => Math.round(v * 1000) / 1000 + 0;
 
 /** Lugar no contorno: o segmento e o parâmetro da curva (0 = onde ele começa, 1 = onde termina). */
@@ -293,7 +295,7 @@ export function splitContour(
     idOf.set(key(p), r.pointId);
     upper.set(p.segment, p.t);
   }
-  if (work.seams.length < doc.seams.length) warnings.push(`${pieceName}: a costura do segmento dividido se desfez; costure de novo os pedaços.`);
+  if (work.seams.length < doc.seams.length) warnings.push(`${pieceName}: a costura do segmento dividido se desfez. Para costurar de novo, divida a borda da outra parte na mesma medida (inserir ponto) e costure pedaço com pedaço.`);
   const split = work.pieces.find((p) => p.id === pieceId)!;
   const lens = segmentLengths(split);
 
@@ -576,7 +578,7 @@ export function joinPieces(doc: PatternDocument, seamId: string): JoinResult {
   const la = segmentLengths(A)[sa]!;
   const lb = segmentLengths(B)[sb]!;
   if (Math.abs(la - lb) > JOIN_TOLERANCE_MM) {
-    return refuse(`As duas bordas têm comprimentos diferentes (${round(la / 10)} e ${round(lb / 10)} cm): acerte antes de juntar.`);
+    return refuse(`As duas bordas têm comprimentos diferentes (${cmText(la)} e ${cmText(lb)} cm): acerte antes de juntar.`);
   }
   const warnings: string[] = [];
   const na = A.outline.length;
