@@ -1,8 +1,9 @@
 import { FABRIC_TUNING_RANGE } from "@alinhavo/cloth";
+import { RAPPORT_MAX, RAPPORT_MIN, SELVAGE_MAX } from "./fabric-limits";
 import { parseMoneyToCents } from "./money";
 import { isFabricPhoto, isFabricPreset } from "./prova/fabric-options";
 import type { FabricPreset } from "./supabase/database.types";
-import { parseCmToMm } from "./units";
+import { parseCmToMm, parseCmToMmFine } from "./units";
 
 /**
  * Leitura do formulário de tecido (cadastro e edição). Puro: devolve as
@@ -24,6 +25,10 @@ export type FabricFields = {
   thickness_mm: number | null;
   texture: string | null;
   texture_cm: number | null;
+  rapport_warp_mm: number | null;
+  rapport_weft_mm: number | null;
+  selvage_mm: number | null;
+  tubular: boolean;
 };
 
 /**
@@ -75,6 +80,15 @@ export function readFabricForm(form: FormData): { fields: FabricFields } | { err
   if (!inRange(shrinkageWarp, 0, 50) || !inRange(shrinkageWeft, 0, 50)) {
     return { error: "Encolhimento entre 0 e 50%." };
   }
+  // No Encaixe: listra ou xadrez, ourela e malha em tubo.
+  const rapport = (key: string) => (text(form, key) ? (parseCmToMmFine(text(form, key)) ?? Number.NaN) : null);
+  const rapportWarp = rapport("rapportWarp");
+  const rapportWeft = rapport("rapportWeft");
+  if (!inRange(rapportWarp, RAPPORT_MIN, RAPPORT_MAX) || !inRange(rapportWeft, RAPPORT_MIN, RAPPORT_MAX))
+    return { error: "Repetição da listra ou do xadrez entre 0,2 e 100 cm (em branco se o tecido é liso)." };
+  const selvageText = text(form, "selvage");
+  const selvage = selvageText ? (parseCmToMm(selvageText) ?? Number.NaN) : null;
+  if (!inRange(selvage, 0, SELVAGE_MAX)) return { error: "Ourela de cada lado entre 0 e 10 cm." };
   const roundedWidthMm = widthMm === null ? null : Math.round(widthMm);
   const effectivePriceCents = price ?? pricePerMeterFromKg(pricePerKg, roundedWidthMm, weight);
 
@@ -108,6 +122,10 @@ export function readFabricForm(form: FormData): { fields: FabricFields } | { err
       thickness_mm: thickness,
       texture: texture || null,
       texture_cm: texture ? (textureCm ?? 10) : null,
+      rapport_warp_mm: rapportWarp,
+      rapport_weft_mm: rapportWeft,
+      selvage_mm: selvage,
+      tubular: text(form, "tubular") === "sim",
     },
   };
 }

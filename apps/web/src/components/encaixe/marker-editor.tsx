@@ -4,7 +4,9 @@ import {
   freePlacement,
   layoutOutline,
   layoutRotations,
-  movePlacement,
+  matchPlacement,
+  matchStep,
+  moveMatched,
   rotatePlacement,
   rotationFits,
   slidePlacement,
@@ -13,7 +15,8 @@ import {
 } from "@alinhavo/nesting";
 import { useId, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { ui } from "@/components/ui";
-import { conflictText, formatEfficiency, formatMeters, placementLabel, sizeColor } from "@/lib/encaixe/marker";
+import { conflictText, formatEfficiency, formatMeters, matchText, pieceMark, placementLabel, sizeColor } from "@/lib/encaixe/marker";
+import { FabricOver, FabricUnder, marginOf } from "./marker-fabric";
 import type { MarkerEdit } from "./use-marker-edit";
 
 const SLIDES: { direction: SlideDirection; arrow: string; label: string }[] = [
@@ -57,12 +60,15 @@ export function MarkerEditor({ edit, sizes, disabled = false, height = 380 }: { 
   const [heldLength, setHeldLength] = useState<number | null>(null);
 
   if (!edit.current || !edit.original) return null;
-  const { layout, conflicts } = edit.current;
+  const { layout, conflicts, unmatched } = edit.current;
   const W = layout.widthMm;
   const L = heldLength ?? Math.max(layout.lengthMm, edit.original.lengthMm) + ROOM;
   const pad = W * 0.01;
-  const width = Math.round((height * (L + 2 * pad)) / (W + 2 * pad));
+  const S = marginOf(layout);
+  const full = W + 2 * S + 2 * pad;
+  const width = Math.round((height * (L + 2 * pad)) / full);
   const clashing = new Set(conflicts.flat());
+  const offStripe = new Set(unmatched.flatMap((g) => g.pair));
   const rotations = layoutRotations(layout);
   const sel = selected !== null && layout.placements[selected] ? selected : null;
 
@@ -99,7 +105,7 @@ export function MarkerEditor({ edit, sizes, disabled = false, height = 380 }: { 
     const dy = p.y - d.y;
     // Um toque sem querer (menos de 3 mm) só seleciona.
     if (!d.last && Math.hypot(dx, dy) < 3) return;
-    d.last = movePlacement(d.from.layout, d.index, dx, dy);
+    d.last = moveMatched(d.from.layout, d.index, dx, dy);
     edit.preview(d.last, d.index, d.from);
   };
   const endDrag = (keep: boolean) => {
@@ -136,7 +142,9 @@ export function MarkerEditor({ edit, sizes, disabled = false, height = 380 }: { 
     if (arrow) {
       e.preventDefault();
       const step = e.shiftKey ? NUDGE_FINE : NUDGE;
-      apply(movePlacement(layout, index, arrow[0] * step, arrow[1] * step), index, "A peça já está na borda do tecido.");
+      // Peça casada anda de repetição em repetição da listra.
+      const { warp, weft } = matchStep(layout, index);
+      apply(moveMatched(layout, index, arrow[0] * (warp || step), arrow[1] * (weft || step)), index, "A peça não anda mais para esse lado.");
     } else if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
       setSelected(index);
@@ -185,6 +193,18 @@ export function MarkerEditor({ edit, sizes, disabled = false, height = 380 }: { 
         <button type="button" className={ui.buttonGhost} disabled={disabled || sel === null || !clashing.has(sel)} title="Leva a peça ao vão livre mais perto" onClick={() => sel !== null && free(sel)} data-free>
           Tirar de cima
         </button>
+        {layout.links && layout.links.length > 0 && (
+          <button
+            type="button"
+            className={ui.buttonGhost}
+            disabled={disabled || sel === null || !offStripe.has(sel)}
+            title="Leva a peça ao lugar mais perto em que ela casa, no giro da vizinha"
+            onClick={() => sel !== null && apply(matchPlacement(layout, sel), sel, "Esta peça já casa; escolha a outra.")}
+            data-match
+          >
+            Casar a listra
+          </button>
+        )}
         <button type="button" className={ui.buttonGhost} disabled={disabled || !edit.canUndo} onClick={undo} data-undo>
           Desfazer
         </button>
@@ -196,7 +216,7 @@ export function MarkerEditor({ edit, sizes, disabled = false, height = 380 }: { 
       <div className="w-fit max-w-full overflow-x-auto rounded-md border border-tinta/15 bg-white">
         <svg
           ref={svgRef}
-          viewBox={`${-pad} ${-pad} ${L + 2 * pad} ${W + 2 * pad}`}
+          viewBox={`${-pad} ${-pad - S} ${L + 2 * pad} ${full}`}
           width={width}
           height={height}
           className="max-w-none select-none"
@@ -210,9 +230,12 @@ export function MarkerEditor({ edit, sizes, disabled = false, height = 380 }: { 
           <rect x={0} y={0} width={L} height={W} fill="#ffffff" stroke="#2b2622" strokeOpacity={0.2} strokeWidth={W / 400} onPointerDown={() => setSelected(null)} />
           <rect x={0} y={0} width={layout.lengthMm} height={W} fill="#faf7f2" pointerEvents="none" />
           <line x1={layout.lengthMm} x2={layout.lengthMm} y1={0} y2={W} stroke="#2b2622" strokeWidth={W / 300} strokeDasharray={`${W / 80} ${W / 120}`} pointerEvents="none" data-marker-end />
+          <FabricUnder layout={layout} length={L} />
           {layout.placements.map((pl, i) => {
             const pts = layoutOutline(layout, pl);
-            const size = layout.pieces.find((p) => p.id === pl.pieceId)?.size ?? "";
+            const piece = layout.pieces.find((p) => p.id === pl.pieceId);
+            const size = piece?.size ?? "";
+            const off = offStripe.has(i);
             const xs = pts.map((p) => p.x);
             const ys = pts.map((p) => p.y);
             const clash = clashing.has(i);
@@ -223,9 +246,10 @@ export function MarkerEditor({ edit, sizes, disabled = false, height = 380 }: { 
                 role="button"
                 tabIndex={disabled ? -1 : 0}
                 aria-pressed={i === sel}
-                aria-label={clash ? `${label}, por cima de outra` : label}
+                aria-label={`${label}${clash ? ", por cima de outra" : ""}${off ? ", fora da listra" : ""}`}
                 data-placement={i}
                 data-clash={clash || undefined}
+                data-off-stripe={off || undefined}
                 className="cursor-grab touch-none outline-none active:cursor-grabbing"
                 onPointerDown={(e) => onPointerDown(e, i)}
                 onFocus={() => {
@@ -237,8 +261,9 @@ export function MarkerEditor({ edit, sizes, disabled = false, height = 380 }: { 
                   points={pts.map((p) => `${p.x},${p.y}`).join(" ")}
                   fill={clash ? "#c43a26" : sizeColor(sizes, size)}
                   fillOpacity={clash ? 0.45 : 1}
-                  stroke={clash ? "#a93220" : "#2b2622"}
-                  strokeWidth={W / 600}
+                  stroke={clash || off ? "#a93220" : "#2b2622"}
+                  strokeWidth={off ? W / 200 : W / 600}
+                  strokeDasharray={off ? `${W / 60} ${W / 100}` : undefined}
                 />
                 <text
                   x={(Math.min(...xs) + Math.max(...xs)) / 2}
@@ -249,11 +274,12 @@ export function MarkerEditor({ edit, sizes, disabled = false, height = 380 }: { 
                   fill="#2b2622"
                   pointerEvents="none"
                 >
-                  {size}
+                  {piece && pieceMark(piece)}
                 </text>
               </g>
             );
           })}
+          <FabricOver layout={layout} length={L} pxPerMm={height / full} />
           {/* O contorno da escolhida por cima de todas, sem mudar a ordem das peças (mudar tiraria o foco do teclado). */}
           {sel !== null && (
             <polygon
@@ -273,11 +299,16 @@ export function MarkerEditor({ edit, sizes, disabled = false, height = 380 }: { 
           {conflictText(layout, conflicts)}
         </p>
       )}
+      {unmatched.length > 0 && (
+        <p className={ui.error} role="status" data-unmatched={unmatched.length}>
+          {matchText(layout, unmatched)}
+        </p>
+      )}
       <p className="text-sm text-tinta-suave" role="status" data-editor-note>
         {note}
       </p>
       <p className="text-xs text-tinta-suave" id={`${id}-ajuda`}>
-        Arraste a peça, ou use as setas do teclado (1 cm; com Shift, 1 mm) e R para girar. O fio continua no comprimento do tecido. Antes de mexer:{" "}
+        Arraste a peça, ou use as setas do teclado (1 cm; com Shift, 1 mm) e R para girar. O fio continua no comprimento do tecido.{layout.links?.length ? " A peça casada anda de repetição em repetição da listra." : ""} Antes de mexer:{" "}
         {formatMeters(edit.original.lengthMm)}, {formatEfficiency(edit.original.efficiency)}.
       </p>
     </div>

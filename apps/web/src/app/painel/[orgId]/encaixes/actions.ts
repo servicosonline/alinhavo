@@ -5,7 +5,7 @@ import { buildMarkerLayout, MarkerLayoutError, patternNestPieces, type SizeDeman
 import { revalidatePath } from "next/cache";
 import { getCurrentUser } from "@/lib/auth";
 import { dbErrorMessage } from "@/lib/db-error";
-import { checkMarkerInput, PIECES_MAX, garmentCount, type MarkerInput } from "@/lib/encaixe/marker";
+import { checkMarkerInput, PIECES_MAX, garmentCount, queueRefusal, type MarkerInput } from "@/lib/encaixe/marker";
 import { isUuid } from "@/lib/ids";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import type { Json } from "@/lib/supabase/database.types";
@@ -53,6 +53,8 @@ export async function enqueueNestJob(orgId: string, productId: string, input: un
   if (!doc) return { error: "A versão atual do molde não pôde ser lida." };
   const settings = checkMarkerInput(doc.sizes, input);
   if (!settings) return { error: "Demanda ou medidas do tecido inválidas." };
+  const refusal = queueRefusal(settings);
+  if (refusal) return { error: refusal };
   const perGarment = doc.pieces.reduce((s, p) => s + (p.cutPair ? 2 : 1), 0);
   if (garmentCount(settings.demand) * perGarment > PIECES_MAX) return { error: `Risco grande demais (até ${PIECES_MAX} peças cortadas).` };
 

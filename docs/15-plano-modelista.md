@@ -213,7 +213,17 @@ Branch: `fase-12-16-encaixe-manual`.
 
 ### 12.17 Encaixe: listra, xadrez, tubular e ramado (Opus, `packages/nesting`; grande)
 Branch: `fase-12-17-encaixe-listra-tubular`.
-**Situação:** A fazer.
+**Situação:** Feita em 18/12/2026, sem publicar; a tela foi conferida com o molde de exemplo, sem login (salvar numa conta de verdade não foi conferido; a conferência do servidor, nos testes). Migração `20261218220000_tecido_listra_tubular.sql`.
+
+Decisões tomadas na implementação, a confirmar com a modelista:
+- **Casa peça com peça, não peça com a mesa:** os dois lados de cada pique em par caem no mesmo lugar da listra, mas a roupa pode começar em qualquer altura dela. Posicionar a listra na roupa (centro do xadrez no centro da frente) ficou de fora.
+- **Nem tudo casa no xadrez:** na largura, a volta do corpo raramente fecha no rapport. Vale a ordem da mesa: centro, lateral, cava e o resto. O que não fecha pelo próprio molde aparece na tela com a diferença em cm e não impede de salvar.
+- **Sem piques em par, nada casa:** a tela avisa e manda marcar os piques no editor.
+- **Com listra ou xadrez não há giro de 90°**, e as peças da mesma roupa vão todas no mesmo sentido.
+- **Largura da malha em tubo = a do tecido aberto** (tubo de 90 cm na mesa = 180 cm), no cadastro e no risco. Assim o consumo, o peso e a ficha não mudam de conta. Na mesa, o risco tem metade.
+- **No tubo fechado só casa a listra atravessada.** Parte sem par, sem dobra e sem simetria deixa uma cópia espelhada sem uso: conta como perda e aparece na tela.
+- **O risco em DXF e PLT não corta a dobra do tubo:** a peça na dobra sai com o contorno aberto ali.
+- **A fila de encaixes recusa listra, tubo e ourela** (encaixa-se na tela do produto).
 
 - **Listra e xadrez:**
   - o tecido ganha o rapport (mm no fio e na trama);
@@ -222,7 +232,7 @@ Branch: `fase-12-17-encaixe-listra-tubular`.
 - **Tubular:** a largura útil é a do tubo aberto ou dobrado, e a parte na dobra encosta na dobra do tubo.
 - **Ramado:** uma margem de ourela nas duas bordas, que não entra na largura útil.
 
-Os testes de propriedade de `nest.test.ts` são estendidos (casamento cumprido, nenhuma sobreposição).
+Os testes de propriedade (casamento cumprido, nenhuma sobreposição) ficaram em `match.test.ts`, ao lado dos de `nest.test.ts`.
 
 ### 12.18 Conferências que dependem do Paulo (sem código, ou só correções)
 Branch: as correções que saírem daqui.

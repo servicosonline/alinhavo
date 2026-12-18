@@ -1,11 +1,12 @@
 "use server";
 
 import { migratePattern, validatePattern } from "@alinhavo/geometry";
-import { blocksNestPieces, buildMarkerLayout, MarkerLayoutError, patternNestPieces } from "@alinhavo/nesting";
+import { buildMarkerLayout, MarkerLayoutError } from "@alinhavo/nesting";
 import { revalidatePath } from "next/cache";
 import { getCurrentUser } from "@/lib/auth";
 import { dbErrorMessage } from "@/lib/db-error";
 import { checkMarkerInput } from "@/lib/encaixe/marker";
+import { nestSetup } from "@/lib/encaixe/setup";
 import { isUuid } from "@/lib/ids";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import type { Json } from "@/lib/supabase/database.types";
@@ -69,9 +70,8 @@ export async function saveMarker(
 
   let layout;
   try {
-    const opts = settings.fabricRole ? { fabricRole: settings.fabricRole } : undefined;
-    const pieces = blockDoc ? blocksNestPieces([doc, blockDoc], settings.demand, opts) : patternNestPieces(doc, settings.demand, opts);
-    layout = buildMarkerLayout(pieces, placements, settings);
+    const { pieces, links } = nestSetup(doc, blockDoc, settings);
+    layout = buildMarkerLayout(pieces, placements, settings, { links });
   } catch (err) {
     if (err instanceof MarkerLayoutError) return { error: `O risco não confere com o molde: ${err.message}` };
     return { error: "Não foi possível conferir o risco." };

@@ -1,8 +1,10 @@
 import { polygonArea, type Point } from "@alinhavo/geometry";
 import { EndType, FillRule, JoinType, difference, inflatePaths, union, type Path64, type Paths64 } from "clipper2-ts";
-import { layoutOutline, type MarkerLayout, type MarkerPlacement } from "./layout";
-import { SCALE, inflation, noFitPolygon, rotationsForMode, variantOf, type Affine, type NestPlacement, type NestRotation, type Variant } from "./nest";
+import { layoutEdges, layoutOutline, matchGaps, onFabric, type MarkerLayout, type MarkerPlacement } from "./layout";
+import { copyKey, hasRepeat } from "./match";
+import { SCALE, foldShift, inflation, noFitPolygon, rotationsForMode, variantOf, type Affine, type NestPlacement, type NestRotation, type Variant } from "./nest";
 import { overlappingPairs } from "./overlap";
+import { freeSpans, lastInPhase, nextInPhase, phaseGap, type Phase } from "./scan";
 
 /**
  * Mexer no risco à mão: arrastar, girar e encostar uma peça. Funções puras
@@ -63,22 +65,40 @@ function intoFabric(b: Box, widthMm: number): { dx: number; dy: number } {
   return { dx, dy };
 }
 
-/** Desloca a peça (mm), sem deixar sair do tecido pelas bordas nem pelo começo. */
+/**
+ * A peça de volta ao lugar permitido na largura: dentro do tecido ou, se é
+ * meia peça na dobra do tubo, com a dobra exatamente na borda dela.
+ */
+function settle(layout: MarkerLayout, pl: MarkerPlacement): MarkerPlacement {
+  const box = boxOf(layoutOutline(layout, pl));
+  const fix = intoFabric(box, layout.widthMm);
+  const fold = foldOf(layout, pl);
+  if (!fold) return moved(pl, fix.dx, fix.dy);
+  const [a, b, c, d, tx] = pl.transform;
+  const outline = layout.pieces.find((p) => p.id === pl.pieceId)!.outline.map(([x, y]) => ({ x, y }));
+  return { ...pl, transform: [a, b, c, d, tx + fix.dx, foldShift(fold, outline, { a, b, c, d, tx: 0, ty: 0 }, layout.widthMm)] };
+}
+
+function foldOf(layout: Pick<MarkerLayout, "pieces">, pl: MarkerPlacement): [Point, Point] | null {
+  const f = layout.pieces.find((p) => p.id === pl.pieceId)?.fold;
+  return f ? [{ x: f[0], y: f[1] }, { x: f[2], y: f[3] }] : null;
+}
+
+/** Desloca a peça (mm), sem deixar sair do tecido pelas bordas nem pelo começo (a da dobra do tubo só anda no comprimento). */
 export function movePlacement(layout: MarkerLayout, index: number, dx: number, dy: number): MarkerLayout {
   const pl = layout.placements[index];
   if (!pl) return layout;
-  const next = moved(pl, dx, dy);
-  const fix = intoFabric(boxOf(layoutOutline(layout, next)), layout.widthMm);
-  return withPlacement(layout, index, moved(next, fix.dx, fix.dy));
+  return withPlacement(layout, index, settle(layout, moved(pl, dx, dy)));
 }
 
-/** Giros permitidos neste risco (tecido com sentido: só 0). */
-export const layoutRotations = (layout: Pick<MarkerLayout, "rotationMode" | "oneWay">): NestRotation[] => rotationsForMode(layout.rotationMode, layout.oneWay);
+/** Giros permitidos neste risco (tecido com sentido: só 0; com listra ou xadrez, nunca 90°). */
+export const layoutRotations = (layout: Pick<MarkerLayout, "rotationMode" | "oneWay" | "repeat">): NestRotation[] =>
+  rotationsForMode(layout.rotationMode, layout.oneWay).filter((r) => !hasRepeat(layout.repeat) || r === 0 || r === 180);
 
 /** A peça girada cabe na largura do tecido? (aos 90° a peça comprida pode não caber) */
 export function rotationFits(layout: MarkerLayout, index: number, by: 90 | 180): boolean {
   const pl = layout.placements[index];
-  if (!pl) return false;
+  if (!pl || (by === 90 && foldOf(layout, pl))) return false;
   const b = boxOf(layoutOutline(layout, pl));
   return by === 180 || b.maxX - b.minX <= layout.widthMm;
 }
@@ -101,9 +121,67 @@ export function rotatePlacement(layout: MarkerLayout, index: number, by: 90 | 18
     (before.minX + before.maxX - after.minX - after.maxX) / 2,
     (before.minY + before.maxY - after.minY - after.maxY) / 2,
   );
-  const fix = intoFabric(boxOf(layoutOutline(layout, next)), layout.widthMm);
-  return withPlacement(layout, index, moved(next, fix.dx, fix.dy));
+  return withPlacement(layout, index, settle(layout, next));
 }
+
+/** O que a peça casa: a vizinha de referência e a repetição travada em cada sentido, mm (0 = livre). */
+function matchOf(layout: MarkerLayout, index: number) {
+  const pl = layout.placements[index];
+  if (!pl || !layout.links?.length || !hasRepeat(layout.repeat)) return null;
+  const me = copyKey(pl.pieceId, pl.copy);
+  const byKey = new Map(layout.placements.map((p) => [copyKey(p.pieceId, p.copy), p]));
+  for (const e of layoutEdges(layout)) {
+    if (!e.binding || (e.a !== me && e.b !== me)) continue;
+    const other = byKey.get(e.a === me ? e.b : e.a);
+    if (!other) continue;
+    const [mine, theirs] = e.a === me ? [e.link.a, e.link.b] : [e.link.b, e.link.a];
+    return { other, target: onFabric(other, theirs), mine, warp: layout.repeat.warpMm, weft: layout.repeat.weftMm };
+  }
+  return null;
+}
+
+/** A repetição que a peça precisa respeitar ao andar, mm (0 = anda livre naquele sentido). */
+export function matchStep(layout: MarkerLayout, index: number): { warp: number; weft: number } {
+  const m = matchOf(layout, index);
+  return { warp: m?.warp ?? 0, weft: m?.weft ?? 0 };
+}
+
+/**
+ * Casa a peça de novo: põe no giro da vizinha com que ela casa e leva à
+ * fase mais perto de onde está (pode cair em cima de outra: `markerConflicts`
+ * acusa). Sem nada a casar, ou já casada, devolve o mesmo risco.
+ */
+export function matchPlacement(layout: MarkerLayout, index: number): MarkerLayout {
+  const m = matchOf(layout, index);
+  if (!m) return layout;
+  const start = layout.placements[index]!;
+  const base = start.rotation === m.other.rotation ? layout : rotatePlacement(layout, index, 180);
+  const pl = base.placements[index]!;
+  const at = onFabric(pl, m.mine);
+  const box = boxOf(layoutOutline(base, pl));
+  let dx = m.warp > 0 ? phaseGap(m.target.x - at.x, m.warp) : 0;
+  let dy = m.weft > 0 ? phaseGap(m.target.y - at.y, m.weft) : 0;
+  // Fora do tecido: a repetição seguinte para dentro.
+  if (m.warp > 0 && box.minX + dx < 0) dx += Math.ceil(-(box.minX + dx) / m.warp) * m.warp;
+  if (m.weft > 0 && box.minY + dy < 0) dy += Math.ceil(-(box.minY + dy) / m.weft) * m.weft;
+  if (m.weft > 0 && box.maxY + dy > layout.widthMm) dy -= Math.ceil((box.maxY + dy - layout.widthMm) / m.weft) * m.weft;
+  if (base === layout && Math.abs(dx) < 1e-6 && Math.abs(dy) < 1e-6) return layout;
+  return movePlacement(base, index, dx, dy);
+}
+
+/**
+ * Anda com a peça como `movePlacement`, parando na fase mais perto em que
+ * ela casa. Devolve o mesmo risco quando ela acaba onde já estava.
+ */
+export function moveMatched(layout: MarkerLayout, index: number, dx: number, dy: number): MarkerLayout {
+  const next = matchPlacement(movePlacement(layout, index, dx, dy), index);
+  const before = layout.placements[index]?.transform;
+  const after = next.placements[index]?.transform;
+  return before && after && before.every((v, i) => Math.abs(v - after[i]!) < 1e-6) ? layout : next;
+}
+
+/** Pares de posições que deviam casar a listra e não casam (impedem de salvar, como a sobreposição). */
+export const matchConflicts = (layout: MarkerLayout): MarkerConflicts => matchGaps(layout).broken.map((g) => g.pair);
 
 /**
  * Peças que se sobrepõem ou ficam mais perto que a folga do risco (a mesma
@@ -151,12 +229,12 @@ function obstacles(layout: MarkerLayout, index: number) {
   const cache = cacheOf(layout);
   const { inflate, tolerance } = inflation(layout.gapMm);
   const cell = (pl: MarkerPlacement): Cell => {
-    const key = `${pl.pieceId}|${pl.rotation}`;
+    const key = `${pl.pieceId}|${pl.rotation}${pl.mirrored ? "m" : ""}`;
     let variant = cache.variants.get(key);
     if (!variant) {
       const [a, b, c, d] = pl.transform;
       const linear: Affine = { a, b, c, d, tx: 0, ty: 0 };
-      variant = variantOf(pl.pieceId, layoutOutline(layout, { ...pl, transform: [1, 0, 0, 1, 0, 0] }), pl.rotation, linear, inflate, tolerance);
+      variant = variantOf(pl.pieceId, layoutOutline(layout, { ...pl, transform: [1, 0, 0, 1, 0, 0] }), pl.rotation, linear, inflate, tolerance, pl.mirrored);
       cache.variants.set(key, variant);
     }
     return { variant, x: Math.round(pl.transform[4] * SCALE), y: Math.round(pl.transform[5] * SCALE) };
@@ -174,8 +252,10 @@ function obstacles(layout: MarkerLayout, index: number) {
     return nfp.map((q) => ({ x: q.x + o.x, y: q.y + o.y }));
   };
   const W = Math.round(layout.widthMm * SCALE);
-  const yMin = -v.minY;
-  const yMax = W - v.maxY;
+  // Na dobra do tubo a peça não sai da borda.
+  const onFold = foldOf(layout, layout.placements[index]!) !== null;
+  const yMin = onFold ? me.y : -v.minY;
+  const yMax = onFold ? me.y : W - v.maxY;
   return { me, v, others, nfpOf, xMin: -v.minX, yMin, yMax };
 }
 
@@ -216,6 +296,10 @@ export function freePlacement(layout: MarkerLayout, index: number): MarkerLayout
   if (!layout.placements[index]) return null;
   const { me, v, others, nfpOf, xMin, yMin, yMax } = obstacles(layout, index);
   if (yMax < yMin) return null;
+  const m = matchOf(layout, index);
+  if (m || yMin === yMax) {
+    return nearestOnLines(layout, matchPlacement(layout, index), index);
+  }
   // Depois da última peça sempre há lugar.
   const xMax = Math.max(me.x, ...others.map((o) => o.x + o.variant.maxX - v.minX)) + 1;
   // Só as vizinhas de uma janela em volta da peça (cada NFP novo custa dezenas de ms em peça curva). Um lugar
@@ -239,6 +323,52 @@ export function freePlacement(layout: MarkerLayout, index: number): MarkerLayout
     if (to && (whole || distance2(me, to) <= reach * reach)) return place(layout, index, me, to);
     if (whole) return null;
   }
+}
+
+/**
+ * O mesmo, para a peça que só pode ficar em certas retas (a fase da listra,
+ * a dobra do tubo): o lugar livre mais perto que ainda casa.
+ */
+function nearestOnLines(layout: MarkerLayout, matched: MarkerLayout, index: number): MarkerLayout | null {
+  const { me, v, others, nfpOf, xMin, yMin, yMax } = obstacles(matched, index);
+  const home = layout.placements[index]!;
+  const from = { x: Math.round(home.transform[4] * SCALE), y: Math.round(home.transform[5] * SCALE) };
+  if (matched.placements[index]!.rotation !== home.rotation) Object.assign(from, { x: me.x, y: me.y });
+  const step = matchStep(matched, index);
+  const phase = (mm: number, at: number): Phase | null => (mm > 0 ? { m: mm * SCALE, at: at * SCALE } : null);
+  const [, , , , tx, ty] = matched.placements[index]!.transform;
+  const px = phase(step.warp, tx);
+  const py = phase(step.weft, ty);
+  const blocked = others.map(nfpOf);
+  const xMax = Math.max(from.x, me.x, ...others.map((o) => o.x + o.variant.maxX - v.minX)) + 2 * Math.ceil(px?.m ?? 1);
+  let best: { x: number; y: number } | null = null;
+  const consider = (q: { x: number; y: number }) => {
+    if (!best || distance2(from, q) < distance2(from, best)) best = q;
+  };
+  /** Dentro do vão, o valor mais perto de `want` na fase pedida. */
+  const inSpan = (s: { from: number; to: number }, want: number, p: Phase | null): number | null => {
+    const near = Math.min(s.to, Math.max(s.from, want));
+    if (!p) return near;
+    const options = [nextInPhase(near, p), lastInPhase(near, p)].filter((q) => q >= s.from && q <= s.to);
+    return options.length ? options.reduce((a, b) => (Math.abs(b - want) < Math.abs(a - want) ? b : a)) : null;
+  };
+  if (px && yMin < yMax) {
+    for (let x = nextInPhase(xMin, px); x <= xMax; x = nextInPhase(x + 1, px)) {
+      for (const s of freeSpans(blocked, x, "x", yMin, yMax)) {
+        const y = inSpan(s, from.y, py);
+        if (y !== null) consider({ x, y });
+      }
+    }
+  } else {
+    for (let y = py ? nextInPhase(yMin, py) : yMin; y <= yMax; y = py ? nextInPhase(y + 1, py) : yMax + 1) {
+      for (const s of freeSpans(blocked, y, "y", xMin, xMax)) {
+        const x = inSpan(s, from.x, px);
+        if (x !== null) consider({ x, y });
+      }
+    }
+  }
+  if (!best) return null;
+  return place(matched, index, me, best);
 }
 
 /** Entrada menor que isto numa vizinha é arredondamento: raspar nela não trava a peça (escala interna, 0,2 mm). */
@@ -285,7 +415,10 @@ export function slidePlacement(layout: MarkerLayout, index: number, direction: S
       for (let i = 0; i + 1 < cuts.length; i += 2) if (cuts[i + 1]! > 0) travel = Math.min(travel, Math.max(0, cuts[i]!));
     }
   }
-  travel = Math.floor(travel);
+  // Casada, a peça anda de repetição em repetição: para antes de encostar, se preciso.
+  const step = matchStep(layout, index);
+  const unit = (horizontal ? step.warp : step.weft) * SCALE;
+  travel = unit > 0 ? Math.round(Math.floor(travel / unit) * unit) : Math.floor(travel);
   if (travel <= 0) return layout;
   return place(layout, index, me, horizontal ? { x: me.x + sign * travel, y: me.y } : { x: me.x, y: me.y + sign * travel });
 }

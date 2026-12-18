@@ -213,7 +213,7 @@ async function Produto({
   ] = await Promise.all([
     supabase
       .from("fabrics")
-      .select("id, name, composition, width_mm, weight_gsm, price_cents, shrinkage_warp_pct, shrinkage_weft_pct")
+      .select("id, name, composition, width_mm, weight_gsm, price_cents, shrinkage_warp_pct, shrinkage_weft_pct, selvage_mm, tubular")
       .eq("org_id", orgId)
       .order("name"),
     supabase
@@ -447,6 +447,7 @@ async function Produto({
           composition: fabric.composition ?? null,
           widthMm: fabric.width_mm,
           weightGsm: fabric.weight_gsm ?? null,
+          selvageMm: fabric.selvage_mm != null && !fabric.tubular ? Number(fabric.selvage_mm) : null,
           shrinkageWarpPct: fabric.shrinkage_warp_pct != null ? Number(fabric.shrinkage_warp_pct) : null,
           shrinkageWeftPct: fabric.shrinkage_weft_pct != null ? Number(fabric.shrinkage_weft_pct) : null,
         }

@@ -414,6 +414,17 @@ type FabricProvaColumns = {
   /** Largura real que a foto mostra, em cm. */
   texture_cm: number | null;
 };
+/** O tecido no Encaixe (Fase 12.17), mm. */
+type FabricEncaixeColumns = {
+  /** Repetição da listra ou do xadrez no fio (comprimento). */
+  rapport_warp_mm: number | null;
+  /** Repetição na trama (largura). */
+  rapport_weft_mm: number | null;
+  /** Ourela de cada lado, fora da largura útil. */
+  selvage_mm: number | null;
+  /** Malha em tubo; width_mm continua a do tecido aberto. */
+  tubular: boolean;
+};
 type FabricRow = {
   id: string;
   org_id: string;
@@ -431,6 +442,7 @@ type FabricRow = {
   shrinkage_weft_pct: number | null;
   preset: FabricPreset | null;
 } & FabricProvaColumns &
+  FabricEncaixeColumns &
   Timestamps;
 export type TrimUnit = "un" | "par" | "m" | "cm";
 type ProductTrimRow = {
@@ -1096,7 +1108,7 @@ export type Database = {
           shrinkage_warp_pct?: number | null;
           shrinkage_weft_pct?: number | null;
           preset?: FabricPreset | null;
-        } & Partial<FabricProvaColumns>;
+        } & Partial<FabricProvaColumns & FabricEncaixeColumns>;
         Update: {
           name?: string;
           composition?: string | null;
@@ -1107,7 +1119,7 @@ export type Database = {
           shrinkage_warp_pct?: number | null;
           shrinkage_weft_pct?: number | null;
           preset?: FabricPreset | null;
-        } & Partial<FabricProvaColumns>;
+        } & Partial<FabricProvaColumns & FabricEncaixeColumns>;
         Relationships: [Fk<"fabrics_org_id_fkey", "org_id", "orgs">];
       };
       product_trims: {

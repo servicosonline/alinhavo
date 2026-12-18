@@ -87,7 +87,7 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
     p.fabric_id
       ? supabase
           .from("fabrics")
-          .select("name, composition, width_mm, weight_gsm, shrinkage_warp_pct, shrinkage_weft_pct")
+          .select("name, composition, width_mm, weight_gsm, shrinkage_warp_pct, shrinkage_weft_pct, selvage_mm, tubular")
           .eq("org_id", orgId)
           .eq("id", p.fabric_id)
           .maybeSingle()
@@ -113,6 +113,7 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
           composition: fabric.composition ?? null,
           widthMm: fabric.width_mm,
           weightGsm: fabric.weight_gsm ?? null,
+          selvageMm: fabric.selvage_mm != null && !fabric.tubular ? Number(fabric.selvage_mm) : null,
           shrinkageWarpPct: fabric.shrinkage_warp_pct != null ? Number(fabric.shrinkage_warp_pct) : null,
           shrinkageWeftPct: fabric.shrinkage_weft_pct != null ? Number(fabric.shrinkage_weft_pct) : null,
         }

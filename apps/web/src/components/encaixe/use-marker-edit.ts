@@ -1,12 +1,20 @@
 "use client";
 
-import { markerConflicts, type MarkerConflicts, type MarkerLayout } from "@alinhavo/nesting";
+import { markerConflicts, matchGaps, type MarkerConflicts, type MarkerLayout, type MatchGap } from "@alinhavo/nesting";
 import { useState } from "react";
 
 /** Passos guardados para desfazer. */
 const HISTORY_MAX = 100;
 
-type Snapshot = { layout: MarkerLayout; conflicts: MarkerConflicts };
+type Snapshot = {
+  layout: MarkerLayout;
+  conflicts: MarkerConflicts;
+  /** Pontos da listra que deviam casar e saíram do lugar (também não deixam salvar). */
+  unmatched: MatchGap[];
+};
+
+/** O risco mexido pode ser salvo? */
+export const isClean = (s: Snapshot) => s.conflicts.length === 0 && s.unmatched.length === 0;
 
 export type MarkerEdit = {
   /** null = o risco não está sendo mexido. */
@@ -30,13 +38,14 @@ export function useMarkerEdit(onEdit?: () => void): MarkerEdit {
   const snapshot = (next: MarkerLayout, index: number, before: Snapshot): Snapshot => ({
     layout: next,
     conflicts: markerConflicts(next, { index, before: before.conflicts }),
+    unmatched: matchGaps(next).broken,
   });
 
   return {
     current: state?.now ?? null,
     original: state?.original ?? null,
     canUndo: (state?.past.length ?? 0) > 0,
-    start: (layout) => setState({ original: layout, now: { layout, conflicts: markerConflicts(layout) }, past: [] }),
+    start: (layout) => setState({ original: layout, now: { layout, conflicts: markerConflicts(layout), unmatched: matchGaps(layout).broken }, past: [] }),
     close() {
       if (state && state.past.length > 0) onEdit?.();
       setState(null);

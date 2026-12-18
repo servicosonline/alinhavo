@@ -28,6 +28,8 @@ export type CutOrderInput = {
     composition: string | null;
     widthMm: number | null;
     weightGsm: number | null;
+    /** Ourela de cada lado, mm: fora da largura útil, mas pesa no enfesto. */
+    selvageMm?: number | null;
     shrinkageWarpPct?: number | null;
     shrinkageWeftPct?: number | null;
   } | null;
@@ -202,7 +204,7 @@ export function computeSpreadPlan(input: CutOrderInput, totalGarments: number): 
     metersPerGarment = Math.round(((sheetLengthMm / 1000) / garmentsInMarker) * 1000) / 1000;
     totalMeters = Math.round(metersPerGarment * Math.max(0, totalGarments) * 100) / 100;
   }
-  const fWidth = input.fabric?.widthMm ?? m.widthMm;
+  const fWidth = (input.fabric?.widthMm ?? m.widthMm) + 2 * (input.fabric?.selvageMm ?? 0);
   const gsm = input.fabric?.weightGsm ?? null;
   const totalKg =
     gsm && fWidth > 0 && totalMeters > 0

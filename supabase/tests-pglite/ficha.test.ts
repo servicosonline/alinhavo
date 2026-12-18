@@ -114,6 +114,28 @@ describe("tecidos e aviamentos", () => {
     await expect(bad("texture", "data:image/jpeg;base64," + "A".repeat(200_000))).rejects.toThrow(/check/);
     await expect(bad("texture_cm", 0)).rejects.toThrow(/check/);
   });
+
+  it("no Encaixe: rapport, ourela e tubo; só quem edita grava, todo membro lê, com os limites", async () => {
+    const c = await cenario();
+    const fab = await as(db, c.estilista, async (q) =>
+      (
+        await q.query<{ id: string; tubular: boolean }>(
+          "insert into public.fabrics (org_id, name, rapport_warp_mm, rapport_weft_mm, selvage_mm) values ($1, 'Xadrez', 6.35, 80, 15) returning id, tubular",
+          [c.orgId],
+        )
+      ).rows[0]!,
+    );
+    expect(fab.tubular).toBe(false);
+    await as(db, c.dono, (q) => q.query("update public.fabrics set tubular = true where id = $1", [fab.id]));
+    const row = await as(db, c.leitura, async (q) =>
+      (await q.query<{ rapport_warp_mm: string; rapport_weft_mm: string; tubular: boolean }>("select rapport_warp_mm, rapport_weft_mm, tubular from public.fabrics where id = $1", [fab.id])).rows[0]!,
+    );
+    expect([Number(row.rapport_warp_mm), Number(row.rapport_weft_mm), row.tubular]).toEqual([6.35, 80, true]);
+    const up = await as(db, c.leitura, (q) => q.query("update public.fabrics set tubular = false where id = $1", [fab.id]));
+    expect(up.affectedRows).toBe(0);
+    for (const [col, value] of [["rapport_warp_mm", 1], ["rapport_weft_mm", 1001], ["selvage_mm", 101]] as const)
+      await expect(as(db, c.dono, (q) => q.query(`insert into public.fabrics (org_id, name, ${col}) values ($1, 'X', $2)`, [c.orgId, value]))).rejects.toThrow(/check/);
+  });
 });
 
 describe("ficha técnica", () => {

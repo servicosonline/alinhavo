@@ -10,7 +10,8 @@ import { MarkerEconomics } from "./marker-economics";
 import { MarkerEditor } from "./marker-editor";
 import { MarkerNumbers } from "./marker-numbers";
 import { MarkerView } from "./marker-view";
-import { useMarkerEdit } from "./use-marker-edit";
+import { MatchReport } from "./marker-fabric";
+import { isClean, useMarkerEdit } from "./use-marker-edit";
 
 /**
  * Risco salvo: ver e, para quem encaixa, mexer à mão. O risco salvo é
@@ -53,7 +54,7 @@ export function SavedMarker({
   const savedConflicts = useMemo(() => markerConflicts(layout), [layout]);
 
   const save = () => {
-    if (!edit.current || edit.current.conflicts.length > 0) return;
+    if (!edit.current || !isClean(edit.current)) return;
     const moved = edit.current.layout;
     startSaving(async () => {
       setSaved(await saveMarker(orgId, productId, version, layoutInput(moved), layoutPlacements(moved), blockVersion));
@@ -65,6 +66,7 @@ export function SavedMarker({
       {edit.current && <MarkerNumbers layout={shown} />}
       <MarkerEconomics orgId={orgId} layout={shown} sizes={sizes} priceCentsPerMeter={priceCentsPerMeter} weightGsm={weightGsm} reference={reference} />
       {edit.current ? <MarkerEditor edit={edit} sizes={sizes} disabled={saving} /> : <MarkerView layout={layout} sizes={sizes} conflicts={savedConflicts} />}
+      <MatchReport layout={shown} />
       {savedConflicts.length > 0 && (
         <p className={ui.error} role="alert" data-saved-conflicts>
           Não corte com o risco nº {number}:{" "}
@@ -78,7 +80,7 @@ export function SavedMarker({
           </p>
         ) : edit.current ? (
           <div className="flex flex-wrap items-center gap-2">
-            <button type="button" className={ui.buttonPrimary} onClick={save} disabled={saving || saved?.ok !== undefined || !edit.canUndo || edit.current.conflicts.length > 0}>
+            <button type="button" className={ui.buttonPrimary} onClick={save} disabled={saving || saved?.ok !== undefined || !edit.canUndo || !isClean(edit.current)}>
               {saving ? "Salvando…" : "Salvar como risco novo"}
             </button>
             <span className="text-xs text-tinta-suave">O risco nº {number} continua como está, e os arquivos abaixo são dele.</span>

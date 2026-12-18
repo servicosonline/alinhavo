@@ -12,7 +12,7 @@ import { Loading, NotConfigured, PageHeader } from "@/components/page-shell";
 import { SubmitButton } from "@/components/submit-button";
 import { ui } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
-import { DEFAULT_WIDTH_MM, formatDemand, formatEfficiency, formatMeters, formatPerGarment, markerReference } from "@/lib/encaixe/marker";
+import { clothNotes, DEFAULT_WIDTH_MM, formatDemand, formatEfficiency, formatMeters, formatPerGarment, markerReference } from "@/lib/encaixe/marker";
 import { isUuid } from "@/lib/ids";
 import { PlanLock } from "@/components/plan-lock";
 import { canNest, getMyRole, getOrgPlan } from "@/lib/org-access";
@@ -59,7 +59,7 @@ async function Encaixe({ params, searchParams }: Pick<Props, "params" | "searchP
       ? supabase.from("patterns").select("id, name, current_version").eq("id", p.pattern_id).eq("org_id", orgId).maybeSingle()
       : Promise.resolve({ data: null }),
     p.fabric_id
-      ? supabase.from("fabrics").select("name, width_mm, price_cents, weight_gsm").eq("id", p.fabric_id).eq("org_id", orgId).maybeSingle()
+      ? supabase.from("fabrics").select("name, width_mm, price_cents, weight_gsm, rapport_warp_mm, rapport_weft_mm, selvage_mm, tubular").eq("id", p.fabric_id).eq("org_id", orgId).maybeSingle()
       : Promise.resolve({ data: null }),
     supabase
       .from("markers")
@@ -154,6 +154,16 @@ async function Encaixe({ params, searchParams }: Pick<Props, "params" | "searchP
           doc={doc}
           defaultWidthMm={fabric?.width_mm ?? DEFAULT_WIDTH_MM}
           fabricWidthMm={fabric?.width_mm ?? null}
+          fabricCloth={
+            fabric
+              ? {
+                  tubular: fabric.tubular,
+                  rapportWarpMm: fabric.rapport_warp_mm == null ? null : Number(fabric.rapport_warp_mm),
+                  rapportWeftMm: fabric.rapport_weft_mm == null ? null : Number(fabric.rapport_weft_mm),
+                  selvageMm: fabric.selvage_mm == null ? null : Number(fabric.selvage_mm),
+                }
+              : null
+          }
           fabricPriceCents={fabric?.price_cents ?? null}
           fabricWeightGsm={fabric?.weight_gsm ?? null}
           reference={reference}
@@ -171,6 +181,7 @@ async function Encaixe({ params, searchParams }: Pick<Props, "params" | "searchP
             Molde versão {chosen.pattern_version} · {formatCm(chosen.width_mm)} cm de largura · {formatMeters(Number(chosen.length_mm))} ·{" "}
             {formatEfficiency(Number(chosen.efficiency))} de aproveitamento
             {chosenLayout.oneWay && " · tecido com sentido"}
+            {clothNotes(chosenLayout).map((t) => ` · ${t}`)}
           </p>
           <SavedMarker
             key={chosen.id}

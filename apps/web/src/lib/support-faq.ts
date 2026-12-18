@@ -82,6 +82,11 @@ export const SUPPORT_FAQ: FaqItem[] = [
     tags: "encaixe risco aproveitamento tecido corte mexer mao arrastar girar encostar",
   },
   {
+    q: "Como encaixo tecido listrado, xadrez ou malha em tubo?",
+    a: "Em Tecidos, abra o tecido em Editar e, na parte No Encaixe, informe a repetição da listra ou do xadrez, a ourela e se a malha é em tubo; o Encaixe já abre com esses dados, e você pode mudar ali. Para casar a listra, o molde precisa de piques em par: no editor, marque o pique na costura e use Repetir do outro lado. Na malha em tubo, a largura é a do tecido aberto.",
+    tags: "listra listrado xadrez rapport casar casamento tubular tubo malha ramado ourela encaixe",
+  },
+  {
     q: "Como registro a prova da piloto e lacro a peça para produção?",
     a: "Na página do produto, aba Aprovações, registre as provas de caimento no Diário de provas. Quando a piloto estiver aprovada e com ficha gerada, clique em Lacrar peça-piloto para liberar a mudança para Produção.",
     tags: "diario prova caimento piloto lacre lacrar liberar produção",

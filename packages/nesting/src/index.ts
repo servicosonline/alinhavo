@@ -22,3 +22,4 @@ export {
 export * from "./pattern";
 export * from "./layout";
 export * from "./manual";
+export { MATCH_TOLERANCE_MM, hasRepeat, type FabricRepeat, type MatchLink, type MatchPoint } from "./match";

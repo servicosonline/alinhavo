@@ -1,6 +1,7 @@
 import { layoutOutline, type MarkerConflicts, type MarkerLayout } from "@alinhavo/nesting";
 import { formatCm } from "@/lib/units";
-import { sizeColor } from "@/lib/encaixe/marker";
+import { pieceMark, sizeColor } from "@/lib/encaixe/marker";
+import { FabricOver, FabricUnder, marginOf } from "./marker-fabric";
 
 /**
  * Desenho do risco (SVG em mm): o tecido na horizontal, X no comprimento e
@@ -23,7 +24,9 @@ export function MarkerView({
   const W = layout.widthMm;
   const L = Math.max(layout.lengthMm, 1);
   const pad = Math.max(W, L) * 0.01;
-  const width = Math.round((height * (L + 2 * pad)) / (W + 2 * pad));
+  const S = marginOf(layout);
+  const full = W + 2 * S + 2 * pad;
+  const width = Math.round((height * (L + 2 * pad)) / full);
   const font = W / 28;
   const shown = sizes.filter((s) => layout.demand[s]);
 
@@ -31,13 +34,14 @@ export function MarkerView({
     <figure className="space-y-2" data-marker>
       <div className="w-fit max-w-full overflow-x-auto rounded-md border border-tinta/15 bg-white">
         <svg
-          viewBox={`${-pad} ${-pad} ${L + 2 * pad} ${W + 2 * pad}`}
+          viewBox={`${-pad} ${-pad - S} ${L + 2 * pad} ${full}`}
           width={width}
           height={height}
           role="img"
           aria-label={`Risco de ${formatCm(L)} cm por ${formatCm(W)} cm com ${layout.placements.length} peças`}
         >
           <rect x={0} y={0} width={L} height={W} fill="#faf7f2" stroke="#2b2622" strokeOpacity={0.35} strokeWidth={W / 400} strokeDasharray={`${W / 80} ${W / 120}`} />
+          <FabricUnder layout={layout} length={L} />
           {layout.placements.map((pl, i) => {
             const piece = layout.pieces.find((p) => p.id === pl.pieceId);
             const pts = layoutOutline(layout, pl);
@@ -56,11 +60,12 @@ export function MarkerView({
                   strokeWidth={W / 600}
                 />
                 <text x={cx} y={cy} fontSize={font} textAnchor="middle" dominantBaseline="middle" fill="#2b2622">
-                  {piece.size}
+                  {pieceMark(piece)}
                 </text>
               </g>
             );
           })}
+          <FabricOver layout={layout} length={L} pxPerMm={height / full} />
         </svg>
       </div>
       <figcaption className="flex flex-wrap gap-3 text-xs text-tinta-suave">
@@ -70,7 +75,11 @@ export function MarkerView({
             {s}
           </span>
         ))}
-        <span>Largura do tecido na vertical; o fio corre no comprimento.</span>
+        <span>
+          Largura do tecido na vertical; o fio corre no comprimento.
+          {layout.lay === "tube" && " As linhas azuis das bordas são as dobras do tubo; ×2 sai das duas camadas."}
+          {S > 0 && " As faixas cinza são a ourela."}
+        </span>
       </figcaption>
     </figure>
   );
