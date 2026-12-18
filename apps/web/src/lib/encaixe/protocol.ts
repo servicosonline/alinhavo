@@ -9,6 +9,8 @@ export type NestRequest = {
   /** Número do pedido: respostas de um pedido antigo são ignoradas. */
   id: number;
   doc: PatternDocument;
+  /** O outro bloco do modelo (Fase 12.10): os tamanhos dele saem deste documento. */
+  blockDoc?: PatternDocument;
   demand: SizeDemand;
   widthMm: number;
   gapMm: number;

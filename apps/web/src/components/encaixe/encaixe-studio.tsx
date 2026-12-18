@@ -1,6 +1,6 @@
 "use client";
 
-import { FABRIC_ROLES, FABRIC_ROLE_PT, type PatternDocument } from "@alinhavo/geometry";
+import { FABRIC_ROLES, FABRIC_ROLE_PT, sizeRange, type PatternDocument } from "@alinhavo/geometry";
 import { isNestFabricFilter, type MarkerLayout, type NestFabricFilter, type NestPlacement, type NestRotationMode } from "@alinhavo/nesting";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
@@ -30,6 +30,9 @@ import { MarkerView } from "./marker-view";
 
 /** Teto de tempo da busca de um risco melhor (no Worker, no navegador de quem usa). */
 const SEARCH_SECONDS = 20;
+
+/** O outro bloco do modelo: o documento da versão atual, o número dela e o rótulo ("regular" ou "plus"). */
+export type EncaixeBlock = { doc: PatternDocument; version: number; label: "regular" | "plus" };
 
 type Status =
   | { kind: "idle" }
@@ -69,6 +72,7 @@ export function EncaixeStudio({
   fabricWeightGsm = null,
   reference = { efficiency: 0.8, source: "default" },
   canSave,
+  block = null,
 }: {
   orgId: string;
   productId: string;
@@ -81,11 +85,15 @@ export function EncaixeStudio({
   /** Aproveitamento de referência da comparação (`markerReference`, pelo de antes da confecção). */
   reference?: MarkerReference;
   canSave: boolean;
+  /** O outro bloco do modelo (Fase 12.10: regular e plus em moldes separados), encaixado junto. */
+  block?: EncaixeBlock | null;
 }) {
-  const [demand, setDemand] = useState<Record<string, string>>(() => Object.fromEntries(doc.sizes.map((s) => [s, "1"])));
+  // Com o outro bloco, a demanda tem os tamanhos dos dois (o regular primeiro).
+  const sizes = useMemo(() => (block ? (block.label === "plus" ? [...doc.sizes, ...block.doc.sizes] : [...block.doc.sizes, ...doc.sizes]) : doc.sizes), [doc.sizes, block]);
+  const [demand, setDemand] = useState<Record<string, string>>(() => Object.fromEntries(sizes.map((s) => [s, "1"])));
   // A curva que acabou de ser aplicada ("Curva 1-2-1: P 1 · M 2 · G 1"); some ao editar um tamanho à mão.
   const [appliedCurve, setAppliedCurve] = useState<string | null>(null);
-  const gradeCurves = useMemo(() => COMMON_GRADE_CURVES.map((c) => ({ id: c.id, ...gradeCurveFor(c, doc.sizes) })), [doc.sizes]);
+  const gradeCurves = useMemo(() => COMMON_GRADE_CURVES.map((c) => ({ id: c.id, ...gradeCurveFor(c, sizes) })), [sizes]);
   const [width, setWidth] = useState(() => formatCm(defaultWidthMm));
   const [gap, setGap] = useState("0");
   const [rotationMode, setRotationMode] = useState<NestRotationMode>("two_way");
@@ -138,7 +146,7 @@ export function EncaixeStudio({
     if (status.kind !== "running") setStatus({ kind: "idle" });
   };
 
-  const read = () => readMarkerInput(doc.sizes, { demand, width, gap, oneWay: rotationMode === "one_way", rotationMode, fabricRole }, piecesPerGarment);
+  const read = () => readMarkerInput(sizes, { demand, width, gap, oneWay: rotationMode === "one_way", rotationMode, fabricRole }, piecesPerGarment);
 
   const run = async () => {
     const r = read();
@@ -150,7 +158,7 @@ export function EncaixeStudio({
     }
     setStatus({ kind: "running", done: 0, total: 0 });
     try {
-      const { pieces, result } = await runnerRef.current!.run({ doc, ...r.input }, (done, total) => setStatus({ kind: "running", done, total }));
+      const { pieces, result } = await runnerRef.current!.run({ doc, blockDoc: block?.doc, ...r.input }, (done, total) => setStatus({ kind: "running", done, total }));
       const out = layoutFromRun(pieces, result, r.input);
       setStatus("error" in out ? { kind: "error", message: out.error } : { kind: "done", layout: out.layout, input: r.input, placements: result.placements });
     } catch (err) {
@@ -177,7 +185,7 @@ export function EncaixeStudio({
     const shorter = (layout: MarkerLayout, than: MarkerLayout) => layout.lengthMm < than.lengthMm - 0.5;
     try {
       const { pieces, result } = await runnerRef.current!.search(
-        { doc, ...start.input },
+        { doc, blockDoc: block?.doc, ...start.input },
         SEARCH_SECONDS * 1000,
         () => {
           const seconds = Math.floor((Date.now() - began) / 1000);
@@ -215,6 +223,10 @@ export function EncaixeStudio({
       setQueued({ error: r.error });
       return;
     }
+    if (block && Object.entries(r.input.demand).some(([s, q]) => q > 0 && block.doc.sizes.includes(s))) {
+      setQueued({ error: `A fila ainda não junta os dois blocos: encaixe aqui mesmo os tamanhos do bloco ${block.label} (${sizeRange(block.doc.sizes)}).` });
+      return;
+    }
     startQueuing(async () => {
       setQueued(await enqueueNestJob(orgId, productId, r.input));
     });
@@ -224,7 +236,7 @@ export function EncaixeStudio({
     if (status.kind !== "done") return;
     const { input, placements } = status;
     startSaving(async () => {
-      setSaved(await saveMarker(orgId, productId, version, input, placements));
+      setSaved(await saveMarker(orgId, productId, version, input, placements, block?.version ?? null));
     });
   };
 
@@ -268,7 +280,7 @@ export function EncaixeStudio({
                   aria-describedby={curve.ok ? undefined : `curva-${curve.id}-motivo`}
                   onClick={() => {
                     if (!curve.ok) return;
-                    setDemand(Object.fromEntries(doc.sizes.map((s) => [s, String(curve.demand[s] ?? 0)])));
+                    setDemand(Object.fromEntries(sizes.map((s) => [s, String(curve.demand[s] ?? 0)])));
                     setAppliedCurve(`${curve.label}: ${curve.summary}`);
                     changed();
                   }}
@@ -279,7 +291,7 @@ export function EncaixeStudio({
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
-            {doc.sizes.map((s) => (
+            {sizes.map((s) => (
               <label key={s} className="block w-20">
                 <span className="text-xs text-tinta-suave">{s}</span>
                 <input
@@ -446,7 +458,7 @@ export function EncaixeStudio({
               Parar e ficar com o melhor
             </button>
           </div>
-          <MarkerView layout={status.layout} sizes={doc.sizes} />
+          <MarkerView layout={status.layout} sizes={sizes} />
         </div>
       )}
 
@@ -508,12 +520,12 @@ export function EncaixeStudio({
             <MarkerEconomics
               orgId={orgId}
               layout={status.layout}
-              sizes={doc.sizes}
+              sizes={sizes}
               priceCentsPerMeter={fabricPriceCents}
               weightGsm={fabricWeightGsm}
               reference={reference}
             />
-            <MarkerView layout={status.layout} sizes={doc.sizes} />
+            <MarkerView layout={status.layout} sizes={sizes} />
             {canSave ? (
               <div className="flex flex-wrap items-center gap-2">
                 <button type="button" className={ui.buttonPrimary} onClick={save} disabled={saving || saved?.ok !== undefined}>

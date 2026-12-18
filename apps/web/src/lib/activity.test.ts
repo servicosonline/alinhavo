@@ -4,6 +4,7 @@ import { activityText, activityWho } from "./activity";
 describe("registro de atividade na tela", () => {
   it("frases para as ações dos gatilhos", () => {
     expect(activityText("molde_criado", { nome: "Saia" })).toBe("criou o molde Saia");
+    expect(activityText("molde_blocos", { plus: "x" })).toBe("separou um molde em dois blocos (regular e plus)");
     expect(activityText("versao_salva", { versao: 3, origem: "prova" })).toBe("salvou a versão 3 de um molde (ajuste da Prova)");
     expect(activityText("produto_status", { de: "prova", para: "producao" })).toBe("mudou um produto de prova para produção");
     expect(activityText("aprovacao_decidida", { status: "aprovado" })).toBe("aprovou a peça pelo link");

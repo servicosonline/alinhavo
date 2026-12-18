@@ -7,7 +7,7 @@ import type { SideProva } from "@/components/editor/prova-side";
 import { saveForProva } from "@/lib/prova/handoff";
 import { measurementsBySize, type ChartSizeRow, type MeasurementRow } from "@/lib/prova/measurements";
 import { PatternEditor, type ChartGrade, type EditorRailItem } from "@/components/editor/pattern-editor";
-import { savePatternVersion } from "../actions";
+import { savePatternVersion, splitPatternBlocks } from "../actions";
 import { VersionNote } from "@/components/version-note";
 import { savedVersionNote } from "@/lib/version-note";
 import type { EditorFabric } from "@/lib/editor/shrinkage";
@@ -29,6 +29,8 @@ export function EditorClient({
   fabricComposition,
   fabric = null,
   exportLocked = null,
+  canSplitBlocks = false,
+  splitLocked = null,
 }: {
   orgId: string;
   patternId: string;
@@ -50,6 +52,10 @@ export function EditorClient({
   fabric?: EditorFabric | null;
   /** Exportar fora do plano (aviso no menu). */
   exportLocked?: string | null;
+  /** "Separar em dois blocos" (Fase 12.10): só quem edita, num molde ainda sem blocos. */
+  canSplitBlocks?: boolean;
+  /** O plano não deixa ter mais um molde (o bloco plus): o botão aparece travado, com o motivo. */
+  splitLocked?: string | null;
 }) {
   const [version, setVersion] = useState(initialVersion);
   const [note, setNote] = useState(initialNote);
@@ -74,6 +80,18 @@ export function EditorClient({
       fabricComposition={fabricComposition}
       fabric={fabric}
       exportLocked={exportLocked}
+      splitBlocksLocked={splitLocked}
+      onSplitBlocks={
+        canSplitBlocks && version > 0
+          ? async () => {
+              const r = await splitPatternBlocks(orgId, patternId, version);
+              if (!r.ok) return r.error;
+              // A versão nova (só o regular) entra recarregando a página, com os links dos dois blocos.
+              window.location.reload();
+              return null;
+            }
+          : undefined
+      }
       onTryOn={
         version === 0
           ? undefined // a Prova do painel parte de uma versão salva

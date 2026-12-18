@@ -131,7 +131,7 @@ Branch: `fase-12-9-encolhimento`.
 
 ### 12.10 Duas bases na mesma grade (Opus no banco, Sonnet na tela; médio, decisão 1)
 Branch: `fase-12-10-dois-blocos`.
-**Situação:** A fazer. Caminho da decisão 1 aprovado.
+**Situação:** Feito na branch (`splitBlocks` em `grading.ts`, migração `20261217100000_dois_blocos.sql`, `split_pattern_blocks`, `blocksNestPieces`, ficha com `block`). O molde separado fica com o regular numa versão nova (o histórico guarda a grade inteira); o plus nasce molde novo na versão 1, com a mesma tabela de medidas, e não tem produto: a ficha e o encaixe do produto do regular juntam os dois. A fila de encaixes ainda não junta os blocos (recusa avisando). No plano Grátis a separação é recusada, porque o plus é um molde a mais.
 
 Pelo caminho (a):
 - o alerta de quebra de bloco (`blockBreakWarning`) ganha o botão "Separar em dois blocos";

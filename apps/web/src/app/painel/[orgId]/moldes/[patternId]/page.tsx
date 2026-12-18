@@ -1,4 +1,5 @@
-import { emptyDocument, migratePattern, validatePattern, type PatternDocument } from "@alinhavo/geometry";
+import { emptyDocument, migratePattern, sizeRange, validatePattern, type PatternDocument } from "@alinhavo/geometry";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { Loading, NotConfigured, Trail } from "@/components/page-shell";
@@ -14,6 +15,7 @@ import { SubmitButton } from "@/components/submit-button";
 import { linkSizeChart } from "../actions";
 import { ApprovalsList } from "./approvals-list";
 import { EditorClient } from "./editor-client";
+import { otherBlockDocument } from "@/lib/pattern-blocks";
 import type { EditorRailItem } from "@/components/editor/pattern-editor";
 import type { EditorFabric } from "@/lib/editor/shrinkage";
 
@@ -37,7 +39,7 @@ async function Molde({ params }: { params: Params }) {
   const [patternRes, role, plan, chartsRes, productRes] = await Promise.all([
     supabase
       .from("patterns")
-      .select("id, name, current_version, size_chart_id")
+      .select("id, name, current_version, size_chart_id, block_label")
       .eq("id", patternId)
       .eq("org_id", orgId)
       .maybeSingle(),
@@ -121,11 +123,31 @@ async function Molde({ params }: { params: Params }) {
     document = doc;
     versionNote = version?.message ?? null;
   }
+  // Fase 12.10: o outro bloco (regular ou plus), com a faixa de tamanhos da versão atual dele.
+  const block = pattern.block_label ? await otherBlockDocument(supabase, orgId, pattern.id) : null;
 
   return (
     // O editor usa a largura da tela (data-largura, ver Container).
     <div className="space-y-3" data-largura="tela">
       {lockedByPlan && <PlanLock feature="moldes" />}
+      {pattern.block_label && (
+        <p className="rounded-md border border-linha/30 bg-linha/5 px-3 py-2 text-sm" data-blocos>
+          <strong>
+            Bloco {pattern.block_label} {sizeRange(document.sizes)}
+          </strong>
+          {block ? (
+            <>
+              {" · "}
+              <Link className={ui.link} href={`${base}/moldes/${block.id}`} data-outro-bloco>
+                Bloco {block.block_label} {sizeRange(block.doc.sizes)} ({block.name})
+              </Link>
+              . A ficha técnica e o encaixe do produto juntam os dois.
+            </>
+          ) : (
+            " · o outro bloco foi arquivado ou não pôde ser lido."
+          )}
+        </p>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-tinta-suave">Molde da organização · as versões ficam salvas, nada é sobrescrito.</p>
         {canEdit ? (
@@ -172,6 +194,8 @@ async function Molde({ params }: { params: Params }) {
         fabricComposition={product?.fabrics?.composition ?? null}
         fabric={editorFabric(product?.fabrics ?? null)}
         exportLocked={planAllows(plan, "exportar") ? null : PLAN_LOCK_TEXT.exportar}
+        canSplitBlocks={canEdit && !pattern.block_label}
+        splitLocked={planAllows(plan, "moldes") ? null : PLAN_LOCK_TEXT.moldes}
       />
       <ApprovalsList supabase={supabase} orgId={orgId} patternId={pattern.id} canEdit={canApprove} />
     </div>

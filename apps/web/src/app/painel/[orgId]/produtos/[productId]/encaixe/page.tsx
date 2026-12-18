@@ -1,9 +1,10 @@
-import { migratePattern, validatePattern } from "@alinhavo/geometry";
+import { migratePattern, sizeRange, validatePattern } from "@alinhavo/geometry";
 import { readMarkerLayout } from "@alinhavo/nesting";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { EncaixeStudio } from "@/components/encaixe/encaixe-studio";
+import { otherBlockDocument } from "@/lib/pattern-blocks";
 import { MarkerDownloads } from "@/components/encaixe/marker-downloads";
 import { MarkerEconomics } from "@/components/encaixe/marker-economics";
 import { MarkerView } from "@/components/encaixe/marker-view";
@@ -89,11 +90,14 @@ async function Encaixe({ params, searchParams }: Pick<Props, "params" | "searchP
     }
   }
 
+  // Fase 12.10: o outro bloco do modelo entra na mesma demanda.
+  const block = doc && pattern ? await otherBlockDocument(supabase, orgId, pattern.id) : null;
+
   const chosen = selected !== null ? markers.find((m) => m.number === selected) : undefined;
   const { data: chosenRow } = chosen ? await supabase.from("markers").select("layout").eq("id", chosen.id).maybeSingle() : { data: null };
   const chosenLayout = readMarkerLayout(chosenRow?.layout);
   // Ordem da grade atual; tamanhos de versões antigas que saíram da grade vão no fim.
-  const gradeSizes = doc?.sizes ?? [];
+  const gradeSizes = !doc ? [] : !block ? doc.sizes : block.block_label === "plus" ? [...doc.sizes, ...block.doc.sizes] : [...block.doc.sizes, ...doc.sizes];
   const sizesFor = (demand: Record<string, number>) => [...gradeSizes, ...Object.keys(demand).filter((s) => !gradeSizes.includes(s))];
 
   return (
@@ -112,6 +116,11 @@ async function Encaixe({ params, searchParams }: Pick<Props, "params" | "searchP
           {pattern ? (
             <>
               Molde {pattern.name}, versão {pattern.current_version}.{" "}
+              {block && (
+                <span data-encaixe-bloco>
+                  Junto com o bloco {block.block_label} {block.name}, versão {block.current_version} ({sizeRange(block.doc.sizes)}).{" "}
+                </span>
+              )}
             </>
           ) : null}
           {fabric ? (
@@ -143,6 +152,7 @@ async function Encaixe({ params, searchParams }: Pick<Props, "params" | "searchP
           fabricWeightGsm={fabric?.weight_gsm ?? null}
           reference={reference}
           canSave={canEdit}
+          block={block ? { doc: block.doc, version: block.current_version, label: block.block_label } : null}
         />
       )}
 

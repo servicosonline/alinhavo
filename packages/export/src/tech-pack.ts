@@ -159,6 +159,11 @@ export type TechPackInput = {
     laundryBriefing?: string | null;
   };
   pattern: { name: string; version: number; document: PatternDocument };
+  /**
+   * O outro bloco do modelo (Fase 12.10: o molde separado em regular e plus).
+   * A ficha junta as duas grades: os tamanhos dele saem deste documento.
+   */
+  block?: TechPackBlockInput | null;
   fabric: {
     /** Id do tecido cadastrado (confere o tecido do encolhimento aplicado ao molde). */
     id?: string | null;
@@ -265,7 +270,7 @@ export type TechPackData = {
   schema: 1;
   generatedAt: string;
   product: TechPackInput["product"];
-  pattern: { name: string; version: number; sizes: string[]; baseSize: string };
+  pattern: { name: string; version: number; sizes: string[]; baseSize: string; blocks?: TechPackBlock[] };
   pieces: TechPackPiece[];
   fabric: TechPackInput["fabric"];
   /**
@@ -313,6 +318,17 @@ export type TechPackData = {
   /** Encolhimento aplicado ao molde (Fase 12.9; opcional: fichas antigas não têm). */
   patternShrinkage?: TechPackShrinkage;
 };
+
+export type TechPackBlockInput = { label: "regular" | "plus"; name: string; version: number; document: PatternDocument };
+/** Um dos dois blocos da grade (Fase 12.10): o molde, a versão e a faixa de tamanhos dele. */
+export type TechPackBlock = { label: "regular" | "plus"; name: string; version: number; sizes: string[]; baseSize: string };
+
+/** "Bloco regular 36–44 (Calça, v3) · Bloco plus 46–50 (Calça plus, v1)". */
+export function techPackBlocksText(blocks: readonly TechPackBlock[] | undefined): string | null {
+  if (!blocks || blocks.length < 2) return null;
+  const range = (s: string[]) => (s.length > 1 ? `${s[0]}–${s[s.length - 1]}` : (s[0] ?? ""));
+  return blocks.map((b) => `Bloco ${b.label} ${range(b.sizes)} (${b.name}, v${b.version}, base ${b.baseSize})`).join(" · ");
+}
 
 /**
  * Se o molde está compensado pelo encolhimento (o registro do documento) e se
@@ -439,20 +455,37 @@ export const TECH_PACK_STAGE_PT: Record<TechPackStage, string> = {
 export function buildTechPack(input: TechPackInput): TechPackData {
   const doc = input.pattern.document;
   const fabric = input.fabric;
-  const pieces: TechPackPiece[] = doc.pieces.map((p) => ({
+  const toPiece = (p: PatternDocument["pieces"][number]): TechPackPiece => ({
     name: p.name,
     ...(p.fabricRole && p.fabricRole !== "principal" ? { fabricRole: p.fabricRole } : {}),
     quantity: p.cutPair ? 2 : 1,
     onFold: p.fold !== undefined,
     bySize: {},
-  }));
+  });
+  const pieces: TechPackPiece[] = doc.pieces.map(toPiece);
+  // Fase 12.10: com o outro bloco, cada tamanho sai do bloco que o tem; as partes casam pelo id
+  // (o bloco nasceu da cópia), e uma parte que só o outro bloco tem entra no fim.
+  const block = input.block && !input.block.document.sizes.some((s) => doc.sizes.includes(s)) ? input.block : null;
+  const blockFirst = block?.label === "regular";
+  const sizes = !block ? doc.sizes : blockFirst ? [...block.document.sizes, ...doc.sizes] : [...doc.sizes, ...block.document.sizes];
+  const pieceIndex = new Map(doc.pieces.map((p, i) => [p.id, i]));
+  if (block) {
+    for (const p of block.document.pieces) {
+      if (!pieceIndex.has(p.id)) {
+        pieceIndex.set(p.id, pieces.length);
+        pieces.push(toPiece(p));
+      }
+    }
+  }
   const consumption: Record<string, TechPackConsumption> = {};
   const marker = usableMarker(input.marker, fabric?.widthMm ?? null);
   const efficiency = marker ? marker.efficiency : ESTIMATED_EFFICIENCY;
 
-  for (const size of doc.sizes) {
-    const cut = cutPieces(doc, size);
-    cut.forEach((c, i) => {
+  for (const size of sizes) {
+    const source = block && block.document.sizes.includes(size) ? block.document : doc;
+    const cut = cutPieces(source, size);
+    cut.forEach((c, j) => {
+      const i = pieceIndex.get(source.pieces[j]!.id)!;
       pieces[i]!.bySize[size] = { widthMm: round1(c.width), lengthMm: round1(c.length), cutAreaMm2: Math.round(c.cutArea) };
     });
     const area = cut.reduce((s, c) => s + c.cutArea * c.quantity, 0);
@@ -474,7 +507,7 @@ export function buildTechPack(input: TechPackInput): TechPackData {
   }));
   const trimsCents = trims.reduce((s, t) => s + (t.totalCents ?? 0), 0);
   const materialCentsBySize = Object.fromEntries(
-    doc.sizes.map((s) => [s, consumption[s]!.fabricCents === null ? null : consumption[s]!.fabricCents! + trimsCents]),
+    sizes.map((s) => [s, consumption[s]!.fabricCents === null ? null : consumption[s]!.fabricCents! + trimsCents]),
   );
   const ops = input.operations;
   const hasOps = ops && (ops.sewingCents != null || ops.laundryCents != null || ops.wastePct != null);
@@ -487,7 +520,7 @@ export function buildTechPack(input: TechPackInput): TechPackData {
         laundryCents,
         wastePct,
         totalCentsBySize: Object.fromEntries(
-          doc.sizes.map((s) => {
+          sizes.map((s) => {
             const mat = materialCentsBySize[s] ?? null;
             const fab = consumption[s]!.fabricCents;
             if (mat === null || fab === null) return [s, null];
@@ -540,7 +573,21 @@ export function buildTechPack(input: TechPackInput): TechPackData {
     schema: 1,
     generatedAt: input.generatedAt,
     product: input.product,
-    pattern: { name: input.pattern.name, version: input.pattern.version, sizes: [...doc.sizes], baseSize: doc.baseSize },
+    pattern: {
+      name: input.pattern.name,
+      version: input.pattern.version,
+      sizes: [...sizes],
+      baseSize: doc.baseSize,
+      ...(block
+        ? {
+            blocks: (() => {
+              const me: TechPackBlock = { label: block.label === "plus" ? "regular" : "plus", name: input.pattern.name, version: input.pattern.version, sizes: [...doc.sizes], baseSize: doc.baseSize };
+              const other: TechPackBlock = { label: block.label, name: block.name, version: block.version, sizes: [...block.document.sizes], baseSize: block.document.baseSize };
+              return blockFirst ? [other, me] : [me, other];
+            })(),
+          }
+        : {}),
+    },
     pieces,
     fabric,
     consumption: marker ? { method: "nesting", efficiency, marker, bySize: consumption } : { method: "area", efficiency, bySize: consumption },

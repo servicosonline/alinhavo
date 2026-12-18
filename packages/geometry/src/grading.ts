@@ -199,3 +199,45 @@ export function blockBreakWarning(sizes: readonly string[]): string | null {
   if (!hasDeepPlus) return null;
   return `Quebra de bloco recomendada: a grade cruza do regular (${regulars[0]}–${regulars[regulars.length - 1]}) para o plus size (${plus.join(", ")}). Acima do 44/G o corpo cresce de forma alométrica; revise ângulos de cava, ombro e gancho traseiro ou separe em dois blocos.`;
 }
+
+/** Onde a grade passa do regular para o plus (índice do primeiro tamanho plus), ou null. */
+export function blockBreakIndex(sizes: readonly string[]): number | null {
+  if (!blockBreakWarning(sizes)) return null;
+  const k = sizes.findIndex((s) => PLUS_SIZES.has(s.trim().toUpperCase()));
+  return k >= 1 && k < sizes.length ? k : null;
+}
+
+export type BlockSplit = {
+  regular: PatternDocument;
+  plus: PatternDocument;
+  regularSizes: string[];
+  plusSizes: string[];
+};
+
+/**
+ * "Separar em dois blocos" (Fase 12.10, decisão 1a): o mesmo molde com só a
+ * faixa regular e com só a faixa plus. O regular fica com o base de antes se
+ * ele for regular (senão o do meio da faixa); o plus, com o do meio da faixa
+ * plus. Trocar o base nunca muda um tamanho, então cada tamanho sai igual ao
+ * que era; daqui em diante cada bloco tem a sua gradação.
+ */
+export function splitBlocks(doc: PatternDocument): BlockSplit | { error: string } {
+  const k = blockBreakIndex(doc.sizes);
+  if (k === null) return { error: "A grade não cruza do regular para o plus size: não há o que separar." };
+  const regularSizes = doc.sizes.slice(0, k);
+  const plusSizes = doc.sizes.slice(k);
+  const middle = (s: string[]) => s[Math.floor((s.length - 1) / 2)]!;
+  const regularBase = regularSizes.includes(doc.baseSize) ? doc.baseSize : middle(regularSizes);
+  const regular = setSizes(setBaseSize(doc, regularBase), regularSizes);
+  const plus = setSizes(setBaseSize(doc, middle(plusSizes)), plusSizes);
+  if (regular.sizes.join() !== regularSizes.join() || plus.sizes.join() !== plusSizes.join()) {
+    return { error: "Não foi possível separar a grade." };
+  }
+  return { regular, plus, regularSizes, plusSizes };
+}
+
+/** "36–44" ou "P–G": a faixa de uma grade, para os rótulos do bloco. */
+export function sizeRange(sizes: readonly string[]): string {
+  if (sizes.length === 0) return "";
+  return sizes.length === 1 ? sizes[0]! : `${sizes[0]}–${sizes[sizes.length - 1]}`;
+}

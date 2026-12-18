@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { documento, saiaCurva, saiaReta } from "./fixtures";
-import { applyGrade, blockBreakWarning, linearStep, setBaseSize, setPointGrading, setPointStepGrading, setSizes } from "./grading";
-import { pieceAtSize, validatePattern, type PatternDocument, type Piece } from "./pattern";
+import { applyGrade, blockBreakIndex, blockBreakWarning, sizeRange, splitBlocks, linearStep, setBaseSize, setPointGrading, setPointStepGrading, setSizes } from "./grading";
+import { pieceAtSize, stepGrading, validatePattern, type PatternDocument, type Piece } from "./pattern";
 
 const peca = (doc: PatternDocument) => doc.pieces[0]!;
 
@@ -134,3 +134,46 @@ describe("blockBreakWarning", () => {
   });
 });
 
+
+describe("separar em dois blocos (12.10)", () => {
+  const GRADE = ["36", "38", "40", "42", "44", "46", "48", "50"];
+  function grande(base = "40"): PatternDocument {
+    const p = saiaCurva();
+    p.grading = {
+      B: stepGrading(GRADE, "40", { x: 10, y: 0 }),
+      C: stepGrading(GRADE, "40", { x: 12, y: 15 }),
+      D: stepGrading(GRADE, "40", { x: 0, y: 15 }),
+    };
+    const doc: PatternDocument = { ...documento([p]), sizes: [...GRADE], baseSize: "40" };
+    return setBaseSize(doc, base);
+  }
+
+  it("acha a quebra só quando a grade cruza para o plus", () => {
+    expect(blockBreakIndex(GRADE)).toBe(5);
+    expect(blockBreakIndex(["PP", "P", "M", "G", "GG", "XG"])).toBe(4);
+    expect(blockBreakIndex(["36", "38", "40"])).toBeNull();
+    expect(splitBlocks(documento())).toHaveProperty("error");
+  });
+
+  it("cada bloco fica com a sua faixa e o base no meio do plus; nenhum tamanho muda", () => {
+    const doc = grande();
+    const r = splitBlocks(doc);
+    if ("error" in r) throw new Error(r.error);
+    expect(r.regular.sizes).toEqual(["36", "38", "40", "42", "44"]);
+    expect(r.regular.baseSize).toBe("40");
+    expect(r.plus.sizes).toEqual(["46", "48", "50"]);
+    expect(r.plus.baseSize).toBe("48");
+    for (const s of r.regularSizes) expect(desenho(r.regular.pieces[0]!, s)).toEqual(desenho(doc.pieces[0]!, s));
+    for (const s of r.plusSizes) expect(desenho(r.plus.pieces[0]!, s)).toEqual(desenho(doc.pieces[0]!, s));
+    expect(validatePattern(r.regular)).toEqual([]);
+    expect(validatePattern(r.plus)).toEqual([]);
+    expect(sizeRange(r.plusSizes)).toBe("46–50");
+  });
+
+  it("base que estava no plus: o regular ganha o do meio da faixa dele", () => {
+    const r = splitBlocks(grande("48"));
+    if ("error" in r) throw new Error(r.error);
+    expect(r.regular.baseSize).toBe("40");
+    expect(r.plus.baseSize).toBe("48");
+  });
+});

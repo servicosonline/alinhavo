@@ -1,5 +1,6 @@
 "use server";
 
+import { otherBlockDocument } from "@/lib/pattern-blocks";
 import { buildTechPack, readOperationalSequence } from "@alinhavo/export/tech-pack";
 import { revalidatePath } from "next/cache";
 import type { FormState } from "@/components/ui";
@@ -363,6 +364,8 @@ export async function generateTechPack(orgId: string, productId: string): Promis
         .limit(1)
         .maybeSingle()
     : { data: null };
+  // Fase 12.10: o molde separado em dois blocos entra com as duas grades.
+  const block = await otherBlockDocument(c.supabase, orgId, product.pattern_id);
   const data = buildTechPack({
     generatedAt: new Date().toISOString(),
     product: {
@@ -381,6 +384,7 @@ export async function generateTechPack(orgId: string, productId: string): Promis
       laundryBriefing: product.laundry_briefing,
     },
     pattern: { name: pattern.name, version: pattern.current_version, document: doc },
+    block: block ? { label: block.block_label, name: block.name, version: block.current_version, document: block.doc } : null,
     fabric: f
       ? {
           id: product.fabric_id,

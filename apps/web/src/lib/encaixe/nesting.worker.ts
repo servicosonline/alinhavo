@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import { nest, nestSearch, patternNestPieces } from "@alinhavo/nesting";
+import { blocksNestPieces, nest, nestSearch, patternNestPieces } from "@alinhavo/nesting";
 import type { FromNestWorker, NestRequest } from "./protocol";
 
 /**
@@ -18,7 +18,8 @@ scope.onmessage = (e: MessageEvent<NestRequest>) => {
   const req = e.data;
   if (req.type !== "run" && req.type !== "search") return;
   try {
-    const pieces = patternNestPieces(req.doc, req.demand, req.fabricRole ? { fabricRole: req.fabricRole } : undefined);
+    const opts = req.fabricRole ? { fabricRole: req.fabricRole } : undefined;
+    const pieces = req.blockDoc ? blocksNestPieces([req.doc, req.blockDoc], req.demand, opts) : patternNestPieces(req.doc, req.demand, opts);
     if (req.type === "search") {
       let lastLength = Infinity;
       const result = nestSearch(pieces, {

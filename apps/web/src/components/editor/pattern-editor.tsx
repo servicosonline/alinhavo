@@ -38,6 +38,8 @@ import {
   applyShrinkage,
   undoShrinkage,
   blockBreakWarning,
+  sizeRange,
+  splitBlocks,
   BODY_ANCHORS,
   BODY_SIDES,
   FABRIC_ROLES,
@@ -140,6 +142,10 @@ type Props = {
   exportLocked?: string | null;
   /** Tecido do produto ligado (encolhimento com memória). Sem ele, o % é digitado à mão. */
   fabric?: EditorFabric | null;
+  /** "Separar em dois blocos" (Fase 12.10; só no painel). Devolve o erro, ou null quando deu certo. */
+  onSplitBlocks?: () => Promise<string | null>;
+  /** Motivo do plano para o botão de separar ficar travado (o banco também recusa). */
+  splitBlocksLocked?: string | null;
 };
 
 /** Na tela dividida, o painel da direita mostra as propriedades do molde ou os controles da Prova. */
@@ -149,7 +155,7 @@ export type EditorRailItem = { icon: ModuleIconName; label: string; href?: strin
 
 const snapMm = (v: number) => Math.round(v); // arrastar encaixa no mm inteiro
 
-export function PatternEditor({ initialDocument, title, subtitle, headerNote, readOnly = false, onSave, chartGrade = null, onTryOn, trail, rail, approvalHref, sideProva, fabricComposition = null, exportLocked = null, fabric = null }: Props) {
+export function PatternEditor({ initialDocument, title, subtitle, headerNote, readOnly = false, onSave, chartGrade = null, onTryOn, trail, rail, approvalHref, sideProva, fabricComposition = null, exportLocked = null, fabric = null, onSplitBlocks, splitBlocksLocked = null }: Props) {
   const history = useHistory(initialDocument);
   const doc = history.value;
   const [selection, setSelection] = useState<Selection>(null);
@@ -667,6 +673,7 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
               }}
               onBase={(base) => apply(setBaseSize(doc, base))}
               chartGrade={chartGrade}
+              blocks={onSplitBlocks ? { onSplit: onSplitBlocks, blockedReason: splitBlocksLocked ?? (dirty ? "Salve as alterações antes de separar." : null) } : null}
               onApplyChart={(grade) => {
                 if (!grade.baseSize) return "A tabela de medidas ainda não tem tamanho base.";
                 const r = applyGrade(doc, grade.sizes, grade.baseSize);
@@ -1763,9 +1770,12 @@ function GradePanel({
   onBase,
   chartGrade,
   onApplyChart,
+  blocks,
 }: {
   doc: PatternDocument;
   readOnly: boolean;
+  /** "Separar em dois blocos" (Fase 12.10). Sem ele, o alerta de quebra de bloco só avisa. */
+  blocks?: { onSplit: () => Promise<string | null>; blockedReason: string | null } | null;
   /** Devolve false se a grade foi recusada. */
   onSizes: (sizes: string[]) => boolean;
   onBase: (base: string) => void;
@@ -1837,11 +1847,48 @@ function GradePanel({
       {(() => {
         const warn = blockBreakWarning(doc.sizes);
         return warn ? (
-          <p className="rounded-md border border-linha/30 bg-linha/5 px-3 py-2 text-xs text-linha" data-block-break-warning>
-            {warn}
-          </p>
+          <div className="space-y-2 rounded-md border border-linha/30 bg-linha/5 px-3 py-2 text-xs text-linha" data-block-break-warning>
+            <p>{warn}</p>
+            {blocks && !readOnly && <SplitBlocksButton doc={doc} blocks={blocks} />}
+          </div>
         ) : null;
       })()}
+    </div>
+  );
+}
+
+/**
+ * Fase 12.10: separa o molde em dois (regular e plus), cada um com o seu base.
+ * Pede confirmação dizendo o que acontece; o servidor refaz a divisão pela versão salva.
+ */
+function SplitBlocksButton({ doc, blocks }: { doc: PatternDocument; blocks: { onSplit: () => Promise<string | null>; blockedReason: string | null } }) {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const split = splitBlocks(doc);
+  if ("error" in split) return null;
+  const regular = sizeRange(split.regularSizes);
+  const plus = sizeRange(split.plusSizes);
+  return (
+    <div className="space-y-1 text-tinta">
+      <button
+        type="button"
+        className={`${ui.buttonGhost} w-full`}
+        disabled={pending || blocks.blockedReason !== null}
+        data-split-blocks
+        onClick={async () => {
+          const ok = window.confirm(
+            `Separar em dois blocos?\n\nEste molde fica com o bloco regular (${regular}, base ${split.regular.baseSize}) numa versão nova. Um molde novo nasce com o bloco plus (${plus}, base ${split.plus.baseSize}). Cada tamanho continua igual; daqui em diante cada bloco tem a sua gradação.`,
+          );
+          if (!ok) return;
+          setPending(true);
+          setError(await blocks.onSplit());
+          setPending(false);
+        }}
+      >
+        {pending ? "Separando…" : `Separar em dois blocos (${regular} · ${plus})`}
+      </button>
+      {blocks.blockedReason && <p className="text-tinta-suave">{blocks.blockedReason}</p>}
+      {error && <p className="text-linha">{error}</p>}
     </div>
   );
 }

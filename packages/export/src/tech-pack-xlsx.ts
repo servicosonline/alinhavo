@@ -1,4 +1,4 @@
-import { defaultMeasurementToleranceMm, patternShrinkageText, stageMissingText, TECH_PACK_STAGE_PT, type TechPackData, wasteAlertText } from "./tech-pack";
+import { defaultMeasurementToleranceMm, patternShrinkageText, stageMissingText, techPackBlocksText, TECH_PACK_STAGE_PT, type TechPackData, wasteAlertText } from "./tech-pack";
 
 // ---------------------------------------------------------------------------
 // Exportação da Ficha Técnica em planilha Excel (.xlsx — OOXML SpreadsheetML)
@@ -203,6 +203,7 @@ export function techPackSheets(data: TechPackData, opts: { number?: number } = {
     ["Versão do molde", data.pattern.version],
     ["Tamanho-base", data.pattern.baseSize],
     ["Grade", data.pattern.sizes.join(", ")],
+    ...(data.pattern.blocks ? [["Blocos", techPackBlocksText(data.pattern.blocks) ?? "—"]] : []),
     ["Tecido", f?.name ?? "Não informado"],
     ["Composição", f?.composition ?? "—"],
     ["Largura útil (cm)", f?.widthMm != null ? Math.round((f.widthMm / 10) * 10) / 10 : null],

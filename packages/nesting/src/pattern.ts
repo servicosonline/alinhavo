@@ -76,3 +76,38 @@ export function patternNestPieces(
   }
   return out;
 }
+
+/**
+ * Peças de dois blocos do mesmo modelo (Fase 12.10: regular e plus, moldes
+ * separados com grades sem tamanho em comum) na mesma demanda: cada tamanho
+ * sai do bloco que o tem. As peças guardam o id da parte e o tamanho, então
+ * o risco continua lido igual.
+ */
+export function blocksNestPieces(
+  docs: readonly PatternDocument[],
+  demand: SizeDemand,
+  options?: { fabricRole?: NestFabricFilter },
+): PatternNestPiece[] {
+  const seen = new Set<string>();
+  for (const d of docs) {
+    for (const s of d.sizes) {
+      if (seen.has(s)) throw new Error(`O tamanho "${s}" está nos dois blocos.`);
+      seen.add(s);
+    }
+  }
+  const out: PatternNestPiece[] = [];
+  const left = new Set(Object.keys(demand));
+  for (const d of docs) {
+    const part: SizeDemand = {};
+    for (const [size, q] of Object.entries(demand)) {
+      if (d.sizes.includes(size)) {
+        part[size] = q;
+        left.delete(size);
+      }
+    }
+    if (Object.keys(part).length > 0) out.push(...patternNestPieces(d, part, options));
+  }
+  const missing = [...left][0];
+  if (missing !== undefined) throw new Error(`Tamanho "${missing}" não existe no molde.`);
+  return out;
+}

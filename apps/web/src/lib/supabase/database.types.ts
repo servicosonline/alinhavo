@@ -171,6 +171,10 @@ type PatternRow = {
   current_version: number;
   created_by: string | null;
   archived_at: string | null;
+  /** Fase 12.10: o bloco regular deste molde (só no bloco plus). */
+  block_of: string | null;
+  /** Fase 12.10: "regular" ou "plus" depois de separar em dois blocos. */
+  block_label: "regular" | "plus" | null;
 } & Timestamps;
 type PatternVersionRow = {
   id: string;
@@ -664,6 +668,9 @@ type MarkerRow = {
   layout: Json;
   created_by: string | null;
   created_at: string;
+  /** Fase 12.10: o outro bloco cujas peças entraram no risco, e a versão dele. */
+  block_pattern_id: string | null;
+  block_version: number | null;
 };
 
 export type NestJobStatus = "fila" | "rodando" | "pronto" | "erro";
@@ -1424,6 +1431,18 @@ export type Database = {
         Returns: PatternVersionRow;
       };
       set_base_size: { Args: { p_size_id: string }; Returns: undefined };
+      split_pattern_blocks: {
+        Args: {
+          p_pattern_id: string;
+          p_expected_version: number;
+          p_regular: Json;
+          p_plus: Json;
+          p_plus_name: string;
+          p_regular_message: string;
+          p_plus_message: string;
+        };
+        Returns: string;
+      };
       create_approval: {
         Args: {
           p_pattern_id: string;
@@ -1620,6 +1639,7 @@ export type Database = {
           p_length_mm: number;
           p_efficiency: number;
           p_layout: Json;
+          p_block_version?: number | null;
         };
         Returns: MarkerRow;
       };
