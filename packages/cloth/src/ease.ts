@@ -20,19 +20,24 @@ import type { PieceMesh } from "./mesh";
  * mesmo plano (o tronco pelas medidas obtidas no corpo, `fit.obtained`, que já
  * são medidas assim).
  *
+ * O **gancho** não é uma volta (Fase 10.5): é um comprimento, a costura do
+ * gancho no molde (frente + costas) contra o caminho no corpo da cintura da
+ * frente à das costas, por baixo, no plano do meio. Ver `waistCrotchReading`.
+ *
  * A roupa vestida só é cortada em pé (`easeReadings`). Sentada, um corte na
  * horizontal pegaria coxa e quadril juntos: `easePlanes` segue os ossos (o
  * quadril pela dobra entre o tronco e a coxa, o joelho pela dobra dele) e dá a
  * volta do corpo, que `sit.ts` compara com a volta do molde.
  */
-export type EaseRegion = "busto" | "cintura" | "quadril" | "coxa" | "joelho" | "boca" | "braco";
+export type EaseRegion = "busto" | "cintura" | "quadril" | "gancho" | "coxa" | "joelho" | "boca" | "braco";
 
-export const EASE_REGIONS: readonly EaseRegion[] = ["busto", "cintura", "quadril", "coxa", "joelho", "boca", "braco"];
+export const EASE_REGIONS: readonly EaseRegion[] = ["busto", "cintura", "quadril", "gancho", "coxa", "joelho", "boca", "braco"];
 
 export const EASE_REGION_PT: Record<EaseRegion, string> = {
   busto: "Busto",
   cintura: "Cintura",
   quadril: "Quadril",
+  gancho: "Gancho até a cintura",
   coxa: "Coxa",
   joelho: "Joelho",
   boca: "Boca",
@@ -204,9 +209,10 @@ export function easePlanes(body: Body): EasePlane[] {
     const arm = side === "esquerda" ? L.arms.left : L.arms.right;
     const [shoulder, elbow] = arm as [LegSample, LegSample];
     if (shoulder && elbow) {
-      // Braço (bíceps): a 40% do ombro ao cotovelo.
+      // Braço (bíceps): a 40% do ombro ao cotovelo. Só até 1,25 raio do eixo e do lado do braço: com mais,
+      // o corte pegava o tronco ao lado (o braço pende encostado) e a volta saía ~7 cm maior no manequim.
       const b = onAxis(shoulder, elbow, 0.4);
-      out.push({ region: "braco", o: b.p, n: b.n, limb: { kind: "arm", side }, body: bodyGirth(body, b.p, b.n, b.r * 1.8) });
+      out.push({ region: "braco", o: b.p, n: b.n, limb: { kind: "arm", side }, body: bodyGirth(body, b.p, b.n, b.r * 1.25, side) });
     }
   }
   return out;
@@ -349,7 +355,7 @@ export type EaseReading = {
   garment: number;
   body: number;
   ease: number;
-  crossings: { edge: number; count: number }[];
+  crossings: EaseCrossing[];
   /**
    * Cintura: a roupa desceu e assentou esses mm abaixo da linha da cintura. A
    * folga ali sai perto de zero por construção (a roupa para onde agarra);
@@ -358,14 +364,35 @@ export type EaseReading = {
   below?: number;
 };
 
-/** Bordas da roupa (pares de vértices, com a borda dona de cada par) para contar os cruzamentos. */
-export type EaseEdges = { lines: ArrayLike<number>; owner: ArrayLike<number> };
+/**
+ * Bordas da roupa (pares de vértices, com a borda dona de cada par) para contar os cruzamentos.
+ * `gancho`: as bordas (índices dos donos) com esse nome no molde (`edgeNames`); sem elas, o gancho
+ * não é medido.
+ */
+export type EaseEdges = {
+  lines: ArrayLike<number>;
+  owner: ArrayLike<number>;
+  gancho?: readonly number[];
+  /**
+   * Onde fica cada ponta de cada linha no segmento do molde (fração do comprimento, 0 = início do segmento
+   * no molde, já desvirada na metade espelhada e na cópia do par), duas por linha como `lines`. Com ela, o
+   * cruzamento diz onde a borda atravessa a volta (`EaseCrossing.at`), para mover só aquele trecho.
+   */
+  t?: ArrayLike<number>;
+};
+
+/**
+ * Borda que atravessa a volta: quantas vezes e, com `EaseEdges.t`, onde (fração do comprimento do segmento
+ * do molde, uma por vez).
+ */
+export type EaseCrossing = { edge: number; count: number; at?: number[] };
 
 function crossingsOf(edges: EaseEdges | undefined, positions: ArrayLike<number>, mask: EaseVertexMask, plane: EasePlane, radius: number) {
   if (!edges) return [];
   const bit = limbBit(plane.limb);
   const { o, n } = plane;
   const count = new Map<number, number>();
+  const at = new Map<number, number[]>();
   const dist = (i: number) => (positions[i * 3]! - o.x) * n.x + (positions[i * 3 + 1]! - o.y) * n.y + (positions[i * 3 + 2]! - o.z) * n.z;
   for (let k = 0; k * 2 + 1 < edges.lines.length; k++) {
     const i = edges.lines[k * 2]!;
@@ -381,8 +408,16 @@ function crossingsOf(edges: EaseEdges | undefined, positions: ArrayLike<number>,
     if (dx * dx + dy * dy + dz * dz > radius * radius) continue;
     const e = edges.owner[k]!;
     count.set(e, (count.get(e) ?? 0) + 1);
+    if (edges.t) {
+      const s = di / (di - dj);
+      const ti = edges.t[k * 2]!;
+      const tj = edges.t[k * 2 + 1]!;
+      at.set(e, [...(at.get(e) ?? []), ti + (tj - ti) * s]);
+    }
   }
-  return [...count].map(([edge, c]) => ({ edge, count: c })).sort((a, b) => a.edge - b.edge);
+  return [...count]
+    .map(([edge, c]): EaseCrossing => (at.has(edge) ? { edge, count: c, at: at.get(edge)!.sort((a, b) => a - b) } : { edge, count: c }))
+    .sort((a, b) => a.edge - b.edge);
 }
 
 /** A roupa precisa dar a volta no corpo ali (um top que acaba acima da cintura não tem folga na cintura). */
@@ -425,7 +460,142 @@ export function easeReadings(
     if (first.below !== undefined) reading.below = first.below;
     out.push(reading);
   }
+  const crotch = edges ? waistCrotchReading(body, positions, rest, mask, edges) : null;
+  if (crotch) {
+    // Na ordem de EASE_REGIONS.
+    const at = out.findIndex((r) => EASE_REGIONS.indexOf(r.region) > EASE_REGIONS.indexOf("gancho"));
+    out.splice(at < 0 ? out.length : at, 0, crotch);
+  }
   return out;
+}
+
+/** Linhas da borda com dono em `owners` e os dois vértices com `bit`. */
+function ownedLines(edges: EaseEdges, owners: readonly number[], mask: EaseVertexMask, bit: number): number[] {
+  const set = new Set(owners);
+  const out: number[] = [];
+  for (let k = 0; k * 2 + 1 < edges.lines.length; k++) {
+    if (!set.has(edges.owner[k]!)) continue;
+    const i = edges.lines[k * 2]!;
+    const j = edges.lines[k * 2 + 1]!;
+    if (!(mask[i]! & bit) || !(mask[j]! & bit)) continue;
+    out.push(k);
+  }
+  return out;
+}
+
+/** Comprimento no molde (repouso) das linhas `ks`. */
+function restLength(edges: EaseEdges, ks: readonly number[], rest: ArrayLike<number>): number {
+  let total = 0;
+  for (const k of ks) {
+    const i = edges.lines[k * 2]!;
+    const j = edges.lines[k * 2 + 1]!;
+    total += Math.hypot(rest[i * 2]! - rest[j * 2]!, rest[i * 2 + 1]! - rest[j * 2 + 1]!);
+  }
+  return total;
+}
+
+/**
+ * Comprimento do gancho no corpo, como a fita: no plano do meio (x = 0), da
+ * frente na altura `front.y` às costas na altura `back.y`, passando por baixo
+ * do gancho. A fita não entra nas reentrâncias (entre as nádegas, a lordose):
+ * fecho convexo dos pontos do corte abaixo da reta que liga as duas pontas,
+ * menos essa reta. 0 se o corte não acha a frente ou as costas.
+ */
+export function bodyCrotchLength(body: Body, front: { y: number }, back: { y: number }): number {
+  const { hip, waist, crotch } = body.landmarks;
+  const pos = body.mesh.positions;
+  const tri = body.mesh.indices;
+  const reach = 2 * Math.max(hip.halfDepth, waist.halfDepth) + 50;
+  const top = Math.max(front.y, back.y) + 50;
+  const pts: [number, number][] = [];
+  for (let t = 0; t < tri.length; t += 3) {
+    for (let e = 0; e < 3; e++) {
+      const i = tri[t + e]!;
+      const j = tri[t + ((e + 1) % 3)]!;
+      const di = pos[i * 3]!;
+      const dj = pos[j * 3]!;
+      if ((di > 0) === (dj > 0) || di === dj) continue;
+      const s = di / (di - dj);
+      const y = pos[i * 3 + 1]! + (pos[j * 3 + 1]! - pos[i * 3 + 1]!) * s;
+      const z = pos[i * 3 + 2]! + (pos[j * 3 + 2]! - pos[i * 3 + 2]!) * s;
+      if (y > top || y < crotch.y - 200 || Math.abs(z - hip.centerZ) > reach) continue;
+      pts.push([z, y]);
+    }
+  }
+  // As pontas: a frente (maior z) e as costas (menor z) na altura de cada uma.
+  const near = (y: number) => pts.filter((p) => Math.abs(p[1] - y) < 15);
+  const fs = near(front.y);
+  const bs = near(back.y);
+  if (fs.length === 0 || bs.length === 0) return 0;
+  const f = fs.reduce((a, b) => (b[0] > a[0] ? b : a));
+  const b = bs.reduce((a, c) => (c[0] < a[0] ? c : a));
+  if (!(f[0] > b[0])) return 0;
+  const lineY = (z: number) => b[1] + ((f[1] - b[1]) * (z - b[0])) / (f[0] - b[0]);
+  const below = pts.filter((p) => p[0] > b[0] && p[0] < f[0] && p[1] < lineY(p[0]) - 1e-6);
+  if (below.length === 0) return 0;
+  const flat: number[] = [f[0], f[1], b[0], b[1]];
+  for (const p of below) flat.push(p[0], p[1]);
+  return hullPerimeter(convexHull(flat)) - Math.hypot(f[0] - b[0], f[1] - b[1]);
+}
+
+/**
+ * Gancho: a costura do gancho de uma perna no molde (frente + costas) contra o
+ * caminho no corpo da cintura da frente à das costas. Medido sempre na cintura do
+ * corpo, e não onde a roupa parou: a calça de gancho curto desce até o gancho
+ * caber, e medir onde ela parou esconderia a falta (o mesmo cuidado da
+ * cintura). Então gancho curto sai negativo, e a roupa de cós baixo também (é a
+ * falta até a cintura). `crossings`: as bordas de cima (a cintura da frente e a
+ * das costas), uma vez cada: subir cada uma `d` mm alonga o gancho em `d` na
+ * frente e `d` nas costas.
+ */
+export function waistCrotchReading(
+  body: Body,
+  positions: ArrayLike<number>,
+  rest: ArrayLike<number>,
+  mask: EaseVertexMask,
+  edges: EaseEdges,
+): EaseReading | null {
+  if (!edges.gancho?.length) return null;
+  for (const bit of [LEG_LEFT, LEG_RIGHT]) {
+    const ks = ownedLines(edges, edges.gancho, mask, bit);
+    if (ks.length === 0) continue;
+    const verts = new Set<number>();
+    for (const k of ks) verts.add(edges.lines[k * 2]!).add(edges.lines[k * 2 + 1]!);
+    const cz = body.landmarks.hip.centerZ;
+    let front = -1;
+    let back = -1;
+    let low = Infinity;
+    for (const v of verts) {
+      const y = positions[v * 3 + 1]!;
+      low = Math.min(low, y);
+      if (positions[v * 3 + 2]! > cz) {
+        if (front < 0 || y > positions[front * 3 + 1]!) front = v;
+      } else if (back < 0 || y > positions[back * 3 + 1]!) back = v;
+    }
+    // Precisa passar por baixo do gancho do corpo, com uma ponta na frente e outra nas costas.
+    if (front < 0 || back < 0 || low > body.landmarks.crotch.y + 60) return null;
+    const waistY = body.landmarks.waist.y;
+    const bodyLength = bodyCrotchLength(body, { y: waistY }, { y: waistY });
+    if (!(bodyLength > 0)) return null;
+    const garment = restLength(edges, ks, rest);
+    // As bordas de cima: a linha que sai de cada ponta e não é do gancho.
+    const set = new Set(edges.gancho);
+    const tops = new Set<number>();
+    for (let k = 0; k * 2 + 1 < edges.lines.length; k++) {
+      const i = edges.lines[k * 2]!;
+      const j = edges.lines[k * 2 + 1]!;
+      if (set.has(edges.owner[k]!) || !(mask[i]! & bit) || !(mask[j]! & bit)) continue;
+      if (i === front || j === front || i === back || j === back) tops.add(edges.owner[k]!);
+    }
+    return {
+      region: "gancho",
+      garment,
+      body: bodyLength,
+      ease: garment - bodyLength,
+      crossings: [...tops].sort((a, b) => a - b).map((edge) => ({ edge, count: 1 })),
+    };
+  }
+  return null;
 }
 
 /** Repouso (x, y do tecido plano) por vértice, na ordem da simulação. */

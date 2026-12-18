@@ -10,10 +10,13 @@ import { formatCm } from "../units";
 import { crotchNote, signedCm } from "./sit";
 import { bodyKindName } from "./body-kind";
 import { POSE_NAME, heelName } from "./poses";
+import { videoExtension } from "./video";
 
 /** Até 4 capturas por rodada (as da Prova). */
 export const VIRTUAL_FITTING_MAX_PHOTOS = 4;
 export const VIRTUAL_FITTING_BUCKET = "provas-virtuais";
+/** Vídeo 360° da rodada (Fase 10.5): bucket próprio, até 10 MB (`VIDEO_MAX_BYTES`). */
+export const VIRTUAL_FITTING_VIDEO_BUCKET = "provas-virtuais-video";
 
 /** Configuração da Prova guardada com a rodada (só para mostrar; textos já prontos). */
 export type VirtualFittingSetup = {
@@ -86,6 +89,19 @@ const PHOTO = new RegExp(`^(${SEGMENT})/(${SEGMENT})/[A-Za-z0-9_-]{1,64}\\.(jpg|
 export function isVirtualFittingPhotoPath(path: string, orgId: string, productId: string): boolean {
   const m = PHOTO.exec(path);
   return !!m && m[1] === orgId && m[2] === productId;
+}
+
+/** Caminho do vídeo da rodada: `<org>/<produto>/<rodada>/video.mp4|webm` (o mesmo que o banco confere). */
+export function virtualFittingVideoPath(orgId: string, productId: string, fittingId: string, type: string): string {
+  return `${orgId}/${productId}/${fittingId}/video.${videoExtension(type)}`;
+}
+
+const VIDEO = new RegExp(`^(${SEGMENT})/(${SEGMENT})/(${SEGMENT})/video\\.(mp4|webm)$`);
+
+/** Caminho válido do vídeo desta rodada no bucket `provas-virtuais-video`. */
+export function isVirtualFittingVideoPath(path: string, orgId: string, productId: string, fittingId: string): boolean {
+  const m = VIDEO.exec(path);
+  return !!m && m[1] === orgId && m[2] === productId && m[3] === fittingId;
 }
 
 /** Caminho da captura nova: `<org>/<produto>/<id>.jpg|png`. */

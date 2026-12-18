@@ -137,6 +137,19 @@ describe("flatSketch", () => {
   });
 });
 
+describe("zíper no desenho técnico", () => {
+  it("o invisível sai como a linha da costura, sem a faixa; o aparente continua com ela", () => {
+    let d = doc([{ ...saiaFrente(), fold: undefined }]);
+    d = addFinish(d, "frente", { kind: "ziper", segment: 1, from: 0, to: 0.3, invisible: true }).doc;
+    d = addFinish(d, "frente", { kind: "ziper", segment: 3, from: 0, to: 0.3 }).doc;
+    const zs = flatSketch(d).views[0]!.marks.filter((m) => m.kind === "ziper");
+    expect(zs).toHaveLength(2);
+    expect(zs[0]).toMatchObject({ invisible: true, band: [] });
+    expect(zs[1]!.kind === "ziper" && zs[1]!.band.length > 0).toBe(true);
+    expect(zs[1]).not.toHaveProperty("invisible");
+  });
+});
+
 describe("caminho e leitura", () => {
   it("caminho SVG em mm, fechado ou aberto", () => {
     expect(

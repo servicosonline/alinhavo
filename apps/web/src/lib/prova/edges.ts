@@ -13,6 +13,11 @@ export type ProvaEdges = {
   lines: Uint32Array;
   /** Para cada par, o índice em `list`. */
   owner: Int32Array;
+  /**
+   * Onde fica cada ponta do par no segmento do molde (fração do comprimento), duas por par como `lines`;
+   * na metade espelhada e na cópia do par o segmento anda ao contrário, então já vem desvirado.
+   */
+  t: Float64Array;
 };
 
 export function buildProvaEdges(
@@ -24,6 +29,7 @@ export function buildProvaEdges(
   const index = new Map<string, number>();
   const lines: number[] = [];
   const owner: number[] = [];
+  const t: number[] = [];
   for (const mesh of meshes) {
     const off = offsets.get(mesh.pieceId);
     const from = garment.origin[mesh.pieceId];
@@ -42,11 +48,16 @@ export function buildProvaEdges(
         index.set(key, k);
         list.push({ piece, segment: o.segment });
       }
-      lines.push(off + b, off + ((b + 1) % nb));
+      const next = (b + 1) % nb;
+      lines.push(off + b, off + next);
       owner.push(k);
+      // A linha que sai do último vértice do segmento chega no começo do próximo: aqui é o fim deste (1).
+      const t0 = mesh.boundaryT[b]!;
+      const t1 = mesh.boundarySegment[next] === mesh.boundarySegment[b] ? mesh.boundaryT[next]! : 1;
+      t.push(o.mirrored ? 1 - t0 : t0, o.mirrored ? 1 - t1 : t1);
     }
   }
-  return { list, lines: Uint32Array.from(lines), owner: Int32Array.from(owner) };
+  return { list, lines: Uint32Array.from(lines), owner: Int32Array.from(owner), t: Float64Array.from(t) };
 }
 
 /**

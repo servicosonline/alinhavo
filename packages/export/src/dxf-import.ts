@@ -1,4 +1,5 @@
 import {
+  CURRENT_SCHEMA,
   anchorAt,
   FABRIC_ROLES,
   FABRIC_ROLE_PT,
@@ -675,7 +676,7 @@ export function importDxfAama(content: string): DxfImportResult {
     return { ok: false, error: "Não foi possível converter os contornos do DXF em peças válidas." };
   }
   const doc: PatternDocument = {
-    schema: 8,
+    schema: CURRENT_SCHEMA,
     unit: "mm",
     sizes,
     baseSize,

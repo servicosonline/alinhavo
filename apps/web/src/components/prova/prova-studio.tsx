@@ -4,7 +4,7 @@ import type { PatternDocument } from "@alinhavo/geometry";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { EASE_REGION_PT, FABRIC_PRESETS, LIMB_WHOLE, type BodyConditions, type BodyKind, type BodyMiss, type BodyOverrides, type BodySex, type CrotchReading, type EaseReading, type EaseRegion, type MapSummary, type SitReading } from "@alinhavo/cloth";
-import { EASE_TOLERANCE_MM, easeChanges, readTargets, targetsStorageKey, type EaseSuggestion, type EaseTargets } from "@/lib/prova/ease";
+import { EASE_REGION_AT, EASE_TOLERANCE_MM, easeChanges, readTargets, targetsStorageKey, type EaseSuggestion, type EaseTargets } from "@/lib/prova/ease";
 import { addPreview, pendingMessage as joinPending, type PendingAdjustment } from "@/lib/prova/pending";
 import { heat, LOOSE_MM } from "@/lib/prova/colors";
 import type { ProvaEdges } from "@/lib/prova/edges";
@@ -289,6 +289,8 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
   const [motionState, setMotionState] = useState<MotionState>({ kind: "idle" });
   /** O último movimento pronto (tocar de novo não prepara de novo); some quando a Prova remonta. */
   const motionCacheRef = useRef<Extract<FromWorker, { type: "motion-ready" }> | null>(null);
+  /** Movimento pedido ao Worker; mensagens de um preparo parado (já a caminho) são ignoradas. */
+  const preparingRef = useRef<MotionId | null>(null);
   const [notes, setNotes] = useState<{ skipped: string[]; misses: BodyMiss[] }>({ skipped: [], misses: [] });
   const [view, setView] = useState<View>("tecido");
   const [maps, setMaps] = useState<{ summary: MapSummary; fabricLimit: number; ease: EaseReading[]; crotch: CrotchReading | null } | null>(null);
@@ -347,6 +349,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
         lastReady = msg;
         // A Prova remontou: o movimento preparado era de outra roupa ou outro corpo.
         motionCacheRef.current = null;
+        preparingRef.current = null;
         setMotionState({ kind: "idle" });
         lastMapsRef.current = { maps: null, fabricLimit: msg.fabricLimit, parts: msg.parts, vertices: msg.garment.positions.length / 3 };
         setMaps(null);
@@ -377,12 +380,17 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
         }
         setStatus((s) => (s.kind === "paused" ? s : { kind: "running", time: msg.time, seamGap: msg.seamGap }));
       } else if (msg.type === "motion-progress") {
+        if (msg.motion !== preparingRef.current) return;
+        if (msg.frame) scene?.previewMotion(msg.frame.garment, msg.frame.body, msg.seat);
         setMotionState({ kind: "preparing", done: msg.done, total: msg.total });
       } else if (msg.type === "motion-ready") {
+        if (msg.motion !== preparingRef.current) return;
+        preparingRef.current = null;
         motionCacheRef.current = msg;
         scene?.playMotion(msg);
         setMotionState({ kind: "playing" });
       } else if (msg.type === "error") {
+        preparingRef.current = null;
         setMotionState({ kind: "idle" });
         setStatus({ kind: "error", message: msg.message });
       }
@@ -537,17 +545,22 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
   // O link de aprovação sai da versão salva: com ajuste em prova, salve ou desfaça antes.
   const approvalNow = approval && pendingNow ? { ...approval, blocked: "Salve ou desfaça o ajuste em prova antes de pedir aprovação." } : approval;
   const adjustFromEase = (region: EaseRegion, s: EaseSuggestion) => {
-    const name = EASE_REGION_PT[region].toLowerCase();
+    const name = EASE_REGION_AT[region];
+    const local = s.at.some((t) => t !== null);
     setSelected(null);
     setNotice(null);
     setPreset({
       id: Date.now(),
       edges: s.edges,
       mm: s.mmPerEdge,
+      at: s.at,
+      place: local ? name : undefined,
       note:
         `${EASE_REGION_PT[region]}: ${s.delta > 0 ? "alargar" : "estreitar"} ${formatCm(Math.round(Math.abs(s.delta)))} cm na volta. ` +
         `As bordas abaixo passam ${s.crossings} vezes pela volta (contando o outro lado e o par), então cada uma se move ${formatCm(Math.abs(s.mmPerEdge))} cm. ` +
-        `A borda inteira se move: a peça muda também acima e abaixo do ${name}, e outras regiões podem mudar junto. ` +
+        (local
+          ? `Marcado "só na altura ${name}", só aquele trecho se move; sem marcar, a peça muda também acima e abaixo e outras regiões podem mudar junto. `
+          : `A borda inteira se move: a peça muda também acima e abaixo ${name}, e outras regiões podem mudar junto. `) +
         "Depois de aplicar, a Prova mostra a folga de antes e de depois em cada região.",
     });
   };
@@ -615,10 +628,12 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
       return;
     }
     worker.postMessage({ type: "motion", motion } satisfies ToWorker);
+    preparingRef.current = motion;
     setMotionState({ kind: "preparing", done: 0, total: 0 });
   };
   const stopMotion = () => {
     if (motionState.kind === "preparing") workerRef.current?.postMessage({ type: "motion-stop" } satisfies ToWorker);
+    preparingRef.current = null;
     sceneRef.current?.stopMotion();
     setMotionState({ kind: "idle" });
   };
@@ -662,7 +677,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
       {mode === "grade" && <GradeView doc={doc} measurementsBySize={measurementsBySize} estimatedBySize={estimatedBySize} fabric={fabric} pose={pose} bodyKind={bodyKind} sex={sex} color={color} view={view === "fio" ? "tecido" : view} layer={layer} extras={extras} quality={quality} />}
       <div
         ref={viewRef}
-        className={`${mode === "grade" ? "hidden" : "relative"} h-[60vh] min-h-[22rem] overflow-hidden rounded-lg border border-tinta/15 bg-papel ${split ? "lg:h-[calc(100vh-15rem)]" : "lg:h-[calc(100vh-10rem)]"}`}
+        className={`${mode === "grade" ? "hidden" : "relative"} h-[50vh] min-h-[18rem] overflow-hidden rounded-lg border border-tinta/15 bg-papel ${split ? "lg:h-[calc(100vh-15rem)]" : "lg:h-[calc(100vh-10rem)]"}`}
       >
         {status.kind === "loading" && (
           <p className="absolute inset-x-0 top-3 text-center text-xs text-tinta-suave" role="status">
@@ -878,7 +893,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
                       style={{ width: `${motionState.total > 0 ? Math.round((motionState.done / motionState.total) * 100) : 0}%` }}
                     />
                   </div>
-                  <p className="text-tinta-suave">O movimento é calculado antes e depois toca liso.</p>
+                  <p className="text-tinta-suave">Você já vê o movimento se formando, mais devagar. Quando terminar, ele toca liso, em volta.</p>
                 </div>
               )}
               {motionState.kind === "idle" && !settled && status.kind !== "error" && (
@@ -1029,6 +1044,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
               key={capturedFor.video}
               requester={virtualFitting}
               captures={captures}
+              video={video}
               size={size}
               setup={virtualSetup}
               easeNote={pose === "sentada" ? sitNoteFrom(sit) : pose === "em-pe" && easeSettled && maps ? easeNoteFrom(maps.ease, maps.crotch) : ""}
@@ -1146,9 +1162,14 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
       </div>
     );
   }
+  // A cena fica presa no alto enquanto os controles rolam: em tela estreita eles
+  // formam uma coluna longa, e trocar a vista lá embaixo tirava a cena da tela.
+  // Só com altura para isso (celular deitado não) e fora da grade, que é longa.
   return (
-    <div className="grid gap-3 lg:grid-cols-[1fr_18rem]">
-      {stage}
+    <div className="grid gap-3 lg:grid-cols-[1fr_18rem] lg:items-start">
+      <div className={mode === "grade" ? "min-w-0" : "z-10 min-w-0 bg-papel top-0 [@media(min-height:36rem)]:sticky lg:top-4"} data-prova-stage>
+        {stage}
+      </div>
       {controls}
     </div>
   );

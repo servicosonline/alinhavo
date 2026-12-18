@@ -1,4 +1,13 @@
-import { edgeNames, moveSegment, type EdgeName, type PatternDocument, type SeamEdge } from "@alinhavo/geometry";
+import {
+  edgeNames,
+  moveEdgesAt,
+  moveSegment,
+  type EdgeName,
+  type LocalMove,
+  type LocalSkipReason,
+  type PatternDocument,
+  type SeamEdge,
+} from "@alinhavo/geometry";
 import { formatCm } from "../units";
 
 /**
@@ -6,7 +15,17 @@ import { formatCm } from "../units";
  * ou para dentro (negativo). A geometria é a de `moveSegment`; aqui só se
  * aplica a lista e se escreve a descrição da versão nova.
  */
-export type ProvaAdjustment = { edges: SeamEdge[]; mm: number };
+export type ProvaAdjustment = {
+  edges: SeamEdge[];
+  mm: number;
+  /**
+   * Só um trecho (Fase 10.5): a borda com lugar aqui (fração do comprimento, chave "parte#segmento") ganha
+   * um ponto ali e só ele se move (`moveEdgesAt`); as outras se movem inteiras.
+   */
+  at?: ReadonlyMap<string, number>;
+  /** O lugar para a descrição, com o artigo ("do joelho", "da coxa"). */
+  place?: string;
+};
 
 export type AppliedAdjustment = {
   doc: PatternDocument;
@@ -15,17 +34,51 @@ export type AppliedAdjustment = {
   applied: SeamEdge[];
   /** Segmentos que não puderam ser movidos (dobra, ou encurtar mais do que a peça mede). */
   skipped: SeamEdge[];
+  /** Por que o trecho de cada borda não pôde ser movido (chave "parte#segmento"). */
+  reasons: Map<string, LocalSkipReason>;
 };
+
+/** O motivo para a tela: "Calça frente · gancho (é o gancho, costurado com o par)". */
+export const LOCAL_SKIP_TEXT: Record<LocalSkipReason, string> = {
+  dobra: "é a dobra",
+  gancho: "é o gancho, costurado com o próprio par",
+  acabamento: "tem pesponto, zíper ou pedraria nela ou na borda costurada",
+  pence: "tem pence nela ou na borda costurada",
+  ponta: "o lugar cai num canto da peça",
+  forma: "a peça viraria do avesso",
+};
+
+/**
+ * Dá para mover só o trecho de todas as bordas com lugar (Fase 10.5)? Ensaio do ajuste: nenhuma recusada e
+ * nenhum ponto movido duas vezes (duas bordas que chegam no mesmo canto). Sem isso, a tela nem oferece.
+ */
+export function localAdjustmentWorks(doc: PatternDocument, edges: readonly SeamEdge[], at: ReadonlyMap<string, number>, mm: number): boolean {
+  const moves = edges.flatMap((edge) => {
+    const t = at.get(`${edge.piece}#${edge.segment}`);
+    return t === undefined ? [] : [{ edge, at: t, mm }];
+  });
+  if (moves.length === 0) return false;
+  const r = moveEdgesAt(doc, moves);
+  if (r.skipped.length > 0) return false;
+  const points = new Set(r.applied.map((m) => `${m.edge.piece}:${m.pointId}`));
+  return points.size === r.applied.length;
+}
 
 export function applyProvaAdjustment(doc: PatternDocument, adj: ProvaAdjustment): AppliedAdjustment {
   let next = doc;
   const applied: SeamEdge[] = [];
   const skipped: SeamEdge[] = [];
   const seen = new Set<string>();
+  const local: LocalMove[] = [];
   for (const edge of adj.edges) {
     const key = `${edge.piece}#${edge.segment}`;
     if (seen.has(key)) continue;
     seen.add(key);
+    const at = adj.at?.get(key);
+    if (at !== undefined) {
+      local.push({ edge, at, mm: adj.mm });
+      continue;
+    }
     const moved = moveSegment(next, edge.piece, edge.segment, adj.mm);
     if (moved === next) skipped.push(edge);
     else {
@@ -33,7 +86,14 @@ export function applyProvaAdjustment(doc: PatternDocument, adj: ProvaAdjustment)
       next = moved;
     }
   }
-  return { doc: next, message: describeAdjustment(doc, applied, adj.mm), applied, skipped };
+  // Os trechos por último: dividir renumera os segmentos, e mover a borda inteira não (a numeração do pedido vale).
+  const done = moveEdgesAt(next, local);
+  next = done.doc;
+  applied.push(...done.applied.map((m) => m.edge));
+  skipped.push(...done.skipped.map((m) => m.edge));
+  const reasons = new Map(done.skipped.map((m) => [`${m.edge.piece}#${m.edge.segment}`, m.reason]));
+  const partial = done.applied.length > 0 ? adj.place : undefined;
+  return { doc: next, message: describeAdjustment(doc, applied, adj.mm, partial), applied, skipped, reasons };
 }
 
 /** Nomes deduzidos das bordas, um cálculo por documento. */
@@ -57,10 +117,10 @@ export function edgeTitle(doc: PatternDocument, e: SeamEdge): string {
   return `${piece?.name ?? e.piece} · ${name ?? `segmento ${e.segment + 1}`}`;
 }
 
-/** Descrição em português, com cm e vírgula. Vazia se nada foi aplicado. */
-export function describeAdjustment(doc: PatternDocument, edges: SeamEdge[], mm: number): string {
+/** Descrição em português, com cm e vírgula. Vazia se nada foi aplicado. `place`: só naquele lugar ("do joelho"). */
+export function describeAdjustment(doc: PatternDocument, edges: SeamEdge[], mm: number, place?: string): string {
   if (edges.length === 0) return "";
   const names = edges.map((e) => edgeTitle(doc, e));
   const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} e ${names.at(-1)}`;
-  return `Prova: ${mm > 0 ? "+" : "−"}${formatCm(Math.abs(mm))} cm em ${list}`;
+  return `Prova: ${mm > 0 ? "+" : "−"}${formatCm(Math.abs(mm))} cm em ${list}${place ? `, só na altura ${place}` : ""}`;
 }

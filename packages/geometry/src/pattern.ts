@@ -112,6 +112,8 @@ export type Finish =
       /** Trecho do segmento (0 = início, 1 = fim), pelo comprimento. */
       from: number;
       to: number;
+      /** Zíper invisível (schema 8): fica na própria costura, sem a faixa dos dentes. Ausente = aparente. */
+      invisible?: boolean;
     }
   | (FinishArea & { kind: "etiqueta"; text: string })
   | (FinishArea & {
@@ -245,7 +247,7 @@ export type PatternDocumentV4 = Omit<PatternDocument, "schema"> & { schema: 4 };
 export type PatternDocumentV5 = Omit<PatternDocument, "schema"> & { schema: 5 };
 /** Formato 6: sem bordado nem pedraria (tipos novos de acabamento, então as partes passam iguais). */
 export type PatternDocumentV6 = Omit<PatternDocument, "schema"> & { schema: 6 };
-/** Formato 7: sem linhas internas, furos, embebimento, vínculo de pique nem encolhimento (todos opcionais). */
+/** Formato 7: sem linhas internas, furos, embebimento, vínculo de pique, encolhimento nem zíper invisível (todos opcionais). */
 export type PatternDocumentV7 = Omit<PatternDocument, "schema"> & { schema: 7 };
 
 /**

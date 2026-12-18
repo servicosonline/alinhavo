@@ -1,16 +1,26 @@
 import { describe, expect, it } from "vitest";
 import { FABRICS } from "./fabrics";
-import { dressMannequin, dressRealistic, movingRealistic, pressureSummary } from "./realistic-test-run";
+import { dressMannequin, dressRealistic, easeOf, movingRealistic, pressureSummary } from "./realistic-test-run";
 import { calca } from "./test-garments";
 
 // Corpo realista (MakeHuman) com a calça de teste: em pé e nos 7 movimentos,
 // com os limites de motion-run.test.ts (tecido até 8 mm dentro, costura até 5 mm, calça descendo até 5 cm).
 describe("calça no corpo realista", () => {
   it("em pé: assenta, não entra no corpo e as costuras fecham", () => {
-    const { standing } = dressRealistic(calca(), FABRICS.jeans);
+    const dressed = dressRealistic(calca(), FABRICS.jeans);
+    const { standing } = dressed;
     expect(standing.inside).toBeLessThan(8);
     expect(standing.insideShare).toBeLessThan(0.02);
     expect(standing.gap).toBeLessThan(5);
+    // Gancho (Fase 10.5): a costura do gancho, sem franzir, não fica mais curta que o corpo entre onde as
+    // pontas dela pararam; então a falta até a cintura é no máximo o quanto a calça desceu, na frente e nas costas.
+    const { readings } = easeOf(dressed);
+    const gancho = readings.find((r) => r.region === "gancho");
+    const cintura = readings.find((r) => r.region === "cintura");
+    expect(gancho).toBeDefined();
+    expect(gancho!.garment).toBeGreaterThan(600);
+    expect(gancho!.garment).toBeLessThan(660);
+    expect(gancho!.ease + 2 * (cintura?.below ?? 0)).toBeGreaterThan(-25);
   }, 120_000);
 
   it("em linho, o mapa de pressão bate com o do manequim (a calça solta não aparece esticada)", () => {

@@ -236,3 +236,48 @@ describe("na roupa da Prova (garmentAtSize)", () => {
     expect(c("G")).toEqual({ x: 210, y: 615 });
   });
 });
+
+describe("zíper invisível (formato 8)", () => {
+  const invisivel: NewFinish = { ...ziper, invisible: true } as NewFinish;
+
+  it("documento do formato 7 sobe para o 8 sem mudar as partes: o zíper salvo continua aparente", () => {
+    const v7 = { ...addFinish(documento(), "frente", ziper).doc, schema: 7 };
+    const doc = migratePattern(v7)!;
+    expect(doc).toEqual({ ...v7, schema: 8 });
+    const [shape] = finishShapes(doc.pieces[0]!);
+    expect(shape?.kind === "ziper" && shape.band.length > 0 && !shape.invisible).toBe(true);
+  });
+
+  it("valida o campo e troca de um para o outro pela edição", () => {
+    const com = (f: object): Piece => ({ ...saiaReta(), finishes: [{ id: "A1", ...f } as never] });
+    expect(validateFinishes(com(invisivel))).toEqual([]);
+    expect(validateFinishes(com({ ...ziper, invisible: false }))).toEqual([]);
+    expect(validateFinishes(com({ ...ziper, invisible: "sim" }))).toEqual([expect.stringMatching(/invisível ou aparente/)]);
+    const r = addFinish(documento(), "frente", ziper);
+    const doc = updateFinish(r.doc, "frente", r.finishId!, { invisible: true });
+    expect(validatePattern(doc)).toEqual([]);
+    expect(doc.pieces[0]!.finishes![0]).toMatchObject({ kind: "ziper", invisible: true });
+  });
+
+  it("desenho: sem a faixa dos dentes, a linha sobre a própria costura", () => {
+    const doc = addFinish(documento(), "frente", invisivel).doc;
+    const [shape] = finishShapes(doc.pieces[0]!);
+    if (shape?.kind !== "ziper") throw new Error("sem zíper");
+    expect(shape.invisible).toBe(true);
+    expect(shape.band).toEqual([]);
+    expect(shape.axis.every((p) => Math.abs(p.x) < 1e-9)).toBe(true); // o centro da frente é x = 0
+    const ys = shape.axis.map((p) => p.y);
+    expect(Math.max(...ys)).toBeCloseTo(600);
+    expect(Math.min(...ys)).toBeCloseTo(420);
+  });
+
+  it("na Prova: segue a borda nas duas metades da dobra, espelhado, e o trecho abre como o aparente", () => {
+    const piece: Piece = { ...saiaReta(), fold: 1 };
+    const doc = addFinish(documento([piece]), "frente", invisivel).doc;
+    const g = garmentAtSize(doc, "M");
+    const zs = g.finishes.filter((f) => f.shape.kind === "ziper");
+    expect(zs.map((f) => f.mirrored)).toEqual([false, true]);
+    expect(zs.every((f) => f.shape.kind === "ziper" && f.shape.invisible === true && f.shape.band.length === 0)).toBe(true);
+    expect(g.openings).toHaveLength(2);
+  });
+});

@@ -49,7 +49,7 @@ export function EasePanel({ readings, crotch, targets, onTarget, onAdjust, settl
           {crotch && (
             <tr data-ease-crotch={crotch.ease.toFixed(1)} data-crotch-drop={crotch.drop.toFixed(1)}>
               <td className="py-0.5 pr-2">
-                Gancho
+                Gancho onde assentou
                 <span className="block text-[11px] text-tinta-suave">{crotchDropText(crotch.drop)}</span>
               </td>
               <td className="whitespace-nowrap py-0.5 pr-2 align-top tabular-nums" title={`Costura do gancho ${formatCm(Math.round(crotch.garment))} cm, corpo ${formatCm(Math.round(crotch.body))} cm`}>
@@ -64,7 +64,9 @@ export function EasePanel({ readings, crotch, targets, onTarget, onAdjust, settl
         Volta da roupa no molde menos a volta do corpo, em cm; nas pernas e nos braços, a média dos dois lados. Negativa: a roupa é menor que o
         corpo ali (tecido que estica). A roupa que desce da cintura para onde agarra, então ali a folga sai perto de zero ou negativa: o que
         conta é quanto ela desceu.
-        {crotch && " Gancho: a costura da frente e das costas no molde menos a volta do corpo pelo entrepernas, entre os pontos em que o alto dela assentou."}
+        {readings.some((r) => r.region === "gancho") &&
+          " O gancho não é volta: é a costura da frente e das costas no molde menos o caminho no corpo, por baixo. “Até a cintura” vai sempre até a cintura do corpo (negativo: gancho curto ou cós baixo) e o ajuste sobe a cintura da frente e a das costas."}
+        {crotch && " “Onde assentou” compara só o trecho entre os pontos em que o alto da costura parou."}
       </p>
     </div>
   );
@@ -123,7 +125,8 @@ function EaseRow({
             onClick={() => onAdjust(reading.region, suggestion)}
             data-ease-adjust
           >
-            {suggestion.delta > 0 ? "Alargar" : "Estreitar"} {formatCm(Math.round(Math.abs(suggestion.delta)))} cm
+            {reading.region === "gancho" ? (suggestion.delta > 0 ? "Alongar" : "Encurtar") : suggestion.delta > 0 ? "Alargar" : "Estreitar"}{" "}
+            {formatCm(Math.round(Math.abs(suggestion.delta)))} cm
           </button>
         )}
       </td>

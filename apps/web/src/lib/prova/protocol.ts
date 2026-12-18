@@ -61,8 +61,19 @@ export type ToWorker =
   /** Para de preparar (o que já foi feito se perde). */
   | { type: "motion-stop" };
 
-/** Andamento do preparo do movimento. */
-export type MotionProgressMessage = { type: "motion-progress"; motion: MotionId; done: number; total: number };
+/**
+ * Andamento do preparo do movimento, com o último quadro pronto (roupa e corpo,
+ * mm, como no `motion-ready`): a cena mostra o movimento se formando enquanto
+ * ele é preparado. `seat`: o banco do "sentar", no primeiro quadro.
+ */
+export type MotionProgressMessage = {
+  type: "motion-progress";
+  motion: MotionId;
+  done: number;
+  total: number;
+  frame?: { garment: Float32Array; body: Float32Array };
+  seat?: Seat | null;
+};
 
 /**
  * O movimento pronto para tocar: os quadros da roupa e do corpo, cada um num

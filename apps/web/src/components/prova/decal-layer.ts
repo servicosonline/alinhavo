@@ -97,9 +97,12 @@ export class DecalLayer {
         object = new THREE.Points(geometry, material);
       } else if (decal.mode === "line") {
         dashed = decal.kind === "pesponto";
+        // Zíper invisível: a costura fechada, uma linha escura e fraca (não a faixa do aparente).
         const material = dashed
           ? new THREE.LineDashedMaterial({ color: STITCH_COLOR, dashSize: 4, gapSize: 2.5 })
-          : new THREE.LineBasicMaterial({ color: 0xbdbdbd });
+          : decal.kind === "ziper-invisivel"
+            ? new THREE.LineBasicMaterial({ color: 0x2a2825, transparent: true, opacity: 0.35 })
+            : new THREE.LineBasicMaterial({ color: 0xbdbdbd });
         object = new THREE.Line(geometry, material);
       } else {
         geometry.setIndex(new THREE.BufferAttribute(decal.indices ?? new Uint32Array(0), 1));

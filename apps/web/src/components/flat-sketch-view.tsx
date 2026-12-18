@@ -42,6 +42,21 @@ function View({ view }: { view: SketchView }) {
               />
             ));
           }
+          if (m.kind === "ziper" && m.invisible) {
+            // Invisível: só a costura, em traço longo (sem a faixa dos dentes).
+            return (
+              <path
+                key={`m${i}`}
+                d={sketchPath(m.axis, false)}
+                fill="none"
+                stroke="var(--tinta)"
+                strokeWidth={1.2}
+                strokeDasharray="5 2"
+                vectorEffect="non-scaling-stroke"
+                data-mark="ziper-invisivel"
+              />
+            );
+          }
           if (m.kind === "ziper") {
             return (
               <g key={`m${i}`}>

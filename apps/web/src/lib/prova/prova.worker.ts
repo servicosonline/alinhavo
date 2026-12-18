@@ -91,7 +91,7 @@ type Running = {
   /** Os obstáculos de em pé (voltam depois do movimento). */
   colliders: Collider[];
   /** Folga por região (só em pé): planos no corpo, o que é cada vértice do molde em prova, o tecido plano e as bordas. */
-  ease: { body: Body; planes: EasePlane[]; mask: EaseVertexMask; rest: Float64Array; edges: { lines: Uint32Array; owner: Int32Array } } | null;
+  ease: { body: Body; planes: EasePlane[]; mask: EaseVertexMask; rest: Float64Array; edges: { lines: Uint32Array; owner: Int32Array; t: Float64Array; gancho: number[] } } | null;
   /** Gancho (só em pé, e só se o molde tem): a costura na malha e o corte do corpo no meio. */
   crotch: { body: Body; seam: CrotchSeam; section: CrotchSection } | null;
 };
@@ -236,6 +236,9 @@ async function build(setup: ProvaSetup, fresh: () => boolean = () => true) {
   });
   const mainMeshes = meshes.filter((_, i) => placed[i]!.wear.main);
   const edges = buildProvaEdges(mainMeshes, sim.pieceOffset, main);
+  // As bordas do gancho, pelo nome deduzido no molde (o gancho é medido pela costura dele, Fase 10.5).
+  const names = edgeNames(doc);
+  const gancho = edges.list.flatMap((e, i) => (names[e.piece]?.[e.segment]?.startsWith("gancho") ? [i] : []));
   // Folga por região: em pé (um corte reto em outra pose pega coxa e quadril juntos).
   const ease =
     setup.pose === "em-pe"
@@ -244,11 +247,10 @@ async function build(setup: ProvaSetup, fresh: () => boolean = () => true) {
           planes: easePlanes(body),
           mask: easeMask(mainMeshes, placed.filter((p) => p.wear.main).map((p) => p.piece.placement)),
           rest: restPositions(mainMeshes),
-          edges,
+          edges: { ...edges, gancho },
         }
       : null;
-  // Gancho: as bordas com esse nome no molde (a costura de uma parte com o próprio par).
-  const names = edgeNames(doc);
+  // Gancho onde assentou: as mesmas bordas (a costura de uma parte com o próprio par).
   const seam =
     setup.pose === "em-pe"
       ? crotchSeam(mainMeshes, sim.pieceOffset, (id, segment) => {
@@ -361,9 +363,18 @@ function motionTick() {
   if (!job || !current) return;
   const frame = job.run.next();
   if (frame) {
+    const body = frame.body.display ?? frame.body.positions;
     job.garment.push(frame.positions);
-    job.body.push(frame.body.display ?? frame.body.positions);
-    post({ type: "motion-progress", motion: job.motion, done: job.garment.length, total: job.run.frameCount });
+    job.body.push(body);
+    // O quadro vai copiado (sem transferir): o bloco final ainda é montado com ele.
+    post({
+      type: "motion-progress",
+      motion: job.motion,
+      done: job.garment.length,
+      total: job.run.frameCount,
+      frame: { garment: frame.positions, body },
+      ...(job.garment.length === 1 ? { seat: job.run.seat } : {}),
+    });
     timer = setTimeout(motionTick, 0);
     return;
   }
