@@ -35,6 +35,8 @@ export function activityText(action: string, meta: Record<string, unknown>): str
       return `marcou o molde ${str(meta.nome)} como base`;
     case "molde_base_desfeita":
       return `tirou o molde ${str(meta.nome)} das bases`;
+    case "tabela_estendida":
+      return `estendeu a tabela de medidas ${str(meta.nome)} com tamanhos estimados`;
     case "colecao_criada":
       return `criou a coleção ${str(meta.nome)}`.trim();
     case "produto_criado":

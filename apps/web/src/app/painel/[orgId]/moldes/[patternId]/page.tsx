@@ -93,13 +93,13 @@ async function Molde({ params }: { params: Params }) {
   const { data: measurementRows } = linkedSizes.length
     ? await supabase
         .from("measurements")
-        .select("size_id, name, value_mm")
+        .select("size_id, name, value_mm, estimated")
         .in(
           "size_id",
           linkedSizes.map((s) => s.id),
         )
         .eq("org_id", orgId)
-    : { data: [] as { size_id: string; name: string; value_mm: number }[] };
+    : { data: [] as { size_id: string; name: string; value_mm: number; estimated: boolean }[] };
   const chartMeasurements = { sizes: linkedSizes.map((s) => ({ id: s.id, label: s.label })), rows: measurementRows ?? [] };
   // Fase 12.13: de onde dá para copiar a gradação (os outros moldes com versão salva).
   const { data: gradingPatterns } = canEdit

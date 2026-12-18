@@ -1,4 +1,4 @@
-import { defaultMeasurementToleranceMm, patternShrinkageText, pilotComparison, pilotTitle, stageMissingText, techPackBlocksText, TECH_PACK_STAGE_PT, type TechPackData, washedNote, wasteAlertText } from "./tech-pack";
+import { defaultMeasurementToleranceMm, patternShrinkageText, pilotComparison, pilotTitle, sizeChartEstimateNote, stageMissingText, techPackBlocksText, TECH_PACK_STAGE_PT, type TechPackData, washedNote, wasteAlertText } from "./tech-pack";
 
 // ---------------------------------------------------------------------------
 // Exportação da Ficha Técnica em planilha Excel (.xlsx — OOXML SpreadsheetML)
@@ -316,6 +316,7 @@ export function techPackSheets(data: TechPackData, opts: { number?: number } = {
 
   if (data.sizeChart && data.sizeChart.rows.length > 0) {
     const sc = data.sizeChart;
+    const guessed = sizeChartEstimateNote(sc);
     sheets.push({
       name: "Tabela de Medidas",
       rows: [
@@ -325,6 +326,7 @@ export function techPackSheets(data: TechPackData, opts: { number?: number } = {
           Math.round((defaultMeasurementToleranceMm(r.name, r.toleranceMm) / 10) * 10) / 10,
           ...sc.sizes.map((s) => (r.bySizeMm[s] != null ? Math.round((r.bySizeMm[s]! / 10) * 10) / 10 : null)),
         ]),
+        ...(guessed ? [[], [guessed]] : []),
       ],
     });
   }

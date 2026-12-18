@@ -186,7 +186,11 @@ Testes com a calça de teste em `test-garments.ts`, nas duas poses.
 
 ### 12.15 Corpos plus size, petite e 60+ (Sonnet, com o Opus em `body/`; médio, decisão 2)
 Branch: `fase-12-15-corpos-estendidos`.
-**Situação:** A fazer. Caminho da decisão 2 aprovado.
+**Situação:** Feita em 18/12/2026, sem publicar; as telas do painel (estender, confirmar, a marca na Prova e na ficha) não foram conferidas numa conta de verdade, só nos testes. Migração `20261218210000_tabela_estendida.sql`.
+- **A marca vai até o fim.** "Estimado" fica gravado em cada medida (`measurements.estimated`) e aparece na grade, na Prova, no diário (prova virtual), no manequim salvo e na ficha (PDF, Excel e API). Digitar um valor ou usar "confirmar" no tamanho tira a marca.
+- **O passo vem só dos dois últimos tamanhos da confecção.** Se eles são da faixa regular e os novos são plus, a tela avisa que o corpo plus costuma crescer mais na barriga, no braço e na coxa.
+- **O corpo realista chega à medida no plus grande.** O modelo tem limite: um 60 (cintura de 120 cm) saía com a cintura 6,7% menor, e a roupa pareceria folgada. Agora a pele do tronco é alargada até busto, cintura e quadril baterem (`widenTorso`; testado até cintura de 132 cm no feminino e 135 no masculino). A distribuição do volume (mais na frente e nos lados) é de olho, a calibrar. Nos corpos largos os braços também abrem um pouco (`armsOut`): a mão entrava no quadril e prendia a saia e a calça. Se uma medida ainda faltar, a Prova avisa.
+- Petite e 60+ são multiplicadores de olho, a calibrar com medidas de verdade.
 
 Pelo caminho (c):
 - "Estender a tabela" na tabela de medidas: novos tamanhos pelo passo dos últimos tamanhos, marcados `estimado`;

@@ -23,8 +23,8 @@ import { createSimulation } from "./simulation";
 export const REALISTIC_BODY = { busto: 880, cintura: 720, quadril: 900, altura: 1650 };
 
 const asset = decodeMakeHuman(MAKEHUMAN_DATA);
-const model = realisticModel(asset, REALISTIC_BODY);
-const builder = realisticBuilder(model);
+type Table = Record<string, number>;
+const modelOf = (table: Table) => realisticModel(asset, table); // guardado pelo próprio realisticModel
 
 type Worst = { inside: number; insideShare: number; gap: number; drop: number; frames: number; seatedFrames: number };
 
@@ -42,13 +42,13 @@ function depth(body: Body, positions: ArrayLike<number>, count: number) {
   return { inside, share: deep / count, top };
 }
 
-export function dressRealistic(doc: PatternDocument, fabric: Fabric, frames = 180) {
-  return dress(buildRealistic(model, "em-pe").body, doc, fabric, frames);
+export function dressRealistic(doc: PatternDocument, fabric: Fabric, frames = 180, table: Table = REALISTIC_BODY) {
+  return dress(buildRealistic(modelOf(table), "em-pe").body, doc, fabric, frames);
 }
 
 /** A mesma roupa no manequim com as medidas do corpo realista (para comparar os mapas). */
-export function dressMannequin(doc: PatternDocument, fabric: Fabric, frames = 180) {
-  return dress(createMannequin(REALISTIC_BODY, "em-pe"), doc, fabric, frames);
+export function dressMannequin(doc: PatternDocument, fabric: Fabric, frames = 180, table: Table = REALISTIC_BODY) {
+  return dress(createMannequin(table, "em-pe"), doc, fabric, frames);
 }
 
 /** Resumo do mapa de pressão como a Prova mostra (`summarizeMaps`, limite do tecido). */
@@ -69,10 +69,11 @@ function dress(body: Body, doc: PatternDocument, fabric: Fabric, frames: number)
   return { sim, floor, body, meshes, standing: { inside: standing.inside, insideShare: standing.share, gap: sim.seamGap() } };
 }
 
-export function movingRealistic(doc: PatternDocument, fabric: Fabric, id: MotionId, until = Infinity) {
-  const { sim, floor } = dressRealistic(doc, fabric);
+export function movingRealistic(doc: PatternDocument, fabric: Fabric, id: MotionId, until = Infinity, table: Table = REALISTIC_BODY) {
+  const builder = realisticBuilder(modelOf(table));
+  const { sim, floor } = dressRealistic(doc, fabric, 180, table);
   const clip = motionClip(id);
-  const run = createMotionRun(sim, { clip, table: REALISTIC_BODY, builder, fixed: [floor] });
+  const run = createMotionRun(sim, { clip, table, builder, fixed: [floor] });
   const options = clipBodyOptionsWith(clip, builder);
   const worst: Worst = { inside: 0, insideShare: 0, gap: 0, drop: 0, frames: 0, seatedFrames: 0 };
   let top0: number | null = null;

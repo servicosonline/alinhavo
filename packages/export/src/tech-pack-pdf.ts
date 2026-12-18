@@ -1,6 +1,6 @@
 import { PDFDocument, type PDFFont, type PDFPage, rgb, StandardFonts } from "pdf-lib";
 import { readFlatSketch, sketchPath, type SketchView } from "./flat-sketch";
-import { cm, consumptionNote, consumptionSource, defaultMeasurementToleranceMm, grams, meters, money, patternShrinkageText, pilotComparison, pilotTitle, PRODUCT_STATUS_PT, techPackBlocksText, squareMeters, stageMissingText, toleranceCm, type GarmentChart, type TechPackData, washedNote, wasteAlertText } from "./tech-pack";
+import { cm, consumptionNote, consumptionSource, defaultMeasurementToleranceMm, grams, meters, money, patternShrinkageText, pilotComparison, pilotTitle, PRODUCT_STATUS_PT, techPackBlocksText, sizeChartEstimateNote, squareMeters, stageMissingText, toleranceCm, type GarmentChart, type TechPackData, washedNote, wasteAlertText } from "./tech-pack";
 
 /**
  * PDF da ficha técnica (A4 retrato). Fontes padrão do PDF (WinAnsi): o que
@@ -445,9 +445,11 @@ export async function exportTechPackPdf(data: TechPackData, opts: { number?: num
       data.sizeChart.rows.map((r) => [
         r.name,
         toleranceCm(defaultMeasurementToleranceMm(r.name, r.toleranceMm)),
-        ...sizes.map((s) => (r.bySizeMm[s] != null ? cm(r.bySizeMm[s]!) : "—")),
+        ...sizes.map((s) => (r.bySizeMm[s] != null ? `${cm(r.bySizeMm[s]!)}${r.estimatedSizes?.includes(s) ? " *" : ""}` : "—")),
       ]),
     );
+    const guessed = sizeChartEstimateNote(data.sizeChart);
+    if (guessed) text(ctx, `* ${guessed}`, { size: 9, color: INK });
   }
 
   if (data.garmentChart) garmentSection(ctx, data.garmentChart);

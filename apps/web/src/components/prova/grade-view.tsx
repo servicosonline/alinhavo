@@ -1,9 +1,10 @@
 "use client";
 
 import type { PatternDocument } from "@alinhavo/geometry";
-import type { BodyKind, BodySex, MapSummary } from "@alinhavo/cloth";
+import type { BodyKind, BodyMiss, BodySex, MapSummary } from "@alinhavo/cloth";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { GRADE_SETTLE_TIME, GRADE_STATE_NAME, gradeConcurrency, nextToStart, tightestSize, type GradeSlotState } from "@/lib/prova/grade";
+import { bodyMissText, estimatedBody, estimatedLines } from "@/lib/prova/body";
 import type { LookExtra } from "@/lib/prova/look";
 import { garmentPaint } from "@/lib/prova/paint";
 import type { FabricId, FromWorker, PoseId, ProvaMaps, ProvaPart, ToWorker } from "@/lib/prova/protocol";
@@ -20,11 +21,15 @@ type Row = {
   time: number;
   summary: MapSummary | null;
   message?: string;
+  /** Voltas em que o corpo não chegou à medida (corpo realista num plus grande). */
+  misses?: BodyMiss[];
 };
 
 type Props = {
   doc: PatternDocument;
   measurementsBySize: Record<string, Record<string, number>>;
+  /** Medidas da tabela estendida, por tamanho. */
+  estimatedBySize?: Record<string, string[]>;
   fabric: FabricId;
   pose: PoseId;
   /** Corpo: manequim ou realista (e a base do realista). */
@@ -49,7 +54,7 @@ const percent = (fraction: number, digits = 1) => `${(fraction * 100).toLocaleSt
  * roupa assentada, para comparar. Só mostra: ajuste, captura e aprovação ficam
  * na Prova de um tamanho.
  */
-export function GradeView({ doc, measurementsBySize, fabric, pose, bodyKind = "manequim", sex = "feminino", color, view, layer, extras, quality }: Props) {
+export function GradeView({ doc, measurementsBySize, estimatedBySize, fabric, pose, bodyKind = "manequim", sex = "feminino", color, view, layer, extras, quality }: Props) {
   const viewRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<GradeScene | null>(null);
   const [sceneReady, setSceneReady] = useState(false);
@@ -123,7 +128,7 @@ export function GradeView({ doc, measurementsBySize, fabric, pose, bodyKind = "m
           setFabricLimit(msg.fabricLimit);
           paint(i);
           states[i] = "simulando";
-          patch(i, { state: "simulando" });
+          patch(i, { state: "simulando", misses: msg.misses });
           worker.postMessage({ type: "play" } satisfies ToWorker);
         } else if (msg.type === "frame") {
           scene.updateGarment(i, msg.positions);
@@ -176,6 +181,7 @@ export function GradeView({ doc, measurementsBySize, fabric, pose, bodyKind = "m
   }, [color, view, paint]);
 
   const tightest = tightestSize(rows);
+  const estimateOf = (size: string) => estimatedLines(estimatedBody(measurementsBySize[size] ?? {}, estimatedBySize?.[size])).join(" ");
   const done = rows.filter((r) => r.state === "pronto").length;
 
   return (
@@ -227,6 +233,11 @@ export function GradeView({ doc, measurementsBySize, fabric, pose, bodyKind = "m
                   {r.size === tightest && rows.filter((x) => x.summary).length > 1 && (
                     <span className="ml-1.5 rounded bg-linha/10 px-1.5 py-0.5 text-[10px] font-normal text-linha">mais justo</span>
                   )}
+                  {estimateOf(r.size) && (
+                    <span className="block text-[10px] font-normal text-tinta-suave" title={estimateOf(r.size)} data-body-estimated>
+                      corpo estimado
+                    </span>
+                  )}
                 </th>
                 <td className="px-3 py-1.5" data-high-stretch={r.summary?.highStretch.toFixed(4) ?? ""}>
                   {r.summary ? `${percent(r.summary.highStretch)} (${percent(r.summary.highStretch / fabricLimit, 0)} do limite)` : "—"}
@@ -236,6 +247,7 @@ export function GradeView({ doc, measurementsBySize, fabric, pose, bodyKind = "m
                 <td className={`px-3 py-1.5 ${r.state === "erro" ? "text-linha" : ""}`}>
                   {r.state === "erro" ? (r.message ?? GRADE_STATE_NAME.erro) : GRADE_STATE_NAME[r.state]}
                   {r.state === "simulando" ? ` · ${r.time.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} s` : ""}
+                  {r.misses && r.misses.length > 0 && <span className="block text-linha">O corpo não chegou à medida: {bodyMissText(r.misses)}.</span>}
                 </td>
               </tr>
             ))}

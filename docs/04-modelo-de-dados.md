@@ -52,9 +52,9 @@ Rascunho para orientar a Fase 0. Toda tabela de negócio tem `org_id`, `created_
 | `clients` | org_id, nome (o cliente da confecção, opcional) |
 | `size_charts` | org_id, client_id?, nome, unidade, template? (tabela pronta de onde partiu, id em `lib/size-chart-templates.ts`; só na criação) |
 | `sizes` | size_chart_id, rótulo (P, M, 38…), ordem, base (bool) |
-| `measurements` | size_id, medida (busto, cintura…), valor_mm |
+| `measurements` | size_id, medida (busto, cintura…), valor_mm, `estimated` (saiu de "Estender a tabela" e ninguém mediu; digitar um valor tira a marca, por gatilho). Os tamanhos estimados entram por `extend_size_chart(tabela, último tamanho, tamanhos)`: de 1 a 6 no fim da tabela, tudo ou nada, recusa se a tabela mudou, e vai para `activity_log` como `tabela_estendida` |
 | `avatars` | org_id, size_id, parâmetros do corpo (jsonb), arquivo no Storage |
-| `body_presets` | org_id, nome (único na organização), `measurements` (as 15 medidas do corpo em mm), `conditions` (gestante, membro cortado, salto). Manequim salvo na Prova: todo membro lê, quem edita moldes cria, atualiza e apaga; até 100 por organização (gatilho, erro 54000). Ainda não liga a `clients` (sem tela de clientes) |
+| `body_presets` | org_id, nome (único na organização), `measurements` (as 15 medidas do corpo em mm), `conditions` (gestante, membro cortado, salto), `estimated` (as medidas que eram estimativa ao salvar). Manequim salvo na Prova: todo membro lê, quem edita moldes cria, atualiza e apaga; até 100 por organização (gatilho, erro 54000). Ainda não liga a `clients` (sem tela de clientes) |
 
 ## Coleção e produto
 

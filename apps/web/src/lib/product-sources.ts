@@ -87,7 +87,7 @@ export async function loadProductSources(supabase: Supabase, orgId: string, prod
   }
 
   const chartId = product.size_chart_id ?? patternRes.data?.size_chart_id ?? null;
-  let sizeChart: { name: string; sizes: string[]; rows: { name: string; bySizeMm: Record<string, number> }[] } | null = null;
+  let sizeChart: { name: string; sizes: string[]; rows: { name: string; bySizeMm: Record<string, number>; estimatedSizes?: string[] }[] } | null = null;
   if (chartId) {
     const [chartRes, sizesRes] = await Promise.all([
       supabase.from("size_charts").select("name").eq("id", chartId).eq("org_id", orgId).maybeSingle(),
@@ -97,7 +97,7 @@ export async function loadProductSources(supabase: Supabase, orgId: string, prod
     if (chartRes.data && sizeList.length > 0) {
       const { data: meas } = await supabase
         .from("measurements")
-        .select("size_id, name, value_mm")
+        .select("size_id, name, value_mm, estimated")
         .eq("org_id", orgId)
         .in(
           "size_id",
@@ -105,17 +105,19 @@ export async function loadProductSources(supabase: Supabase, orgId: string, prod
         );
       const labelById = new Map(sizeList.map((s) => [s.id, s.label]));
       const byName = new Map<string, Record<string, number>>();
+      const guessed = new Map<string, string[]>();
       for (const m of meas ?? []) {
         const label = labelById.get(m.size_id);
         if (!label) continue;
         const row = byName.get(m.name) ?? {};
         row[label] = Number(m.value_mm);
         byName.set(m.name, row);
+        if (m.estimated) guessed.set(m.name, [...(guessed.get(m.name) ?? []), label]);
       }
       sizeChart = {
         name: chartRes.data.name,
         sizes: sizeList.map((s) => s.label),
-        rows: [...byName.entries()].map(([name, bySizeMm]) => ({ name, bySizeMm })),
+        rows: [...byName.entries()].map(([name, bySizeMm]) => ({ name, bySizeMm, ...(guessed.has(name) ? { estimatedSizes: guessed.get(name)! } : {}) })),
       };
     }
   }

@@ -68,7 +68,10 @@ export function EditorClient({
   const [note, setNote] = useState(initialNote);
   // Prova ao lado: as medidas casam com a grade do molde como está na tela.
   const sideProva = useMemo<SideProva>(
-    () => ({ measurementsFor: (doc) => measurementsBySize(doc.sizes, chartMeasurements.sizes, chartMeasurements.rows).bySize }),
+    () => ({
+      measurementsFor: (doc) => measurementsBySize(doc.sizes, chartMeasurements.sizes, chartMeasurements.rows).bySize,
+      estimatedFor: (doc) => measurementsBySize(doc.sizes, chartMeasurements.sizes, chartMeasurements.rows).estimated,
+    }),
     [chartMeasurements],
   );
   const gradingSources = useMemo<GradingSources>(() => ({ list: gradingPatterns, load: (id) => loadGradingSource(orgId, id) }), [gradingPatterns, orgId]);

@@ -190,7 +190,8 @@ export type TechPackInput = {
   sizeChart?: {
     name: string;
     sizes: string[];
-    rows: { name: string; toleranceMm?: number | null; bySizeMm: Record<string, number> }[];
+    /** `estimatedSizes`: tamanhos em que o valor é estimativa da tabela estendida, não medida (Fase 12.15; opcional). */
+    rows: { name: string; toleranceMm?: number | null; bySizeMm: Record<string, number>; estimatedSizes?: string[] }[];
   } | null;
   /** Medidas tiradas na peça-piloto (Fase 12.11): saem ao lado das do molde. */
   pilotMeasurements?: PilotMeasurements | null;
@@ -299,7 +300,8 @@ export type TechPackData = {
   sizeChart?: {
     name: string;
     sizes: string[];
-    rows: { name: string; toleranceMm?: number | null; bySizeMm: Record<string, number> }[];
+    /** `estimatedSizes`: tamanhos em que o valor é estimativa da tabela estendida, não medida (Fase 12.15; opcional). */
+    rows: { name: string; toleranceMm?: number | null; bySizeMm: Record<string, number>; estimatedSizes?: string[] }[];
   };
   /** Texto técnico do produto (opcional: fichas antigas não têm). */
   technicalDescription?: string;
@@ -683,6 +685,15 @@ export function defaultMeasurementToleranceMm(name: string, explicitToleranceMm?
   if (/\b(gola|colarinho|decote|pescoco|punho|abertura de punho)\b/.test(n)) return 2;
   if (/\b(busto|torax|peito|cintura|quadril|barra|roda|circunferencia|contorno)\b/.test(n)) return 10;
   return 5;
+}
+
+/** Valores da tabela de medidas que são estimativa (tabela estendida), em texto; null quando todos foram medidos. */
+export function sizeChartEstimateNote(chart: NonNullable<TechPackData["sizeChart"]>): string | null {
+  const parts = chart.rows
+    .map((r) => ({ name: r.name, sizes: chart.sizes.filter((s) => r.bySizeMm[s] != null && r.estimatedSizes?.includes(s)) }))
+    .filter((r) => r.sizes.length > 0)
+    .map((r) => `${r.name} (${r.sizes.join(", ")})`);
+  return parts.length > 0 ? `Estimativa pelo passo dos tamanhos, não medida em corpo: ${parts.join("; ")}. Confira antes de cortar.` : null;
 }
 
 /** Formata tolerância em mm como "± 0,5 cm" */

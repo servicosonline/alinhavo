@@ -1,6 +1,7 @@
 /// <reference lib="webworker" />
 import { edgeNames, garmentAtSize, migratePattern, validatePattern, type FoldLine, type GarmentFinish, type PatternDocument, type Piece, type Seam } from "@alinhavo/geometry";
 import {
+  bodyMisses,
   createMannequin,
   createSimulation,
   FABRICS,
@@ -296,6 +297,7 @@ async function build(setup: ProvaSetup, fresh: () => boolean = () => true) {
     },
     skipped,
     estimated: body.fit.reading.estimated,
+    misses: bodyMisses(body.fit.reading.values, body.fit.obtained),
     fabricLimit: fabric.maxStretch,
     parts,
     lookNotes,

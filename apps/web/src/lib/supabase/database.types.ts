@@ -162,7 +162,7 @@ type SizeRow = {
   position: number;
   is_base: boolean;
 } & Timestamps;
-type MeasurementRow = { id: string; org_id: string; size_id: string; name: string; value_mm: number } & Timestamps;
+type MeasurementRow = { id: string; org_id: string; size_id: string; name: string; value_mm: number; estimated: boolean } & Timestamps;
 type PatternRow = {
   id: string;
   org_id: string;
@@ -712,6 +712,8 @@ export type BodyPresetRow = {
   name: string;
   measurements: Json;
   conditions: Json;
+  /** Fase 12.15: medidas que eram estimativa ao salvar. */
+  estimated: string[];
   created_by: string | null;
   created_at: string;
   updated_at: string;
@@ -805,8 +807,8 @@ export type Database = {
       };
       measurements: {
         Row: MeasurementRow;
-        Insert: { org_id: string; size_id: string; name: string; value_mm: number };
-        Update: { value_mm?: number };
+        Insert: { org_id: string; size_id: string; name: string; value_mm: number; estimated?: boolean };
+        Update: { value_mm?: number; estimated?: boolean };
         Relationships: [OrgFk<"measurements_size_id_org_id_fkey", "size_id", "sizes">];
       };
       patterns: {
@@ -1077,8 +1079,8 @@ export type Database = {
       };
       body_presets: {
         Row: BodyPresetRow;
-        Insert: { org_id: string; name: string; measurements: Json; conditions?: Json };
-        Update: { name?: string; measurements?: Json; conditions?: Json };
+        Insert: { org_id: string; name: string; measurements: Json; conditions?: Json; estimated?: string[] };
+        Update: { name?: string; measurements?: Json; conditions?: Json; estimated?: string[] };
         Relationships: [Fk<"body_presets_org_id_fkey", "org_id", "orgs">];
       };
       fabrics: {
@@ -1436,6 +1438,7 @@ export type Database = {
         };
         Returns: PatternVersionRow;
       };
+      extend_size_chart: { Args: { p_chart_id: string; p_last_size_id: string; p_sizes: Json }; Returns: number };
       set_base_size: { Args: { p_size_id: string }; Returns: undefined };
       split_pattern_blocks: {
         Args: {

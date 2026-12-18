@@ -32,6 +32,8 @@ export type SavedBody = {
   measurements: Partial<BodyMeasurements>;
   /** Com o salto (`heel`), que na tela fica num controle à parte. */
   conditions: BodyConditions;
+  /** Medidas que eram estimativa ao salvar (Fase 12.15); os manequins salvos antes não dizem. */
+  estimated: MeasurementKey[];
   updatedAt: string;
 };
 
@@ -48,7 +50,7 @@ export type SavedBodyLibrary = {
 };
 
 /** O que vai para o banco ao salvar. */
-export type SavedBodyPayload = { measurements: Partial<Record<MeasurementKey, number>>; conditions: BodyConditions };
+export type SavedBodyPayload = { measurements: Partial<Record<MeasurementKey, number>>; conditions: BodyConditions; estimated: MeasurementKey[] };
 
 /** Nome do manequim: espaços juntados, de 1 a 60 letras. */
 export function cleanSavedBodyName(raw: unknown): { ok: true; value: string } | { ok: false; error: string } {
@@ -89,11 +91,16 @@ export function readSavedConditions(raw: unknown): BodyConditions {
   return out;
 }
 
+/** Chaves conhecidas, sem repetir, na ordem da tela. */
+export function readSavedEstimated(raw: unknown): MeasurementKey[] {
+  return Array.isArray(raw) ? MEASUREMENT_KEYS.filter((k) => raw.includes(k)) : [];
+}
+
 /** Uma linha do banco; sem nenhuma medida válida, não é manequim (fica de fora da lista). */
-export function readSavedBody(row: { id: string; name: string; measurements: unknown; conditions: unknown; updated_at: string }): SavedBody | null {
+export function readSavedBody(row: { id: string; name: string; measurements: unknown; conditions: unknown; estimated?: unknown; updated_at: string }): SavedBody | null {
   const measurements = readSavedMeasurements(row.measurements);
   if (Object.keys(measurements).length === 0) return null;
-  return { id: row.id, name: row.name, measurements, conditions: readSavedConditions(row.conditions), updatedAt: row.updated_at };
+  return { id: row.id, name: row.name, measurements, conditions: readSavedConditions(row.conditions), estimated: readSavedEstimated(row.estimated), updatedAt: row.updated_at };
 }
 
 export function readSavedBodies(rows: Parameters<typeof readSavedBody>[0][]): SavedBody[] {
@@ -103,19 +110,23 @@ export function readSavedBodies(rows: Parameters<typeof readSavedBody>[0][]): Sa
     .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
 }
 
-/** O corpo que está vestindo agora, para salvar: as medidas todas e as condições com o salto. */
-export function savedBodyPayload(values: BodyMeasurements, conditions: BodyConditions, heel: number): SavedBodyPayload {
+/** O corpo que está vestindo agora, para salvar: as medidas todas, as condições com o salto e quais medidas são estimativa. */
+export function savedBodyPayload(values: BodyMeasurements, conditions: BodyConditions, heel: number, estimated: readonly MeasurementKey[] = []): SavedBodyPayload {
   const measurements: Partial<Record<MeasurementKey, number>> = {};
   for (const key of MEASUREMENT_KEYS) measurements[key] = Math.round(values[key]);
-  return { measurements, conditions: readSavedConditions({ ...conditions, heel }) };
+  return { measurements, conditions: readSavedConditions({ ...conditions, heel }), estimated: readSavedEstimated(estimated) };
 }
 
 /**
  * Carrega o manequim sobre a tabela do tamanho: cada medida salva vira um
  * ajuste (a que for igual à da tabela não conta como trocada); condições e
- * salto voltam como foram salvos.
+ * salto voltam como foram salvos. `approx` são os ajustes que eram estimativa
+ * ao salvar (continuam sendo: ver `estimatedBody`).
  */
-export function applySavedBody(saved: SavedBody, table: Record<string, number>): { overrides: BodyOverrides; conditions: BodyConditions; heel: number } {
+export function applySavedBody(
+  saved: SavedBody,
+  table: Record<string, number>,
+): { overrides: BodyOverrides; approx: BodyOverrides; conditions: BodyConditions; heel: number } {
   const base = readMeasurements(table).values;
   let overrides: BodyOverrides = {};
   for (const [key, mm] of Object.entries(saved.measurements) as [MeasurementKey, number][]) {
@@ -131,7 +142,8 @@ export function applySavedBody(saved: SavedBody, table: Record<string, number>):
     if (MEASUREMENT_KEYS.every((k) => Math.abs(values[k] - target[k]) < 0.5)) overrides = without;
   }
   const { heel = 0, ...conditions } = saved.conditions;
-  return { overrides, conditions, heel };
+  const approx = Object.fromEntries(saved.estimated.flatMap((k) => (overrides[k] === undefined ? [] : [[k, overrides[k]]]))) as BodyOverrides;
+  return { overrides, approx, conditions, heel };
 }
 
 /** Já está vestindo este manequim? (medidas e condições iguais às salvas) */

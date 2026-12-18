@@ -37,6 +37,11 @@ export const SUPPORT_FAQ: FaqItem[] = [
     tags: "prova 3d manequim vestir simular",
   },
   {
+    q: "Como provo em plus size, petite ou 60+?",
+    a: "Para tamanhos maiores, abra a tabela em Tabelas de medidas e use Estender a tabela: os tamanhos novos seguem o passo dos dois últimos e ficam marcados como estimados até você digitar a medida certa ou confirmar. Inclua os mesmos tamanhos na grade do molde. Para petite e 60+, na Prova abra Corpo do manequim e escolha o Tipo de corpo. Tudo isso é estimativa: a Prova avisa Corpo estimado, e o que vale é a medida tirada numa pessoa.",
+    tags: "plus size petite idosa 60 tamanho grande estender tabela corpo estimado medidas",
+  },
+  {
     q: "A Prova está lenta ou travando.",
     a: "Use o Chrome ou o Edge atualizados. Na Prova, troque a qualidade para Leve. Feche outras abas pesadas. Computador com placa de vídeo ajuda bastante.",
     tags: "lento travando devagar pesado qualidade",

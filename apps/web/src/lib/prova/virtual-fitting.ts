@@ -26,6 +26,8 @@ export type VirtualFittingSetup = {
   heel: number;
   /** Quantas medidas do corpo foram trocadas na tela (por cima da tabela). */
   changed: number;
+  /** Alguma medida do corpo era estimativa (Fase 12.15); as rodadas antigas não dizem. */
+  estimated?: boolean;
   /** Volta da barriga em mm (gestante). */
   belly?: number;
   /** Quantos membros com corte. */
@@ -51,6 +53,7 @@ export function readVirtualSetup(raw: unknown): VirtualFittingSetup {
     heel: count(o.heel, 300),
     changed: count(o.changed, 15),
   };
+  if (o.estimated === true) setup.estimated = true;
   const belly = count(o.belly, 3000);
   if (belly) setup.belly = belly;
   const limbs = count(o.limbsCut, 4);
@@ -67,6 +70,7 @@ export function virtualSetupText(setup: VirtualFittingSetup, size: string | null
   const body = setup.body === "makehuman" ? `${bodyKindName(setup.body)} ${setup.sex}` : bodyKindName(setup.body);
   const parts = [size ? `Tamanho ${size}` : null, `molde v${version}`, body, POSE_NAME[setup.pose], setup.fabric];
   if (setup.wash) parts.push(`lavagem ${setup.wash.toLowerCase()}`);
+  if (setup.estimated) parts.push("corpo estimado");
   if (setup.changed) parts.push(setup.changed === 1 ? "1 medida trocada" : `${setup.changed} medidas trocadas`);
   if (setup.belly) parts.push(`gestante (barriga ${formatCm(setup.belly)} cm)`);
   if (setup.limbsCut) parts.push(setup.limbsCut === 1 ? "1 membro com corte" : `${setup.limbsCut} membros com corte`);

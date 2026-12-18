@@ -30,6 +30,7 @@ export function MeasurementGrid({
   chartId,
   sizes,
   values,
+  estimated = {},
   canEdit,
   template = null,
 }: {
@@ -38,6 +39,8 @@ export function MeasurementGrid({
   sizes: Size[];
   /** nome da medida → id do tamanho → mm */
   values: Record<string, Record<string, number>>;
+  /** nome da medida → ids dos tamanhos em que o valor é estimativa (tabela estendida) */
+  estimated?: Record<string, string[]>;
   canEdit: boolean;
   /** Modelo de onde a tabela partiu: as medidas dele aparecem mesmo sem valor. */
   template?: string | null;
@@ -111,6 +114,15 @@ export function MeasurementGrid({
                         disabled={!canEdit}
                         onCommit={(v) => commit(s.id, name, v)}
                       />
+                      {estimated[name]?.includes(s.id) && (
+                        <span
+                          className="mt-0.5 block text-center text-[10px] text-linha"
+                          title="Saiu do passo dos tamanhos, não de uma medida. Digite o valor certo ou use confirmar no tamanho."
+                          data-estimated
+                        >
+                          estimado
+                        </span>
+                      )}
                     </td>
                   );
                 })}

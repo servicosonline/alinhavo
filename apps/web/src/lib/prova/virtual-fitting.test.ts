@@ -13,6 +13,13 @@ describe("prova virtual: configuração gravada", () => {
     );
   });
 
+  it("diz quando o corpo era estimado; as rodadas antigas não dizem nada", () => {
+    expect(virtualSetupText(readVirtualSetup({ fabric: "Linho", estimated: true, changed: 1 }), "56", 2)).toBe(
+      "Tamanho 56 · molde v2 · Manequim · Em pé · Linho · corpo estimado · 1 medida trocada",
+    );
+    expect(readVirtualSetup({ estimated: "sim" }).estimated).toBeUndefined();
+  });
+
   it("o que não reconhece vira o padrão", () => {
     const s = readVirtualSetup({ body: "smpl", pose: "voando", heel: -5, changed: "três", limbsCut: 99, extra: 1 });
     expect(s).toEqual({ body: "manequim", sex: "feminino", pose: "em-pe", fabric: "tecido não informado", heel: 0, changed: 0, limbsCut: 4 });

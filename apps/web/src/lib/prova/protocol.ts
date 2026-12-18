@@ -1,4 +1,4 @@
-import type { BodyConditions, BodyKind, BodyOverrides, BodyPose, BodySex, CrotchReading, Decal, EaseReading, FabricPreset, FabricTuning, MapSummary, MotionId, Seat, SitReading } from "@alinhavo/cloth";
+import type { BodyConditions, BodyKind, BodyMiss, BodyOverrides, BodyPose, BodySex, CrotchReading, Decal, EaseReading, FabricPreset, FabricTuning, MapSummary, MotionId, Seat, SitReading } from "@alinhavo/cloth";
 import type { PatternDocument } from "@alinhavo/geometry";
 import type { ProvaEdges } from "./edges";
 import type { LookExtra } from "./look";
@@ -91,6 +91,8 @@ export type ReadyMessage = {
   skipped: string[];
   /** Medidas que o corpo estimou (não vieram da tabela). */
   estimated: string[];
+  /** Voltas em que o corpo não chegou à medida pedida (corpo realista num plus grande). */
+  misses: BodyMiss[];
   /** Esticamento máximo do tecido do molde em prova (fração), o vermelho do mapa de pressão. */
   fabricLimit: number;
   /** As roupas, na ordem da simulação: o molde em prova primeiro, depois as do look. */

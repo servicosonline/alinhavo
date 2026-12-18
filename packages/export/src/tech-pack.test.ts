@@ -1,7 +1,7 @@
 import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { saia } from "./fixture";
-import { buildTechPack, consumptionNote, consumptionSource, ESTIMATED_EFFICIENCY, hasCutGrade, meters, money, patternShrinkageText, stageMissingText, techPackBlocksText, techPackStageInfo, type TechPackColorway, type TechPackInput, wasteAlertText } from "./tech-pack";
+import { buildTechPack, consumptionNote, consumptionSource, ESTIMATED_EFFICIENCY, hasCutGrade, meters, money, patternShrinkageText, sizeChartEstimateNote, stageMissingText, techPackBlocksText, techPackStageInfo, type TechPackColorway, type TechPackInput, wasteAlertText } from "./tech-pack";
 import { exportTechPackPdf, winAnsiSafe } from "./tech-pack-pdf";
 
 function input(overrides: Partial<TechPackInput> = {}): TechPackInput {
@@ -163,6 +163,28 @@ describe("ficha técnica", () => {
     expect(data.operations?.totalCentsBySize.M).toBe(matM + Math.round((fabM * 5) / 100) + 650 + 200);
     expect(data.sizeChart?.rows.length).toBe(2);
     const pdf = await PDFDocument.load(await exportTechPackPdf(data, { number: 5 }));
+    expect(pdf.getPageCount()).toBeGreaterThanOrEqual(1);
+    expect(sizeChartEstimateNote(data.sizeChart!)).toBeNull();
+  });
+
+  it("diz na ficha quais medidas da tabela são estimativa (tabela estendida)", async () => {
+    const data = buildTechPack(
+      input({
+        sizeChart: {
+          name: "Plus",
+          sizes: ["54", "56", "58"],
+          rows: [
+            { name: "cintura", bySizeMm: { "54": 1065, "56": 1120, "58": 1175 }, estimatedSizes: ["56", "58"] },
+            { name: "quadril", bySizeMm: { "54": 1280, "56": 1330 }, estimatedSizes: ["58"] },
+          ],
+        },
+      }),
+    );
+    // O 58 do quadril não tem valor: não entra.
+    expect(sizeChartEstimateNote(data.sizeChart!)).toBe(
+      "Estimativa pelo passo dos tamanhos, não medida em corpo: cintura (56, 58). Confira antes de cortar.",
+    );
+    const pdf = await PDFDocument.load(await exportTechPackPdf(data, { number: 1 }));
     expect(pdf.getPageCount()).toBeGreaterThanOrEqual(1);
   });
 
