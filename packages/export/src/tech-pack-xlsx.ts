@@ -1,4 +1,4 @@
-import { defaultMeasurementToleranceMm, patternShrinkageText, pilotComparison, pilotTitle, sizeChartEstimateNote, stageMissingText, techPackBlocksText, TECH_PACK_STAGE_PT, type TechPackData, washedNote, wasteAlertText } from "./tech-pack";
+import { defaultMeasurementToleranceMm, otherRolesNote, patternShrinkageText, pilotComparison, pilotTitle, sizeChartEstimateNote, stageMissingText, techPackBlocksText, TECH_PACK_STAGE_PT, type TechPackData, washedNote, wasteAlertText } from "./tech-pack";
 
 // ---------------------------------------------------------------------------
 // Exportação da Ficha Técnica em planilha Excel (.xlsx — OOXML SpreadsheetML)
@@ -261,6 +261,7 @@ export function techPackSheets(data: TechPackData, opts: { number?: number } = {
         centsToReais(op?.totalCentsBySize[s] ?? data.materialCentsBySize[s]),
       ];
     }),
+    ...(otherRolesNote(data.consumption) ? [[otherRolesNote(data.consumption)]] : []),
   ];
 
   const aviamentosRows: CellValue[][] = [

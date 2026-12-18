@@ -3,6 +3,7 @@
  * tempo por etapa e o aviso "para produzir falta". Puro (sem banco nem React).
  */
 import { daysLate } from "./collection";
+import { isMainFabricMarker, markerRoleLabel } from "./encaixe/marker-role";
 
 export const PRODUCTION_STAGES = ["corte", "costura", "faccao", "acabamento", "pronto", "cancelada"] as const;
 export type ProductionStage = (typeof PRODUCTION_STAGES)[number];
@@ -126,6 +127,7 @@ export function daysInStage(enteredAt: string | null, now: Date = new Date()): n
 
 /**
  * Decisão 1 do plano: ir para "produção" sem nada pronto só avisa. O que falta para produzir.
+ * `markers` = riscos do tecido principal (só o do forro não basta para cortar).
  */
 export function productionReadiness(p: { orders: number; colorways: number; markers: number }): string[] {
   const missing: string[] = [];
@@ -168,22 +170,22 @@ export type OrderProductOption = {
   /** Tamanhos da grade (os da variante ou do risco, senão os de sempre). */
   sizes: string[];
   colorways: { id: string; name: string; quantities: Record<string, number> }[];
-  /** Riscos salvos, o mais novo primeiro. */
-  markers: { id: string; number: number }[];
+  /** Riscos salvos: os do tecido principal primeiro (a Ordem de Corte conta as folhas por ele), o mais novo antes. */
+  markers: { id: string; number: number; role: string | null }[];
 };
 
 /** As opções do formulário de OP, a partir das linhas do banco. */
 export function orderProductOptions(
   products: { id: string; name: string; reference: string | null }[],
   colorways: { id: string; product_id: string; name: string; quantities: unknown }[],
-  markers: { id: string; product_id: string; number: number; demand: unknown }[],
+  markers: { id: string; product_id: string; number: number; demand: unknown; fabric_role: string | null }[],
   sizesFor: (productId: string) => string[] | null = () => null,
 ): OrderProductOption[] {
   return products.map((p) => {
     const cws = colorways
       .filter((c) => c.product_id === p.id)
       .map((c) => ({ id: c.id, name: c.name, quantities: readSizeCounts(c.quantities) }));
-    const mks = markers.filter((m) => m.product_id === p.id).sort((a, b) => b.number - a.number);
+    const mks = markers.filter((m) => m.product_id === p.id).sort((a, b) => Number(isMainFabricMarker(b)) - Number(isMainFabricMarker(a)) || b.number - a.number);
     return {
       id: p.id,
       label: p.reference ? `${p.reference} · ${p.name}` : p.name,
@@ -191,7 +193,7 @@ export function orderProductOptions(
         ...new Set([...cws.flatMap((c) => Object.keys(c.quantities)), ...Object.keys(mks[0] ? readSizeCounts(mks[0].demand) : {})]),
       ]),
       colorways: cws,
-      markers: mks.map((m) => ({ id: m.id, number: m.number })),
+      markers: mks.map((m) => ({ id: m.id, number: m.number, role: markerRoleLabel(m) })),
     };
   });
 }

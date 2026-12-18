@@ -1,7 +1,7 @@
 import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { saia } from "./fixture";
-import { buildTechPack, consumptionNote, consumptionSource, ESTIMATED_EFFICIENCY, hasCutGrade, meters, money, patternShrinkageText, sizeChartEstimateNote, stageMissingText, techPackBlocksText, techPackStageInfo, type TechPackColorway, type TechPackInput, wasteAlertText } from "./tech-pack";
+import { buildTechPack, consumptionNote, consumptionSource, ESTIMATED_EFFICIENCY, hasCutGrade, meters, money, otherRolesNote, patternShrinkageText, sizeChartEstimateNote, stageMissingText, techPackBlocksText, techPackStageInfo, type TechPackColorway, type TechPackInput, wasteAlertText } from "./tech-pack";
 import { exportTechPackPdf, winAnsiSafe } from "./tech-pack-pdf";
 
 function input(overrides: Partial<TechPackInput> = {}): TechPackInput {
@@ -51,6 +51,27 @@ describe("ficha técnica", () => {
     expect(semPreco.consumption.bySize.M!.meters).not.toBeNull();
     expect(semPreco.consumption.bySize.M!.weightG).toBeNull();
     expect(semPreco.consumption.bySize.M!.fabricCents).toBeNull();
+  });
+
+  it("forro e entretela não entram nos metros nem no custo do tecido principal, e a ficha avisa", () => {
+    const com = saia();
+    com.pieces.push({ ...com.pieces[0]!, id: "forro", name: "Forro", fabricRole: "forro" }, { ...com.pieces[0]!, id: "cos", name: "Cós", fabricRole: "entretela" });
+    const marker = { number: 3, widthMm: 1500, lengthMm: 2400, efficiency: 0.86 };
+    for (const extra of [{}, { marker }]) {
+      const so = buildTechPack(input(extra));
+      const data = buildTechPack(input({ ...extra, pattern: { name: "Saia base", version: 3, document: com } }));
+      expect(data.consumption.bySize).toEqual(so.consumption.bySize);
+      expect(data.materialCentsBySize).toEqual(so.materialCentsBySize);
+      expect(data.consumptionStages).toEqual(so.consumptionStages);
+      expect(data.pieces).toHaveLength(so.pieces.length + 2);
+      expect(data.consumption.otherRoles).toEqual(["forro", "entretela"]);
+      expect(consumptionNote(data.consumption)).toMatch(/não inclui forro e entretela/);
+      expect("otherRoles" in so.consumption).toBe(false);
+      expect(otherRolesNote(so.consumption)).toBeNull();
+    }
+    const soForro = saia();
+    soForro.pieces = soForro.pieces.map((p) => ({ ...p, fabricRole: "forro" as const }));
+    expect(buildTechPack(input({ pattern: { name: "F", version: 1, document: soForro } })).consumption.bySize.M).toMatchObject({ areaMm2: 0, meters: null, fabricCents: null });
   });
 
   it("com risco do Encaixe na largura do tecido: aproveitamento medido, marcado como do encaixe", () => {
