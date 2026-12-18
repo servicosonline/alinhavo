@@ -38,7 +38,9 @@ export function ActionForm({
       {...rest}
       onSubmit={(e) => {
         e.preventDefault();
-        const data = new FormData(e.currentTarget);
+        // Com o botão que enviou (name/value), como no envio comum do formulário.
+        const submitter = (e.nativeEvent as SubmitEvent).submitter;
+        const data = new FormData(e.currentTarget, submitter instanceof HTMLButtonElement && submitter.name ? submitter : null);
         startTransition(() => action(data));
       }}
     >

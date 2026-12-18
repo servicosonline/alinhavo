@@ -85,6 +85,13 @@ export function activityText(action: string, meta: Record<string, unknown>): str
     }
     case "op_apagada":
       return `apagou a OP nº ${String(meta.numero ?? "")}`.trim();
+    // Estoque de rolos (Fase 11.11): só números (a partida fica fora do registro).
+    case "rolo_cadastrado":
+      return `cadastrou um rolo de ${String(meta.metros ?? "").replace(".", ",")} m`.replace("de  m", "de tecido");
+    case "rolo_reservado":
+      return `reservou um rolo na OP nº ${String(meta.numero ?? "")}`.trim();
+    case "rolo_baixa":
+      return `confirmou ${String(meta.metros ?? "").replace(".", ",")} m usados de um rolo na OP nº ${String(meta.numero ?? "")}`.trim();
     // Facções (Fase 11.7): sem o nome da facção no registro (muitas são pessoa física).
     case "faccao_cadastrada":
       return "cadastrou uma facção";

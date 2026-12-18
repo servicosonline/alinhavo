@@ -19,6 +19,9 @@ describe("registro de atividade na tela", () => {
     expect(activityWho(null, new Map(), "faccao_informou_retorno")).toBe("A facção");
     expect(activityWho(null, new Map())).toBe("A cliente");
     expect(activityText("op_criada", { numero: 3 })).toBe("criou a OP nº 3");
+    expect(activityText("rolo_cadastrado", { metros: 50.5 })).toBe("cadastrou um rolo de 50,5 m");
+    expect(activityText("rolo_reservado", { numero: 3 })).toBe("reservou um rolo na OP nº 3");
+    expect(activityText("rolo_baixa", { numero: 3, metros: 31.4 })).toBe("confirmou 31,4 m usados de um rolo na OP nº 3");
     expect(activityText("op_etapa", { numero: 3, etapa: "faccao" })).toBe("passou a OP nº 3 para a facção");
     expect(activityText("op_etapa", { numero: 3, etapa: "pronto" })).toBe("marcou a OP nº 3 como pronta");
     expect(activityText("op_etapa", { numero: 3, etapa: "cancelada" })).toBe("cancelou a OP nº 3");

@@ -97,6 +97,11 @@ export const SUPPORT_FAQ: FaqItem[] = [
     tags: "variante cor cartela sku ordem de corte facção excel xlsx planilha ficha",
   },
   {
+    q: "Como controlo os rolos de tecido e dou baixa no que foi cortado?",
+    a: "Na página do tecido, em Rolos em estoque, cadastre cada rolo com a partida, a largura útil medida no rolo e os metros. No encaixe, escolha a largura pelo rolo. Na OP, reserve os rolos que vão para a mesa; ao sair do corte, informe os metros usados de cada um e o estoque cai por eles. Sem a sua confirmação, nada sai do estoque.",
+    tags: "rolo rolos estoque partida lote largura baixa metros tecido op corte reserva",
+  },
+  {
     q: "Como emito o Romaneio de Facção e confiro o retorno de 1ª e 2ª escolha?",
     a: "Na página do produto, aba Produção, em Romaneio de Facção (Remessa e Retorno), cadastre a facção, o valor por peça e a grade enviada. Baixe o PDF para assinar na entrega e, quando o lote voltar, preencha 1ª escolha, 2ª escolha e extravios para calcular o líquido a pagar.",
     tags: "romaneio facção remessa retorno lote primeira segunda escolha perda extravio pdf costura",
