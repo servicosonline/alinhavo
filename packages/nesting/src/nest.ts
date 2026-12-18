@@ -105,17 +105,17 @@ export type NestResult = {
 };
 
 /** Escala interna do Clipper (inteiros): 1 unidade = 0,1 mm. */
-const SCALE = 10;
+export const SCALE = 10;
 
-type Variant = {
+export type Variant = {
   key: string;
   rotation: NestRotation;
   /** Do molde para o risco, sem a translação. */
   linear: Affine;
   /** Forma inchada, na escala interna, já transformada. */
   shape: Path64;
-  /** A forma em partes convexas (para o NFP). */
-  parts: Path64[];
+  /** A forma em partes convexas (para o NFP); null quando não deu para dividir. */
+  parts: Path64[] | null;
   minX: number;
   minY: number;
   maxX: number;
@@ -195,19 +195,29 @@ function outerPath(paths: Paths64): Path64 | null {
 }
 
 function makeVariant(piece: NestPiece, rotation: NestRotation, inflate: number, tolerance: number): Variant {
-  const linear = linearFor(piece.grain, rotation, piece.mirrored === true);
-  let path = toPath(piece.outline, linear);
+  return variantOf(piece.id, piece.outline, rotation, linearFor(piece.grain, rotation, piece.mirrored === true), inflate, tolerance);
+}
+
+/** Quanto a forma de cálculo incha (metade da folga mais a tolerância), na escala interna. */
+export function inflation(gapMm = 0, toleranceMm = 1): { inflate: number; tolerance: number } {
+  const tolerance = Math.max(0.01, toleranceMm) * SCALE;
+  return { tolerance, inflate: tolerance + (Math.max(0, gapMm) / 2) * SCALE };
+}
+
+/** Forma de cálculo de uma peça com a transformação já pronta (também para mexer à mão, em `manual.ts`). */
+export function variantOf(id: string, outline: readonly Point[], rotation: NestRotation, linear: Affine, inflate: number, tolerance: number): Variant {
+  let path = toPath(outline, linear);
   if (area(path) < 0) path = [...path].reverse();
   // Simplificação: todo ponto do contorno real fica a até `tolerance` do
   // simplificado. Inchar pela tolerância (mais a folga) devolve uma forma
   // que contém a peça real.
   const simple = ramerDouglasPeucker(path, tolerance);
   const shape = outerPath(inflatePaths([simple], inflate, JoinType.Miter, EndType.Polygon, 2));
-  if (!shape) throw new Error(`Peça "${piece.id}" sem área.`);
+  if (!shape) throw new Error(`Peça "${id}" sem área.`);
   const xs = shape.map((p) => p.x);
   const ys = shape.map((p) => p.y);
   return {
-    key: `${piece.id}|${rotation}`,
+    key: `${id}|${rotation}`,
     rotation,
     linear,
     shape,
@@ -232,11 +242,17 @@ function isConvex(poly: Path64): boolean {
 /**
  * Partes convexas do polígono (anti-horário): triangulação do Clipper e
  * junção de triângulos vizinhos enquanto o resultado continuar convexo
- * (Hertel–Mehlhorn). Sem triangulação possível, devolve o polígono inteiro.
+ * (Hertel–Mehlhorn). null = não deu para dividir: a triangulação do Clipper
+ * às vezes diz que deu certo e devolve só um pedaço da peça (comum em blusa
+ * e camiseta), e o que falta viraria sobreposição no risco. Por isso a área
+ * é conferida.
  */
-export function convexParts(shape: Path64): Path64[] {
+export function convexParts(shape: Path64): Path64[] | null {
   const { result, solution } = triangulate([shape], false);
-  if (result !== TriangulateResult.success || solution.length === 0) return [shape];
+  if (result !== TriangulateResult.success) return null;
+  const whole = Math.abs(area(shape));
+  const covered = solution.reduce((s, t) => s + Math.abs(area(t)), 0);
+  if (Math.abs(covered - whole) > Math.max(1, whole * 1e-9)) return null;
   const polys: (Path64 | null)[] = solution.map((t) => (area(t) < 0 ? [...t].reverse() : t));
   const key = (a: Point64, b: Point64) => `${a.x},${a.y}>${b.x},${b.y}`;
   // Aresta orientada → polígono dono.
@@ -297,7 +313,14 @@ function convexHull(points: Point64[]): Path64 {
  * buracos são descartados (posições dentro de reentrâncias ficam
  * proibidas: perde-se um pouco, nunca sobrepõe).
  */
-function noFitPolygon(fixed: Variant, moving: Variant): Path64 {
+export function noFitPolygon(fixed: Variant, moving: Variant): Path64 {
+  // Sem as partes, a soma de Minkowski direta do Clipper, pelo contorno das duas formas: o mesmo resultado.
+  const direct = () => outerPath(minkowskiDiff(moving.shape, fixed.shape, true));
+  if (!fixed.parts || !moving.parts) {
+    const nfp = direct();
+    if (!nfp) throw new Error("NFP vazio.");
+    return nfp;
+  }
   const sums: Paths64 = [];
   for (const a of fixed.parts) {
     for (const b of moving.parts) {
@@ -306,7 +329,7 @@ function noFitPolygon(fixed: Variant, moving: Variant): Path64 {
       sums.push(convexHull(pts));
     }
   }
-  const nfp = outerPath(union(sums, FillRule.NonZero)) ?? outerPath(minkowskiDiff(moving.shape, fixed.shape, true));
+  const nfp = outerPath(union(sums, FillRule.NonZero)) ?? direct();
   if (!nfp) throw new Error("NFP vazio.");
   return nfp;
 }
@@ -329,9 +352,7 @@ type Prepared = {
 function prepare(pieces: readonly NestPiece[], options: Omit<NestOptions, "onProgress">): Prepared {
   const widthMm = options.widthMm;
   if (!(widthMm > 0)) throw new Error("Largura do tecido inválida.");
-  const gap = Math.max(0, options.gapMm ?? 0);
-  const tolerance = Math.max(0.01, options.toleranceMm ?? 1) * SCALE;
-  const inflate = tolerance + (gap / 2) * SCALE;
+  const { inflate, tolerance } = inflation(options.gapMm, options.toleranceMm);
   const rotations = rotationsForMode(options.rotationMode, options.oneWay);
 
   const instances: Instance[] = [];

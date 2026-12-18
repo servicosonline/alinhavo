@@ -6,8 +6,7 @@ import { Suspense } from "react";
 import { EncaixeStudio } from "@/components/encaixe/encaixe-studio";
 import { otherBlockDocument } from "@/lib/pattern-blocks";
 import { MarkerDownloads } from "@/components/encaixe/marker-downloads";
-import { MarkerEconomics } from "@/components/encaixe/marker-economics";
-import { MarkerView } from "@/components/encaixe/marker-view";
+import { SavedMarker } from "@/components/encaixe/saved-marker";
 import { fileSlug } from "@/lib/file-slug";
 import { Loading, NotConfigured, PageHeader } from "@/components/page-shell";
 import { SubmitButton } from "@/components/submit-button";
@@ -64,7 +63,7 @@ async function Encaixe({ params, searchParams }: Pick<Props, "params" | "searchP
       : Promise.resolve({ data: null }),
     supabase
       .from("markers")
-      .select("id, number, pattern_version, width_mm, demand, length_mm, efficiency, created_at")
+      .select("id, number, pattern_version, block_version, width_mm, demand, length_mm, efficiency, created_at")
       .eq("product_id", p.id)
       .eq("org_id", orgId)
       .order("number", { ascending: false })
@@ -96,6 +95,13 @@ async function Encaixe({ params, searchParams }: Pick<Props, "params" | "searchP
   const chosen = selected !== null ? markers.find((m) => m.number === selected) : undefined;
   const { data: chosenRow } = chosen ? await supabase.from("markers").select("layout").eq("id", chosen.id).maybeSingle() : { data: null };
   const chosenLayout = readMarkerLayout(chosenRow?.layout);
+  // Mexer à mão só vale na versão atual: o servidor confere as peças contra ela.
+  const outdated =
+    !!chosen &&
+    (!doc ||
+      chosen.pattern_version !== pattern?.current_version ||
+      (chosen.block_version !== null && chosen.block_version !== block?.current_version));
+  const lockedReason = outdated ? "O molde mudou desde este risco, então ele não pode mais ser mexido à mão. Encaixe de novo na versão atual." : null;
   // Ordem da grade atual; tamanhos de versões antigas que saíram da grade vão no fim.
   const gradeSizes = !doc ? [] : !block ? doc.sizes : block.block_label === "plus" ? [...doc.sizes, ...block.doc.sizes] : [...block.doc.sizes, ...doc.sizes];
   const sizesFor = (demand: Record<string, number>) => [...gradeSizes, ...Object.keys(demand).filter((s) => !gradeSizes.includes(s))];
@@ -166,15 +172,21 @@ async function Encaixe({ params, searchParams }: Pick<Props, "params" | "searchP
             {formatEfficiency(Number(chosen.efficiency))} de aproveitamento
             {chosenLayout.oneWay && " · tecido com sentido"}
           </p>
-          <MarkerEconomics
+          <SavedMarker
+            key={chosen.id}
             orgId={orgId}
+            productId={p.id}
+            number={chosen.number}
+            version={chosen.pattern_version}
+            blockVersion={chosen.block_version}
             layout={chosenLayout}
             sizes={sizesFor(chosenLayout.demand)}
+            canEdit={canEdit}
+            lockedReason={lockedReason}
             priceCentsPerMeter={fabric?.price_cents ?? null}
             weightGsm={fabric?.weight_gsm ?? null}
             reference={reference}
           />
-          <MarkerView layout={chosenLayout} sizes={sizesFor(chosenLayout.demand)} />
           <MarkerDownloads
             layout={chosenLayout}
             fileBase={`risco-${fileSlug(p.reference ?? p.name)}-${chosen.number}`}

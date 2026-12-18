@@ -1,4 +1,4 @@
-import { layoutOutline, type MarkerLayout } from "@alinhavo/nesting";
+import { layoutOutline, type MarkerConflicts, type MarkerLayout } from "@alinhavo/nesting";
 import { formatCm } from "@/lib/units";
 import { sizeColor } from "@/lib/encaixe/marker";
 
@@ -7,7 +7,19 @@ import { sizeColor } from "@/lib/encaixe/marker";
  * Y na largura (de cima para baixo). Altura fixa na tela; riscos longos rolam de
  * lado dentro do quadro (a página não ganha rolagem lateral).
  */
-export function MarkerView({ layout, sizes, height = 260 }: { layout: MarkerLayout; sizes: readonly string[]; height?: number }) {
+export function MarkerView({
+  layout,
+  sizes,
+  conflicts = [],
+  height = 260,
+}: {
+  layout: MarkerLayout;
+  sizes: readonly string[];
+  /** Peças sobrepostas (`markerConflicts`): ficam em vermelho. */
+  conflicts?: MarkerConflicts;
+  height?: number;
+}) {
+  const clashing = new Set(conflicts.flat());
   const W = layout.widthMm;
   const L = Math.max(layout.lengthMm, 1);
   const pad = Math.max(W, L) * 0.01;
@@ -26,7 +38,7 @@ export function MarkerView({ layout, sizes, height = 260 }: { layout: MarkerLayo
           aria-label={`Risco de ${formatCm(L)} cm por ${formatCm(W)} cm com ${layout.placements.length} peças`}
         >
           <rect x={0} y={0} width={L} height={W} fill="#faf7f2" stroke="#2b2622" strokeOpacity={0.35} strokeWidth={W / 400} strokeDasharray={`${W / 80} ${W / 120}`} />
-          {layout.placements.map((pl) => {
+          {layout.placements.map((pl, i) => {
             const piece = layout.pieces.find((p) => p.id === pl.pieceId);
             const pts = layoutOutline(layout, pl);
             if (!piece || pts.length === 0) return null;
@@ -38,7 +50,8 @@ export function MarkerView({ layout, sizes, height = 260 }: { layout: MarkerLayo
               <g key={`${pl.pieceId}#${pl.copy}`} data-piece={pl.pieceId}>
                 <polygon
                   points={pts.map((p) => `${p.x},${p.y}`).join(" ")}
-                  fill={sizeColor(sizes, piece.size)}
+                  fill={clashing.has(i) ? "#c43a26" : sizeColor(sizes, piece.size)}
+                  fillOpacity={clashing.has(i) ? 0.45 : 1}
                   stroke="#2b2622"
                   strokeWidth={W / 600}
                 />

@@ -1,7 +1,7 @@
 "use client";
 
 import { FABRIC_ROLES, FABRIC_ROLE_PT, sizeRange, type PatternDocument } from "@alinhavo/geometry";
-import { isNestFabricFilter, type MarkerLayout, type NestFabricFilter, type NestPlacement, type NestRotationMode } from "@alinhavo/nesting";
+import { isNestFabricFilter, layoutPlacements, markerConflicts, type MarkerLayout, type NestFabricFilter, type NestPlacement, type NestRotationMode } from "@alinhavo/nesting";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { ui } from "@/components/ui";
@@ -10,12 +10,11 @@ import {
   COMMON_FABRIC_WIDTHS_CM,
   COMMON_GRADE_CURVES,
   findUnpairedSymmetricPieces,
+  conflictText,
   gradeCurveFor,
   type MarkerReference,
   formatEfficiency,
   referenceVerdict,
-  formatMeters,
-  formatPerGarment,
   isRotationMode,
   layoutFromRun,
   readMarkerInput,
@@ -26,7 +25,10 @@ import { createNestRunner, NestCancelled, type NestRunner } from "@/lib/encaixe/
 import { enqueueNestJob } from "@/app/painel/[orgId]/encaixes/actions";
 import { formatCm, parseCmToMm } from "@/lib/units";
 import { MarkerEconomics } from "./marker-economics";
+import { MarkerEditor } from "./marker-editor";
+import { MarkerNumbers } from "./marker-numbers";
 import { MarkerView } from "./marker-view";
+import { useMarkerEdit } from "./use-marker-edit";
 
 /** Teto de tempo da busca de um risco melhor (no Worker, no navegador de quem usa). */
 const SEARCH_SECONDS = 20;
@@ -102,6 +104,8 @@ export function EncaixeStudio({
   const [saved, setSaved] = useState<{ error?: string; ok?: string; number?: number } | null>(null);
   const [saving, startSaving] = useTransition();
   const runnerRef = useRef<NestRunner | null>(null);
+  // "Mexer à mão" no risco calculado; mexer de novo depois de salvar libera outro risco.
+  const edit = useMarkerEdit(() => setSaved(null));
   const [queued, setQueued] = useState<{ error?: string; ok?: string } | null>(null);
   const [queuing, startQueuing] = useTransition();
 
@@ -139,7 +143,12 @@ export function EncaixeStudio({
     return () => runner.dispose();
   }, []);
 
+  const doneLayout = status.kind === "done" ? status.layout : null;
+  const doneConflicts = useMemo(() => (doneLayout ? markerConflicts(doneLayout) : []), [doneLayout]);
+  const conflicts = edit.current?.conflicts ?? doneConflicts;
+
   const changed = () => {
+    edit.close();
     setSaved(null);
     setQueued(null);
     if (status.kind === "searching") runnerRef.current?.cancel();
@@ -150,6 +159,7 @@ export function EncaixeStudio({
 
   const run = async () => {
     const r = read();
+    edit.close();
     setSaved(null);
     setQueued(null);
     if ("error" in r) {
@@ -234,7 +244,9 @@ export function EncaixeStudio({
 
   const save = () => {
     if (status.kind !== "done") return;
-    const { input, placements } = status;
+    if (conflicts.length > 0) return;
+    const { input } = status;
+    const placements = edit.current ? layoutPlacements(edit.current.layout) : status.placements;
     startSaving(async () => {
       setSaved(await saveMarker(orgId, productId, version, input, placements, block?.version ?? null));
     });
@@ -462,7 +474,7 @@ export function EncaixeStudio({
         </div>
       )}
 
-      {status.kind === "done" && (
+      {status.kind === "done" && !edit.current && (
         <div className="flex flex-wrap items-center gap-3 text-sm" data-search-panel>
           {(() => {
             const verdict = referenceVerdict(status.layout.efficiency, reference);
@@ -493,42 +505,36 @@ export function EncaixeStudio({
       )}
 
       {status.kind === "done" && (() => {
+        const shown = edit.current?.layout ?? status.layout;
         return (
           <div className="space-y-3" data-result>
-            <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
-              <div>
-                <dt className="text-tinta-suave">Comprimento</dt>
-                <dd className="font-semibold" data-length>
-                  {formatMeters(status.layout.lengthMm)}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-tinta-suave">Aproveitamento</dt>
-                <dd className="font-semibold" data-efficiency>
-                  {formatEfficiency(status.layout.efficiency)}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-tinta-suave">Por peça pronta</dt>
-                <dd className="font-semibold">{formatPerGarment(status.layout.lengthMm, status.layout.demand)}</dd>
-              </div>
-              <div>
-                <dt className="text-tinta-suave">Peças cortadas</dt>
-                <dd className="font-semibold">{status.layout.placements.length}</dd>
-              </div>
-            </dl>
+            <MarkerNumbers layout={shown} />
             <MarkerEconomics
               orgId={orgId}
-              layout={status.layout}
+              layout={shown}
               sizes={sizes}
               priceCentsPerMeter={fabricPriceCents}
               weightGsm={fabricWeightGsm}
               reference={reference}
             />
-            <MarkerView layout={status.layout} sizes={sizes} />
+            {edit.current ? (
+              <MarkerEditor edit={edit} sizes={sizes} disabled={saving} />
+            ) : (
+              <>
+                <MarkerView layout={status.layout} sizes={sizes} conflicts={doneConflicts} />
+                {doneConflicts.length > 0 && (
+                  <p className={ui.error} role="alert">
+                    {conflictText(status.layout, doneConflicts)}
+                  </p>
+                )}
+                <button type="button" className={ui.buttonGhost} onClick={() => edit.start(status.layout)} disabled={saving} data-edit-marker>
+                  Mexer à mão
+                </button>
+              </>
+            )}
             {canSave ? (
               <div className="flex flex-wrap items-center gap-2">
-                <button type="button" className={ui.buttonPrimary} onClick={save} disabled={saving || saved?.ok !== undefined}>
+                <button type="button" className={ui.buttonPrimary} onClick={save} disabled={saving || saved?.ok !== undefined || conflicts.length > 0}>
                   {saving ? "Salvando…" : "Salvar encaixe"}
                 </button>
                 {saved?.error && (

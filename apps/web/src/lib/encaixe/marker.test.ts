@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { SPREAD_END_ALLOWANCE_MM } from "@alinhavo/export/cut-order-pdf";
-import { checkMarkerInput, COMMON_GRADE_CURVES, computeMarkerSavings, findUnpairedSymmetricPieces, formatDemand, formatEfficiency, formatMeters, formatPerGarment, gradeCurveFor, markerReference, referenceVerdict, pliesForTargets, readMarkerInput, SPREAD_END_MM, spreadSummary, worseMarkerTips } from "./marker";
+import { buildMarkerLayout, layoutPlacements, markerConflicts, movePlacement, nest } from "@alinhavo/nesting";
+import { checkMarkerInput, COMMON_GRADE_CURVES, computeMarkerSavings, conflictText, findUnpairedSymmetricPieces, formatDemand, formatEfficiency, formatMeters, formatPerGarment, gradeCurveFor, layoutFromRun, layoutInput, type MarkerInput, markerReference, placementLabel, referenceVerdict, pliesForTargets, readMarkerInput, SPREAD_END_MM, spreadSummary, worseMarkerTips } from "./marker";
 
 const sizes = ["P", "M", "G"];
 const raw = (demand: Record<string, string>, width = "150", gap = "", oneWay = false) => ({ demand, width, gap, oneWay });
@@ -184,5 +185,56 @@ describe("curvas da grade (Fase 11.2)", () => {
     }
     const g8 = gradeCurveFor(curve("curva-2-4"), grades[8]!);
     expect(g8.ok && g8.demand).toEqual({ "34": 2, "36": 4, "38": 4, "40": 4, "42": 4, "44": 4, "46": 4, "48": 2 });
+  });
+});
+
+describe("risco mexido à mão", () => {
+  const rect = [
+    { x: 0, y: 0 },
+    { x: 100, y: 0 },
+    { x: 100, y: 100 },
+    { x: 0, y: 100 },
+  ];
+  const piece = (name: string, pairCopy: boolean) => ({
+    id: `${name}@M${pairCopy ? "~par" : ""}`,
+    patternPieceId: name,
+    name,
+    size: "M",
+    pairCopy,
+    mirrored: pairCopy,
+    outline: rect,
+    grain: { x: 1, y: 0 },
+    quantity: 1,
+  });
+  const pieces = [piece("Frente", false), piece("Manga", false), piece("Manga", true)];
+  const input: MarkerInput = { demand: { M: 1 }, widthMm: 1000, gapMm: 5, oneWay: false, rotationMode: "cross_grain" };
+  const out = layoutFromRun(pieces, nest(pieces, input), input);
+  if ("error" in out) throw new Error(out.error);
+  const layout = out.layout;
+
+  it("salva com os mesmos campos do risco de origem, aceitos pelo servidor", () => {
+    expect(layoutInput(layout)).toEqual(input);
+    expect(checkMarkerInput(["P", "M"], layoutInput(layout))).toEqual(input);
+    const moved = movePlacement(layout, 0, 500, 0);
+    expect(() => buildMarkerLayout(pieces, layoutPlacements(moved), layoutInput(moved))).not.toThrow();
+  });
+
+  it("risco do motor com sobreposição aparece na tela (para separar), mas o servidor recusa", () => {
+    const { placements } = nest(pieces, input);
+    const stacked = placements.map((p, k) => (k === 1 ? { ...p, transform: { ...p.transform, tx: placements[0]!.transform.tx, ty: placements[0]!.transform.ty } } : p));
+    const shown = layoutFromRun(pieces, { placements: stacked, unplaced: [] }, input);
+    if ("error" in shown) throw new Error(shown.error);
+    expect(markerConflicts(shown.layout)).not.toEqual([]);
+    expect(() => buildMarkerLayout(pieces, stacked, input)).toThrow(/folga/);
+  });
+
+  it("diz quais peças se sobrepõem, com a folga e quantos pares", () => {
+    const i = (id: string) => layout.placements.findIndex((p) => p.pieceId === id);
+    const pair = placementLabel(layout, i("Manga@M~par"));
+    expect(pair).toBe("Manga, par (M)");
+    const one: [number, number] = [i("Frente@M"), i("Manga@M~par")];
+    expect(conflictText(layout, [])).toBe("");
+    expect(conflictText(layout, [one])).toBe("Frente (M) e Manga, par (M) se sobrepõem ou estão mais perto que a folga de 0,5 cm. Separe as peças em vermelho para salvar.");
+    expect(conflictText({ ...layout, gapMm: 0 }, [one, one, one])).toMatch(/^Frente \(M\) e Manga, par \(M\), e mais 2 pares de peças se sobrepõem\./);
   });
 });

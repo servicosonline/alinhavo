@@ -1,5 +1,6 @@
 import { polygonArea, type Point } from "@alinhavo/geometry";
 import { applyAffine, rotationsForMode, type Affine, type NestRotation, type NestRotationMode } from "./nest";
+import { overlappingPairs } from "./overlap";
 import type { NestFabricFilter, PatternNestPiece, SizeDemand } from "./pattern";
 
 /**
@@ -9,8 +10,8 @@ import type { NestFabricFilter, PatternNestPiece, SizeDemand } from "./pattern";
  *
  * `buildMarkerLayout` confere as posições que vieram do encaixe (calculado
  * no navegador) contra as peças do molde e calcula ela mesma o comprimento e
- * o aproveitamento. Não refaz o teste de sobreposição (pesado; fica no
- * motor e nos testes dele).
+ * o aproveitamento. Também recusa peças sobrepostas ou mais perto que a folga
+ * (`overlappingPairs`): as posições podem ter sido mexidas à mão.
  */
 
 export type MarkerSettings = {
@@ -73,9 +74,11 @@ function toAffine(t: unknown): Affine {
  * Monta o layout a partir das peças do molde (`patternNestPieces`) e das
  * posições do encaixe, que podem vir de fora (são conferidas): toda cópia
  * exatamente uma vez, giro rígido, espelho só na cópia do par, fio no
- * comprimento (e sem 180° em tecido com sentido) e tudo dentro da largura.
+ * comprimento (e sem 180° em tecido com sentido), tudo dentro da largura e
+ * sem sobreposição. `allowOverlap` é só para a tela mostrar o risco e apontar
+ * o conflito (`markerConflicts`); nunca para gravar.
  */
-export function buildMarkerLayout(pieces: readonly PatternNestPiece[], placements: unknown, settings: MarkerSettings): MarkerLayout {
+export function buildMarkerLayout(pieces: readonly PatternNestPiece[], placements: unknown, settings: MarkerSettings, options: { allowOverlap?: boolean } = {}): MarkerLayout {
   const { widthMm } = settings;
   if (!(widthMm > 0)) fail("Largura do tecido inválida.");
   if (!Array.isArray(placements)) fail("Posições inválidas.");
@@ -88,6 +91,7 @@ export function buildMarkerLayout(pieces: readonly PatternNestPiece[], placement
   const out: MarkerPlacement[] = [];
   let lengthMm = 0;
   let area = 0;
+  const outlines: Point[][] = [];
 
   for (const raw of placements as unknown[]) {
     if (typeof raw !== "object" || raw === null) fail("Posição inválida.");
@@ -125,13 +129,23 @@ export function buildMarkerLayout(pieces: readonly PatternNestPiece[], placement
       if (Math.abs(gx) > 1e-6 || Math.sign(gy) !== (rotation === 90 ? 1 : -1)) fail(`"${piece.name}" está fora do fio.`);
     }
 
-    for (const p of piece.outline) {
-      const q = applyAffine(t, p);
+    const placed = piece.outline.map((p) => applyAffine(t, p));
+    outlines.push(placed);
+    for (const q of placed) {
       if (q.x < -EDGE_TOLERANCE || q.y < -EDGE_TOLERANCE || q.y > widthMm + EDGE_TOLERANCE) fail(`"${piece.name}" sai do tecido.`);
       lengthMm = Math.max(lengthMm, q.x);
     }
     area += polygonArea(piece.outline as Point[]);
     out.push({ pieceId: piece.id, copy: copy as number, rotation, mirrored, transform: [t.a, t.b, t.c, t.d, t.tx, t.ty] });
+  }
+
+  const clash = options.allowOverlap ? undefined : overlappingPairs(outlines, settings.gapMm)[0];
+  if (clash) {
+    const label = (i: number) => {
+      const p = byId.get(out[i]!.pieceId)!;
+      return `"${p.name}" (${p.size})`;
+    };
+    fail(`${label(clash[0])} e ${label(clash[1])} ${settings.gapMm > 0 ? "se sobrepõem ou estão mais perto que a folga pedida" : "se sobrepõem"}.`);
   }
 
   const efficiency = area / (lengthMm * widthMm);

@@ -201,9 +201,12 @@ Nenhum número sem fonte entra nos modelos de tabela.
 
 ### 12.16 Encaixe: mexer peça à mão (Opus em `packages/nesting`, Sonnet na tela; médio)
 Branch: `fase-12-16-encaixe-manual`.
-**Situação:** A fazer.
+**Situação:** Feita em 18/12/2026, sem publicar; salvar pela tela não foi conferido numa conta de verdade (a tela foi conferida com os moldes de exemplo, sem login; a conferência do servidor, nos testes). Sem migração.
+- **O risco salvo não muda:** o que foi mexido é gravado como um risco novo. Só dá para mexer num risco da versão atual do molde.
+- **A folga pedida conta como sobreposição:** peça mais perto que ela também fica em vermelho e bloqueia o salvar.
+- **Defeito antigo achado e corrigido:** o motor sobrepunha peças de blusa e camiseta (~12 mm na camiseta com o 90° liberado), porque a triangulação do Clipper às vezes devolve só parte da peça. **Riscos salvos antes desta correção podem ter sobreposição**, principalmente os feitos com 90° na contrafita: o risco salvo com sobreposição agora aparece em vermelho, com o aviso de não cortar.
 
-- no risco calculado ou no salvo: arrastar a peça, girar 180° (ou 90° no modo `four_way`) e "encostar" (a peça desliza até tocar a vizinha ou a borda, pelo NFP já calculado);
+- no risco calculado ou no salvo: arrastar a peça, girar 180° (ou 90° no modo `cross_grain`) e "encostar" (a peça desliza até tocar a vizinha ou a borda, pelo NFP já calculado);
 - sobreposição em vermelho, com o salvar bloqueado enquanto houver uma;
 - comprimento e aproveitamento recalculados na hora;
 - o servidor continua conferindo por `buildMarkerLayout`, que ganha o teste de sobreposição para as posições vindas da tela.

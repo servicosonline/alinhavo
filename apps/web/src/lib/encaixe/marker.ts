@@ -1,5 +1,5 @@
-import { buildMarkerLayout, isNestFabricFilter, type MarkerLayout, type NestFabricFilter, type NestResult, type NestRotationMode, type PatternNestPiece, type SizeDemand } from "@alinhavo/nesting";
-import { parseCmToMm } from "../units";
+import { buildMarkerLayout, isNestFabricFilter, type MarkerConflicts, type MarkerLayout, type NestFabricFilter, type NestResult, type NestRotationMode, type PatternNestPiece, type SizeDemand } from "@alinhavo/nesting";
+import { formatCm, parseCmToMm } from "../units";
 
 /**
  * Regras da tela do Encaixe (as mesmas na tela e na Server Action): leitura
@@ -112,7 +112,8 @@ export function checkMarkerInput(sizes: readonly string[], input: unknown): Mark
 
 /**
  * O risco de um encaixe terminado (na tela ou na fila): recusa quando
- * alguma peça não coube e confere as posições (`buildMarkerLayout`).
+ * alguma peça não coube e confere as posições (`buildMarkerLayout`). Sobreposição
+ * não recusa aqui: a tela mostra em vermelho e não deixa salvar, e o servidor confere.
  */
 export function layoutFromRun(
   pieces: readonly PatternNestPiece[],
@@ -124,10 +125,39 @@ export function layoutFromRun(
     return { error: `Não couberam na largura do tecido: ${names.join(", ")}.` };
   }
   try {
-    return { layout: buildMarkerLayout(pieces, result.placements, input) };
+    return { layout: buildMarkerLayout(pieces, result.placements, input, { allowOverlap: true }) };
   } catch (err) {
     return { error: err instanceof Error ? err.message : "Erro no encaixe." };
   }
+}
+
+/** Os campos com que um risco salvo foi feito, para salvar de novo depois de mexer à mão. */
+export function layoutInput(layout: MarkerLayout): MarkerInput {
+  return {
+    demand: { ...layout.demand },
+    widthMm: layout.widthMm,
+    gapMm: layout.gapMm,
+    oneWay: layout.oneWay,
+    ...(layout.rotationMode ? { rotationMode: layout.rotationMode } : {}),
+    ...(layout.fabricRole ? { fabricRole: layout.fabricRole } : {}),
+  };
+}
+
+/** "Frente (M)"; a segunda peça de um par diz "par". */
+export function placementLabel(layout: Pick<MarkerLayout, "pieces" | "placements">, index: number): string {
+  const id = layout.placements[index]?.pieceId;
+  const piece = layout.pieces.find((p) => p.id === id);
+  return piece ? `${piece.name}${piece.pairCopy ? ", par" : ""} (${piece.size})` : "Peça";
+}
+
+/** Quais peças se sobrepõem e o que fazer (padrão: por que o risco ainda não pode ser salvo). */
+export function conflictText(layout: MarkerLayout, conflicts: MarkerConflicts, advice = "Separe as peças em vermelho para salvar."): string {
+  const first = conflicts[0];
+  if (!first) return "";
+  const pair = `${placementLabel(layout, first[0])} e ${placementLabel(layout, first[1])}`;
+  const more = conflicts.length > 1 ? `, e mais ${conflicts.length - 1} ${conflicts.length === 2 ? "par" : "pares"} de peças` : "";
+  const what = layout.gapMm > 0 ? `se sobrepõem ou estão mais perto que a folga de ${formatCm(layout.gapMm)} cm` : "se sobrepõem";
+  return `${pair}${more} ${what}. ${advice}`;
 }
 
 export function garmentCount(demand: SizeDemand): number {

@@ -78,8 +78,8 @@ export const SUPPORT_FAQ: FaqItem[] = [
   },
   {
     q: "Como faço o encaixe (risco)?",
-    a: "Na página do produto, abra Encaixe, informe a largura do tecido e a quantidade por tamanho e clique em Encaixar. Salve o risco para a ficha técnica usar o aproveitamento medido.",
-    tags: "encaixe risco aproveitamento tecido corte",
+    a: "Na página do produto, abra Encaixe, informe a largura do tecido e a quantidade por tamanho e clique em Encaixar. Para ajustar, use Mexer à mão: arraste, gire ou encoste a peça (as sobrepostas ficam em vermelho e não deixam salvar). Salve o risco para a ficha técnica usar o aproveitamento medido.",
+    tags: "encaixe risco aproveitamento tecido corte mexer mao arrastar girar encostar",
   },
   {
     q: "Como registro a prova da piloto e lacro a peça para produção?",
