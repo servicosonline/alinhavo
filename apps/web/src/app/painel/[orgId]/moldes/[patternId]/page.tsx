@@ -14,6 +14,7 @@ import { createClient } from "@/lib/supabase/server";
 import { SubmitButton } from "@/components/submit-button";
 import { linkSizeChart } from "../actions";
 import { ApprovalsList } from "./approvals-list";
+import { BaseToggle } from "./base-toggle";
 import { EditorClient } from "./editor-client";
 import { otherBlockDocument } from "@/lib/pattern-blocks";
 import type { EditorRailItem } from "@/components/editor/pattern-editor";
@@ -39,7 +40,7 @@ async function Molde({ params }: { params: Params }) {
   const [patternRes, role, plan, chartsRes, productRes] = await Promise.all([
     supabase
       .from("patterns")
-      .select("id, name, current_version, size_chart_id, block_label")
+      .select("id, name, current_version, size_chart_id, block_label, is_base")
       .eq("id", patternId)
       .eq("org_id", orgId)
       .maybeSingle(),
@@ -100,6 +101,17 @@ async function Molde({ params }: { params: Params }) {
         .eq("org_id", orgId)
     : { data: [] as { size_id: string; name: string; value_mm: number }[] };
   const chartMeasurements = { sizes: linkedSizes.map((s) => ({ id: s.id, label: s.label })), rows: measurementRows ?? [] };
+  // Fase 12.13: de onde dá para copiar a gradação (os outros moldes com versão salva).
+  const { data: gradingPatterns } = canEdit
+    ? await supabase
+        .from("patterns")
+        .select("id, name, is_base")
+        .eq("org_id", orgId)
+        .neq("id", pattern.id)
+        .is("archived_at", null)
+        .gt("current_version", 0)
+        .order("name")
+    : { data: null };
 
   let document: PatternDocument = emptyDocument();
   let versionNote: string | null = null;
@@ -149,7 +161,12 @@ async function Molde({ params }: { params: Params }) {
         </p>
       )}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-tinta-suave">Molde da organização · as versões ficam salvas, nada é sobrescrito.</p>
+        <div className="flex flex-wrap items-center gap-3">
+          <p className="text-sm text-tinta-suave">Molde da organização · as versões ficam salvas, nada é sobrescrito.</p>
+          {canEdit && pattern.current_version > 0 && (pattern.is_base || planAllows(plan, "moldes")) && (
+            <BaseToggle orgId={orgId} patternId={pattern.id} isBase={pattern.is_base} />
+          )}
+        </div>
         {canEdit ? (
           <form action={linkSizeChart} className="flex items-center gap-2 text-sm">
             <input type="hidden" name="orgId" value={orgId} />
@@ -197,6 +214,7 @@ async function Molde({ params }: { params: Params }) {
         exportLocked={planAllows(plan, "exportar") ? null : PLAN_LOCK_TEXT.exportar}
         canSplitBlocks={canEdit && !pattern.block_label}
         splitLocked={planAllows(plan, "moldes") ? null : PLAN_LOCK_TEXT.moldes}
+        gradingPatterns={(gradingPatterns ?? []).map((p) => ({ id: p.id, name: p.name, isBase: p.is_base }))}
       />
       <ApprovalsList supabase={supabase} orgId={orgId} patternId={pattern.id} canEdit={canApprove} />
     </div>

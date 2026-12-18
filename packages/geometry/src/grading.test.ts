@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { documento, saiaCurva, saiaReta } from "./fixtures";
-import { applyGrade, blockBreakIndex, blockBreakWarning, sizeRange, splitBlocks, linearStep, setBaseSize, setPointGrading, setPointStepGrading, setSizes } from "./grading";
+import { calcaDoc, documento, saiaCurva, saiaReta } from "./fixtures";
+import { applyGrade, copyGradingFrom, copyPointGrading, gradingSource, blockBreakIndex, blockBreakWarning, sizeRange, splitBlocks, linearStep, setBaseSize, setPointGrading, setPointStepGrading, setSizes } from "./grading";
 import { pieceAtSize, stepGrading, validatePattern, type PatternDocument, type Piece } from "./pattern";
 
 const peca = (doc: PatternDocument) => doc.pieces[0]!;
@@ -175,5 +175,141 @@ describe("separar em dois blocos (12.10)", () => {
     if ("error" in r) throw new Error(r.error);
     expect(r.regular.baseSize).toBe("40");
     expect(r.plus.baseSize).toBe("48");
+  });
+});
+
+/** Todos os tamanhos de todas as partes, para comparar dois documentos. */
+const grade = (doc: PatternDocument) => doc.sizes.map((s) => doc.pieces.map((p) => desenho(p, s)));
+
+/** Trocar o base para cada tamanho da grade não muda tamanho nenhum. */
+function baseNaoMuda(doc: PatternDocument) {
+  for (const b of doc.sizes) expect(grade(setBaseSize(doc, b)), `base ${b}`).toEqual(grade(doc));
+}
+
+describe("copiar a gradação de um ponto (12.13)", () => {
+  const origem = { pieceId: "frente", pointId: "C" };
+
+  it("leva o mesmo ΔX/ΔY para os outros pontos, sem mexer no desenho do base", () => {
+    const antes = documento([saiaCurva()]);
+    const doc = copyPointGrading(antes, origem, [{ pieceId: "frente", pointId: "A" }, { pieceId: "frente", pointId: "B" }]);
+    expect(peca(doc).grading?.A).toEqual(peca(antes).grading?.C);
+    expect(peca(doc).grading?.B).toEqual(peca(antes).grading?.C);
+    expect(peca(doc).grading?.D).toEqual(peca(antes).grading?.D);
+    expect(desenho(peca(doc), "M")).toEqual(desenho(peca(antes), "M"));
+    expect(validatePattern(doc)).toEqual([]);
+    baseNaoMuda(doc);
+  });
+
+  it("espelhado em X troca só o sinal do ΔX, e vale para a gradação irregular", () => {
+    const torto = setPointGrading(documento(), "frente", "C", "G", { x: 12, y: 18 });
+    const doc = copyPointGrading(torto, origem, [{ pieceId: "frente", pointId: "D" }], "mirrorX");
+    expect(peca(doc).grading?.D).toEqual({ P: { x: 10, y: -15 }, G: { x: -12, y: 18 } });
+    baseNaoMuda(doc);
+  });
+
+  it("de uma parte para outra; ponto parado apaga a gradação do destino", () => {
+    const calca = calcaDoc();
+    const doc = copyPointGrading(calca, { pieceId: "calca-frente", pointId: "C" }, [{ pieceId: "calca-costas", pointId: "T" }], "mirrorX");
+    expect(doc.pieces[1]!.grading?.T).toEqual({ P: { x: 10, y: 0 }, G: { x: -10, y: 0 } });
+    expect(doc.pieces[0]).toBe(calca.pieces[0]);
+    const zerado = copyPointGrading(calca, { pieceId: "calca-frente", pointId: "A" }, [{ pieceId: "calca-costas", pointId: "T" }]);
+    expect(zerado.pieces[1]!.grading?.T).toBeUndefined();
+  });
+
+  it("ignora a própria origem e pontos que não existem", () => {
+    const doc = documento();
+    expect(copyPointGrading(doc, origem, [origem, { pieceId: "frente", pointId: "Z" }, { pieceId: "nada", pointId: "A" }])).toBe(doc);
+    expect(copyPointGrading(doc, { pieceId: "frente", pointId: "Z" }, [{ pieceId: "frente", pointId: "A" }])).toBe(doc);
+  });
+});
+
+describe("copiar a gradação de outro molde (12.13)", () => {
+  const plano = (doc: PatternDocument, de: PatternDocument, pairs?: Record<string, string | null>) => {
+    const r = copyGradingFrom(doc, gradingSource(de), pairs);
+    if ("error" in r) throw new Error(r.error);
+    return r;
+  };
+  const semGradacao = (doc: PatternDocument): PatternDocument => ({
+    ...doc,
+    pieces: doc.pieces.map((p) => {
+      const q = { ...p };
+      delete q.grading;
+      return q;
+    }),
+  });
+
+  it("do próprio molde não muda nada; num molde sem gradação, refaz a grade inteira", () => {
+    const calca = calcaDoc();
+    expect(plano(calca, calca).doc).toBe(calca);
+    const r = plano(semGradacao(calca), calca);
+    expect(r.doc).toEqual(calca);
+    expect(r.pieces.map((p) => p.sourceId)).toEqual(["calca-frente", "calca-costas"]);
+    expect(r.pieces[0]!.changed).toEqual(["B", "C", "F", "G", "E"]);
+    expect(r.unusedSources).toEqual([]);
+  });
+
+  it("o base e a ordem de trocar o base da origem não mudam o resultado, e o destino segue com a regra do base", () => {
+    const destino = semGradacao(documento([saiaCurva()]));
+    const origem = setPointGrading(documento(), "frente", "C", "G", { x: 12, y: 18 }); // irregular
+    const esperado = plano(destino, origem).doc;
+    for (const b of origem.sizes) expect(grade(plano(destino, setBaseSize(origem, b)).doc)).toEqual(grade(esperado));
+    expect(desenho(peca(esperado), "M")).toEqual(desenho(peca(destino), "M"));
+    expect(validatePattern(esperado)).toEqual([]);
+    baseNaoMuda(esperado);
+  });
+
+  it("casa pelo ponto dentro da parte e diz o que ficou de fora", () => {
+    const outra: Piece = { ...saiaReta(), id: "x1", name: " FRÉNTE ", points: { ...saiaReta().points, K: { x: 1, y: 1 } } };
+    delete (outra.points as Record<string, unknown>).D;
+    const costas: Piece = { ...saiaReta(), id: "costas", name: "Costas" };
+    const doc = semGradacao(documento([saiaReta(), costas]));
+    const r = plano(doc, documento([outra, { ...saiaReta(), id: "bolso", name: "Bolso" }]));
+    expect(r.pieces[0]).toEqual({ pieceId: "frente", sourceId: "x1", matched: ["A", "B", "C"], changed: ["B", "C"], unmatched: ["D"], missing: ["K"] });
+    expect(r.pieces[1]).toMatchObject({ pieceId: "costas", sourceId: null, unmatched: ["A", "B", "C", "D"] });
+    expect(r.doc.pieces[1]).toBe(doc.pieces[1]);
+    expect(r.unusedSources).toEqual(["bolso"]);
+  });
+
+  it("a parte da origem pode ser trocada ou tirada; id automático e nome repetido não casam sozinhos", () => {
+    const doc = semGradacao(documento([{ ...saiaReta(), id: "parte1", name: "Saia A" }]));
+    const de = documento([{ ...saiaReta(), id: "parte1", name: "Manga" }]);
+    expect(plano(doc, de).pieces[0]!.sourceId).toBeNull();
+    expect(plano(doc, de, { parte1: "parte1" }).pieces[0]!.changed).toEqual(["B", "C", "D"]);
+    const repetidas = documento([{ ...saiaReta(), id: "a", name: "Saia A" }, { ...saiaReta(), id: "b", name: "Saia A" }]);
+    expect(plano(doc, repetidas).pieces[0]!.sourceId).toBeNull();
+    const saia = semGradacao(documento());
+    expect(plano(saia, documento(), { frente: null }).doc).toBe(saia);
+  });
+
+  it("base diferente: reconta os deslocamentos a partir do base deste molde", () => {
+    const destino = setBaseSize(semGradacao(documento()), "P");
+    expect(peca(plano(destino, documento()).doc).grading?.C).toEqual({ M: { x: 10, y: 15 }, G: { x: 20, y: 30 } });
+  });
+
+  it("tamanho que a origem não tem: segue o passo regular; no irregular, fica como estava", () => {
+    const cinco = setSizes(semGradacao(documento()), ["PP", "P", "M", "G", "GG"]);
+    const regular = plano(cinco, documento());
+    expect(peca(regular.doc).grading?.C).toEqual(stepGrading(["PP", "P", "M", "G", "GG"], "M", { x: 10, y: 15 }));
+    expect(regular.extrapolated).toEqual(["PP", "GG"]);
+    expect(regular.kept).toEqual([]);
+
+    const comGG = setPointGrading(cinco, "frente", "C", "GG", { x: 33, y: 0 });
+    const r = plano(comGG, setPointGrading(documento(), "frente", "C", "G", { x: 12, y: 18 }));
+    expect(peca(r.doc).grading?.C).toEqual({ P: { x: -10, y: -15 }, G: { x: 12, y: 18 }, GG: { x: 33, y: 0 } });
+    expect(r.kept).toEqual(["PP", "GG"]);
+    baseNaoMuda(r.doc);
+  });
+
+  it("pula tamanhos do meio sem mudar o passo (36, 40, 44 a partir de 36 a 40)", () => {
+    const origem: PatternDocument = { ...documento([{ ...saiaReta(), grading: { C: stepGrading(["36", "38", "40"], "38", { x: 5, y: 0 }) } }]), sizes: ["36", "38", "40"], baseSize: "38" };
+    const destino: PatternDocument = { ...semGradacao(documento()), sizes: ["36", "40", "44"], baseSize: "40" };
+    expect(peca(plano(destino, origem).doc).grading?.C).toEqual({ "36": { x: -10, y: 0 }, "44": { x: 10, y: 0 } });
+  });
+
+  it("recusa grade sem o base deste molde ou só com ele em comum", () => {
+    const numerica: PatternDocument = { ...semGradacao(documento()), sizes: ["38", "40"], baseSize: "40" };
+    expect(copyGradingFrom(numerica, gradingSource(documento()))).toEqual({ error: expect.stringContaining("não tem o tamanho 40") });
+    const soM: PatternDocument = { ...semGradacao(documento()), sizes: ["M", "XG"] };
+    expect(copyGradingFrom(soM, gradingSource(documento()))).toEqual({ error: expect.stringContaining("só têm em comum") });
   });
 });

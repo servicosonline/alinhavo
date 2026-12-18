@@ -13,8 +13,18 @@ export interface FaqItem {
 export const SUPPORT_FAQ: FaqItem[] = [
   {
     q: "Como começo um molde?",
-    a: "Em Moldes, clique em Novo molde. Dá para começar de um exemplo (saia, calça ou conjunto) e ajustar, ou do zero com um retângulo e arrastar os pontos.",
-    tags: "criar molde novo começar exemplo",
+    a: "Em Moldes, clique em Novo molde. Dá para começar de um exemplo (saia, calça ou conjunto) e ajustar, de uma base sua, ou do zero com um retângulo e arrastar os pontos.",
+    tags: "criar molde novo começar exemplo base",
+  },
+  {
+    q: "Como monto a minha biblioteca de bases?",
+    a: "Abra o molde pronto, já salvo, e clique em Marcar como base. Ele passa a aparecer em Começar de, no Novo molde: o molde novo nasce como cópia da versão atual da base, e mexer nele não muda a base. É do plano Modelista ou do Confecção.",
+    tags: "base bases biblioteca bloco reaproveitar copiar molde",
+  },
+  {
+    q: "Como copio a gradação para outro ponto ou outro molde?",
+    a: "Clique num ponto e, na gradação dele, em Copiar para outros pontos: dá para copiar igual ou espelhado em X, para o outro lado da dobra. Para trazer a gradação de outro molde, sem nada selecionado, use Copiar a gradação de outro molde no painel Gradação: o editor casa as partes e os pontos pelo nome e mostra o que ficou de fora antes de aplicar. Os dois moldes precisam ter o tamanho base deste na grade.",
+    tags: "gradacao graduar copiar ponto espelhar regra tamanhos grade",
   },
   {
     q: "Como trago um molde do Audaces ou do Lectra?",

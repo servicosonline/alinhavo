@@ -1,6 +1,6 @@
 "use server";
 
-import { migratePattern, sizeRange, splitBlocks, validatePattern, type PatternDocument } from "@alinhavo/geometry";
+import { gradingSource, migratePattern, sizeRange, splitBlocks, validatePattern, type GradingSource, type PatternDocument } from "@alinhavo/geometry";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { SaveResult } from "@/components/editor/pattern-editor";
@@ -9,6 +9,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { dbErrorMessage } from "@/lib/db-error";
 import { EXAMPLES, exampleDocument, isExampleId } from "@/lib/examples";
 import { isUuid } from "@/lib/ids";
+import { baseStartId, baseStartMessage } from "@/lib/pattern-bases";
 import { MAX_IMPORTED_PIECES } from "@/lib/import-dxf";
 import { MAX_SCANNED_PIECES } from "@/lib/scan/document";
 import { getSupabaseConfig } from "@/lib/supabase/config";
@@ -29,9 +30,11 @@ export async function createPattern(orgId: string, _prev: FormState, formData: F
   const name = String(formData.get("name") ?? "").trim();
   if (name.length < 1 || name.length > 120) return { error: "Dê um nome ao molde (até 120 caracteres)." };
   const start = formData.get("start");
-  if (start !== null && start !== "" && start !== "vazio" && !isExampleId(start)) return { error: "Escolha como começar o molde." };
+  const baseId = baseStartId(start);
+  if (start !== null && start !== "" && start !== "vazio" && !isExampleId(start) && !baseId) return { error: "Escolha como começar o molde." };
 
   const supabase = await createClient();
+  if (baseId) return createPatternFromBase(supabase, orgId, name, baseId);
   const { data, error } = await supabase.from("patterns").insert({ org_id: orgId, name }).select("id").single();
   if (error || !data) {
     if (error?.code === "42501") return { error: "Só donos, admins e modelistas criam moldes." };
@@ -51,6 +54,79 @@ export async function createPattern(orgId: string, _prev: FormState, formData: F
     if (saveError) console.error(`[moldes] Exemplo não gravado: code=${saveError.code ?? "?"}`);
   }
   redirect(`/painel/${orgId}/moldes/${data.id}`);
+}
+
+/**
+ * Começar de uma base da organização (Fase 12.13): a versão atual da base vira
+ * a versão 1 do molde novo. O documento sai do banco, não da tela, e vai
+ * inteiro (o encolhimento já aplicado também, para não ser aplicado de novo);
+ * a tabela de medidas ligada à base vem junto.
+ */
+async function createPatternFromBase(supabase: Awaited<ReturnType<typeof createClient>>, orgId: string, name: string, baseId: string): Promise<FormState> {
+  const { data: base } = await supabase
+    .from("patterns")
+    .select("name, current_version, size_chart_id")
+    .eq("id", baseId)
+    .eq("org_id", orgId)
+    .eq("is_base", true)
+    .is("archived_at", null)
+    .maybeSingle();
+  if (!base) return { error: "Essa base não está mais na biblioteca. Recarregue a página e escolha outra." };
+  const doc = await currentDocument(supabase, baseId, base.current_version);
+  if (!doc) return { error: "A versão atual dessa base não pôde ser lida." };
+
+  const { data, error } = await supabase.from("patterns").insert({ org_id: orgId, name, size_chart_id: base.size_chart_id }).select("id").single();
+  if (error || !data) return { error: error?.code === "42501" ? "Só donos, admins e modelistas criam moldes." : (planError(error) ?? "Não foi possível criar o molde.") };
+  const { error: saveError } = await supabase.rpc("save_pattern_version", {
+    p_pattern_id: data.id,
+    p_document: doc as unknown as Json,
+    p_origin: "editor",
+    p_expected_version: 0,
+    p_message: baseStartMessage(base.name, base.current_version),
+  });
+  revalidatePath(`/painel/${orgId}/moldes`);
+  if (saveError) {
+    console.error(`[moldes] Base não gravada: code=${saveError.code ?? "?"}`);
+    return { error: "O molde foi criado, mas a base não foi copiada: ele está vazio em Moldes." };
+  }
+  redirect(`/painel/${orgId}/moldes/${data.id}`);
+}
+
+/** O documento de uma versão salva, convertido e conferido (null = sem versão ou ilegível). */
+async function currentDocument(supabase: Awaited<ReturnType<typeof createClient>>, patternId: string, version: number): Promise<PatternDocument | null> {
+  if (version < 1) return null;
+  const { data } = await supabase.from("pattern_versions").select("document").eq("pattern_id", patternId).eq("number", version).maybeSingle();
+  const doc = migratePattern(data?.document);
+  return doc && validatePattern(doc).length === 0 ? doc : null;
+}
+
+/** Marca ou desmarca o molde como base da biblioteca (Fase 12.13). Quem pode é a RLS que diz; o plano, o banco. */
+export async function setPatternBase(orgId: string, patternId: string, isBase: boolean): Promise<FormState> {
+  if (!getSupabaseConfig()) return { error: "O Supabase ainda não foi configurado neste ambiente." };
+  if (!isUuid(orgId) || !isUuid(patternId) || typeof isBase !== "boolean") return { error: "Pedido inválido." };
+  const user = await getCurrentUser();
+  if (!user) return { error: "Sua sessão expirou. Entre de novo." };
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("patterns").update({ is_base: isBase }).eq("id", patternId).eq("org_id", orgId).select("id").maybeSingle();
+  if (error) return { error: planError(error) ?? "Não foi possível mudar a biblioteca. Tente de novo." };
+  // Sem permissão, a RLS não acha linha para mudar.
+  if (!data) return { error: "Você não tem permissão para editar este molde." };
+  revalidatePath(`/painel/${orgId}/moldes`);
+  revalidatePath(`/painel/${orgId}/moldes/${patternId}`);
+  return { ok: isBase ? "Este molde agora aparece em Começar de." : "Este molde saiu das bases." };
+}
+
+/** A gradação de outro molde da organização, para copiar no editor (só a grade, os pontos e os deslocamentos). */
+export async function loadGradingSource(orgId: string, patternId: string): Promise<{ ok: true; source: GradingSource } | { ok: false; error: string }> {
+  if (!getSupabaseConfig()) return { ok: false, error: "O Supabase ainda não foi configurado neste ambiente." };
+  if (!isUuid(orgId) || !isUuid(patternId)) return { ok: false, error: "Pedido inválido." };
+  const user = await getCurrentUser();
+  if (!user) return { ok: false, error: "Sua sessão expirou. Entre de novo." };
+  const supabase = await createClient();
+  const { data: pattern } = await supabase.from("patterns").select("current_version").eq("id", patternId).eq("org_id", orgId).maybeSingle();
+  if (!pattern) return { ok: false, error: "Molde não encontrado." };
+  const doc = await currentDocument(supabase, patternId, pattern.current_version);
+  return doc ? { ok: true, source: gradingSource(doc) } : { ok: false, error: "A versão atual desse molde não pôde ser lida." };
 }
 
 /**

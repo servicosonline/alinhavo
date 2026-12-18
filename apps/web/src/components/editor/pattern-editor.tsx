@@ -105,6 +105,7 @@ import { SpreadControl } from "./spread-panel";
 import { ExportMenu } from "./export-menu";
 import { FinishesPanel } from "./finishes-panel";
 import { SegmentNotchesAndDartsPanel } from "./notches-darts-panel";
+import { CopyGradingFrom, CopyPointGrading, PointNamesOverlay, type GradingSources, type ShowPointNames } from "./copy-grading";
 import { GradePresetChips, SeamPresetChips } from "./presets";
 import { ProvaSide, type SideProva } from "./prova-side";
 import { CmField, TextField } from "../fields";
@@ -149,6 +150,8 @@ type Props = {
   onSplitBlocks?: () => Promise<string | null>;
   /** Motivo do plano para o botão de separar ficar travado (o banco também recusa). */
   splitBlocksLocked?: string | null;
+  /** Moldes de onde copiar a gradação (Fase 12.13). Sem ele, só se copia de ponto para ponto. */
+  gradingSources?: GradingSources;
 };
 
 /** Na tela dividida, o painel da direita mostra as propriedades do molde ou os controles da Prova. */
@@ -158,7 +161,7 @@ export type EditorRailItem = { icon: ModuleIconName; label: string; href?: strin
 
 const snapMm = (v: number) => Math.round(v); // arrastar encaixa no mm inteiro
 
-export function PatternEditor({ initialDocument, title, subtitle, headerNote, readOnly = false, onSave, chartGrade = null, onTryOn, trail, rail, approvalHref, sideProva, fabricComposition = null, exportLocked = null, labelInfo, fabric = null, onSplitBlocks, splitBlocksLocked = null }: Props) {
+export function PatternEditor({ initialDocument, title, subtitle, headerNote, readOnly = false, onSave, chartGrade = null, onTryOn, trail, rail, approvalHref, sideProva, fabricComposition = null, exportLocked = null, labelInfo, fabric = null, onSplitBlocks, splitBlocksLocked = null, gradingSources }: Props) {
   const history = useHistory(initialDocument);
   const doc = history.value;
   const [selection, setSelection] = useState<Selection>(null);
@@ -177,6 +180,8 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
   const [lineStart, setLineStart] = useState<{ pieceId: string; at: AnchoredPoint; pos: Point } | null>(null);
   /** Transferir pence: a pence que vai para o lugar clicado. */
   const [transferFrom, setTransferFrom] = useState<{ pieceId: string; dartId: string } | null>(null);
+  /** Nomes dos pontos no quadro, com os marcados, enquanto um painel de copiar gradação está aberto. */
+  const [pointNames, setPointNames] = useState<ReadonlySet<string> | null>(null);
   const dragStart = useRef<PatternDocument | null>(null);
   const [split, setSplit] = useState(false);
   const [sideTab, setSideTab] = useState<SideTab>("molde");
@@ -624,7 +629,16 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
             sewing={sewFrom !== null}
             tool={activeTool}
             onToolClick={onToolClick}
-            overlay={toolOverlay}
+            overlay={
+              pointNames
+                ? (px) => (
+                    <>
+                      {toolOverlay?.(px)}
+                      <PointNamesOverlay doc={doc} size={viewSize} marked={pointNames} px={px} />
+                    </>
+                  )
+                : toolOverlay
+            }
             onSelect={onCanvasSelect}
             onDragStart={onDragStart}
             onDragMove={onDragMove}
@@ -686,6 +700,19 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
                 apply(r.doc);
                 return null;
               }}
+              copyFrom={
+                gradingSources && gradingSources.list.length > 0 && doc.pieces.length > 0 && !readOnly ? (
+                  <CopyGradingFrom
+                    doc={doc}
+                    sources={gradingSources}
+                    onShowNames={setPointNames}
+                    onApply={(next, points) => {
+                      apply(next);
+                      setStatus({ tone: "ok", text: `Gradação copiada para ${points} ${points === 1 ? "ponto" : "pontos"}. O desenho do tamanho base não mudou.` });
+                    }}
+                  />
+                ) : null
+              }
             />
           )}
 
@@ -807,6 +834,11 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
                   readOnly={readOnly}
                   onStep={(step) => apply(setPointStepGrading(doc, piece.id, sel.pointId, step))}
                   onSize={(size, delta) => apply(setPointGrading(doc, piece.id, sel.pointId, size, delta))}
+                  onShowNames={setPointNames}
+                  onCopy={(next, count) => {
+                    apply(next);
+                    setStatus({ tone: "ok", text: `Gradação do ponto ${sel.pointId} copiada para ${count} ${count === 1 ? "ponto" : "pontos"}.` });
+                  }}
                 />
               )}
 
@@ -1776,9 +1808,12 @@ function GradePanel({
   chartGrade,
   onApplyChart,
   blocks,
+  copyFrom,
 }: {
   doc: PatternDocument;
   readOnly: boolean;
+  /** "Copiar a gradação de outro molde" (Fase 12.13), no fim do painel. */
+  copyFrom?: React.ReactNode;
   /** "Separar em dois blocos" (Fase 12.10). Sem ele, o alerta de quebra de bloco só avisa. */
   blocks?: { onSplit: () => Promise<string | null>; blockedReason: string | null } | null;
   /** Devolve false se a grade foi recusada. */
@@ -1858,6 +1893,7 @@ function GradePanel({
           </div>
         ) : null;
       })()}
+      {copyFrom}
     </div>
   );
 }
@@ -1905,6 +1941,8 @@ function PointGrading({
   readOnly,
   onStep,
   onSize,
+  onCopy,
+  onShowNames,
 }: {
   doc: PatternDocument;
   piece: Piece;
@@ -1912,6 +1950,9 @@ function PointGrading({
   readOnly: boolean;
   onStep: (step: Point) => void;
   onSize: (size: string, delta: Point | null) => void;
+  /** A gradação deste ponto copiada para outros (Fase 12.13): o documento pronto e quantos pontos. */
+  onCopy: (next: PatternDocument, count: number) => void;
+  onShowNames: ShowPointNames;
 }) {
   const step = linearStep(piece, pointId, doc.sizes, doc.baseSize);
   const deltas = piece.grading?.[pointId] ?? {};
@@ -2005,6 +2046,7 @@ function PointGrading({
           })}
         </tbody>
       </table>
+      {!readOnly && <CopyPointGrading key={`${piece.id}-${pointId}`} doc={doc} from={{ pieceId: piece.id, pointId }} onApply={onCopy} onShowNames={onShowNames} />}
     </div>
   );
 }

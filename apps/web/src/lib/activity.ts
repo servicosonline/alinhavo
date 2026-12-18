@@ -31,6 +31,10 @@ export function activityText(action: string, meta: Record<string, unknown>): str
       return `salvou a versão ${String(meta.versao ?? "")} de um molde${meta.origem === "prova" ? " (ajuste da Prova)" : meta.origem === "scan" ? " (Scan)" : meta.origem === "importacao" ? " (importado de DXF)" : ""}`;
     case "molde_blocos":
       return "separou um molde em dois blocos (regular e plus)";
+    case "molde_base":
+      return `marcou o molde ${str(meta.nome)} como base`;
+    case "molde_base_desfeita":
+      return `tirou o molde ${str(meta.nome)} das bases`;
     case "colecao_criada":
       return `criou a coleção ${str(meta.nome)}`.trim();
     case "produto_criado":

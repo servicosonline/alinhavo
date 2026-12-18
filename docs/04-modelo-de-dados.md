@@ -82,6 +82,7 @@ O documento do molde guarda: partes, pontos, curvas, piques, fio, regras de grad
 
 - Tabelas `clients`, `size_charts`, `sizes`, `measurements`, `patterns`, `pattern_versions`.
 - Leitura para qualquer membro; escrita para owner, admin e modelista (`private.can_edit_patterns`); apagar molde só owner e admin.
+- `patterns.is_base` (Fase 12.13): molde da biblioteca de bases, que aparece no "Começar de". Marca quem edita moldes, nos planos com mais de um molde; desmarcar vale em qualquer plano. Vai para `activity_log` (`molde_base`, `molde_base_desfeita`).
 - **Vínculos com `org_id`**: as chaves estrangeiras entre essas tabelas são compostas `(id, org_id)`. Nem quem participa de duas organizações consegue ligar o tamanho de uma à tabela da outra.
 - **Um tamanho base por tabela** (índice único parcial); troque com `set_base_size(size_id)`.
 - **Versões imutáveis**: só nascem por `save_pattern_version(molde, documento, origem, versão_esperada, mensagem)`, que numera 1, 2, 3… e recusa salvar se outra pessoa salvou antes (`versão_esperada` desatualizada). Nem o dono do banco altera uma versão (trigger).

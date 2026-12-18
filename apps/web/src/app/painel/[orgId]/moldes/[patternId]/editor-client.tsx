@@ -7,7 +7,8 @@ import type { SideProva } from "@/components/editor/prova-side";
 import { saveForProva } from "@/lib/prova/handoff";
 import { measurementsBySize, type ChartSizeRow, type MeasurementRow } from "@/lib/prova/measurements";
 import { PatternEditor, type ChartGrade, type EditorRailItem } from "@/components/editor/pattern-editor";
-import { savePatternVersion, splitPatternBlocks } from "../actions";
+import { loadGradingSource, savePatternVersion, splitPatternBlocks } from "../actions";
+import type { GradingSources } from "@/components/editor/copy-grading";
 import { VersionNote } from "@/components/version-note";
 import { savedVersionNote } from "@/lib/version-note";
 import type { EditorFabric } from "@/lib/editor/shrinkage";
@@ -32,6 +33,7 @@ export function EditorClient({
   exportLocked = null,
   canSplitBlocks = false,
   splitLocked = null,
+  gradingPatterns = [],
 }: {
   orgId: string;
   patternId: string;
@@ -59,6 +61,8 @@ export function EditorClient({
   canSplitBlocks?: boolean;
   /** O plano não deixa ter mais um molde (o bloco plus): o botão aparece travado, com o motivo. */
   splitLocked?: string | null;
+  /** Os outros moldes da organização com versão salva, para copiar a gradação (Fase 12.13). */
+  gradingPatterns?: GradingSources["list"];
 }) {
   const [version, setVersion] = useState(initialVersion);
   const [note, setNote] = useState(initialNote);
@@ -67,6 +71,7 @@ export function EditorClient({
     () => ({ measurementsFor: (doc) => measurementsBySize(doc.sizes, chartMeasurements.sizes, chartMeasurements.rows).bySize }),
     [chartMeasurements],
   );
+  const gradingSources = useMemo<GradingSources>(() => ({ list: gradingPatterns, load: (id) => loadGradingSource(orgId, id) }), [gradingPatterns, orgId]);
   const router = useRouter();
   return (
     <PatternEditor
@@ -85,6 +90,7 @@ export function EditorClient({
       labelInfo={labelInfo}
       exportLocked={exportLocked}
       splitBlocksLocked={splitLocked}
+      gradingSources={gradingSources}
       onSplitBlocks={
         canSplitBlocks && version > 0
           ? async () => {

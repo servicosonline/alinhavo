@@ -38,13 +38,14 @@ async function Moldes({ params }: { params: PageProps<"/painel/[orgId]/moldes">[
     supabase.from("patterns").select("id", { count: "exact", head: true }).eq("org_id", orgId),
     supabase
       .from("patterns")
-      .select("id, name, current_version, updated_at")
+      .select("id, name, current_version, updated_at, is_base")
       .eq("org_id", orgId)
       .is("archived_at", null)
       .order("updated_at", { ascending: false }),
   ]);
   if (!orgRes.data) notFound();
   const patterns = patternsRes.data ?? [];
+  const bases = patterns.filter((p) => p.is_base && p.current_version > 0).sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
   const atPlanLimit = !planAllows(plan, "moldes") && (allRes.count ?? 0) >= 1;
 
   return (
@@ -59,7 +60,7 @@ async function Moldes({ params }: { params: PageProps<"/painel/[orgId]/moldes">[
       {canEditPatterns(role) && !atPlanLimit && (
         <section className={`${ui.card} space-y-3`} aria-label="Novo molde">
           <h2 className={`${ui.eyebrow} mb-1`}>Novo molde</h2>
-          <CreatePatternForm orgId={orgId} />
+          <CreatePatternForm orgId={orgId} bases={bases} />
           {planAllows(plan, "scan") && (
             <p className="text-sm text-tinta-suave">
               Tem o molde em papel?{" "}
@@ -94,6 +95,7 @@ async function Moldes({ params }: { params: PageProps<"/painel/[orgId]/moldes">[
                 <span className="flex min-w-0 items-center gap-3">
                   <ModuleIcon name="moldes" className="size-5 text-tinta-suave" />
                   <span className="truncate font-medium">{p.name}</span>
+                  {p.is_base && <span className={`${ui.tag} shrink-0`}>Base</span>}
                 </span>
                 <span className="shrink-0 text-right font-mono text-[11px] text-tinta-suave">
                   {p.current_version === 0 ? "sem versão salva" : `versão ${p.current_version}`}

@@ -175,6 +175,8 @@ type PatternRow = {
   block_of: string | null;
   /** Fase 12.10: "regular" ou "plus" depois de separar em dois blocos. */
   block_label: "regular" | "plus" | null;
+  /** Fase 12.13: base da biblioteca (aparece no "Começar de"). */
+  is_base: boolean;
 } & Timestamps;
 type PatternVersionRow = {
   id: string;
@@ -810,7 +812,7 @@ export type Database = {
       patterns: {
         Row: PatternRow;
         Insert: { org_id: string; name: string; size_chart_id?: string | null };
-        Update: { name?: string; size_chart_id?: string | null; archived_at?: string | null };
+        Update: { name?: string; size_chart_id?: string | null; archived_at?: string | null; is_base?: boolean };
         Relationships: [
           Fk<"patterns_org_id_fkey", "org_id", "orgs">,
           OrgFk<"patterns_size_chart_id_org_id_fkey", "size_chart_id", "size_charts">,

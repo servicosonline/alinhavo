@@ -163,7 +163,7 @@ Branch: `fase-12-12-pdf-plotter`.
 
 ### 12.13 Biblioteca de bases e gradação reutilizável (Sonnet, com o Opus em `grading.ts`; médio)
 Branch: `fase-12-13-bases-gradacao`.
-**Situação:** A fazer. Caminho da decisão 5 aprovado.
+**Situação:** Feita (2026-12-18), sem publicar; a parte do painel (marcar como base, começar de uma base, copiar de um molde da organização) não foi conferida numa conta de verdade, só nos testes. Migração `20261218200000_biblioteca_de_bases.sql`. O molde novo copia a versão atual da base, com a tabela de medidas ligada e o encolhimento já aplicado. A cópia entre moldes casa primeiro a parte (nome; sem ela, o id) e só depois o ponto dentro dela, porque os nomes A, B, C se repetem em cada parte; a pessoa pode trocar de qual parte vem. Moldes com grades de nomes diferentes (P/M/G e 36–44) são recusados: o base deste precisa existir no outro. Tamanho que o outro não tem segue o passo regular ou, na gradação irregular, fica como estava, com aviso.
 
 - **marcar como base:** migração `patterns.is_base`; quem edita moldes marca e desmarca; as bases aparecem no "Começar de" junto com os exemplos;
 - **copiar a gradação:** de um ponto para outros (mesmo ΔX/ΔY, ou espelhado em X para o outro lado da dobra) e de um molde para outro pelo nome do ponto, com uma prévia do que casou e do que ficou de fora. Funções puras em `grading.ts`, com o teste de que trocar o base continua sem mudar tamanho nenhum.
