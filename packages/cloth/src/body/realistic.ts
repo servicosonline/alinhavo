@@ -697,25 +697,12 @@ export function buildRealistic(model: RealisticModel, pose: BodyPose | PoseAngle
     },
   };
 
-  const keptGroups = new Set(model.cones.map((c) => c.group));
-  const isCutVertex = (v: number): boolean => {
-    let best = 0;
-    for (let k = 1; k < 4; k++) if (model.skinWeights[v * 4 + k]! > model.skinWeights[v * 4 + best]!) best = k;
-    const g = SKIN_GROUPS[model.skinGroups[v * 4 + best]!]!;
-    return g !== "tronco" && !keptGroups.has(g);
-  };
-  const cutIndices: number[] = [];
-  for (let t = 0; t < model.triangles.length; t += 3) {
-    const vs = [model.triangles[t]!, model.triangles[t + 1]!, model.triangles[t + 2]!];
-    if (vs.filter((v) => isCutVertex(v)).length >= 2) continue;
-    cutIndices.push(...vs);
-  }
   const mesh: BodyMesh =
     options.mesh === false
       ? { positions: new Float32Array(0), indices: new Uint32Array(0) }
       : {
           positions: skin(model, transforms, shift),
-          indices: Uint32Array.from(cutIndices),
+          indices: Uint32Array.from(keptTriangles(model)),
           cover: realisticCover(model),
           display: legsInsideCollider(model, skin({ ...model, rest: dressedRest(model) }, transforms, shift), collider),
         };
@@ -745,6 +732,37 @@ export function buildRealistic(model: RealisticModel, pose: BodyPose | PoseAngle
     support: [...model.support.map((p) => ({ p: down(p), r: 0 })), ...model.limbSupport.filter((s) => model.cones.some((c) => c.group === s.group)).map((s) => ({ p: move(s.group, s.p), r: 0 }))],
   };
   return { body, shift };
+}
+
+const kept = new WeakMap<RealisticModel, Uint32Array>();
+
+/**
+ * Os triângulos da malha que ficam (os índices): sai o triângulo com dois ou
+ * mais vértices de um membro cortado (o grupo de pele mais forte do vértice não
+ * tem mais cone). Só depende do modelo, então é feito uma vez: montar o corpo
+ * acontece a cada troca de pose do movimento, quase sempre só o colisor.
+ */
+function keptTriangles(model: RealisticModel): Uint32Array {
+  const hit = kept.get(model);
+  if (hit) return hit;
+  const keptGroups = new Set(model.cones.map((c) => c.group));
+  const isCutVertex = (v: number): boolean => {
+    let best = 0;
+    for (let k = 1; k < 4; k++) if (model.skinWeights[v * 4 + k]! > model.skinWeights[v * 4 + best]!) best = k;
+    const g = SKIN_GROUPS[model.skinGroups[v * 4 + best]!]!;
+    return g !== "tronco" && !keptGroups.has(g);
+  };
+  const out: number[] = [];
+  for (let t = 0; t < model.triangles.length; t += 3) {
+    const a = model.triangles[t]!;
+    const b = model.triangles[t + 1]!;
+    const c = model.triangles[t + 2]!;
+    if (Number(isCutVertex(a)) + Number(isCutVertex(b)) + Number(isCutVertex(c)) >= 2) continue;
+    out.push(a, b, c);
+  }
+  const indices = Uint32Array.from(out);
+  kept.set(model, indices);
+  return indices;
 }
 
 const covers = new WeakMap<RealisticModel, Uint8Array>();

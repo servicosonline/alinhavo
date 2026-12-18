@@ -4,11 +4,12 @@ import type { PatternDocument } from "@alinhavo/geometry";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { EASE_REGION_PT, FABRIC_PRESETS, LIMB_WHOLE, type BodyConditions, type BodyKind, type BodyMiss, type BodyOverrides, type BodySex, type CrotchReading, type EaseReading, type EaseRegion, type MapSummary, type SitReading } from "@alinhavo/cloth";
-import { EASE_TOLERANCE_MM, easeChanges, readTargets, targetsStorageKey, type EaseSuggestion, type EaseTargets } from "@/lib/prova/ease";
+import { EASE_REGION_AT, EASE_TOLERANCE_MM, easeChanges, readTargets, targetsStorageKey, type EaseSuggestion, type EaseTargets } from "@/lib/prova/ease";
 import { addPreview, pendingMessage as joinPending, type PendingAdjustment } from "@/lib/prova/pending";
 import { heat, LOOSE_MM } from "@/lib/prova/colors";
 import type { ProvaEdges } from "@/lib/prova/edges";
-import type { FabricId, FromWorker, PoseId, ProvaMaps, ProvaPart, ToWorker } from "@/lib/prova/protocol";
+import { FINISH_TIME, type FabricId, type FinishReadyMessage, type FromWorker, type PoseId, type ProvaMaps, type ProvaPart, type ProvaSetup, type ReadyMessage, type ToWorker } from "@/lib/prova/protocol";
+import type { FinishPhase } from "@/lib/prova/finish";
 import { lookSetup, lookStart, type LookItem, type LookOption } from "@/lib/prova/look";
 import { optionChoice, presetChoice, resolveFabric, type FabricPhoto, type ProvaFabricOption } from "@/lib/prova/fabric-options";
 import { bodyMissText, estimatedBody, estimatedLines, type BodyTypeId } from "@/lib/prova/body";
@@ -42,6 +43,7 @@ import { FABRIC_NAME, LookPanel } from "./look-panel";
 import type { ProvaScene } from "./scene";
 import type { MotionId } from "@alinhavo/cloth";
 import { MOTION_OPTIONS, motionProgressText } from "@/lib/prova/motion";
+import { FinishPanel } from "./finish-panel";
 
 /** Biblioteca de tecidos (presets), na ordem do cloth. */
 const PRESET_OPTIONS: { id: FabricId; name: string }[] = FABRIC_PRESETS.map((id) => ({ id, name: FABRIC_NAME[id] }));
@@ -214,6 +216,17 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
   const viewRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<ProvaScene | null>(null);
   const workerRef = useRef<Worker | null>(null);
+  /** O último "pronto" da Prévia e o último quadro e mapas dela (para voltar do Acabado). */
+  const lastReadyRef = useRef<ReadyMessage | null>(null);
+  const previewRef = useRef<{ positions: Float32Array | null; maps: ProvaMaps | null }>({ positions: null, maps: null });
+  /** O Acabamento: o Worker dele (cancelar = encerrar), o resultado e se a cena mostra o Acabado. */
+  const finishWorkerRef = useRef<Worker | null>(null);
+  const finishReadyRef = useRef<FinishReadyMessage | null>(null);
+  const finishShownRef = useRef(false);
+  /** O Acabamento pausou a Prévia (cancelar volta a rodar). */
+  const finishPausedRef = useRef(false);
+  const [finishPhase, setFinishPhase] = useState<FinishPhase>({ kind: "idle" });
+  const [finishShown, setFinishShown] = useState(false);
   const [sizeChoice, setSize] = useState(doc.baseSize);
   // Na tela dividida a grade muda no editor: tamanho que saiu volta ao base.
   const size = doc.sizes.includes(sizeChoice) ? sizeChoice : doc.baseSize;
@@ -289,6 +302,8 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
   const [motionState, setMotionState] = useState<MotionState>({ kind: "idle" });
   /** O último movimento pronto (tocar de novo não prepara de novo); some quando a Prova remonta. */
   const motionCacheRef = useRef<Extract<FromWorker, { type: "motion-ready" }> | null>(null);
+  /** Movimento pedido ao Worker; mensagens de um preparo parado (já a caminho) são ignoradas. */
+  const preparingRef = useRef<MotionId | null>(null);
   const [notes, setNotes] = useState<{ skipped: string[]; misses: BodyMiss[] }>({ skipped: [], misses: [] });
   const [view, setView] = useState<View>("tecido");
   const [maps, setMaps] = useState<{ summary: MapSummary; fabricLimit: number; ease: EaseReading[]; crotch: CrotchReading | null } | null>(null);
@@ -327,26 +342,43 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
     scene.setMapColors(v === "fio" ? null : garmentPaint(v, m, parts, vertices, washRef.current), colorRef.current, v === "fio");
   }, []);
 
+  /** Põe na cena o corpo e a roupa de um "pronto" (da Prévia ou do Acabamento). Só lê refs: é estável. */
+  const show = useCallback(
+    (scene: ProvaScene, msg: ReadyMessage | FinishReadyMessage) => {
+      scene.setBody(msg.body.positions, msg.body.indices, msg.seat ?? null, msg.body.cover);
+      scene.setGarment(msg.garment.positions, msg.garment.indices, colorRef.current, msg.decals, msg.garment.uv, msg.parts);
+      scene.setEdges(msg.edges.lines, msg.edges.owner);
+      paint(scene);
+    },
+    [paint],
+  );
+
+  /** Descarta o Acabamento (calculando ou pronto); quem chama devolve a Prévia à cena se preciso. */
+  const dropFinish = useCallback(() => {
+    finishWorkerRef.current?.terminate();
+    finishWorkerRef.current = null;
+    finishReadyRef.current = null;
+    finishShownRef.current = false;
+    finishPausedRef.current = false;
+    setFinishShown(false);
+    setFinishPhase({ kind: "idle" });
+  }, []);
+
   // Cena e Worker: criados uma vez, descartados ao sair da página.
   useEffect(() => {
     let disposed = false;
     const worker = new Worker(new URL("../../lib/prova/prova.worker.ts", import.meta.url), { type: "module" });
     workerRef.current = worker;
-    /** A cena carrega à parte: o último "pronto" fica guardado até ela existir. */
-    let lastReady: Extract<FromWorker, { type: "ready" }> | null = null;
-    const show = (scene: ProvaScene, msg: Extract<FromWorker, { type: "ready" }>) => {
-      scene.setBody(msg.body.positions, msg.body.indices, msg.seat ?? null, msg.body.cover);
-      scene.setGarment(msg.garment.positions, msg.garment.indices, colorRef.current, msg.decals, msg.garment.uv, msg.parts);
-      scene.setEdges(msg.edges.lines, msg.edges.owner);
-      paint(scene);
-    };
     worker.onmessage = (e: MessageEvent<FromWorker>) => {
       const msg = e.data;
       const scene = sceneRef.current;
       if (msg.type === "ready") {
-        lastReady = msg;
+        // A cena carrega à parte: o último "pronto" fica guardado até ela existir.
+        lastReadyRef.current = msg;
+        previewRef.current = { positions: null, maps: null };
         // A Prova remontou: o movimento preparado era de outra roupa ou outro corpo.
         motionCacheRef.current = null;
+        preparingRef.current = null;
         setMotionState({ kind: "idle" });
         lastMapsRef.current = { maps: null, fabricLimit: msg.fabricLimit, parts: msg.parts, vertices: msg.garment.positions.length / 3 };
         setMaps(null);
@@ -368,6 +400,10 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
           worker.postMessage({ type: "play" } satisfies ToWorker);
         }
       } else if (msg.type === "frame") {
+        previewRef.current.positions = msg.positions;
+        if (msg.maps) previewRef.current.maps = msg.maps;
+        // Com o Acabado na tela, um quadro atrasado da Prévia (outra malha) fica de fora.
+        if (finishShownRef.current) return;
         scene?.updateGarment(msg.positions);
         if (msg.maps) {
           lastMapsRef.current = { ...lastMapsRef.current, maps: msg.maps };
@@ -377,12 +413,19 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
         }
         setStatus((s) => (s.kind === "paused" ? s : { kind: "running", time: msg.time, seamGap: msg.seamGap }));
       } else if (msg.type === "motion-progress") {
+        if (msg.motion !== preparingRef.current) return;
+        if (msg.frame) scene?.previewMotion(msg.frame.garment, msg.frame.body, msg.seat);
         setMotionState({ kind: "preparing", done: msg.done, total: msg.total });
       } else if (msg.type === "motion-ready") {
+        if (msg.motion !== preparingRef.current) return;
+        preparingRef.current = null;
         motionCacheRef.current = msg;
+        // Pronto com o Acabado na tela (outra malha): fica guardado para o próximo Play.
+        if (finishShownRef.current) return;
         scene?.playMotion(msg);
         setMotionState({ kind: "playing" });
       } else if (msg.type === "error") {
+        preparingRef.current = null;
         setMotionState({ kind: "idle" });
         setStatus({ kind: "error", message: msg.message });
       }
@@ -394,16 +437,18 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
       scene.setFabricPhoto(photoRef.current);
       sceneRef.current = scene;
       scene.onPick(setSelected);
-      if (lastReady) show(scene, lastReady);
+      if (lastReadyRef.current) show(scene, lastReadyRef.current);
     });
     return () => {
       disposed = true;
       worker.terminate();
       workerRef.current = null;
+      finishWorkerRef.current?.terminate();
+      finishWorkerRef.current = null;
       sceneRef.current?.dispose();
       sceneRef.current = null;
     };
-  }, [paint]);
+  }, [paint, show]);
 
   // Trocar tamanho, tecido, pose ou o molde monta a Prova de novo; as capturas antigas
   // mostram outra roupa, então saem (a aprovação guarda uma configuração só).
@@ -477,13 +522,15 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
     colorRef.current = color;
     const worker = workerRef.current;
     if (!worker) return;
+    // Outra roupa ou outro corpo: o Acabamento era da configuração de antes.
+    dropFinish();
     setStatus({ kind: "loading" });
     const measurements = measurementsBySize[size] ?? {};
     worker.postMessage({
       type: "init",
       setup: { doc, size, measurements, fabric, fabricTuning, pose, body, conditions: bodyConditions, bodyKind, sex, layer, extras, openZippers },
     } satisfies ToWorker);
-  }, [doc, size, fabric, fabricTuning, pose, body, bodyConditions, bodyKind, sex, measurementsBySize, color, layer, extras, openZippers]);
+  }, [doc, size, fabric, fabricTuning, pose, body, bodyConditions, bodyKind, sex, measurementsBySize, color, layer, extras, openZippers, dropFinish]);
 
   // A foto do tecido (ou a volta ao mesclado) muda só o material, não a simulação.
   useEffect(() => {
@@ -537,17 +584,22 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
   // O link de aprovação sai da versão salva: com ajuste em prova, salve ou desfaça antes.
   const approvalNow = approval && pendingNow ? { ...approval, blocked: "Salve ou desfaça o ajuste em prova antes de pedir aprovação." } : approval;
   const adjustFromEase = (region: EaseRegion, s: EaseSuggestion) => {
-    const name = EASE_REGION_PT[region].toLowerCase();
+    const name = EASE_REGION_AT[region];
+    const local = s.at.some((t) => t !== null);
     setSelected(null);
     setNotice(null);
     setPreset({
       id: Date.now(),
       edges: s.edges,
       mm: s.mmPerEdge,
+      at: s.at,
+      place: local ? name : undefined,
       note:
         `${EASE_REGION_PT[region]}: ${s.delta > 0 ? "alargar" : "estreitar"} ${formatCm(Math.round(Math.abs(s.delta)))} cm na volta. ` +
         `As bordas abaixo passam ${s.crossings} vezes pela volta (contando o outro lado e o par), então cada uma se move ${formatCm(Math.abs(s.mmPerEdge))} cm. ` +
-        `A borda inteira se move: a peça muda também acima e abaixo do ${name}, e outras regiões podem mudar junto. ` +
+        (local
+          ? `Marcado "só na altura ${name}", só aquele trecho se move; sem marcar, a peça muda também acima e abaixo e outras regiões podem mudar junto. `
+          : `A borda inteira se move: a peça muda também acima e abaixo ${name}, e outras regiões podem mudar junto. `) +
         "Depois de aplicar, a Prova mostra a folga de antes e de depois em cada região.",
     });
   };
@@ -578,7 +630,12 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
     const worker = workerRef.current;
     if (next === "grade") {
       if (view === "fio") setView("tecido");
-      resumeRef.current = status.kind === "running";
+      // A grade usa a CPU toda: o Acabamento em andamento para (sem soltar a Prévia, que volta ao sair
+      // da grade se ele a tinha parado); o pronto fica guardado, com a Prévia na cena.
+      const finishPaused = finishWorkerRef.current !== null && finishPausedRef.current;
+      if (finishWorkerRef.current) dropFinish();
+      if (finishShownRef.current) showPreview();
+      resumeRef.current = finishPaused || status.kind === "running";
       if (status.kind === "running") {
         worker?.postMessage({ type: "pause" } satisfies ToWorker);
         setStatus({ kind: "paused", time: status.time, seamGap: status.seamGap });
@@ -606,7 +663,9 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
   /** Play do movimento: toca o já preparado ou pede ao Worker (a simulação para enquanto prepara). */
   const playMotion = () => {
     const worker = workerRef.current;
-    if (!worker || status.kind === "loading" || status.kind === "error") return;
+    if (!worker || status.kind === "loading" || status.kind === "error" || finishPhase.kind === "running") return;
+    // O movimento é calculado na Prévia: com o Acabado na tela, ela volta.
+    if (finishShownRef.current) showPreview();
     if (status.kind === "running") setStatus({ kind: "paused", time: status.time, seamGap: status.seamGap });
     const cached = motionCacheRef.current;
     if (cached && cached.motion === motion) {
@@ -615,10 +674,12 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
       return;
     }
     worker.postMessage({ type: "motion", motion } satisfies ToWorker);
+    preparingRef.current = motion;
     setMotionState({ kind: "preparing", done: 0, total: 0 });
   };
   const stopMotion = () => {
     if (motionState.kind === "preparing") workerRef.current?.postMessage({ type: "motion-stop" } satisfies ToWorker);
+    preparingRef.current = null;
     sceneRef.current?.stopMotion();
     setMotionState({ kind: "idle" });
   };
@@ -628,7 +689,10 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
   };
   const settled = (status.kind === "running" || status.kind === "paused") && status.time >= MOTION_SETTLE_S;
   // A roupa assentou: costuras fechadas e o tempo do movimento (a folga por região só vale daí em diante).
-  const easeSettled = settled && (status.kind === "running" || status.kind === "paused") && status.seamGap < 1;
+  // Com o Acabado na tela, quem vale é ele (já simulado até o fim), e não a Prévia parada por baixo.
+  const easeSettled = finishShown
+    ? finishPhase.kind === "done" && finishPhase.seamGap < 1
+    : settled && (status.kind === "running" || status.kind === "paused") && status.seamGap < 1;
   // Configuração da Prova que vai com a prova virtual (o que as capturas mostram).
   const limbsCut = Object.values(conditions.limbs ?? {}).filter((n) => n !== undefined && n < LIMB_WHOLE).length;
   const virtualSetup: VirtualFittingSetup = {
@@ -649,12 +713,124 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
       ? easeChanges(easeBefore.readings, maps.ease)
       : null;
 
+  /** A configuração de agora, como o Worker recebe. */
+  const setupNow = (): ProvaSetup => ({
+    doc,
+    size,
+    measurements: measurementsBySize[size] ?? {},
+    fabric,
+    fabricTuning,
+    pose,
+    body,
+    conditions: bodyConditions,
+    bodyKind,
+    sex,
+    layer,
+    extras,
+    openZippers,
+  });
+
   const restart = () => {
-    workerRef.current?.postMessage({
-      type: "init",
-      setup: { doc, size, measurements: measurementsBySize[size] ?? {}, fabric, fabricTuning, pose, body, conditions: bodyConditions, bodyKind, sex, layer, extras, openZippers },
-    } satisfies ToWorker);
+    dropFinish();
+    workerRef.current?.postMessage({ type: "init", setup: setupNow() } satisfies ToWorker);
     setStatus({ kind: "loading" });
+  };
+
+  /** Mostra o Acabado: a Prévia fica parada por baixo. */
+  const showFinished = () => {
+    const msg = finishReadyRef.current;
+    if (!msg) return;
+    // O movimento é da malha da Prévia: para antes de trocar a roupa (a volta da cena escreve as posições dela).
+    preparingRef.current = null;
+    workerRef.current?.postMessage({ type: "motion-stop" } satisfies ToWorker);
+    sceneRef.current?.stopMotion();
+    setMotionState({ kind: "idle" });
+    workerRef.current?.postMessage({ type: "pause" } satisfies ToWorker);
+    setStatus((s) => (s.kind === "running" ? { ...s, kind: "paused" } : s));
+    finishShownRef.current = true;
+    setFinishShown(true);
+    lastMapsRef.current = { maps: msg.maps, fabricLimit: msg.fabricLimit, parts: msg.parts, vertices: msg.garment.positions.length / 3 };
+    setMaps({ summary: msg.maps.summary, fabricLimit: msg.fabricLimit, ease: msg.maps.ease, crotch: msg.maps.crotch });
+    setFabricLimit(msg.fabricLimit);
+    setEdges(msg.edges);
+    setSelected(null);
+    const scene = sceneRef.current;
+    if (scene) show(scene, msg);
+  };
+
+  /** Volta a Prévia à cena, como ela estava (o último quadro e os últimos mapas); continua parada. */
+  const showPreview = () => {
+    finishShownRef.current = false;
+    setFinishShown(false);
+    const msg = lastReadyRef.current;
+    if (!msg) return;
+    const { positions, maps: m } = previewRef.current;
+    lastMapsRef.current = { maps: m, fabricLimit: msg.fabricLimit, parts: msg.parts, vertices: msg.garment.positions.length / 3 };
+    setMaps(m ? { summary: m.summary, fabricLimit: msg.fabricLimit, ease: m.ease, crotch: m.crotch } : null);
+    setFabricLimit(msg.fabricLimit);
+    setEdges(msg.edges);
+    setSelected(null);
+    const scene = sceneRef.current;
+    if (!scene) return;
+    show(scene, msg);
+    if (positions) scene.updateGarment(positions);
+  };
+
+  /** Acabar: um Worker só para o Acabamento, na malha fina; a Prévia para enquanto ele calcula. */
+  const startFinish = () => {
+    if (status.kind === "loading" || status.kind === "error" || motionState.kind !== "idle") return;
+    if (finishShownRef.current) showPreview();
+    dropFinish();
+    const worker = new Worker(new URL("../../lib/prova/prova.worker.ts", import.meta.url), { type: "module" });
+    finishWorkerRef.current = worker;
+    if (status.kind === "running") {
+      finishPausedRef.current = true;
+      workerRef.current?.postMessage({ type: "pause" } satisfies ToWorker);
+      setStatus({ kind: "paused", time: status.time, seamGap: status.seamGap });
+    }
+    setFinishPhase({ kind: "running", time: 0, total: FINISH_TIME, elapsed: 0 });
+    const stop = () => {
+      worker.terminate();
+      if (finishWorkerRef.current === worker) finishWorkerRef.current = null;
+    };
+    worker.onmessage = (e: MessageEvent<FromWorker>) => {
+      if (finishWorkerRef.current !== worker) return;
+      const msg = e.data;
+      if (msg.type === "finish-progress") {
+        setFinishPhase({ kind: "running", time: msg.time, total: msg.total, elapsed: msg.elapsed });
+      } else if (msg.type === "finish-ready") {
+        stop();
+        finishPausedRef.current = false;
+        finishReadyRef.current = msg;
+        setFinishPhase({ kind: "done", seconds: msg.seconds, seamGap: msg.seamGap });
+        showFinished();
+      } else if (msg.type === "error") {
+        stop();
+        setFinishPhase({ kind: "error", message: msg.message });
+      }
+    };
+    worker.onerror = () => {
+      if (finishWorkerRef.current !== worker) return;
+      stop();
+      setFinishPhase({ kind: "error", message: "O Acabamento parou no meio (o navegador pode ter ficado sem memória). Tente de novo." });
+    };
+    worker.postMessage({ type: "finish", setup: setupNow() } satisfies ToWorker);
+  };
+
+  /** Cancela o Acabamento em andamento; a Prévia volta a rodar se foi ele que a parou. */
+  const cancelFinish = () => {
+    const resume = finishPausedRef.current;
+    dropFinish();
+    if (resume) {
+      workerRef.current?.postMessage({ type: "play" } satisfies ToWorker);
+      setStatus((s) => (s.kind === "paused" ? { ...s, kind: "running" } : s));
+    }
+  };
+
+  const chooseFinishView = (finished: boolean) => {
+    if (finished === finishShownRef.current) return;
+    if (finished) showFinished();
+    else showPreview();
   };
 
   const stage = (
@@ -662,11 +838,16 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
       {mode === "grade" && <GradeView doc={doc} measurementsBySize={measurementsBySize} estimatedBySize={estimatedBySize} fabric={fabric} pose={pose} bodyKind={bodyKind} sex={sex} color={color} view={view === "fio" ? "tecido" : view} layer={layer} extras={extras} quality={quality} />}
       <div
         ref={viewRef}
-        className={`${mode === "grade" ? "hidden" : "relative"} h-[60vh] min-h-[22rem] overflow-hidden rounded-lg border border-tinta/15 bg-papel ${split ? "lg:h-[calc(100vh-15rem)]" : "lg:h-[calc(100vh-10rem)]"}`}
+        className={`${mode === "grade" ? "hidden" : "relative"} h-[50vh] min-h-[18rem] overflow-hidden rounded-lg border border-tinta/15 bg-papel ${split ? "lg:h-[calc(100vh-15rem)]" : "lg:h-[calc(100vh-10rem)]"}`}
       >
         {status.kind === "loading" && (
           <p className="absolute inset-x-0 top-3 text-center text-xs text-tinta-suave" role="status">
             Montando a Prova…
+          </p>
+        )}
+        {finishShown && (
+          <p className="absolute left-3 top-3 rounded bg-tinta px-2 py-0.5 text-[11px] text-papel" data-finish-badge>
+            Acabado
           </p>
         )}
         <CenterViewButton onClick={() => sceneRef.current?.resetView()} />
@@ -861,7 +1042,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
                 </select>
               </label>
               {motionState.kind === "idle" ? (
-                <button type="button" className={`${ui.buttonAccentSm} w-full`} onClick={playMotion} disabled={!settled} data-motion-play>
+                <button type="button" className={`${ui.buttonAccentSm} w-full`} onClick={playMotion} disabled={!settled || finishPhase.kind === "running"} data-motion-play>
                   ▶ Play
                 </button>
               ) : (
@@ -878,7 +1059,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
                       style={{ width: `${motionState.total > 0 ? Math.round((motionState.done / motionState.total) * 100) : 0}%` }}
                     />
                   </div>
-                  <p className="text-tinta-suave">O movimento é calculado antes e depois toca liso.</p>
+                  <p className="text-tinta-suave">Você já vê o movimento se formando, mais devagar. Quando terminar, ele toca liso, em volta.</p>
                 </div>
               )}
               {motionState.kind === "idle" && !settled && status.kind !== "error" && (
@@ -886,12 +1067,22 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
               )}
             </div>
           )}
+          {mode === "um" && !split && (
+            <FinishPanel
+              phase={finishPhase}
+              shown={finishShown}
+              disabled={status.kind === "loading" || status.kind === "error" || motionState.kind !== "idle"}
+              onStart={startFinish}
+              onCancel={cancelFinish}
+              onShow={chooseFinishView}
+            />
+          )}
           <div className={`${mode === "grade" ? "hidden" : "grid"} grid-cols-2 gap-2`}>
             <button
               type="button"
               className={ui.buttonGhost}
               onClick={togglePlay}
-              disabled={(status.kind !== "running" && status.kind !== "paused") || motionState.kind !== "idle"}
+              disabled={(status.kind !== "running" && status.kind !== "paused") || motionState.kind !== "idle" || finishPhase.kind === "running" || finishShown}
             >
               {status.kind === "paused" ? "Continuar" : "Pausar"}
             </button>
@@ -1029,6 +1220,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
               key={capturedFor.video}
               requester={virtualFitting}
               captures={captures}
+              video={video}
               size={size}
               setup={virtualSetup}
               easeNote={pose === "sentada" ? sitNoteFrom(sit) : pose === "em-pe" && easeSettled && maps ? easeNoteFrom(maps.ease, maps.crotch) : ""}
@@ -1109,7 +1301,8 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
           {(status.kind === "running" || status.kind === "paused") && (
             <>
               <p>
-                {status.kind === "paused" ? "Pausado" : "Simulando"} · {status.time.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} s
+                {finishShown ? "Mostrando o Acabado · Prévia pausada" : status.kind === "paused" ? "Pausado" : "Simulando"} ·{" "}
+                {status.time.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} s
               </p>
               <p data-seam-gap={Number.isFinite(status.seamGap) ? status.seamGap.toFixed(2) : ""}>
                 {!Number.isFinite(status.seamGap)
@@ -1146,9 +1339,14 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
       </div>
     );
   }
+  // A cena fica presa no alto enquanto os controles rolam: em tela estreita eles
+  // formam uma coluna longa, e trocar a vista lá embaixo tirava a cena da tela.
+  // Só com altura para isso (celular deitado não) e fora da grade, que é longa.
   return (
-    <div className="grid gap-3 lg:grid-cols-[1fr_18rem]">
-      {stage}
+    <div className="grid gap-3 lg:grid-cols-[1fr_18rem] lg:items-start">
+      <div className={mode === "grade" ? "min-w-0" : "z-10 min-w-0 bg-papel top-0 [@media(min-height:36rem)]:sticky lg:top-4"} data-prova-stage>
+        {stage}
+      </div>
       {controls}
     </div>
   );

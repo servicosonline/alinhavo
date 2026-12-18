@@ -115,11 +115,33 @@ export function edgeNames(doc: PatternDocument): Record<string, EdgeName[]> {
     }
     // 6. Costuras do comprido: entrepernas (encosta no gancho, na perna) e lateral.
     const crotch = names.findIndex((x) => x === "gancho");
+    const long = (i: number) => !names[i] && sewn(i) && !flat(i);
     for (let i = 0; i < n; i++) {
-      if (names[i] || !sewn(i) || flat(i)) continue;
-      if (lower && crotch >= 0 && touches(i, crotch) && c[i]!.mid.y > c[crotch]!.mid.y) names[i] = "entrepernas";
-      else names[i] = "lateral";
+      if (long(i) && lower && crotch >= 0 && touches(i, crotch) && c[i]!.mid.y > c[crotch]!.mid.y) names[i] = "entrepernas";
     }
+    // A entrepernas dividida (o ponto do joelho do ajuste da Prova, Fase 10.5): a borda que a continua sem
+    // canto também é entrepernas, mesmo sem encostar no gancho.
+    const along = (i: number, j: number) => {
+      const d = (k: number) => {
+        const { a, b } = c[k]!;
+        const l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+        return { x: (b.x - a.x) / l, y: (b.y - a.y) / l };
+      };
+      const u = d(i);
+      const v = d(j);
+      return Math.abs(u.x * v.x + u.y * v.y) > Math.cos((35 * Math.PI) / 180);
+    };
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (let i = 0; i < n; i++) {
+        if (!long(i)) continue;
+        if (names.some((x, j) => x === "entrepernas" && touches(i, j) && along(i, j))) {
+          names[i] = "entrepernas";
+          grew = true;
+        }
+      }
+    }
+    for (let i = 0; i < n; i++) if (long(i)) names[i] = "lateral";
     // Manga sozinha (sem o corpo no molde): as curvas soltas do alto são a cabeça.
     if (arm) {
       for (let i = 0; i < n; i++) {

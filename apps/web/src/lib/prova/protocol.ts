@@ -1,4 +1,4 @@
-import type { BodyConditions, BodyKind, BodyMiss, BodyOverrides, BodyPose, BodySex, CrotchReading, Decal, EaseReading, FabricPreset, FabricTuning, MapSummary, MotionId, Seat, SitReading } from "@alinhavo/cloth";
+import type { BodyConditions, BodyKind, BodyMiss, BodyOverrides, BodyPose, BodySex, CrotchReading, Decal, EaseReading, FabricPreset, FabricTuning, MapSummary, MotionId, Seat, SitReading, SolverId } from "@alinhavo/cloth";
 import type { PatternDocument } from "@alinhavo/geometry";
 import type { ProvaEdges } from "./edges";
 import type { LookExtra } from "./look";
@@ -59,10 +59,44 @@ export type ToWorker =
   /** Prepara o movimento a partir da roupa como está (assentada em pé). A simulação para enquanto isso. */
   | { type: "motion"; motion: MotionId }
   /** Para de preparar (o que já foi feito se perde). */
-  | { type: "motion-stop" };
+  | { type: "motion-stop" }
+  /**
+   * Acabamento (o botão Acabar): monta a roupa na malha fina e simula até
+   * `FINISH_TIME` sem mandar quadro, só o andamento; no fim, `finish-ready`.
+   * Roda num Worker só para ele (cancelar = encerrar o Worker).
+   */
+  | { type: "finish"; setup: ProvaSetup };
 
-/** Andamento do preparo do movimento. */
-export type MotionProgressMessage = { type: "motion-progress"; motion: MotionId; done: number; total: number };
+/** Andamento do Acabamento: tempo simulado de quanto, e quanto de relógio já passou (s). */
+export type FinishProgressMessage = { type: "finish-progress"; time: number; total: number; elapsed: number };
+
+/**
+ * O Acabamento pronto: a roupa na malha fina, já assentada (o `garment.positions`
+ * é a posição final), com tudo o que sai da malha (bordas, acabamentos, UV,
+ * roupas) e os mapas. Mesma forma do `ready`, mais os mapas e quanto levou.
+ */
+export type FinishReadyMessage = Omit<ReadyMessage, "type"> & {
+  type: "finish-ready";
+  maps: ProvaMaps;
+  /** Maior vão ainda aberto nas costuras no fim, em mm. */
+  seamGap: number;
+  /** Quanto o cálculo levou, em s (relógio do Worker). */
+  seconds: number;
+};
+
+/**
+ * Andamento do preparo do movimento, com o último quadro pronto (roupa e corpo,
+ * mm, como no `motion-ready`): a cena mostra o movimento se formando enquanto
+ * ele é preparado. `seat`: o banco do "sentar", no primeiro quadro.
+ */
+export type MotionProgressMessage = {
+  type: "motion-progress";
+  motion: MotionId;
+  done: number;
+  total: number;
+  frame?: { garment: Float32Array; body: Float32Array };
+  seat?: Seat | null;
+};
 
 /**
  * O movimento pronto para tocar: os quadros da roupa e do corpo, cada um num
@@ -138,10 +172,29 @@ export type FrameMessage = {
 /** De quantos em quantos quadros os mapas são recalculados. */
 export const MAPS_EVERY = 6;
 
-export type FromWorker = ReadyMessage | FrameMessage | MotionProgressMessage | MotionReadyMessage | { type: "error"; message: string };
+export type FromWorker =
+  | ReadyMessage
+  | FrameMessage
+  | MotionProgressMessage
+  | MotionReadyMessage
+  | FinishProgressMessage
+  | FinishReadyMessage
+  | { type: "error"; message: string };
 
 /** Parâmetros da simulação da Prova (ver testes de place.test.ts no cloth). */
 export const PROVA_MESH_SPACING = 30;
 export const PROVA_ITERATIONS = 2;
 /** Fase de costura (s): a gravidade só entra com as costuras fechadas (ver garments.test.ts no cloth). */
 export const PROVA_SEWING_TIME = 2;
+
+/**
+ * Acabamento (Onda 2, decisão em `docs/13-medida-do-solver.md`): malha de 15 mm
+ * e 8 iterações com o λ guardado (`xpbd-lambda`), que não endurece com as
+ * iterações e dá o mesmo tecido em qualquer malha a partir de 15 mm. A Prévia
+ * continua em PROVA_MESH_SPACING × PROVA_ITERATIONS com o `xpbd`.
+ */
+export const FINISH_MESH_SPACING = 15;
+export const FINISH_ITERATIONS = 8;
+export const FINISH_SOLVER: SolverId = "xpbd-lambda";
+/** Tempo simulado do Acabamento (s): a fase de costura e o assentamento. */
+export const FINISH_TIME = 6;

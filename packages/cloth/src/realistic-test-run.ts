@@ -6,12 +6,14 @@ import { clipBodyOptionsWith, motionClip, motionPose, posedWith, type MotionId }
 import { buildRealistic, realisticBuilder, realisticModel } from "./body/realistic";
 import type { Body } from "./body/types";
 import { floorCollider } from "./collider";
+import { easeMask, easePlanes, easeReadings, restPositions } from "./ease";
 import type { Fabric } from "./fabrics";
 import { summarizeMaps, vertexClearance } from "./maps";
 import { meshPiece } from "./mesh";
 import { createMotionRun } from "./motion-run";
 import { pieceHalf, placeGarment } from "./place";
 import { createSimulation } from "./simulation";
+import { testEaseEdges } from "./test-garments";
 
 /**
  * Só para os testes: veste uma roupa de teste no corpo realista, assenta 3 s
@@ -59,14 +61,24 @@ export function pressureSummary(dressed: ReturnType<typeof dress>, fabric: Fabri
 }
 
 function dress(body: Body, doc: PatternDocument, fabric: Fabric, frames: number) {
-  const { pieces, seams, foldLine } = garmentAtSize(doc, "M");
+  const garment = garmentAtSize(doc, "M");
+  const { pieces, seams, foldLine } = garment;
   const meshes = pieces.map((p) => meshPiece(p, { spacing: 30, mirror: foldLine[p.id] }));
   const initial = placeGarment(meshes.map((mesh, i) => ({ mesh, placement: pieces[i]!.placement!, half: pieceHalf(pieces[i]!) })), body.landmarks);
   const floor = floorCollider(0);
   const sim = createSimulation(meshes.map((mesh, i) => ({ mesh, initial: initial[i] })), { fabric, seams, colliders: [body.collider, floor], iterations: 2, sewingTime: 2 });
   for (let f = 0; f < frames; f++) sim.step();
   const standing = depth(body, sim.positions, sim.vertexCount);
-  return { sim, floor, body, meshes, standing: { inside: standing.inside, insideShare: standing.share, gap: sim.seamGap() } };
+  return { sim, floor, body, meshes, doc, garment, standing: { inside: standing.inside, insideShare: standing.share, gap: sim.seamGap() } };
+}
+
+/** As folgas da roupa vestida, como a Prova lê (em pé). */
+export function easeOf(dressed: ReturnType<typeof dress>) {
+  const { sim, meshes, body, doc, garment } = dressed;
+  const edges = testEaseEdges(doc, garment, meshes, sim.pieceOffset);
+  const mask = easeMask(meshes, garment.pieces.map((p) => p.placement));
+  const readings = easeReadings(easePlanes(body), body, sim.positions, sim.triangles, sim.triangles.length / 3, restPositions(meshes), mask, edges);
+  return { readings, list: edges.list };
 }
 
 export function movingRealistic(doc: PatternDocument, fabric: Fabric, id: MotionId, until = Infinity, table: Table = REALISTIC_BODY) {

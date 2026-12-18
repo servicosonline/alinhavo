@@ -1,8 +1,8 @@
 "use client";
 
 import {
-  FINISH_NAME,
   FINISH_ROW_GAP,
+  finishName,
   LABEL_TEXT_MAX,
   STONE_RANGE,
   STONE_SPACING_MAX,
@@ -206,14 +206,14 @@ function FinishRow({
     <div className="space-y-2 rounded-md border border-tinta/15 p-2" data-finish-row={f.kind}>
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-medium">
-          {number}. {FINISH_NAME[f.kind]}
+          {number}. {finishName(f)}
         </span>
         {!readOnly && (
           <button
             type="button"
             className="text-xs text-linha hover:underline"
             onClick={onRemove}
-            aria-label={`Tirar ${FINISH_NAME[f.kind]} ${number}`}
+            aria-label={`Tirar ${finishName(f)} ${number}`}
           >
             Tirar
           </button>
@@ -297,6 +297,22 @@ function FinishRow({
             />
           )}
         </div>
+      )}
+
+      {f.kind === "ziper" && (
+        <label className="block text-xs">
+          <span className="font-medium">Tipo</span>
+          <select
+            className={`${ui.input} mt-1 py-1.5 text-sm`}
+            value={f.invisible ? "invisivel" : "aparente"}
+            disabled={readOnly}
+            onChange={(e) => onUpdate({ invisible: e.target.value === "invisivel" })}
+            data-zipper-type
+          >
+            <option value="aparente">Aparente (dentes à mostra)</option>
+            <option value="invisivel">Invisível (na costura)</option>
+          </select>
+        </label>
       )}
 
       {(f.kind === "ziper" || (f.kind === "pedraria" && "segment" in f)) && (

@@ -7,7 +7,7 @@ import type { RenderQuality } from "@/lib/prova/quality";
 import { turntableAngle, turntablePosition } from "@/lib/prova/video";
 import { DecalLayer } from "./decal-layer";
 import { grainGridTexture } from "./grain-texture";
-import { bodyMesh, disposeMesh, garmentGroups, garmentMesh, liftGarment, paintGarment, seatMesh, Stage } from "./stage";
+import { bodyMesh, disposeMesh, garmentGroups, garmentMesh, liftGarment, paintGarment, seatMesh, setGarmentQuality, Stage } from "./stage";
 
 /**
  * Cena 3D da Prova de um tamanho: corpo, roupa, bordas clicáveis e capturas.
@@ -126,6 +126,31 @@ export class ProvaScene {
     this.stage.animate = () => this.motionTick();
   }
 
+  /**
+   * Um quadro do movimento enquanto ele é preparado (mm, como o Worker mandou):
+   * a roupa e o corpo vão para ele, sem tocar. O primeiro guarda a roupa e o
+   * corpo parados, que voltam em `stopMotion` (ou quando o movimento pronto toca).
+   */
+  previewMotion(garment: Float32Array, body: Float32Array, seat?: Seat | null) {
+    if (!this.garment) return;
+    if (!this.motion) {
+      const bodyPos = this.body?.geometry.getAttribute("position") as THREE.BufferAttribute | undefined;
+      this.motion = {
+        garment: new Float32Array(0),
+        body: new Float32Array(0),
+        frames: 0,
+        fps: 0,
+        start: 0,
+        last: -1,
+        restBody: bodyPos ? Float32Array.from(bodyPos.array as Float32Array) : null,
+        restGarment: this.raw ? Float32Array.from(this.raw) : null,
+      };
+    }
+    if (seat !== undefined) this.showSeat(seat);
+    this.updateGarment(garment);
+    this.setBodyPositions(body);
+  }
+
   /** Para o movimento. `restore`: a roupa e o corpo voltam a como estavam antes de tocar. */
   stopMotion(restore = true) {
     const m = this.motion;
@@ -171,7 +196,7 @@ export class ProvaScene {
     this.parts = parts;
     this.color = color;
     const groups = garmentGroups(this.stage.fabrics, parts, indices.length / 3, color, this.quality);
-    this.garment = this.replace(this.garment, garmentMesh(positions, indices, groups, uv));
+    this.garment = this.replace(this.garment, garmentMesh(positions, indices, groups, uv, this.quality));
     if (this.decals) {
       this.world.remove(this.decals.group);
       this.decals.dispose();
@@ -212,6 +237,7 @@ export class ProvaScene {
     const groups = garmentGroups(this.stage.fabrics, this.parts, this.garment.geometry.index!.count / 3, this.color, this.quality);
     this.garment.material = groups.map((g) => g.material);
     for (const m of Array.isArray(old) ? old : [old]) m.dispose();
+    setGarmentQuality(this.garment, this.quality);
   }
 
   /**

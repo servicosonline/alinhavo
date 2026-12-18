@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { EaseReading } from "@alinhavo/cloth";
-import { easeNoteFrom, isVirtualFittingPhotoPath, readVirtualSetup, virtualFittingPhotoPath, virtualSetupText } from "./virtual-fitting";
+import {
+  easeNoteFrom,
+  isVirtualFittingPhotoPath,
+  isVirtualFittingVideoPath,
+  readVirtualSetup,
+  virtualFittingPhotoPath,
+  virtualFittingVideoPath,
+  virtualSetupText,
+} from "./virtual-fitting";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 const PROD = "22222222-2222-4222-8222-222222222222";
@@ -44,7 +52,26 @@ describe("prova virtual: nota de folga", () => {
   const r = (region: EaseReading["region"], ease: number, below?: number): EaseReading => ({ region, ease, garment: 0, body: 0, crossings: [], ...(below ? { below } : {}) });
   it("usa a leitura da Prova, com a cintura que desceu", () => {
     expect(easeNoteFrom([r("cintura", -40, 77), r("joelho", 141)])).toBe("Folga na Prova: Cintura assentou 7,7 cm abaixo da cintura · Joelho +14,1 cm");
-    expect(easeNoteFrom([r("joelho", 141)], { garment: 630, body: 652, ease: -22, drop: 43 })).toBe("Folga na Prova: Joelho +14,1 cm · Gancho −2,2 cm, 4,3 cm abaixo do gancho do corpo");
+    expect(easeNoteFrom([r("joelho", 141)], { garment: 630, body: 652, ease: -22, drop: 43 })).toBe("Folga na Prova: Joelho +14,1 cm · Gancho onde assentou −2,2 cm, 4,3 cm abaixo do gancho do corpo");
     expect(easeNoteFrom([])).toBe("");
+  });
+});
+
+describe("prova virtual: caminho do vídeo 360° (Fase 10.5)", () => {
+  const FIT = "33333333-3333-4333-8333-333333333333";
+
+  it("monta pelo formato gravado e confere a rodada", () => {
+    const webm = virtualFittingVideoPath(ORG, PROD, FIT, "video/webm;codecs=vp9");
+    expect(webm).toBe(`${ORG}/${PROD}/${FIT}/video.webm`);
+    expect(virtualFittingVideoPath(ORG, PROD, FIT, "video/mp4;codecs=avc1.42E01E")).toBe(`${ORG}/${PROD}/${FIT}/video.mp4`);
+    expect(isVirtualFittingVideoPath(webm, ORG, PROD, FIT)).toBe(true);
+  });
+
+  it("recusa outra rodada, outro produto, nome ou formato errado", () => {
+    expect(isVirtualFittingVideoPath(`${ORG}/${PROD}/${FIT}/video.webm`, ORG, PROD, ORG)).toBe(false);
+    expect(isVirtualFittingVideoPath(`${ORG}/${FIT}/${FIT}/video.webm`, ORG, PROD, FIT)).toBe(false);
+    expect(isVirtualFittingVideoPath(`${ORG}/${PROD}/${FIT}/filme.webm`, ORG, PROD, FIT)).toBe(false);
+    expect(isVirtualFittingVideoPath(`${ORG}/${PROD}/${FIT}/video.mov`, ORG, PROD, FIT)).toBe(false);
+    expect(isVirtualFittingVideoPath(`${ORG}/${PROD}/video.webm`, ORG, PROD, FIT)).toBe(false);
   });
 });

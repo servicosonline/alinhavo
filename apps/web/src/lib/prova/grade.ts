@@ -8,8 +8,16 @@ import type { MapSummary } from "@alinhavo/cloth";
 
 /** Distância entre os corpos, de centro a centro, em mm (braços abertos não se tocam). */
 export const GRADE_SPACING_MM = 750;
-/** Tempo simulado (s) em que um tamanho é dado por pronto: costuras fechadas e a roupa assentada. */
-export const GRADE_SETTLE_TIME = 6;
+/**
+ * Tempo simulado (s) em que um tamanho é dado por pronto: costuras fechadas e a roupa assentada.
+ * Medido em 15/12/2026 (manequim e corpo realista; calça e saia de teste em pé nos 4 tecidos e no
+ * passo e sentada em linho e jeans; conjunto, vestido e camiseta de exemplo em plano leve, malha e
+ * chiffon): a pressão já não muda aos 3 s, mas o vestido de chiffon ainda descia até 4 cm entre 3 e
+ * 6 s; de 4 a 6 s, 95% dos pontos andam até 2,6 mm. A exceção é o vestido de malha no corpo
+ * realista, que desliza devagar (até 14 mm) entre 3 e 6 s e entre 4 e 6 s: 6 s também não o assenta.
+ * Era 6 s.
+ */
+export const GRADE_SETTLE_TIME = 4;
 
 export type GradeSlotState = "fila" | "montando" | "simulando" | "pronto" | "erro";
 

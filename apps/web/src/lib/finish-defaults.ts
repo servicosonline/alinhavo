@@ -89,7 +89,7 @@ export function presetFinish(piece: Piece, id: FinishPresetId, composition?: str
   if (id === "pesponto-jeans") return { finish: { kind: "pesponto", segment, distance: 2, rows: 2 } };
   const len = segmentLengths(piece)[segment] ?? 0;
   const to = len > 0 ? Math.min(1, Math.round((INVISIBLE_ZIPPER / len) * 1000) / 1000) : 1;
-  return { finish: { kind: "ziper", segment, from: 0, to }, edgeAllowanceMm: INVISIBLE_ZIPPER_ALLOWANCE };
+  return { finish: { kind: "ziper", segment, from: 0, to, invisible: true }, edgeAllowanceMm: INVISIBLE_ZIPPER_ALLOWANCE };
 }
 
 /** Bordado com a imagem: como a estampa, menor (largura de até 8 cm), a altura na proporção da imagem. */

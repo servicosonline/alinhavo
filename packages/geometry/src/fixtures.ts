@@ -1,4 +1,4 @@
-import { stepGrading, type PatternDocument, type Piece } from "./pattern";
+import { CURRENT_SCHEMA, stepGrading, type PatternDocument, type Piece } from "./pattern";
 
 /** Peças de exemplo para os testes. Medidas em mm. */
 
@@ -40,7 +40,7 @@ export function saiaCurva(): Piece {
 }
 
 export function documento(pieces: Piece[] = [saiaReta()]): PatternDocument {
-  return { schema: 8, unit: "mm", sizes: [...SIZES], baseSize: "M", pieces, seams: [] };
+  return { schema: CURRENT_SCHEMA, unit: "mm", sizes: [...SIZES], baseSize: "M", pieces, seams: [] };
 }
 
 const g = (x: number, y = 0) => stepGrading(SIZES, "M", { x, y });

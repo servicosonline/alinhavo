@@ -44,7 +44,36 @@ export type EaseSuggestion = {
   crossings: number;
   /** Diferença de folga pedida, em mm. */
   delta: number;
+  /**
+   * Onde cada borda atravessa a volta (fração do comprimento do segmento do molde), na ordem de `edges`;
+   * null quando não dá para dizer um lugar só (a borda passa mais de uma vez em lugares diferentes).
+   * É o que deixa mover só aquele trecho da borda.
+   */
+  at: (number | null)[];
 };
+
+/** "do joelho", "da coxa": a região com o artigo, para "só na altura do joelho". */
+export const EASE_REGION_AT: Record<EaseRegion, string> = {
+  busto: "do busto",
+  cintura: "da cintura",
+  quadril: "do quadril",
+  gancho: "do gancho",
+  coxa: "da coxa",
+  joelho: "do joelho",
+  boca: "da boca",
+  braco: "do braço",
+};
+
+/** Diferença máxima entre os lugares em que a mesma borda atravessa (metade espelhada, par) para valer um só. */
+export const CROSSING_SPREAD = 0.05;
+
+function crossingAt(c: EaseReading["crossings"][number]): number | null {
+  if (!c.at || c.at.length !== c.count || c.at.length === 0) return null;
+  const min = Math.min(...c.at);
+  const max = Math.max(...c.at);
+  if (max - min > CROSSING_SPREAD) return null;
+  return Math.round((c.at.reduce((s, v) => s + v, 0) / c.at.length) * 1000) / 1000;
+}
 
 /** Menor diferença que vale sugerir (abaixo disso, a simulação varia mais que isso). */
 export const EASE_TOLERANCE_MM = 3;
@@ -64,7 +93,7 @@ export function easeSuggestion(reading: EaseReading, target: number | undefined)
   if (crossings === 0) return null;
   const mmPerEdge = Math.round((delta / crossings) * 2) / 2;
   if (mmPerEdge === 0) return null;
-  return { edges: reading.crossings.map((c) => c.edge), mmPerEdge, crossings, delta };
+  return { edges: reading.crossings.map((c) => c.edge), mmPerEdge, crossings, delta, at: reading.crossings.map(crossingAt) };
 }
 
 /** Aceita "3", "3,5", "-1" (cm) e devolve mm; vazio = sem folga desejada (`null`); fora disso, "erro". */

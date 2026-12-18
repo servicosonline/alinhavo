@@ -27,6 +27,20 @@ describe("bordas da Prova", () => {
     const barra = edges.list.findIndex((e) => e.piece === "frente" && e.segment === 2);
     const linhasDaBarra = [...edges.owner].filter((o) => o === barra).length;
     expect(linhasDaBarra).toBeGreaterThan(10);
+    // Onde cada ponta fica no segmento do molde (Fase 10.5): nas duas metades da lateral, a mesma fração
+    // cai na mesma altura (a metade espelhada já vem desvirada), então a altura cresce junto com a fração.
+    expect(edges.t.length).toBe(edges.lines.length);
+    const rest = meshes.flatMap((m) => [...m.positions]);
+    const lateral = edges.list.findIndex((e) => e.piece === "frente" && e.segment === 1);
+    const pontos: [number, number][] = [];
+    edges.owner.forEach((o, k) => {
+      if (o !== lateral) return;
+      for (const end of [0, 1]) pontos.push([edges.t[k * 2 + end]!, rest[edges.lines[k * 2 + end]! * 2 + 1]!]);
+    });
+    pontos.sort((a, b) => a[0] - b[0]);
+    const alturas = pontos.map((p) => p[1]);
+    const sobe = alturas.at(-1)! > alturas[0]!;
+    for (let i = 1; i < alturas.length; i++) expect(sobe ? alturas[i]! - alturas[i - 1]! : alturas[i - 1]! - alturas[i]!).toBeGreaterThan(-1);
   });
 
   it("acha a linha mais perto dentro da distância máxima", () => {

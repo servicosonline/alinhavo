@@ -91,6 +91,9 @@ function sketch(ctx: Ctx, views: SketchView[]) {
     for (const m of v.marks) {
       if (m.kind === "pesponto") {
         for (const l of m.lines) ctx.page.drawSvgPath(sketchPath(l, false), { ...at, scale, borderColor: INK, borderWidth: pt(0.4), borderDashArray: [pt(2), pt(1.5)] });
+      } else if (m.kind === "ziper" && m.invisible) {
+        // Invisível: só a costura, em traço longo (sem a faixa dos dentes).
+        ctx.page.drawSvgPath(sketchPath(m.axis, false), { ...at, scale, borderColor: INK, borderWidth: pt(0.8), borderDashArray: [pt(3), pt(1.2)] });
       } else if (m.kind === "ziper") {
         ctx.page.drawSvgPath(sketchPath(m.band, true), { ...at, scale, borderColor: INK, borderWidth: pt(0.5) });
         ctx.page.drawSvgPath(sketchPath(m.axis, false), { ...at, scale, borderColor: INK, borderWidth: pt(1), borderDashArray: [pt(0.8), pt(0.8)] });

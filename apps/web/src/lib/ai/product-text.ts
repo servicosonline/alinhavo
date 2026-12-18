@@ -1,4 +1,4 @@
-import { FINISH_NAME, type PatternDocument } from "@alinhavo/geometry";
+import { FINISH_NAME, finishName, type PatternDocument } from "@alinhavo/geometry";
 import { formatCm } from "../units";
 
 /**
@@ -40,7 +40,8 @@ export function describeFinishes(doc: PatternDocument): string[] {
       if (f.kind === "pesponto") {
         out.push(`${FINISH_NAME.pesponto} ${f.rows === 2 ? "duplo" : "simples"} a ${formatCm(f.distance)} cm da costura (${where})`);
       } else if (f.kind === "ziper") {
-        out.push(`${FINISH_NAME.ziper} (${where})`);
+        // Invisível ou aparente muda a descrição; o zíper salvo sem o campo não diz (é o "Zíper" de antes).
+        out.push(`${finishName(f)} (${where})`);
       } else if (f.kind === "etiqueta") {
         out.push(`${FINISH_NAME.etiqueta}${f.text ? ` "${f.text}"` : ""} (${where})`);
       } else if (f.kind === "bordado") {

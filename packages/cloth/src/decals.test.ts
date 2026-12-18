@@ -106,6 +106,18 @@ describe("garmentDecals", () => {
     expect(ziper.indices!.length % 6).toBe(0);
   });
 
+  it("zíper invisível: só a linha da costura, sem a faixa dos dentes", () => {
+    const d = addFinish(doc(retangulo()), "r", { kind: "ziper", segment: 3, from: 0, to: 0.5, invisible: true }).doc;
+    const g = garmentAtSize(d, "M");
+    const mesh = meshPiece(g.pieces[0]!, { spacing: 30 });
+    const decals = garmentDecals(g.finishes, [mesh], new Map([["r", 0]]));
+    expect(decals.map((x) => x.kind)).toEqual(["ziper-invisivel"]);
+    expect(decals[0]!.mode).toBe("line");
+    // Sobre a própria borda (o segmento 3 do retângulo é x = 0).
+    const pos = decalPositions(decals[0]!, flat3d(mesh.positions));
+    for (let k = 0; k < pos.length; k += 3) expect(pos[k]).toBeCloseTo(0, 3);
+  });
+
   it("peça fora da simulação fica de fora", () => {
     const d = addFinish(doc(retangulo()), "r", { kind: "pesponto", segment: 0, distance: 5, rows: 1 }).doc;
     const g = garmentAtSize(d, "M");

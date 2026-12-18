@@ -10,12 +10,14 @@ import { ProvaStudio } from "@/components/prova/prova-studio";
 import type { ProvaFabricOption } from "@/lib/prova/fabric-options";
 import { loadForProva, storedForProva } from "@/lib/prova/handoff";
 import { APPROVAL_VIDEO_BUCKET, approvalVideoContentType, approvalVideoPath } from "@/lib/prova/approval-video";
+import { videoContentType } from "@/lib/prova/video";
+import { VIRTUAL_FITTING_VIDEO_BUCKET, virtualFittingVideoPath } from "@/lib/prova/virtual-fitting";
 import { getBrowserClient } from "@/lib/supabase/client";
 import type { LookOption } from "@/lib/prova/look";
 import { generateCatalogPhoto } from "../../../produtos/catalog-actions";
 import { savePatternVersion } from "../../actions";
 import type { SavedBody, SavedBodyLibrary } from "@/lib/prova/saved-bodies";
-import { deleteBodyPreset, fabricPhoto, registerVirtualFitting, requestApproval, saveBodyPreset } from "./actions";
+import { attachVirtualFittingVideo, deleteBodyPreset, fabricPhoto, registerVirtualFitting, requestApproval, saveBodyPreset } from "./actions";
 import { VersionNote } from "@/components/version-note";
 import { savedVersionNote } from "@/lib/version-note";
 
@@ -148,6 +150,18 @@ export function ProvaPainel({
               fittingDiary.blocked ??
               (unsaved ? "Salve as alterações do editor antes de registrar a prova virtual: o diário guarda uma versão salva do molde." : null),
             register: (input) => registerVirtualFitting(orgId, patternId, saved.version, input),
+            // Como na aprovação: o vídeo vai do navegador direto para o Storage (limite de 1 MB da
+            // Server Action); a RLS do bucket confere quem envia e o caminho, e a ação liga à rodada.
+            uploadVideo: async (fittingId, productId, video) => {
+              const supabase = getBrowserClient();
+              if (!supabase) return "o Supabase não está configurado.";
+              const path = virtualFittingVideoPath(orgId, productId, fittingId, video.type);
+              const up = await supabase.storage
+                .from(VIRTUAL_FITTING_VIDEO_BUCKET)
+                .upload(path, video, { contentType: videoContentType(video.type), upsert: false });
+              if (up.error) return "não foi possível enviar o arquivo.";
+              return attachVirtualFittingVideo(orgId, productId, fittingId, path);
+            },
           }
         : undefined,
     [fittingDiary, saved.version, unsaved, orgId, patternId],

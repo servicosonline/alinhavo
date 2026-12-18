@@ -23,6 +23,12 @@ describe("zíperes da Prova", () => {
     expect(list[0]!.label).toBe(`Zíper 1 · ${doc.pieces[0]!.name}`);
   });
 
+  it("o zíper invisível diz que é invisível", () => {
+    const doc = samplePattern();
+    const r = addFinish(doc, doc.pieces[0]!.id, { kind: "ziper", segment: 0, from: 0, to: 0.5, invisible: true });
+    expect(zipperChoices(r.doc)[0]!.label).toBe(`Zíper invisível 1 · ${doc.pieces[0]!.name}`);
+  });
+
   it("molde sem zíper: lista vazia", () => {
     expect(zipperChoices(samplePattern())).toEqual([]);
   });

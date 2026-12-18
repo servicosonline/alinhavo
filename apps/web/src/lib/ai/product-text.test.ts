@@ -40,6 +40,13 @@ describe("describeFinishes", () => {
     }).doc;
     expect(describeFinishes(doc)).toEqual(["Pesponto duplo a 1 cm da costura (Frente)", 'Etiqueta "Alinhavo" (Frente)']);
   });
+
+  it("o zíper diz se é invisível", () => {
+    let doc = samplePattern();
+    doc = addFinish(doc, "frente", { kind: "ziper", segment: 0, from: 0, to: 0.5, invisible: true }).doc;
+    doc = addFinish(doc, "frente", { kind: "ziper", segment: 2, from: 0, to: 0.5 }).doc;
+    expect(describeFinishes(doc)).toEqual(["Zíper invisível (Frente)", "Zíper (Frente)"]);
+  });
 });
 
 describe("pedido e resposta", () => {

@@ -36,6 +36,11 @@ export const FINISH_NAME: Record<FinishKind, string> = {
   pedraria: "Pedraria",
 };
 
+/** Nome do acabamento para a tela: o zíper diz se é invisível ("Zíper invisível"). */
+export function finishName(f: Pick<Finish, "kind"> & { invisible?: boolean }): string {
+  return f.kind === "ziper" && f.invisible ? "Zíper invisível" : FINISH_NAME[f.kind];
+}
+
 const IMAGE_PREFIX = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/;
 
 const finitePoint = (p: Point | undefined) => !!p && Number.isFinite(p.x) && Number.isFinite(p.y);
@@ -88,8 +93,11 @@ export function validateFinishes(piece: Piece): string[] {
       if (f.kind === "pesponto") {
         if (!Number.isFinite(f.distance) || f.distance < 0 || f.distance > 50) erros.push(`${qual}: distância do pesponto fora de 0 a 50 mm.`);
         if (f.rows !== 1 && f.rows !== 2) erros.push(`${qual}: o pesponto tem 1 ou 2 carreiras.`);
-      } else if (!Number.isFinite(f.from) || !Number.isFinite(f.to) || f.from < 0 || f.to > 1 || f.to - f.from < 0.01) {
-        erros.push(`${qual}: trecho do zíper inválido.`);
+      } else {
+        if (!Number.isFinite(f.from) || !Number.isFinite(f.to) || f.from < 0 || f.to > 1 || f.to - f.from < 0.01) {
+          erros.push(`${qual}: trecho do zíper inválido.`);
+        }
+        if (f.invisible !== undefined && typeof f.invisible !== "boolean") erros.push(`${qual}: o zíper é invisível ou aparente.`);
       }
       return;
     }
@@ -225,7 +233,12 @@ export function dropFinishesAt(p: Piece, pointId: string): Piece {
 /** O desenho de um acabamento: linhas (pesponto, eixo do zíper) e polígonos (faixa, retângulo). */
 export type FinishShape =
   | { id: string; kind: "pesponto"; lines: Point[][] }
-  | { id: string; kind: "ziper"; band: Point[]; axis: Point[] }
+  /**
+   * Zíper aparente: `band` é a faixa dos dentes (ZIPPER_WIDTH para dentro) e
+   * `axis` o meio dela. Invisível (`invisible`): sem faixa (`band` vazia) e
+   * `axis` sobre a própria costura, que é onde ele fica na roupa.
+   */
+  | { id: string; kind: "ziper"; band: Point[]; axis: Point[]; invisible?: true }
   | {
       id: string;
       kind: "pedraria";
@@ -345,6 +358,10 @@ export function finishShapes(piece: Piece): FinishShape[] {
       const line = segmentPolyline(piece, f.segment);
       if (line.length < 2) continue;
       const part = slicePolyline(line, f.from, f.to);
+      if (f.invisible) {
+        out.push({ id: f.id, kind: "ziper", band: [], axis: part, invisible: true });
+        continue;
+      }
       const inner = offsetPolyline(part, ZIPPER_WIDTH, side);
       out.push({ id: f.id, kind: "ziper", band: [...part, ...inner.reverse()], axis: offsetPolyline(part, ZIPPER_WIDTH / 2, side) });
     } else if (f.kind === "pedraria") {

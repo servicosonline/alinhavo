@@ -405,6 +405,11 @@ async function Produto({
               }),
             )
           : [],
+      // Vídeo 360° da rodada (Fase 10.5): endereço assinado de 1 h, como as capturas.
+      videoUrl:
+        tab === "provas" && f.video_path
+          ? ((await supabase.storage.from("provas-virtuais-video").createSignedUrl(f.video_path, 3600)).data?.signedUrl ?? null)
+          : null,
     })),
   );
   const fittings = await Promise.all(

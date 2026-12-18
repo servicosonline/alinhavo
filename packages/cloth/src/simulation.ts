@@ -3,6 +3,7 @@ import { MAX_OVERESTIMATE, TRUSTED_CLEARANCE_MM, type Collider, type Vec3 } from
 import { bendingRigidity, stretchCompliance, type Fabric } from "./fabrics";
 import { createLayerSolver, outwardSigns } from "./layers";
 import type { PieceMesh } from "./mesh";
+import { createSolver, type ConstraintPasses, type SolverId } from "./solver";
 
 /**
  * Simulação do tecido por XPBD (Macklin, Müller e Chentanez, 2016), no
@@ -67,6 +68,13 @@ export type SimulationOptions = {
    * uma roupa presa nos ombros (top de alças) cai antes de a alça se fechar.
    */
   sewingTime?: number;
+  /**
+   * Resolvedor das restrições em cada subpasso (`solver.ts`). Padrão: `xpbd`,
+   * a referência. Os outros são experimentos do benchmark (`docs/13-medida-do-solver.md`).
+   */
+  solver?: SolverId;
+  /** Só para o benchmark: o raio espectral do `xpbd-chebyshev` (padrão `CHEBYSHEV_RHO`). */
+  solverRho?: number;
 };
 
 export type Simulation = {
@@ -320,6 +328,63 @@ export function createSimulation(pieces: SimPiece[], options: SimulationOptions)
     }
   }
 
+  // XPBD com o multiplicador acumulado no subpasso (Macklin, Müller e Chentanez, 2016, eq. 18):
+  // Δλ = (−C − α̃λ) ÷ (w + α̃). Com ele a complacência vale com qualquer número de iterações;
+  // as de cima recomeçam λ em zero a cada iteração (cada iteração a mais endurece o tecido).
+  const stretchLambda = new Float64Array(stretchRest.length);
+  const curveLambda = new Float64Array(curveAlpha.length);
+
+  function solveDistanceXpbd(k: number, alphaTilde: number) {
+    const i = stretchEdges[k * 2]!;
+    const j = stretchEdges[k * 2 + 1]!;
+    const wi = invMass[i]!;
+    const wj = invMass[j]!;
+    const w = wi + wj;
+    if (w === 0) return;
+    const dx = x[i * 3]! - x[j * 3]!;
+    const dy = x[i * 3 + 1]! - x[j * 3 + 1]!;
+    const dz = x[i * 3 + 2]! - x[j * 3 + 2]!;
+    const len = Math.hypot(dx, dy, dz);
+    if (len < 1e-12) return;
+    const dLambda = (-(len - stretchRest[k]!) - alphaTilde * stretchLambda[k]!) / (w + alphaTilde);
+    stretchLambda[k] = stretchLambda[k]! + dLambda;
+    const s = dLambda / len;
+    x[i * 3] = x[i * 3]! + dx * s * wi;
+    x[i * 3 + 1] = x[i * 3 + 1]! + dy * s * wi;
+    x[i * 3 + 2] = x[i * 3 + 2]! + dz * s * wi;
+    x[j * 3] = x[j * 3]! - dx * s * wj;
+    x[j * 3 + 1] = x[j * 3 + 1]! - dy * s * wj;
+    x[j * 3 + 2] = x[j * 3 + 2]! - dz * s * wj;
+  }
+
+  function solveCurvatureXpbd(k: number, alphaTilde: number) {
+    const o = k * 4;
+    let sx = 0;
+    let sy = 0;
+    let sz = 0;
+    let w = 0;
+    for (let m = 0; m < 4; m++) {
+      const i = curveIdx[o + m]!;
+      const km = curveK[o + m]!;
+      sx += km * x[i * 3]!;
+      sy += km * x[i * 3 + 1]!;
+      sz += km * x[i * 3 + 2]!;
+      w += invMass[i]! * km * km;
+    }
+    const c = Math.hypot(sx, sy, sz);
+    if (c < 1e-12 || w === 0) return;
+    const dLambda = (-c - alphaTilde * curveLambda[k]!) / (w + alphaTilde);
+    curveLambda[k] = curveLambda[k]! + dLambda;
+    const s = dLambda / c;
+    for (let m = 0; m < 4; m++) {
+      const i = curveIdx[o + m]!;
+      const f = invMass[i]! * curveK[o + m]! * s;
+      x[i * 3] = x[i * 3]! + sx * f;
+      x[i * 3 + 1] = x[i * 3 + 1]! + sy * f;
+      x[i * 3 + 2] = x[i * 3 + 2]! + sz * f;
+    }
+  }
+
   /** Aproxima o vértice a do ponto (1 − w1)·b0 + w1·b1 até a distância `rest`. */
   function solveSeam(a: number, b0: number, b1: number, w1: number, rest: number, alphaTilde: number) {
     const w0 = 1 - w1;
@@ -422,16 +487,14 @@ export function createSimulation(pieces: SimPiece[], options: SimulationOptions)
   }
 
   /**
-   * Limite de esticamento (strain limiting): nenhuma aresta passa de
+   * Limite de esticamento (strain limiting) da aresta k: ela não passa de
    * (1 + maxStretch) × repouso. Só encurta, nunca empurra.
    */
-  function limitStrain() {
-    for (let k = 0; k < stretchRest.length; k++) {
-      const i = stretchEdges[k * 2]!;
-      const j = stretchEdges[k * 2 + 1]!;
-      const limit = stretchRest[k]! * stretchMax[k]!;
-      if (distanceBetween(x, i, j) > limit) solveDistance(i, j, limit, 0);
-    }
+  function limitStrain(k: number) {
+    const i = stretchEdges[k * 2]!;
+    const j = stretchEdges[k * 2 + 1]!;
+    const limit = stretchRest[k]! * stretchMax[k]!;
+    if (distanceBetween(x, i, j) > limit) solveDistance(i, j, limit, 0);
   }
 
   function solveSeams(seamAlpha: number) {
@@ -440,6 +503,25 @@ export function createSimulation(pieces: SimPiece[], options: SimulationOptions)
       solveSeam(seamA[k]!, seamB0[k]!, seamB1[k]!, seamW1[k]!, rest, seamAlpha);
     }
   }
+
+  // O resolvedor passa pelas restrições; a ordem de referência está em solver.ts.
+  let seamAlpha = 0;
+  const passes: ConstraintPasses = {
+    x,
+    stretchCount: stretchRest.length,
+    curveCount: curveAlpha.length,
+    stretch: (k, h2) => solveDistance(stretchEdges[k * 2]!, stretchEdges[k * 2 + 1]!, stretchRest[k]!, stretchAlpha[k]! / h2),
+    curve: (k, h2) => solveCurvature(k, curveAlpha[k]! / h2),
+    stretchXpbd: (k, h2) => solveDistanceXpbd(k, stretchAlpha[k]! / h2),
+    curveXpbd: (k, h2) => solveCurvatureXpbd(k, curveAlpha[k]! / h2),
+    resetMultipliers: () => {
+      stretchLambda.fill(0);
+      curveLambda.fill(0);
+    },
+    limit: limitStrain,
+    seams: () => solveSeams(seamAlpha),
+  };
+  const solver = createSolver(options.solver ?? "xpbd", { stretchEdges, x, rho: options.solverRho });
 
   function substep(h: number) {
     const h2 = h * h;
@@ -457,17 +539,8 @@ export function createSimulation(pieces: SimPiece[], options: SimulationOptions)
       x[g + 1] = x[g + 1]! + v[g + 1]! * h;
       x[g + 2] = x[g + 2]! + v[g + 2]! * h;
     }
-    const seamAlpha = 1e-7 / h2;
-    for (let it = 0; it < iterations; it++) {
-      for (let k = 0; k < stretchRest.length; k++) {
-        solveDistance(stretchEdges[k * 2]!, stretchEdges[k * 2 + 1]!, stretchRest[k]!, stretchAlpha[k]! / h2);
-      }
-      for (let k = 0; k < curveAlpha.length; k++) solveCurvature(k, curveAlpha[k]! / h2);
-      // O limite de esticamento vem antes das costuras: elas têm a palavra
-      // final, e a costura não abre (o esticamento a mais fica local, junto dela).
-      limitStrain();
-      solveSeams(seamAlpha);
-    }
+    seamAlpha = 1e-7 / h2;
+    solver.project(passes, h2, iterations);
     collide();
     // A camada de cima por fim: o corpo já está resolvido para a de baixo.
     // Vértice empurrado pergunta de novo ao corpo no próximo subpasso.

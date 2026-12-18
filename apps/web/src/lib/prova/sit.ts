@@ -54,7 +54,7 @@ export function sitNoteFrom(reading: SitReading | null): string {
 }
 
 /** O gancho na nota de folga em pé. */
-export const crotchNote = (c: CrotchReading) => `Gancho ${signedCm(c.ease)} cm, ${crotchDropText(c.drop)}`;
+export const crotchNote = (c: CrotchReading) => `Gancho onde assentou ${signedCm(c.ease)} cm, ${crotchDropText(c.drop)}`;
 
 /** Porcentagem em português (0,05 → "5%"). */
 export function percent(fraction: number, digits = 1) {

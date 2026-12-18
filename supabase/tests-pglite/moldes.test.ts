@@ -324,7 +324,7 @@ describe("moldes e versões", () => {
     expect(v.document.pieces[0]!.finishes).toEqual(finishes);
   });
 
-  it("aceita o formato 8 (linhas internas, furos, embebimento, vínculo de pique e encolhimento) e recusa o 9", async () => {
+  it("aceita o formato 8 (linhas internas, furos, embebimento, vínculo de pique, encolhimento e zíper invisível) e recusa o 9", async () => {
     const e = await equipe();
     const molde = await novoMolde(e.modelista, e.orgId);
     const doc = {
@@ -335,6 +335,7 @@ describe("moldes e versões", () => {
           id: "a",
           lines: [{ id: "l1", from: { anchor: "A", offset: { x: 0, y: 10 } }, to: { anchor: "A", offset: { x: 50, y: 10 } }, label: "bolso" }],
           holes: [{ id: "h1", anchor: "A", offset: { x: 20, y: 40 }, diameter: 3 }],
+          finishes: [{ id: "A1", kind: "ziper", segment: 0, from: 0, to: 0.4, invisible: true }],
           notches: [{ id: "n1", segment: 0, t: 0.5, pairOf: { piece: "b", notch: "n2" } }],
         },
       ],
