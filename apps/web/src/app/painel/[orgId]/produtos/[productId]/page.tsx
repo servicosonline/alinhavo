@@ -91,6 +91,9 @@ import { ColorwaysSection } from "./colorways-view";
 import { MinuteCostForm } from "@/app/painel/[orgId]/configuracoes/settings-forms";
 import { SubcontractLotsSection } from "./subcontract-view";
 import { ProductionOrdersSection } from "./production-orders-section";
+import { PieceCostCard } from "./piece-cost-card";
+import { RememberedDetails } from "@/components/remembered-details";
+import { pieceCost } from "@/lib/piece-cost";
 
 type Props = PageProps<"/painel/[orgId]/produtos/[productId]">;
 
@@ -115,8 +118,10 @@ export default function ProdutoPage({ params, searchParams }: Props) {
 }
 
 /**
- * Produto em abas: Resumo (foto, estágio, prazo, molde, textos e fotos de catálogo), Materiais (tecido e
- * aviamentos), Produção (encaixe e ficha técnica), Aprovações do molde e Comentários.
+ * Produto em abas: Resumo (foto, estágio, prazo, molde, textos e fotos de catálogo), Materiais (custo da peça
+ * no topo; o básico para custear: tecido, aviamentos, custos e sequência operacional; o avançado recolhido:
+ * mix e preço-alvo, reedição, banca e briefings), Produção (variantes de cor, OPs, facção, encaixe e ficha
+ * técnica), Aprovações do molde e Comentários.
  */
 async function Produto({
   params,
@@ -356,6 +361,22 @@ async function Produto({
         : {},
   }));
   const fabric = fabrics.find((x) => x.id === p.fabric_id) ?? null;
+  // Custo da peça no topo de Materiais (Fase 11.10): consumo da piloto ou da última ficha.
+  const latestPackData = packs[0]?.data as unknown as TechPackData | undefined;
+  const latestBase = latestPackData?.pattern?.baseSize;
+  const latestPackMeters = latestBase ? latestPackData?.consumption?.bySize?.[latestBase]?.meters ?? null : null;
+  const cost = pieceCost({
+    fabricPriceCents: fabric?.price_cents ?? null,
+    hasFabric: fabric !== null,
+    pilotMeters: p.pilot_consumption_m != null ? Number(p.pilot_consumption_m) : null,
+    techPackMeters:
+      latestPackMeters != null && latestBase ? { meters: latestPackMeters, packNumber: packs[0]!.number, size: latestBase } : null,
+    trims: trims.map((t) => ({ quantity: Number(t.quantity), unitPriceCents: t.unit_price_cents })),
+    sewingCents: p.sewing_cents,
+    sequenceSewingCents: opSummary.calculatedSewingCents,
+    laundryCents: p.laundry_cents,
+    wastePct: p.waste_pct != null ? Number(p.waste_pct) : null,
+  });
   const shrinkWarn = shrinkageWarning(fabric);
   const sealed = Boolean(p.sealed_at);
   // O mesmo risco que a ficha usaria (generateTechPack): versão atual do molde e largura do tecido.
@@ -771,6 +792,12 @@ async function Produto({
               {shrinkWarn}
             </p>
           )}
+          <PieceCostCard
+            cost={cost}
+            targetPriceCents={p.target_price_cents}
+            productCeilingCents={p.cost_ceiling_cents}
+            collectionCeilingCents={collectionCeilingCents}
+          />
           <section
             className={`${ui.card} space-y-3`}
             aria-labelledby="tecido"
@@ -954,6 +981,16 @@ async function Produto({
             )}
           </section>
 
+          {reissuedFabricChanged && fittingsRaw.length === 0 && !sealed && (
+            <p className={`${ui.error} text-xs`} role="status">
+              Reedição com troca de tecido: registre ao menos 1 prova de caimento na aba Provas antes de lacrar a piloto
+              (detalhes no grupo Avançado).
+            </p>
+          )}
+          <RememberedDetails
+            storageKey="produto-materiais-avancado"
+            summary="Avançado: mix e preço-alvo, reedição e consumo da piloto, banca e briefings"
+          >
           <section
             className={`${ui.card} space-y-3`}
             aria-labelledby="mix-preco-alvo"
@@ -1114,7 +1151,14 @@ async function Produto({
               </div>
             )}
           </section>
-          <ColorwaysSection {...colorwaySharedProps} />
+          </RememberedDetails>
+          <p className="text-xs text-tinta-suave" data-colorways-moved>
+            As variantes de cor ficam na{" "}
+            <Link href={`${back}?aba=producao`} className={ui.link}>
+              aba Produção
+            </Link>
+            , junto das ordens de produção.
+          </p>
         </>
       )}
 

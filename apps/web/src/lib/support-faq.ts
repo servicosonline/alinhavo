@@ -113,7 +113,7 @@ export const SUPPORT_FAQ: FaqItem[] = [
   },
   {
     q: "Como calculo o custo-minuto de costura e monto a sequência operacional?",
-    a: "Em Configurações › Geral, informe o Custo-minuto da fábrica (R$/min). Depois, na aba Materiais e Custos do produto, adicione as etapas de costura com máquina e tempo padrão em minutos para calcular o custo pelo minuto costurado e receber o alerta Poka-Yoke se o valor pago na facção ficar abaixo.",
+    a: "Em Configurações › Geral, informe o Custo-minuto da fábrica (R$/min). Depois, na aba Materiais do produto, em Sequência operacional, adicione as etapas de costura com máquina e tempo padrão em minutos para calcular o custo pelo minuto costurado e receber o alerta Poka-Yoke se o valor pago na facção ficar abaixo.",
     tags: "custo minuto costurado sequencia operacional costura maquina overloque galoneira faccao poka yoke",
   },
   {
