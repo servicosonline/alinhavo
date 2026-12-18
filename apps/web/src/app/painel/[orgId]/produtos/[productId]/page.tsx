@@ -61,6 +61,7 @@ import { ProductPhoto } from "./product-photo";
 import { readFlatSketch } from "@alinhavo/export/flat-sketch";
 import {
   consumptionSource,
+  otherRolesNote,
   meters,
   money,
   readOperationalSequence,
@@ -80,6 +81,7 @@ import {
   formatMeters,
   formatPerGarment,
 } from "@/lib/encaixe/marker";
+import { isMainFabricMarker, lastMainFabricMarker, MARKER_ROLE_COLUMN, markerRoleLabel } from "@/lib/encaixe/marker-role";
 import { formatCm } from "@/lib/units";
 import { formatDate } from "@/lib/prova/approval";
 import { ApprovalsList } from "../../moldes/[patternId]/approvals-list";
@@ -197,7 +199,6 @@ async function Produto({
     packRes,
     commentRes,
     teamRes,
-    markerRes,
     aiRes,
     photoUseRes,
     textLimitRes,
@@ -238,15 +239,6 @@ async function Produto({
       .order("created_at")
       .limit(200),
     supabase.rpc("org_team", { p_org_id: orgId }),
-    supabase
-      .from("markers")
-      .select(
-        "number, pattern_version, width_mm, length_mm, efficiency, demand",
-      )
-      .eq("product_id", p.id)
-      .eq("org_id", orgId)
-      .order("number", { ascending: false })
-      .limit(1),
     supabase.rpc("ai_generations_this_month", { p_org_id: orgId }),
     supabase.rpc("ai_generations_this_month", {
       p_org_id: orgId,
@@ -290,7 +282,12 @@ async function Produto({
       .eq("org_id", orgId)
       .eq("product_id", p.id)
       .order("number", { ascending: false }),
-    supabase.from("markers").select("id, product_id, number, demand").eq("org_id", orgId).eq("product_id", p.id),
+    supabase
+      .from("markers")
+      .select(`id, product_id, number, pattern_version, width_mm, length_mm, efficiency, demand, ${MARKER_ROLE_COLUMN}`)
+      .eq("org_id", orgId)
+      .eq("product_id", p.id)
+      .order("number", { ascending: false }),
   ]);
   // Medidas da peça pronta (Fase 12.11): a tabela ao vivo, pela versão atual do molde.
   const chartFabric = (fabRes.data ?? []).find((f) => f.id === p.fabric_id) ?? null;
@@ -301,7 +298,9 @@ async function Produto({
   // Só a informação de que há chave (nunca a chave) vai para a tela.
   const route = aiTextRoute();
   const aiReady = route.claude !== null || route.openai;
-  const lastMarker = markerRes.data?.[0] ?? null;
+  // O cartão do Encaixe mostra o último de qualquer matéria-prima; a Ordem de Corte usa o do tecido principal.
+  const lastMarker = markerList[0] ?? null;
+  const cutMarker = lastMainFabricMarker(markerList);
   const names = Object.fromEntries(
     (teamRes.data ?? []).map((m) => [
       m.user_id,
@@ -358,23 +357,15 @@ async function Produto({
   const fabric = fabrics.find((x) => x.id === p.fabric_id) ?? null;
   const shrinkWarn = shrinkageWarning(fabric);
   const sealed = Boolean(p.sealed_at);
-  // O mesmo risco que a ficha usaria (generateTechPack): versão atual do molde e largura do tecido.
-  const usableMarkerCount =
+  // O mesmo risco que a ficha usaria (generateTechPack): tecido principal, versão atual do molde e largura do tecido.
+  const packMarker =
     pattern && pattern.current_version > 0 && fabric?.width_mm
-      ? ((
-          await supabase
-            .from("markers")
-            .select("number", { count: "exact", head: true })
-            .eq("product_id", p.id)
-            .eq("org_id", orgId)
-            .eq("pattern_version", pattern.current_version)
-            .eq("width_mm", fabric.width_mm)
-        ).count ?? 0)
-      : 0;
+      ? lastMainFabricMarker(markerList, { version: pattern.current_version, widthMm: fabric.width_mm })
+      : null;
   const stageInfo = techPackStageInfo({
     status: p.status,
     sealedAt: p.sealed_at,
-    markerUsable: usableMarkerCount > 0,
+    markerUsable: packMarker !== null,
     cutGrade: hasCutGrade(colorways),
   });
   const lastSealPack = seals.filter((s) => s.action === "lacre").slice(-1)[0]?.tech_pack_id ?? null;
@@ -416,7 +407,8 @@ async function Produto({
       .replace(/^-|-$/g, "")
       .toLowerCase() || "produto";
   const packSizes = (packs[0]?.data as unknown as TechPackData | undefined)?.pattern?.sizes;
-  const markerDemandSizes = lastMarker ? Object.keys((lastMarker.demand as Record<string, number>) ?? {}) : [];
+  const sizesMarker = cutMarker ?? lastMarker;
+  const markerDemandSizes = sizesMarker ? Object.keys((sizesMarker.demand as Record<string, number>) ?? {}) : [];
   const variantSizes = packSizes && packSizes.length > 0 ? packSizes : markerDemandSizes.length > 0 ? markerDemandSizes : ["PP", "P", "M", "G", "GG"];
   const orderOption = orderProductOptions(
     [{ id: p.id, name: p.name, reference: p.reference }],
@@ -425,7 +417,7 @@ async function Produto({
     () => variantSizes,
   )[0]!;
   // Decisão 1 do plano 11: ir para produção sem OP, cor ou risco só avisa.
-  const readiness = productionReadiness({ orders: productOrders.length, colorways: colorways.length, markers: markerList.length });
+  const readiness = productionReadiness({ orders: productOrders.length, colorways: colorways.length, markers: markerList.filter(isMainFabricMarker).length });
   const colorwaySharedProps = {
     orgId,
     productId: p.id,
@@ -452,15 +444,15 @@ async function Produto({
           shrinkageWeftPct: fabric.shrinkage_weft_pct != null ? Number(fabric.shrinkage_weft_pct) : null,
         }
       : null,
-    markerMeta: lastMarker
+    markerMeta: cutMarker
       ? {
-          number: lastMarker.number,
-          widthMm: lastMarker.width_mm,
-          lengthMm: Number(lastMarker.length_mm),
-          efficiency: Number(lastMarker.efficiency),
+          number: cutMarker.number,
+          widthMm: cutMarker.width_mm,
+          lengthMm: Number(cutMarker.length_mm),
+          efficiency: Number(cutMarker.efficiency),
         }
       : null,
-    markerDemand: lastMarker ? readSizeCounts(lastMarker.demand) : null,
+    markerDemand: cutMarker ? readSizeCounts(cutMarker.demand) : null,
   };
 
   return (
@@ -1185,7 +1177,8 @@ async function Produto({
             </div>
             {lastMarker ? (
               <p className="text-sm" data-last-marker={lastMarker.number}>
-                Último risco: <strong>nº {lastMarker.number}</strong> ·{" "}
+                Último risco: <strong>nº {lastMarker.number}</strong>
+                {markerRoleLabel(lastMarker) ? ` (${markerRoleLabel(lastMarker)})` : ""} ·{" "}
                 {formatMeters(Number(lastMarker.length_mm))} em{" "}
                 {formatCm(lastMarker.width_mm)} cm ·{" "}
                 {formatEfficiency(Number(lastMarker.efficiency))} de
@@ -1344,6 +1337,9 @@ async function Produto({
                               </>
                             )}
                           </span>
+                        )}
+                        {d.consumption && otherRolesNote(d.consumption) && (
+                          <span className="block text-xs text-tinta-suave">{otherRolesNote(d.consumption)}</span>
                         )}
                         {patternShrinkageText(d) && (
                           <span
