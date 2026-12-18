@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SPREAD_END_ALLOWANCE_MM } from "@alinhavo/export/cut-order-pdf";
+import { computeSpreadPlan, SPREAD_END_ALLOWANCE_MM } from "@alinhavo/export/cut-order-pdf";
 import { addNotch, pairNotchAcrossSeam } from "@alinhavo/geometry";
 import { buildMarkerLayout, layoutPlacements, markerConflicts, matchGaps, matchStep, moveMatched, movePlacement, nest } from "@alinhavo/nesting";
 import { exampleDocument } from "../examples";
@@ -124,6 +124,28 @@ describe("encaixe em metros e reais (Fase 11.5)", () => {
     expect(s.worseThanReference).toBe(false);
     expect(spreadSummary(layout, { plies: 10 }).worseThanReference).toBe(true);
     expect(spreadSummary(layout, { plies: 10 }).totalKg).toBeNull();
+  });
+
+  it("encaixe e Ordem de Corte dão as mesmas folhas, metros e peso para o mesmo risco e pedido", () => {
+    const wanted = { P: 10, M: 30, G: 5 };
+    const plies = pliesForTargets(layout.demand, wanted).plies;
+    const enc = spreadSummary(layout, { plies, weightGsm: 200 });
+    const op = computeSpreadPlan(
+      {
+        generatedAt: "",
+        product: { reference: null, name: "Saia", collection: null },
+        pattern: { name: "Saia", version: 1, sizes: ["P", "M", "G"] },
+        fabric: { name: "Linho", composition: null, widthMm: layout.widthMm, weightGsm: 200 },
+        marker: { number: 1, widthMm: layout.widthMm, lengthMm: layout.lengthMm, efficiency: layout.efficiency },
+        markerDemand: layout.demand,
+        colorways: [{ name: "Cru", colorHex: null, mainFabric: null, lining: null, zipper: null, biasTape: null, thread: null, careWarnings: null, quantities: wanted }],
+      },
+      45,
+    )!;
+    expect(op.plies).toBe(enc.plies);
+    expect(op.sheetLengthMm).toBe(enc.sheetLengthMm);
+    expect(op.totalMeters).toBe(enc.totalMeters);
+    expect(op.totalKg).toBe(enc.totalKg);
   });
 
   it("folhas pelas peças que preciso: o tamanho que mais pede manda", () => {

@@ -1,3 +1,4 @@
+import { sortSizes } from "@alinhavo/export/sizes";
 import { migratePattern, sizeRange, validatePattern } from "@alinhavo/geometry";
 import { readMarkerLayout } from "@alinhavo/nesting";
 import Link from "next/link";
@@ -104,7 +105,7 @@ async function Encaixe({ params, searchParams }: Pick<Props, "params" | "searchP
   const lockedReason = outdated ? "O molde mudou desde este risco, então ele não pode mais ser mexido à mão. Encaixe de novo na versão atual." : null;
   // Ordem da grade atual; tamanhos de versões antigas que saíram da grade vão no fim.
   const gradeSizes = !doc ? [] : !block ? doc.sizes : block.block_label === "plus" ? [...doc.sizes, ...block.doc.sizes] : [...block.doc.sizes, ...doc.sizes];
-  const sizesFor = (demand: Record<string, number>) => [...gradeSizes, ...Object.keys(demand).filter((s) => !gradeSizes.includes(s))];
+  const sizesFor = (demand: Record<string, number>) => [...gradeSizes, ...sortSizes(Object.keys(demand).filter((s) => !gradeSizes.includes(s)))];
 
   return (
     <div className="space-y-6" data-largura="tela">

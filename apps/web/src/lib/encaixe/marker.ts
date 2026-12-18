@@ -2,6 +2,7 @@ import { buildMarkerLayout, clothWidthMm, hasRepeat, isNestFabricFilter, layoutE
 import type { Piece } from "@alinhavo/geometry";
 import { RAPPORT_MAX, RAPPORT_MIN, SELVAGE_MAX } from "../fabric-limits";
 import { formatCm, formatCmFine, parseCmToMm, parseCmToMmFine } from "../units";
+import { pliesForTargets, sheetLengthMm as sheetLength, spreadKg, spreadMeters, SPREAD_END_ALLOWANCE_MM } from "@alinhavo/export/spread";
 
 /**
  * Regras da tela do Encaixe (as mesmas na tela e na Server Action): leitura
@@ -314,8 +315,8 @@ export const COMMON_GRADE_CURVES: readonly GradeCurve[] = [
 /** Aproveitamento de referência quando a confecção não informou o dela (Resultados › Como era antes). */
 export const DEFAULT_REFERENCE_EFFICIENCY = 0.8;
 
-/** Ponta de enfesto por folha (3 cm), a mesma de `SPREAD_END_ALLOWANCE_MM` na Ordem de Corte. */
-export const SPREAD_END_MM = 30;
+/** Ponta de enfesto por folha (3 cm): a da conta única das folhas (`@alinhavo/export/spread`). */
+export const SPREAD_END_MM = SPREAD_END_ALLOWANCE_MM;
 
 /** A referência da comparação: a medida da confecção (em %) ou os 80% gerais. */
 export type MarkerReference = { efficiency: number; source: "org" | "default" };
@@ -400,21 +401,8 @@ export function computeMarkerSavings(
   return { referenceEfficiency: ref, baselineLengthMm, savedMeters, savedCents, savedPerGarmentCents };
 }
 
-/** Folhas para cortar ao menos `targets` de cada tamanho com o risco de `demand` peças por folha. */
-export function pliesForTargets(demand: SizeDemand, targets: SizeDemand): { plies: number; impossible: string[] } {
-  let plies = 0;
-  const impossible: string[] = [];
-  for (const [size, want] of Object.entries(targets)) {
-    if (!(want > 0)) continue;
-    const per = demand[size] ?? 0;
-    if (per <= 0) {
-      impossible.push(size);
-      continue;
-    }
-    plies = Math.max(plies, Math.ceil(want / per));
-  }
-  return { plies, impossible };
-}
+// As folhas para um pedido saem da conta única, a mesma da Ordem de Corte.
+export { pliesForTargets };
 
 export type SpreadSummary = {
   plies: number;
@@ -443,10 +431,9 @@ export function spreadSummary(
   opts: { plies: number; priceCentsPerMeter?: number | null; weightGsm?: number | null; referenceEfficiency?: number },
 ): SpreadSummary {
   const plies = Math.max(0, Math.trunc(opts.plies));
-  const sheetLengthMm = layout.lengthMm + SPREAD_END_MM;
-  const totalMeters = Math.round(((plies * sheetLengthMm) / 1000) * 100) / 100;
-  const gsm = opts.weightGsm != null && opts.weightGsm > 0 ? opts.weightGsm : null;
-  const totalKg = gsm && layout.widthMm > 0 ? Math.round(((totalMeters * (clothWidthMm(layout) / 1000) * gsm) / 1000) * 100) / 100 : null;
+  const sheetLengthMm = sheetLength(layout.lengthMm);
+  const totalMeters = spreadMeters(plies, layout.lengthMm);
+  const totalKg = spreadKg(totalMeters, clothWidthMm(layout), opts.weightGsm);
   const produced = Object.fromEntries(Object.entries(layout.demand).map(([s, q]) => [s, q * plies]));
   const one = computeMarkerSavings(layout, opts.priceCentsPerMeter, opts.referenceEfficiency);
   const savedMm = (one.baselineLengthMm - layout.lengthMm) * plies;

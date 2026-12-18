@@ -4,6 +4,7 @@
  * `summarizeSubcontractLot`, a mesma conta do painel (11.7), para a facção ver o mesmo número.
  */
 import { summarizeSubcontractLot, type SubcontractNoteStatus } from "@alinhavo/export/subcontract-pdf";
+import { sortSizes } from "@alinhavo/export/sizes";
 import { readSizeCounts } from "./production";
 
 export type PublicLot = {
@@ -72,8 +73,9 @@ export function readContractorView(raw: unknown): ContractorView | null {
 
 /** Como `readSizeCounts`, mas mantém o zero (chegou 0 de um tamanho). */
 function readCounts(raw: unknown): Record<string, number> {
+  const src = raw as Record<string, unknown>;
   const out: Record<string, number> = {};
-  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) if (k.trim()) out[k] = int(v);
+  for (const k of sortSizes(Object.keys(src))) if (k.trim()) out[k] = int(src[k]);
   return out;
 }
 
@@ -120,10 +122,23 @@ export function viewTotals(lots: PublicLot[]): { checkedCents: number; toCheckCe
   return { checkedCents, toCheckCents };
 }
 
-/** Texto pronto para o WhatsApp da facção. */
-export function contractorWhatsappUrl(link: string, contractorName: string, orgName: string): string {
+/**
+ * O número do WhatsApp tirado do contato cadastrado, no formato do wa.me (só dígitos, com o 55).
+ * Aceita celular ou fixo com DDD ("(47) 99999-0000", "47 3333-0000", "+55 47 99999-0000");
+ * texto sem um telefone inteiro dá `null`, e o link abre sem destinatário.
+ */
+export function whatsappNumber(contact: string | null | undefined): string | null {
+  const digits = (contact ?? "").replace(/\D/g, "").replace(/^0+/, "");
+  if (digits.length === 10 || digits.length === 11) return `55${digits}`;
+  if ((digits.length === 12 || digits.length === 13) && digits.startsWith("55")) return digits;
+  return null;
+}
+
+/** Texto pronto para o WhatsApp da facção, já para o número dela quando o contato tem um. */
+export function contractorWhatsappUrl(link: string, contractorName: string, orgName: string, contact?: string | null): string {
   const text = `Oi, ${contractorName}! Por este link você vê as remessas${orgName ? ` da ${orgName}` : ""}, confirma o que chegou e informa o retorno: ${link}`;
-  return `https://wa.me/?text=${encodeURIComponent(text)}`;
+  const number = whatsappNumber(contact);
+  return `https://wa.me/${number ?? ""}?text=${encodeURIComponent(text)}`;
 }
 
 /** Erro das funções do link na tela (as nossas mensagens passam; o resto vira texto genérico). */

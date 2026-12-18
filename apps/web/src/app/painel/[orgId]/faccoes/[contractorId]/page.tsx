@@ -38,7 +38,7 @@ async function Faccao({ params }: { params: PageProps<"/painel/[orgId]/faccoes/[
   if (!isUuid(orgId) || !isUuid(contractorId)) notFound();
   const user = await requireUser(`/painel/${orgId}/faccoes/${contractorId}`);
   const supabase = await createClient();
-  const [conRes, role, plan, lotRes, payRes, linkRes] = await Promise.all([
+  const [conRes, role, plan, lotRes, payRes, linkRes, orgRes] = await Promise.all([
     supabase.from("contractors").select("id, name, contact, document, second_quality_pct, active, notes").eq("org_id", orgId).eq("id", contractorId).maybeSingle(),
     getMyRole(supabase, orgId, user.id),
     getOrgPlan(supabase, orgId),
@@ -64,6 +64,7 @@ async function Faccao({ params }: { params: PageProps<"/painel/[orgId]/faccoes/[
       .eq("contractor_id", contractorId)
       .is("revoked_at", null)
       .maybeSingle(),
+    supabase.from("orgs").select("name").eq("id", orgId).maybeSingle(),
   ]);
   const c = conRes.data;
   if (!c) notFound();
@@ -127,7 +128,7 @@ async function Faccao({ params }: { params: PageProps<"/painel/[orgId]/faccoes/[
             <div className="mb-4 space-y-2">
               <CopyLink link={linkUrl} label="Link da facção" />
               <div className="flex flex-wrap items-center gap-3 text-sm">
-                <a href={contractorWhatsappUrl(linkUrl, c.name, "")} target="_blank" rel="noreferrer" className={ui.buttonGhost}>
+                <a href={contractorWhatsappUrl(linkUrl, c.name, orgRes.data?.name ?? "", c.contact)} target="_blank" rel="noreferrer" className={ui.buttonGhost}>
                   Mandar pelo WhatsApp
                 </a>
                 <span className="text-tinta-suave">

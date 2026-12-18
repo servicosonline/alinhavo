@@ -2,6 +2,7 @@
  * Ordem de Produção (Fase 11.8): etapas, atraso, o que falta mandar para a facção,
  * tempo por etapa e o aviso "para produzir falta". Puro (sem banco nem React).
  */
+import { sortSizes } from "@alinhavo/export/sizes";
 import { daysLate } from "./collection";
 import { isMainFabricMarker, markerRoleLabel } from "./encaixe/marker-role";
 
@@ -29,12 +30,16 @@ export function isOpenStage(stage: ProductionStage): boolean {
   return stage !== "pronto" && stage !== "cancelada";
 }
 
-/** Lê `{ "P": 10 }` do banco: só inteiros positivos; o resto some. */
+/**
+ * Lê `{ "P": 10 }` do banco: só inteiros positivos; o resto some. As chaves saem na ordem
+ * da grade (`sortSizes`): o jsonb devolve "G", "M", "P".
+ */
 export function readSizeCounts(raw: unknown): Record<string, number> {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const src = raw as Record<string, unknown>;
   const out: Record<string, number> = {};
-  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
-    const n = Math.trunc(Number(v));
+  for (const k of sortSizes(Object.keys(src))) {
+    const n = Math.trunc(Number(src[k]));
     if (k.trim() && Number.isFinite(n) && n > 0) out[k] = n;
   }
   return out;
@@ -44,9 +49,9 @@ export function sumCounts(counts: Record<string, number>): number {
   return Object.values(counts).reduce((s, n) => s + n, 0);
 }
 
-/** A grade em texto: "P 10 · M 20 · G 10", na ordem dos tamanhos dados (os outros no fim). */
+/** A grade em texto: "P 10 · M 20 · G 10", na ordem dos tamanhos dados (os outros no fim, na ordem da grade). */
 export function gradeText(counts: Record<string, number>, sizes: readonly string[] = []): string {
-  const order = [...sizes.filter((s) => counts[s]), ...Object.keys(counts).filter((s) => !sizes.includes(s))];
+  const order = [...sizes.filter((s) => counts[s]), ...sortSizes(Object.keys(counts).filter((s) => !sizes.includes(s)))];
   return order.map((s) => `${s} ${counts[s]}`).join(" · ");
 }
 
@@ -155,10 +160,14 @@ export function readGradeForm(
   return { quantities, total };
 }
 
-/** Tamanhos para a grade da OP: os da variante, senão os do risco, senão os de sempre. */
+/**
+ * Tamanhos para a grade da OP: os da variante, senão os do risco, senão os de sempre.
+ * Uma lista dada (a grade do molde ou da tabela) vale como veio; as chaves de uma grade
+ * lida do banco saem na ordem da grade.
+ */
 export function orderSizes(...sources: (Record<string, number> | string[] | null | undefined)[]): string[] {
   for (const src of sources) {
-    const keys = Array.isArray(src) ? src : src ? Object.keys(src) : [];
+    const keys = Array.isArray(src) ? src : src ? sortSizes(Object.keys(src)) : [];
     if (keys.length > 0) return keys;
   }
   return ["PP", "P", "M", "G", "GG"];
@@ -189,9 +198,10 @@ export function orderProductOptions(
     return {
       id: p.id,
       label: p.reference ? `${p.reference} · ${p.name}` : p.name,
-      sizes: orderSizes(sizesFor(p.id), [
-        ...new Set([...cws.flatMap((c) => Object.keys(c.quantities)), ...Object.keys(mks[0] ? readSizeCounts(mks[0].demand) : {})]),
-      ]),
+      sizes: orderSizes(
+        sizesFor(p.id),
+        sortSizes(new Set([...cws.flatMap((c) => Object.keys(c.quantities)), ...Object.keys(mks[0] ? readSizeCounts(mks[0].demand) : {})])),
+      ),
       colorways: cws,
       markers: mks.map((m) => ({ id: m.id, number: m.number, role: markerRoleLabel(m) })),
     };

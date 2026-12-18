@@ -1,5 +1,6 @@
 "use client";
 
+import { sortSizes } from "@alinhavo/export/sizes";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -215,7 +216,7 @@ export function NestQueue({ orgId, jobs, canProcess }: { orgId: string; jobs: Qu
                   · {jobStatusText(j)}
                   {j.mine && j.status === "rodando" && " (neste usuário)"}
                   <span className="block text-xs text-tinta-suave">
-                    {formatDemand(Object.keys(j.demand), j.demand)} · {[`${formatCm(j.widthMm)} cm`, ...j.notes].join(" · ")} · molde versão {j.version} · {formatDate(j.createdAt)}
+                    {formatDemand(sortSizes(Object.keys(j.demand)), j.demand)} · {[`${formatCm(j.widthMm)} cm`, ...j.notes].join(" · ")} · molde versão {j.version} · {formatDate(j.createdAt)}
                   </span>
                   {j.error && <span className="block text-xs text-linha">{j.error}</span>}
                 </span>
