@@ -170,7 +170,13 @@ Branch: `fase-12-13-bases-gradacao`.
 
 ### 12.14 Prova: folga sentada e gancho (Opus, `packages/cloth`; grande)
 Branch: `fase-12-14-folga-sentada-gancho`.
-**Situação:** A fazer.
+**Situação:** Feita em 18/12/2026, com dois desvios do plano:
+- **O veredito sai do molde, não da roupa simulada sentada.** Na simulação, a calça sentada passa de 2× o limite até em tecido plano com 6 cm a mais de gancho (os corpos são rígidos e o tecido prende na virilha): o aviso dispararia em quase toda calça de tecido plano. A conta usada é a volta da roupa no molde contra a volta do corpo sentado, e a pressão é o quanto o tecido teria de esticar, sobre o limite dele.
+- **O gancho fica só na leitura em pé** (altura e comprimento) e não entra no "não senta". Uma calça que só aperta no gancho ao sentar **não é acusada**; a tela diz isso logo abaixo do veredito e o que olhar na piloto. Decidido em 18/12/2026 (o Paulo deixou a escolha pelo que é melhor para a modelista): um aviso parcial deixaria passar gancho curto e acusaria calça de cintura baixa.
+
+A volta no molde é até 6,4 cm maior que a vestida quando a calça desce na cintura; por isso há a resposta do meio, "No limite: confira na piloto" (`SIT_MARGIN`).
+
+O limiar (100% do limite do tecido) continua valor de olho, a calibrar com peça de verdade.
 
 - **Gancho na leitura:** a altura do gancho (do gancho da roupa ao do corpo, em mm) e o comprimento (costura do gancho na roupa contra a volta do corpo pelo entrepernas), na vista Folga e na 10.2;
 - **Folga sentada:** os planos de folga medidos no corpo sentado (o corpo vem dos ângulos da pose, então quadril e coxa seguem o osso), com a tabela pressão + folga por região;

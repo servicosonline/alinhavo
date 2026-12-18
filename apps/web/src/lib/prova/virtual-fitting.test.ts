@@ -37,6 +37,7 @@ describe("prova virtual: nota de folga", () => {
   const r = (region: EaseReading["region"], ease: number, below?: number): EaseReading => ({ region, ease, garment: 0, body: 0, crossings: [], ...(below ? { below } : {}) });
   it("usa a leitura da Prova, com a cintura que desceu", () => {
     expect(easeNoteFrom([r("cintura", -40, 77), r("joelho", 141)])).toBe("Folga na Prova: Cintura assentou 7,7 cm abaixo da cintura · Joelho +14,1 cm");
+    expect(easeNoteFrom([r("joelho", 141)], { garment: 630, body: 652, ease: -22, drop: 43 })).toBe("Folga na Prova: Joelho +14,1 cm · Gancho −2,2 cm, 4,3 cm abaixo do gancho do corpo");
     expect(easeNoteFrom([])).toBe("");
   });
 });

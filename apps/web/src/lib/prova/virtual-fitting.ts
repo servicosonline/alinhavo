@@ -5,8 +5,9 @@
  * para lacrar (isso é do banco: tabela própria). Puro: sem React nem Supabase.
  */
 
-import { EASE_REGION_PT, type BodyKind, type BodyPose, type BodySex, type EaseReading } from "@alinhavo/cloth";
+import { EASE_REGION_PT, type BodyKind, type BodyPose, type BodySex, type CrotchReading, type EaseReading } from "@alinhavo/cloth";
 import { formatCm } from "../units";
+import { crotchNote, signedCm } from "./sit";
 import { bodyKindName } from "./body-kind";
 import { POSE_NAME, heelName } from "./poses";
 
@@ -88,20 +89,18 @@ export function virtualFittingPhotoPath(orgId: string, productId: string, id: st
   return `${orgId}/${productId}/${id.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64)}.${png ? "png" : "jpg"}`;
 }
 
-/** Folga em cm com sinal e uma casa: "+3,6", "−2,2". */
-const signedCm = (mm: number) => `${mm < 0 ? "−" : "+"}${formatCm(Math.round(Math.abs(mm)))}`;
-
 /**
  * Nota de folga sugerida pela leitura da Prova (10.2): "Folga na Prova: Quadril +2,1 cm · Joelho +14,1 cm".
  * Até 300 caracteres (o limite da nota); sem leitura, vazia.
  */
-export function easeNoteFrom(readings: readonly EaseReading[]): string {
+export function easeNoteFrom(readings: readonly EaseReading[], crotch: CrotchReading | null = null): string {
   if (readings.length === 0) return "";
   const items = readings.map((r) =>
     r.below !== undefined
       ? `${EASE_REGION_PT[r.region]} assentou ${formatCm(Math.round(r.below))} cm abaixo da cintura`
       : `${EASE_REGION_PT[r.region]} ${signedCm(r.ease)} cm`,
   );
+  if (crotch) items.push(crotchNote(crotch));
   let out = `Folga na Prova: ${items.join(" · ")}`;
   while (out.length > 300 && items.length > 1) {
     items.pop();

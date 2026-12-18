@@ -3,7 +3,7 @@
 import type { PatternDocument } from "@alinhavo/geometry";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { EASE_REGION_PT, FABRIC_PRESETS, LIMB_WHOLE, type BodyConditions, type BodyKind, type BodyOverrides, type BodySex, type EaseReading, type EaseRegion, type MapSummary } from "@alinhavo/cloth";
+import { EASE_REGION_PT, FABRIC_PRESETS, LIMB_WHOLE, type BodyConditions, type BodyKind, type BodyOverrides, type BodySex, type CrotchReading, type EaseReading, type EaseRegion, type MapSummary, type SitReading } from "@alinhavo/cloth";
 import { EASE_TOLERANCE_MM, easeChanges, readTargets, targetsStorageKey, type EaseSuggestion, type EaseTargets } from "@/lib/prova/ease";
 import { addPreview, pendingMessage as joinPending, type PendingAdjustment } from "@/lib/prova/pending";
 import { heat, LOOSE_MM } from "@/lib/prova/colors";
@@ -23,6 +23,8 @@ import { ui } from "../ui";
 import { addCaptures, type Capture } from "@/lib/prova/captures";
 import { AdjustPanel, type AdjustPreset, type ProvaSaveMode } from "./adjust-panel";
 import { EasePanel } from "./ease-panel";
+import { SitPanel } from "./sit-panel";
+import { percent, sitNoteFrom } from "@/lib/prova/sit";
 import { ApprovalRequest, type ApprovalRequester } from "./approval-request";
 import { BodyPanel } from "./body-panel";
 import { CapturesPanel } from "./captures-panel";
@@ -93,11 +95,6 @@ const VIEWS: { id: View; name: string }[] = [
   { id: "folga", name: "Folga" },
   { id: "fio", name: "Fio" },
 ];
-
-/** Porcentagem em português (0,05 → "5%"). */
-function percent(fraction: number, digits = 1) {
-  return `${(fraction * 100).toLocaleString("pt-BR", { maximumFractionDigits: digits })}%`;
-}
 
 /** Barra com a escala de cores e o que cada ponta significa. */
 function Legend({ view, fabricLimit }: { view: "pressao" | "folga"; fabricLimit: number }) {
@@ -294,7 +291,9 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, saveMode, appr
   const motionCacheRef = useRef<Extract<FromWorker, { type: "motion-ready" }> | null>(null);
   const [notes, setNotes] = useState<{ skipped: string[]; estimated: string[] }>({ skipped: [], estimated: [] });
   const [view, setView] = useState<View>("tecido");
-  const [maps, setMaps] = useState<{ summary: MapSummary; fabricLimit: number; ease: EaseReading[] } | null>(null);
+  const [maps, setMaps] = useState<{ summary: MapSummary; fabricLimit: number; ease: EaseReading[]; crotch: CrotchReading | null } | null>(null);
+  /** Folga sentada, pelo molde (só na pose sentada). */
+  const [sit, setSit] = useState<SitReading | null>(null);
   const [fabricLimit, setFabricLimit] = useState(0.05);
   const [mode, setMode] = useState<Mode>("um");
   const modeRef = useRef<Mode>("um");
@@ -354,6 +353,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, saveMode, appr
         setFabricLimit(msg.fabricLimit);
         setLookNotes(msg.lookNotes);
         setEdges(msg.edges);
+        setSit(msg.sit);
         setSelected(null);
         setPreset(null);
         setRunCount((n) => n + 1);
@@ -371,7 +371,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, saveMode, appr
         scene?.updateGarment(msg.positions);
         if (msg.maps) {
           lastMapsRef.current = { ...lastMapsRef.current, maps: msg.maps };
-          setMaps({ summary: msg.maps.summary, fabricLimit: lastMapsRef.current.fabricLimit, ease: msg.maps.ease });
+          setMaps({ summary: msg.maps.summary, fabricLimit: lastMapsRef.current.fabricLimit, ease: msg.maps.ease, crotch: msg.maps.crotch });
           // O desbotado da lavagem segue o esticamento: repinta como os mapas.
           if (viewModeRef.current === "pressao" || viewModeRef.current === "folga" || (viewModeRef.current === "tecido" && washRef.current)) paint(scene);
         }
@@ -939,17 +939,27 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, saveMode, appr
                   <p data-near-limit={maps.summary.areaNearLimit.toFixed(4)}>
                     Área perto do limite (acima de 80%): {percent(maps.summary.areaNearLimit, 0)} da roupa.
                   </p>
+                  {pose === "sentada" && (
+                    <p className="text-tinta-suave" data-sit-pressure-note>
+                      Sentada, estes números exageram na virilha, porque o corpo da Prova não cede. Para saber se a roupa senta, veja Folga.
+                    </p>
+                  )}
                 </>
               ) : (
                 <>
-                  <EasePanel
-                    readings={maps.ease}
-                    targets={targets}
-                    onTarget={setTarget}
-                    onAdjust={adjustFromEase}
-                    settling={!easeSettled}
-                    standing={pose === "em-pe"}
-                  />
+                  {pose === "sentada" ? (
+                    <SitPanel reading={sit} />
+                  ) : (
+                    <EasePanel
+                      readings={maps.ease}
+                      crotch={maps.crotch}
+                      targets={targets}
+                      onTarget={setTarget}
+                      onAdjust={adjustFromEase}
+                      settling={!easeSettled}
+                      standing={pose === "em-pe"}
+                    />
+                  )}
                   <p data-clearance={`${maps.summary.minClearance.toFixed(1)}-${maps.summary.maxClearance.toFixed(1)}`}>
                     Distância até o corpo: de {formatCm(maps.summary.minClearance)} a {formatCm(maps.summary.maxClearance)} cm.
                   </p>
@@ -998,7 +1008,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, saveMode, appr
               captures={captures}
               size={size}
               setup={virtualSetup}
-              easeNote={pose === "em-pe" && easeSettled && maps ? easeNoteFrom(maps.ease) : ""}
+              easeNote={pose === "sentada" ? sitNoteFrom(sit) : pose === "em-pe" && easeSettled && maps ? easeNoteFrom(maps.ease, maps.crotch) : ""}
               blocked={pendingNow ? "Salve ou desfaça o ajuste em prova antes de registrar: o diário guarda uma versão salva do molde." : null}
             />
           )}

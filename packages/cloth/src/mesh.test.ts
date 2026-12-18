@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { flattenOutline, polygonArea, stepGrading, unfoldPiece, type Piece, type Point } from "@alinhavo/geometry";
 import { insidePolygon, meshPiece, type PieceMesh } from "./mesh";
+import { calca } from "./test-garments";
 
 /** Frente reta 200×600 com fio vertical, graduada em P/M/G (+10 mm de largura por tamanho). */
 function frente(): Piece {
@@ -332,5 +333,22 @@ describe("lados retos e compridos (manga longa)", () => {
     // A malha cobre a peça inteira (a área dos triângulos é a do contorno).
     const area = Array.from(mesh.restArea).reduce((a, b) => a + b, 0);
     expect(Math.abs(area - Math.abs(polygonArea(flattenOutline(manga).polygon))) / area).toBeLessThan(0.01);
+  });
+
+  it("quase alinhamentos na borda não param a malha: a calça de teste em qualquer largura", () => {
+    // Antes da Fase 12.14, 1 em cada 9 destas partes parava a Prova com um erro do Constrainautor.
+    for (const k of [0.88, 0.92, 1.03, 1.04, 1.1, 1.11, 1.16, 1.18, 1.21, 1.22]) {
+      for (const p of calca().pieces) {
+        for (const q of Object.values(p.points)) q.x *= k;
+        for (const s of p.outline) {
+          if (s.kind !== "cubic") continue;
+          s.c1.x *= k;
+          s.c2.x *= k;
+        }
+        const mesh = meshPiece(p, { spacing: 30 });
+        const area = Array.from(mesh.restArea).reduce((a, b) => a + b, 0);
+        expect(Math.abs(area - Math.abs(polygonArea(flattenOutline(p).polygon))) / area, `${p.id} ${k}`).toBeLessThan(0.01);
+      }
+    }
   });
 });
