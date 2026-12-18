@@ -40,6 +40,8 @@ import {
 } from "../../colecoes/actions";
 import { DueChip } from "../../colecoes/[collectionId]/products-view";
 import { deleteTrim, setProductFabric } from "../actions";
+import { liveGarmentChart } from "@/lib/garment-chart-server";
+import { GarmentChartView } from "./garment-chart-view";
 import {
   BriefingAndBancaForm,
   DownloadTechPack,
@@ -47,6 +49,7 @@ import {
   MixPricingForm,
   OperationalSequenceForm,
   OperationsForm,
+  PilotMeasurementsForm,
   ReissueAndPilotForm,
   TrimForm,
 } from "./tech-pack-parts";
@@ -66,6 +69,7 @@ import {
   hasCutGrade,
   stageMissingText,
   patternShrinkageText,
+  pilotFields,
   techPackStageInfo,
   wasteAlertText,
   type TechPackData,
@@ -130,7 +134,7 @@ async function Produto({
     supabase
       .from("products")
       .select(
-        "id, reference, name, status, pattern_id, fabric_id, collection_id, sales_description, technical_description, due_on, photo_path, sewing_cents, laundry_cents, waste_pct, sealed_at, mix_tier, target_price_cents, cost_ceiling_cents, reissued_from_product_id, pilot_consumption_m, sourcing_mode, sketch_board_decision, surface_briefing, laundry_briefing, operational_sequence, updated_at, collections(name, cost_ceiling_cents)",
+        "id, reference, name, status, pattern_id, fabric_id, collection_id, sales_description, technical_description, due_on, photo_path, sewing_cents, laundry_cents, waste_pct, sealed_at, mix_tier, target_price_cents, cost_ceiling_cents, reissued_from_product_id, pilot_consumption_m, pilot_measurements, sourcing_mode, sketch_board_decision, surface_briefing, laundry_briefing, operational_sequence, updated_at, collections(name, cost_ceiling_cents)",
       )
       .eq("id", productId)
       .eq("org_id", orgId)
@@ -288,6 +292,9 @@ async function Produto({
       .order("number", { ascending: false }),
     supabase.from("markers").select("id, product_id, number, demand").eq("org_id", orgId).eq("product_id", p.id),
   ]);
+  // Medidas da peça pronta (Fase 12.11): a tabela ao vivo, pela versão atual do molde.
+  const chartFabric = (fabRes.data ?? []).find((f) => f.id === p.fabric_id) ?? null;
+  const garmentChart = tab === "materiais" && pattern ? await liveGarmentChart(supabase, orgId, pattern, chartFabric, p.pilot_measurements) : null;
   const productOrders = ordersRes.data ?? [];
   const markerList = markerListRes.data ?? [];
   const contractorOptions = contractorsRes.data ?? [];
@@ -1031,6 +1038,36 @@ async function Produto({
             )}
           </section>
 
+          <section className={`${ui.card} space-y-3`} aria-labelledby="peca-pronta" data-section="peca-pronta">
+            <h2 id="peca-pronta" className={ui.h2}>
+              Medidas da peça pronta
+            </h2>
+            <p className="text-xs text-tinta-suave">
+              Saem do molde, na linha de costura e com as pences fechadas. São as medidas que a facção e o controle de qualidade
+              conferem, e entram na próxima ficha técnica.
+            </p>
+            {garmentChart ? (
+              <>
+                <GarmentChartView chart={garmentChart} />
+                {canEdit && !sealed && (
+                  <PilotMeasurementsForm
+                    orgId={orgId}
+                    productId={p.id}
+                    sizes={garmentChart.sizes}
+                    rows={pilotFields(garmentChart)}
+                    pilot={garmentChart.pilot ?? null}
+                  />
+                )}
+              </>
+            ) : (
+              <p className={ui.muted}>
+                {pattern && pattern.current_version > 0
+                  ? "Nenhuma medida saiu deste molde: confira a posição das partes no corpo e as costuras no editor."
+                  : "Ligue um molde com versão salva ao produto para ver a tabela."}
+              </p>
+            )}
+          </section>
+
           <section
             className={`${ui.card} space-y-3`}
             aria-labelledby="briefing-banca"
@@ -1321,6 +1358,14 @@ async function Produto({
                         number={pk.number}
                         fileName={`ficha-${fileBase}-${pk.number}.pdf`}
                       />
+                      {d.garmentChart && (
+                        <details className="w-full" data-pack-peca-pronta>
+                          <summary className="cursor-pointer text-xs text-costura">Medidas da peça pronta</summary>
+                          <div className="pt-2">
+                            <GarmentChartView chart={d.garmentChart} />
+                          </div>
+                        </details>
+                      )}
                     </li>
                   );
                 })}

@@ -1,5 +1,8 @@
 import { cutPieces, FABRIC_ROLE_PT, type FabricRole, type PatternDocument } from "@alinhavo/geometry";
 import { flatSketch, type FlatSketch } from "./flat-sketch";
+import { garmentChartOf, type GarmentChart, type PilotMeasurements } from "./garment-chart";
+
+export * from "./garment-chart";
 
 /**
  * Ficha técnica: os dados montados a partir do molde, do tecido e dos
@@ -189,6 +192,8 @@ export type TechPackInput = {
     sizes: string[];
     rows: { name: string; toleranceMm?: number | null; bySizeMm: Record<string, number> }[];
   } | null;
+  /** Medidas tiradas na peça-piloto (Fase 12.11): saem ao lado das do molde. */
+  pilotMeasurements?: PilotMeasurements | null;
   /** Último risco salvo para esta versão do molde (o app escolhe; aqui só se confere a largura). */
   marker?: TechPackMarker | null;
   /** Texto técnico do produto (escrito pela equipe, com sugestão da IA); vazio fica de fora. */
@@ -315,6 +320,8 @@ export type TechPackData = {
   /** Sequência operacional de costura com tempo padrão total e custo calculado pelo minuto costurado (opcional). */
   operationalSequence?: OperationalStep[];
   minuteCostSummary?: MinuteCostSummary;
+  /** Medidas da peça pronta por tamanho, antes e depois da lavanderia (Fase 12.11; opcional). */
+  garmentChart?: GarmentChart;
   /** Encolhimento aplicado ao molde (Fase 12.9; opcional: fichas antigas não têm). */
   patternShrinkage?: TechPackShrinkage;
 };
@@ -501,6 +508,12 @@ export function buildTechPack(input: TechPackInput): TechPackData {
     };
   }
 
+  const garmentChart = garmentChartOf(
+    sizes.map((size) => ({ size, doc: block && block.document.sizes.includes(size) ? block.document : doc })),
+    fabric,
+    input.pilotMeasurements,
+  );
+
   const trims = input.trims.map((t) => ({
     ...t,
     totalCents: t.unitPriceCents == null ? null : Math.round(t.quantity * t.unitPriceCents),
@@ -606,6 +619,7 @@ export function buildTechPack(input: TechPackInput): TechPackData {
     ...(stageMissing.length > 0 ? { stageMissing } : {}),
     consumptionStages,
     patternShrinkage: patternShrinkageOf(doc, fabric),
+    ...(garmentChart ? { garmentChart } : {}),
     sketch: flatSketch(doc),
   };
 }

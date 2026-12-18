@@ -1,4 +1,4 @@
-import { defaultMeasurementToleranceMm, patternShrinkageText, stageMissingText, techPackBlocksText, TECH_PACK_STAGE_PT, type TechPackData, wasteAlertText } from "./tech-pack";
+import { defaultMeasurementToleranceMm, patternShrinkageText, pilotComparison, pilotTitle, stageMissingText, techPackBlocksText, TECH_PACK_STAGE_PT, type TechPackData, washedNote, wasteAlertText } from "./tech-pack";
 
 // ---------------------------------------------------------------------------
 // Exportação da Ficha Técnica em planilha Excel (.xlsx — OOXML SpreadsheetML)
@@ -325,6 +325,33 @@ export function techPackSheets(data: TechPackData, opts: { number?: number } = {
           Math.round((defaultMeasurementToleranceMm(r.name, r.toleranceMm) / 10) * 10) / 10,
           ...sc.sizes.map((s) => (r.bySizeMm[s] != null ? Math.round((r.bySizeMm[s]! / 10) * 10) / 10 : null)),
         ]),
+      ],
+    });
+  }
+
+  if (data.garmentChart) {
+    const gc = data.garmentChart;
+    const inCm = (mm: number | null | undefined) => (mm == null ? null : Math.round(mm) / 10);
+    const head = ["Medida da peça pronta (cm)", "Tolerância ± (cm)", ...gc.sizes];
+    const pilot = pilotComparison(gc);
+    sheets.push({
+      name: "Peça Pronta",
+      rows: [
+        ["Antes da lavanderia"],
+        head,
+        ...gc.rows.map((r) => [r.name, r.toleranceMm / 10, ...gc.sizes.map((s) => inCm(r.bySizeMm[s]))]),
+        [],
+        [washedNote(gc)],
+        ...(gc.washedBy ? [head, ...gc.rows.map((r) => [r.name, r.toleranceMm / 10, ...gc.sizes.map((s) => inCm(r.washedBySizeMm?.[s]))])] : []),
+        ...(gc.pilot && pilot.length > 0
+          ? [
+              [],
+              [pilotTitle(gc.pilot)],
+              ["Medida (cm)", "Molde", "Piloto", "Diferença", "Situação"],
+              ...pilot.map((c) => [c.name, inCm(c.patternMm), inCm(c.pilotMm), inCm(c.diffMm), c.diffMm === null ? "—" : c.out ? "Fora da tolerância" : "Dentro"]),
+            ]
+          : []),
+        ...(gc.warnings.length > 0 ? [[], ...gc.warnings.map((w) => [w])] : []),
       ],
     });
   }

@@ -143,7 +143,7 @@ Testes de RLS para o vínculo.
 
 ### 12.11 Tabela da peça pronta na ficha (Opus em `geometry`, Sonnet em `export`; grande)
 Branch: `fase-12-11-medidas-peca-pronta`.
-**Situação:** A fazer.
+**Situação:** Feita (2026-12-18), sem publicar. Além do pedido: lateral, ombro, decote, cava, barra e boca da manga, pelas bordas com nome. A altura do quadril, da coxa e do joelho é andada ao longo da costura, e não na horizontal do desenho. Ficam de fora, com aviso: quadril, coxa e joelho quando a calça tem cós, pala ou recorte em parte separada; quadril de saia; busto e comprimento total; e, no conjunto (duas roupas no mesmo molde), a medida que sai nas duas. A tolerância vai por medida (volta do corpo ± 1,0 cm, decote ± 0,2 cm, resto ± 0,5 cm), porque a regra por nome da 9.2 é da tabela do corpo. A piloto é guardada num tamanho só, antes ou depois da lavanderia.
 
 A medida sai do **molde 2D** por tamanho, e não da Prova 3D (`ease.ts` depende da simulação e só mede em pé).
 - **`garmentMeasurements(doc, tamanho)`:**

@@ -22,3 +22,4 @@ export * from "./edge-names";
 export * from "./cut-join";
 export * from "./dart-spread";
 export * from "./shrinkage";
+export * from "./garment-measurements";

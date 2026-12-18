@@ -301,6 +301,8 @@ type ProductRow = {
   reissued_from_product_id: string | null;
   /** Consumo linear de tecido medido no corte da peça-piloto (metros por peça). */
   pilot_consumption_m: number | null;
+  /** Fase 12.11: medidas tiradas na piloto ({ size, washed, values em mm }); leia com readPilotMeasurements. */
+  pilot_measurements: Json | null;
   /** Origem de produção na banca de croquis (propria = insourcing | private_label = outsourcing). */
   sourcing_mode: ProductSourcingMode;
   /** Decisão na banca de croquis (pendente | aprovado | descartado). */
@@ -878,6 +880,7 @@ export type Database = {
           cost_ceiling_cents?: number | null;
           reissued_from_product_id?: string | null;
           pilot_consumption_m?: number | null;
+          pilot_measurements?: Json | null;
           sourcing_mode?: ProductSourcingMode;
           sketch_board_decision?: SketchBoardDecision;
           surface_briefing?: string | null;
@@ -904,6 +907,7 @@ export type Database = {
           cost_ceiling_cents?: number | null;
           reissued_from_product_id?: string | null;
           pilot_consumption_m?: number | null;
+          pilot_measurements?: Json | null;
           sourcing_mode?: ProductSourcingMode;
           sketch_board_decision?: SketchBoardDecision;
           surface_briefing?: string | null;
