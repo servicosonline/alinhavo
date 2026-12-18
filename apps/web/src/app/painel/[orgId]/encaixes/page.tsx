@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { NestQueue, type QueueJob } from "@/components/encaixe/nest-queue";
 import { Loading, NotConfigured, PageHeader } from "@/components/page-shell";
 import { requireUser } from "@/lib/auth";
+import { jobNotes } from "@/lib/encaixe/queue";
 import { isUuid } from "@/lib/ids";
 import { PlanLock } from "@/components/plan-lock";
 import { canNest, getMyRole, getOrgPlan } from "@/lib/org-access";
@@ -33,7 +34,7 @@ async function Encaixes({ params }: { params: Params }) {
     getOrgPlan(supabase, orgId),
     supabase
       .from("nest_jobs")
-      .select("id, product_id, status, progress, attempts, error, width_mm, demand, pattern_version, created_at, claimed_by, products(name, reference), markers(number)")
+      .select("id, product_id, status, progress, attempts, error, width_mm, rotation_mode, fabric_role, demand, pattern_version, created_at, claimed_by, products(name, reference), markers(number)")
       .eq("org_id", orgId)
       .order("created_at", { ascending: false })
       .limit(50),
@@ -52,6 +53,7 @@ async function Encaixes({ params }: { params: Params }) {
       attempts: j.attempts,
       error: j.error,
       widthMm: j.width_mm,
+      notes: jobNotes(j),
       demand: j.demand as Record<string, number>,
       version: j.pattern_version,
       createdAt: j.created_at,

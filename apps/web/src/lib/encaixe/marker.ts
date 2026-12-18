@@ -1,4 +1,5 @@
 import { buildMarkerLayout, clothWidthMm, hasRepeat, isNestFabricFilter, layoutEdges, matchGaps, openWidthMm, type FabricRepeat, type MarkerConflicts, type MarkerLayout, type MarkerPiece, type MatchGap, type MatchLink, type NestFabricFilter, type NestLay, type NestResult, type NestRotationMode, type PatternNestPiece, type SizeDemand } from "@alinhavo/nesting";
+import type { Piece } from "@alinhavo/geometry";
 import { RAPPORT_MAX, RAPPORT_MIN, SELVAGE_MAX } from "../fabric-limits";
 import { formatCm, formatCmFine, parseCmToMm, parseCmToMmFine } from "../units";
 
@@ -252,6 +253,11 @@ export function conflictText(layout: MarkerLayout, conflicts: MarkerConflicts, a
   const more = conflicts.length > 1 ? `, e mais ${conflicts.length - 1} ${conflicts.length === 2 ? "par" : "pares"} de peças` : "";
   const what = layout.gapMm > 0 ? `se sobrepõem ou estão mais perto que a folga de ${formatCm(layout.gapMm)} cm` : "se sobrepõem";
   return `${pair}${more} ${what}. ${advice}`;
+}
+
+/** Peças cortadas por peça pronta no risco desta matéria-prima (o par conta duas). */
+export function piecesPerGarment(pieces: readonly Pick<Piece, "cutPair" | "fabricRole">[], role: NestFabricFilter = "principal"): number {
+  return pieces.filter((p) => role === "all" || (p.fabricRole ?? "principal") === role).reduce((s, p) => s + (p.cutPair ? 2 : 1), 0);
 }
 
 export function garmentCount(demand: SizeDemand): number {

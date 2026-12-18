@@ -17,6 +17,7 @@ import {
   referenceVerdict,
   isRotationMode,
   layoutFromRun,
+  piecesPerGarment,
   queueRefusal,
   readMarkerInput,
   ROTATION_MODES,
@@ -136,13 +137,7 @@ export function EncaixeStudio({
     () => doc.pieces.some((p) => p.fabricRole && p.fabricRole !== "principal"),
     [doc],
   );
-  const piecesPerGarment = useMemo(
-    () =>
-      doc.pieces
-        .filter((p) => fabricRole === "all" || (p.fabricRole ?? "principal") === fabricRole)
-        .reduce((s, p) => s + (p.cutPair ? 2 : 1), 0),
-    [doc, fabricRole],
-  );
+  const perGarment = useMemo(() => piecesPerGarment(doc.pieces, fabricRole), [doc, fabricRole]);
   const unpairedSymmetricNames = useMemo(() => findUnpairedSymmetricPieces(doc.pieces), [doc]);
   const typedWidthMm = parseCmToMm(width);
   const rollWidthWarning =
@@ -169,7 +164,7 @@ export function EncaixeStudio({
     if (status.kind !== "running") setStatus({ kind: "idle" });
   };
 
-  const read = () => readMarkerInput(sizes, { demand, width, gap, oneWay: rotationMode === "one_way", rotationMode, fabricRole, lay, selvage, repeatWarp, repeatWeft }, piecesPerGarment);
+  const read = () => readMarkerInput(sizes, { demand, width, gap, oneWay: rotationMode === "one_way", rotationMode, fabricRole, lay, selvage, repeatWarp, repeatWeft }, perGarment);
 
   const run = async () => {
     const r = read();
