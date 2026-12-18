@@ -1,13 +1,14 @@
 "use client";
 
-import { SEWING_MACHINES, summarizeOperationalCost, type OperationalStep, type TechPackData } from "@alinhavo/export/tech-pack";
+import { SEWING_MACHINES, summarizeOperationalCost, type OperationalStep, type PilotMeasurements, type TechPackData } from "@alinhavo/export/tech-pack";
 import { useActionState, useState } from "react";
 import { ActionForm } from "@/components/action-form";
 import { SubmitButton } from "@/components/submit-button";
 import { ui } from "@/components/ui";
-import { addTrim, generateTechPack, updateOperationalSequence, updateProductBriefingAndBanca, updateProductMixPricing, updateProductOperations, updateProductReissueAndPilot } from "../actions";
+import { addTrim, generateTechPack, updateOperationalSequence, updatePilotMeasurements, updateProductBriefingAndBanca, updateProductMixPricing, updateProductOperations, updateProductReissueAndPilot } from "../actions";
 import { PRODUCT_MIX_LABEL, PRODUCT_MIX_TIERS, SKETCH_BOARD_DECISION_LABEL, SKETCH_BOARD_DECISIONS, SOURCING_MODE_LABEL, SOURCING_MODES, type ProductMixTier, type ProductSourcingMode, type SketchBoardDecision } from "@/lib/collection";
 import { formatMoney } from "@/lib/money";
+import { formatCm } from "@/lib/units";
 
 function Feedback({ state }: { state: { error?: string; ok?: string } | undefined }) {
   if (state?.error)
@@ -382,6 +383,64 @@ export function ReissueAndPilotForm({
         </span>
       </label>
       <div>
+        <Feedback state={state} />
+      </div>
+    </ActionForm>
+  );
+}
+
+/** O que a modelista mediu na piloto, um tamanho só (Fase 12.11). Em branco = não mediu. */
+export function PilotMeasurementsForm({
+  orgId,
+  productId,
+  sizes,
+  rows,
+  pilot,
+}: {
+  orgId: string;
+  productId: string;
+  sizes: string[];
+  rows: { key: string; name: string }[];
+  pilot: PilotMeasurements | null;
+}) {
+  const [state, action, pending] = useActionState(updatePilotMeasurements.bind(null, orgId, productId), undefined);
+  const values: Record<string, number | undefined> = pilot?.values ?? {};
+  // O tamanho medido continua na lista mesmo se saiu da grade.
+  const options = pilot && !sizes.includes(pilot.size) ? [pilot.size, ...sizes] : sizes;
+  return (
+    <ActionForm action={action} state={state} pending={pending} resetOnOk={false} className="space-y-3 border-t border-tinta/10 pt-3" data-form="medidas-piloto">
+      <h3 className="text-sm font-medium">Medido na piloto</h3>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <label className="block">
+          <span className={ui.label}>Tamanho da piloto</span>
+          <select name="pilot_size" defaultValue={pilot?.size ?? sizes[Math.floor((sizes.length - 1) / 2)]} className={ui.input}>
+            {options.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block">
+          <span className={ui.label}>Quando foi medida</span>
+          <select name="pilot_washed" defaultValue={pilot?.washed ? "1" : "0"} className={ui.input}>
+            <option value="0">Antes da lavanderia</option>
+            <option value="1">Depois da lavanderia</option>
+          </select>
+        </label>
+      </div>
+      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+        {rows.map((r) => (
+          <label key={r.key} className="block">
+            <span className={ui.label}>{r.name}, cm</span>
+            <input name={`pilot_${r.key}`} inputMode="decimal" defaultValue={values[r.key] === undefined ? "" : formatCm(values[r.key]!)} className={ui.input} />
+          </label>
+        ))}
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <SubmitButton variant="ghost" pendingText="Salvando…">
+          Salvar medidas da piloto
+        </SubmitButton>
         <Feedback state={state} />
       </div>
     </ActionForm>

@@ -1,4 +1,4 @@
-import { defaultMeasurementToleranceMm, stageMissingText, TECH_PACK_STAGE_PT, type TechPackData, wasteAlertText } from "./tech-pack";
+import { defaultMeasurementToleranceMm, patternShrinkageText, pilotComparison, pilotTitle, sizeChartEstimateNote, stageMissingText, techPackBlocksText, TECH_PACK_STAGE_PT, type TechPackData, washedNote, wasteAlertText } from "./tech-pack";
 
 // ---------------------------------------------------------------------------
 // Exportação da Ficha Técnica em planilha Excel (.xlsx — OOXML SpreadsheetML)
@@ -203,6 +203,7 @@ export function techPackSheets(data: TechPackData, opts: { number?: number } = {
     ["Versão do molde", data.pattern.version],
     ["Tamanho-base", data.pattern.baseSize],
     ["Grade", data.pattern.sizes.join(", ")],
+    ...(data.pattern.blocks ? [["Blocos", techPackBlocksText(data.pattern.blocks) ?? "—"]] : []),
     ["Tecido", f?.name ?? "Não informado"],
     ["Composição", f?.composition ?? "—"],
     ["Largura útil (cm)", f?.widthMm != null ? Math.round((f.widthMm / 10) * 10) / 10 : null],
@@ -211,6 +212,7 @@ export function techPackSheets(data: TechPackData, opts: { number?: number } = {
     ["Preço do tecido por kg (R$)", centsToReais(f?.pricePerKgCents)],
     ["Encolhimento urdume (%)", f?.shrinkageWarpPct ?? null],
     ["Encolhimento trama (%)", f?.shrinkageWeftPct ?? null],
+    ["Encolhimento do molde", patternShrinkageText(data) ?? "—"],
     ["Costura / facção (R$/peça)", centsToReais(op?.sewingCents)],
     ["Tempo padrão de costura (min)", data.minuteCostSummary?.totalMinutes ?? null],
     ["Custo-minuto da fábrica (R$/min)", centsToReais(data.minuteCostSummary?.minuteCostCents)],
@@ -314,6 +316,7 @@ export function techPackSheets(data: TechPackData, opts: { number?: number } = {
 
   if (data.sizeChart && data.sizeChart.rows.length > 0) {
     const sc = data.sizeChart;
+    const guessed = sizeChartEstimateNote(sc);
     sheets.push({
       name: "Tabela de Medidas",
       rows: [
@@ -323,6 +326,34 @@ export function techPackSheets(data: TechPackData, opts: { number?: number } = {
           Math.round((defaultMeasurementToleranceMm(r.name, r.toleranceMm) / 10) * 10) / 10,
           ...sc.sizes.map((s) => (r.bySizeMm[s] != null ? Math.round((r.bySizeMm[s]! / 10) * 10) / 10 : null)),
         ]),
+        ...(guessed ? [[], [guessed]] : []),
+      ],
+    });
+  }
+
+  if (data.garmentChart) {
+    const gc = data.garmentChart;
+    const inCm = (mm: number | null | undefined) => (mm == null ? null : Math.round(mm) / 10);
+    const head = ["Medida da peça pronta (cm)", "Tolerância ± (cm)", ...gc.sizes];
+    const pilot = pilotComparison(gc);
+    sheets.push({
+      name: "Peça Pronta",
+      rows: [
+        ["Antes da lavanderia"],
+        head,
+        ...gc.rows.map((r) => [r.name, r.toleranceMm / 10, ...gc.sizes.map((s) => inCm(r.bySizeMm[s]))]),
+        [],
+        [washedNote(gc)],
+        ...(gc.washedBy ? [head, ...gc.rows.map((r) => [r.name, r.toleranceMm / 10, ...gc.sizes.map((s) => inCm(r.washedBySizeMm?.[s]))])] : []),
+        ...(gc.pilot && pilot.length > 0
+          ? [
+              [],
+              [pilotTitle(gc.pilot)],
+              ["Medida (cm)", "Molde", "Piloto", "Diferença", "Situação"],
+              ...pilot.map((c) => [c.name, inCm(c.patternMm), inCm(c.pilotMm), inCm(c.diffMm), c.diffMm === null ? "—" : c.out ? "Fora da tolerância" : "Dentro"]),
+            ]
+          : []),
+        ...(gc.warnings.length > 0 ? [[], ...gc.warnings.map((w) => [w])] : []),
       ],
     });
   }

@@ -9,6 +9,8 @@ import {
   bodyRange,
   bodySummary,
   bodyTypeOverrides,
+  estimatedBody,
+  estimatedKeys,
   LIMB_LEVELS,
   LIMB_NAME,
   limbKind,
@@ -35,6 +37,12 @@ type Props = {
   table: Record<string, number>;
   overrides: BodyOverrides;
   onChange: (overrides: BodyOverrides) => void;
+  /** Tipo de corpo escolhido neste tamanho e as medidas que ele pôs (ver `estimatedBody`). */
+  bodyType: BodyTypeId | "";
+  onBodyType: (type: BodyTypeId | "", approx: BodyOverrides) => void;
+  approx: BodyOverrides;
+  /** Medidas da tabela que são estimativa neste tamanho (tabela estendida). */
+  tableEstimated?: readonly string[];
   /** Membro cortado e gestante (valem em qualquer tamanho). */
   conditions: BodyConditions;
   onConditions: (conditions: BodyConditions) => void;
@@ -67,12 +75,12 @@ function useDraft<T>(value: T, commit: (v: T) => void) {
  * cortado) e cada medida que o corpo usa, preenchida pela tabela (ou
  * estimada), com controle para trocar. Nada disso muda a tabela de medidas.
  */
-export function BodyPanel({ table, overrides, onChange, conditions, onConditions, heel = 0, library, onLoadSaved, disabled }: Props) {
+export function BodyPanel({ table, overrides, onChange, bodyType, onBodyType, approx, tableEstimated, conditions, onConditions, heel = 0, library, onLoadSaved, disabled }: Props) {
   const [draft, setDraft] = useDraft(overrides, onChange);
   const [cond, setCond] = useDraft(conditions, onConditions);
-  const [bodyType, setBodyType] = useState<BodyTypeId | "">("");
 
-  const { table: base, values, estimated } = useMemo(() => bodyMeasurements(table, draft), [table, draft]);
+  const { table: base, values } = useMemo(() => bodyMeasurements(table, draft), [table, draft]);
+  const estimated = useMemo(() => estimatedKeys(estimatedBody(table, tableEstimated, draft, approx)), [table, tableEstimated, draft, approx]);
   const summary = bodySummary(draft, cond);
   const changedAny = summary !== bodySummary({}, {});
   const change = (key: MeasurementKey, mm: number) => setDraft((d) => setBodyOverride(d, base, key, mm));
@@ -99,11 +107,9 @@ export function BodyPanel({ table, overrides, onChange, conditions, onConditions
             values={values}
             conditions={cond}
             heel={heel}
+            estimated={estimated}
             disabled={disabled}
-            onLoad={(saved) => {
-              setBodyType("");
-              onLoadSaved(applySavedBody(saved, table));
-            }}
+            onLoad={(saved) => onLoadSaved(applySavedBody(saved, table))}
           />
         )}
 
@@ -116,8 +122,8 @@ export function BodyPanel({ table, overrides, onChange, conditions, onConditions
             data-body-type
             onChange={(e) => {
               const id = e.target.value as BodyTypeId | "";
-              setBodyType(id);
               const next = id === "" ? {} : bodyTypeOverrides(base, id);
+              onBodyType(id, next);
               setDraft(next);
               // A barriga de gestante acompanha o corpo novo (senão some dentro de um corpo mais largo).
               if (cond.belly !== undefined) setCond((c) => setBelly(c, suggestedBelly(bodyMeasurements(table, next).values)));
@@ -131,7 +137,7 @@ export function BodyPanel({ table, overrides, onChange, conditions, onConditions
             ))}
           </select>
           {bodyType && (
-            <p className="text-[11px] text-tinta-suave">Ponto de partida aproximado: as medidas abaixo mudaram e cada uma pode ser ajustada.</p>
+            <p className="text-[11px] text-tinta-suave">Estimativa, não uma medida tirada de alguém: as medidas abaixo mudaram e cada uma pode ser ajustada.</p>
           )}
         </fieldset>
 
@@ -237,7 +243,7 @@ export function BodyPanel({ table, overrides, onChange, conditions, onConditions
               const [lo, hi] = bodyRange(field.key);
               const value = values[field.key];
               const changed = draft[field.key] !== undefined;
-              const guessed = !changed && estimated.includes(field.key);
+              const guessed = estimated.includes(field.key);
               const id = `corpo-${field.key}`;
               return (
                 <div key={field.key} className="space-y-1" data-body-field={field.key}>
@@ -294,7 +300,7 @@ export function BodyPanel({ table, overrides, onChange, conditions, onConditions
           onClick={() => {
             setDraft({});
             setCond({});
-            setBodyType("");
+            onBodyType("", {});
           }}
         >
           Voltar tudo à tabela

@@ -1,5 +1,6 @@
-import { buildMarkerLayout, isNestFabricFilter, type MarkerLayout, type NestFabricFilter, type NestResult, type NestRotationMode, type PatternNestPiece, type SizeDemand } from "@alinhavo/nesting";
-import { parseCmToMm } from "../units";
+import { buildMarkerLayout, clothWidthMm, hasRepeat, isNestFabricFilter, layoutEdges, matchGaps, openWidthMm, type FabricRepeat, type MarkerConflicts, type MarkerLayout, type MarkerPiece, type MatchGap, type MatchLink, type NestFabricFilter, type NestLay, type NestResult, type NestRotationMode, type PatternNestPiece, type SizeDemand } from "@alinhavo/nesting";
+import { RAPPORT_MAX, RAPPORT_MIN, SELVAGE_MAX } from "../fabric-limits";
+import { formatCm, formatCmFine, parseCmToMm, parseCmToMmFine } from "../units";
 
 /**
  * Regras da tela do Encaixe (as mesmas na tela e na Server Action): leitura
@@ -20,7 +21,7 @@ export const DEFAULT_WIDTH_MM = 1500;
 
 export const ROTATION_MODES: readonly { value: NestRotationMode; label: string }[] = [
   { value: "two_way", label: "Fio nos dois sentidos (0° e 180°)" },
-  { value: "one_way", label: "Tecido com sentido/pé (só 0°)" },
+  { value: "one_way", label: "Tecido com sentido/pé (só 0°, não gira peças)" },
   { value: "cross_grain", label: "Permitir 90° na contrafita (0°, 90°, 180° e 270°)" },
 ];
 
@@ -30,12 +31,35 @@ export function isRotationMode(v: unknown): v is NestRotationMode {
 
 export type MarkerInput = {
   demand: SizeDemand;
+  /** Largura útil do tecido aberto, também na malha em tubo (a mesa tem metade). */
   widthMm: number;
   gapMm: number;
   oneWay: boolean;
   rotationMode?: NestRotationMode;
   fabricRole?: NestFabricFilter;
+  /** "tube": malha em tubo, fechada na mesa. */
+  lay?: NestLay;
+  /** Ourela de cada lado, fora da largura útil, mm. */
+  selvageMm?: number;
+  /** Listra ou xadrez a casar, mm. */
+  repeat?: FabricRepeat;
 };
+
+/**
+ * Só o que faz sentido junto: o tubo não tem ourela, e nele só casa a listra
+ * atravessada (as duas camadas não deixam acertar a posição na largura).
+ */
+function clothFields(lay: NestLay | undefined, selvageMm: number, repeat: FabricRepeat): Pick<MarkerInput, "lay" | "selvageMm" | "repeat"> {
+  const tube = lay === "tube";
+  const r = { warpMm: repeat.warpMm, weftMm: tube ? 0 : repeat.weftMm };
+  return {
+    ...(tube ? { lay: "tube" as const } : {}),
+    ...(!tube && selvageMm > 0 ? { selvageMm } : {}),
+    ...(hasRepeat(r) ? { repeat: r } : {}),
+  };
+}
+
+const repeatOk = (v: unknown): v is number => typeof v === "number" && (v === 0 || (v >= RAPPORT_MIN && v <= RAPPORT_MAX));
 
 /**
  * Confere demanda e medidas digitadas. `piecesPerGarment` = cópias de
@@ -50,6 +74,10 @@ export function readMarkerInput(
     oneWay?: boolean;
     rotationMode?: NestRotationMode;
     fabricRole?: NestFabricFilter;
+    lay?: NestLay;
+    selvage?: string;
+    repeatWarp?: string;
+    repeatWeft?: string;
   },
   piecesPerGarment: number,
 ): { input: MarkerInput } | { error: string } {
@@ -69,7 +97,17 @@ export function readMarkerInput(
     return { error: `Largura do tecido: de ${WIDTH_MIN / 10} a ${WIDTH_MAX / 10} cm.` };
   const gapMm = raw.gap.trim() === "" ? 0 : parseCmToMm(raw.gap);
   if (gapMm === null || gapMm < 0 || gapMm > GAP_MAX) return { error: `Folga entre peças: de 0 a ${GAP_MAX / 10} cm.` };
-  const mode: NestRotationMode = raw.rotationMode ?? (raw.oneWay ? "one_way" : "two_way");
+  const selvageMm = raw.selvage?.trim() ? parseCmToMm(raw.selvage) : 0;
+  if (selvageMm === null || selvageMm < 0 || selvageMm > SELVAGE_MAX) return { error: `Ourela de cada lado: de 0 a ${SELVAGE_MAX / 10} cm.` };
+  const repeatOf = (text: string | undefined) => (text?.trim() ? parseCmToMmFine(text) : 0);
+  const warpMm = repeatOf(raw.repeatWarp);
+  const weftMm = repeatOf(raw.repeatWeft);
+  if (!repeatOk(warpMm) || !repeatOk(weftMm))
+    return { error: `Repetição da listra ou do xadrez: de ${formatCm(RAPPORT_MIN)} a ${RAPPORT_MAX / 10} cm (em branco no tecido liso).` };
+  const cloth = clothFields(raw.lay, selvageMm, { warpMm, weftMm });
+  let mode: NestRotationMode = raw.rotationMode ?? (raw.oneWay ? "one_way" : "two_way");
+  // Girada em 90°, a listra corre no outro sentido.
+  if (cloth.repeat && mode === "cross_grain") mode = "two_way";
   const role: NestFabricFilter = raw.fabricRole && isNestFabricFilter(raw.fabricRole) ? raw.fabricRole : "principal";
   return {
     input: {
@@ -79,6 +117,7 @@ export function readMarkerInput(
       oneWay: mode === "one_way",
       ...(raw.rotationMode !== undefined ? { rotationMode: mode } : {}),
       ...(role !== "principal" ? { fabricRole: role } : {}),
+      ...cloth,
     },
   };
 }
@@ -94,12 +133,17 @@ export function checkMarkerInput(sizes: readonly string[], input: unknown): Mark
     demand[size] = q as number;
   }
   if (garmentCount(demand) === 0) return null;
-  const { widthMm, gapMm, oneWay, rotationMode, fabricRole } = i;
+  const { widthMm, gapMm, oneWay, rotationMode, fabricRole, lay, selvageMm = 0, repeat } = i;
   if (!Number.isInteger(widthMm) || (widthMm as number) < WIDTH_MIN || (widthMm as number) > WIDTH_MAX) return null;
   if (typeof gapMm !== "number" || !(gapMm >= 0 && gapMm <= GAP_MAX)) return null;
   if (typeof oneWay !== "boolean") return null;
   if (rotationMode !== undefined && !isRotationMode(rotationMode)) return null;
   if (fabricRole !== undefined && !isNestFabricFilter(fabricRole)) return null;
+  if (lay !== undefined && lay !== "open" && lay !== "tube") return null;
+  if (typeof selvageMm !== "number" || !(selvageMm >= 0 && selvageMm <= SELVAGE_MAX)) return null;
+  if (repeat !== undefined && (typeof repeat !== "object" || repeat === null)) return null;
+  const { warpMm = 0, weftMm = 0 } = (repeat ?? {}) as Record<string, unknown>;
+  if (!repeatOk(warpMm) || !repeatOk(weftMm)) return null;
   return {
     demand,
     widthMm: widthMm as number,
@@ -107,27 +151,107 @@ export function checkMarkerInput(sizes: readonly string[], input: unknown): Mark
     oneWay: rotationMode ? rotationMode === "one_way" : oneWay,
     ...(rotationMode !== undefined ? { rotationMode } : {}),
     ...(fabricRole !== undefined && fabricRole !== "principal" ? { fabricRole } : {}),
+    ...clothFields(lay, selvageMm, { warpMm, weftMm }),
   };
 }
 
 /**
  * O risco de um encaixe terminado (na tela ou na fila): recusa quando
- * alguma peça não coube e confere as posições (`buildMarkerLayout`).
+ * alguma peça não coube e confere as posições (`buildMarkerLayout`). Sobreposição
+ * não recusa aqui: a tela mostra em vermelho e não deixa salvar, e o servidor confere.
  */
 export function layoutFromRun(
   pieces: readonly PatternNestPiece[],
   result: Pick<NestResult, "placements" | "unplaced">,
   input: MarkerInput,
+  links: readonly MatchLink[] = [],
 ): { layout: MarkerLayout } | { error: string } {
   if (result.unplaced.length > 0) {
     const names = [...new Set(result.unplaced.map((u) => pieces.find((p) => p.id === u.pieceId)?.name ?? u.pieceId))];
-    return { error: `Não couberam na largura do tecido: ${names.join(", ")}.` };
+    const why = input.repeat?.weftMm
+      ? " Para casar a listra na largura, as peças da mesma roupa só param de repetição em repetição: tente uma largura maior ou case só no comprimento."
+      : input.lay === "tube"
+        ? ` Com o tubo fechado, a mesa tem ${formatCm(input.widthMm / 2)} cm (metade da largura).`
+        : "";
+    return { error: `Não couberam na largura do tecido: ${names.join(", ")}.${why}` };
   }
   try {
-    return { layout: buildMarkerLayout(pieces, result.placements, input) };
+    return { layout: buildMarkerLayout(pieces, result.placements, input, { allowOverlap: true, links }) };
   } catch (err) {
     return { error: err instanceof Error ? err.message : "Erro no encaixe." };
   }
+}
+
+/** Os campos com que um risco salvo foi feito, para salvar de novo depois de mexer à mão. */
+export function layoutInput(layout: MarkerLayout): MarkerInput {
+  return {
+    demand: { ...layout.demand },
+    widthMm: openWidthMm(layout),
+    gapMm: layout.gapMm,
+    oneWay: layout.oneWay,
+    ...(layout.rotationMode ? { rotationMode: layout.rotationMode } : {}),
+    ...(layout.fabricRole ? { fabricRole: layout.fabricRole } : {}),
+    ...clothFields(layout.lay, layout.selvageMm ?? 0, layout.repeat ?? { warpMm: 0, weftMm: 0 }),
+  };
+}
+
+/** "M ×2" (o par ou a peça dupla sai das duas camadas do tubo), "M dobra" (meia peça na dobra). */
+export const pieceMark = (piece: Pick<MarkerPiece, "size" | "layers">) =>
+  piece.layers === "par" || piece.layers === "dupla" ? `${piece.size} ×2` : piece.layers === "dobra" ? `${piece.size} dobra` : piece.size;
+
+/** O tecido do risco em poucas palavras, para a linha de resumo; [] no tecido aberto e liso. */
+export function clothNotes(layout: Pick<MarkerLayout, "lay" | "widthMm" | "selvageMm" | "repeat">): string[] {
+  const r = layout.repeat;
+  return [
+    layout.lay === "tube" && `malha em tubo, ${formatCm(layout.widthMm)} cm na mesa`,
+    r && hasRepeat(r) && `listra casada (${[r.warpMm > 0 && `${formatCmFine(r.warpMm)} cm no comprimento`, r.weftMm > 0 && `${formatCmFine(r.weftMm)} cm na largura`].filter(Boolean).join(", ")})`,
+    layout.selvageMm && `ourela de ${formatCm(layout.selvageMm)} cm de cada lado`,
+  ].filter((t): t is string => !!t);
+}
+
+/** O casamento da listra no risco: quantos pontos casam e os que não fecham pelo próprio molde (cada um uma vez). */
+export function matchSummary(layout: MarkerLayout): { matched: number; open: string[] } {
+  const { broken, open } = matchGaps(layout);
+  const gapText = (g: MatchGap) =>
+    [g.warp > 0.3 && `${formatCm(g.warp)} cm no comprimento`, g.weft > 0.3 && `${formatCm(g.weft)} cm na largura`].filter(Boolean).join(" e ");
+  // Os dois lados do corpo têm o mesmo nome: fica a maior diferença.
+  const bySize = open.filter((g) => !g.turned).sort((a, b) => a.warp + a.weft - b.warp - b.weft);
+  const texts = [...new Map(bySize.map((g) => [g.link.label, `${g.link.label}: ${gapText(g)}`])).values()];
+  return { matched: layoutEdges(layout).length - broken.length - open.length, open: texts };
+}
+
+/** Por que a listra fora do lugar não deixa salvar. */
+export function matchText(layout: MarkerLayout, broken: readonly MatchGap[]): string {
+  const first = broken[0];
+  if (!first) return "";
+  const pair = `${placementLabel(layout, first.pair[0])} e ${placementLabel(layout, first.pair[1])}`;
+  const more = broken.length > 1 ? `, e mais ${broken.length - 1} ${broken.length === 2 ? "ponto" : "pontos"}` : "";
+  return `A listra não casa entre ${pair}${more}. Escolha a peça e use Casar a listra para salvar.`;
+}
+
+/** Por que este encaixe não vai para a fila (ela só guarda tecido aberto e liso); null = vai. */
+export function queueRefusal(input: MarkerInput): string | null {
+  if (input.repeat) return "A fila ainda não casa listra nem xadrez: encaixe aqui mesmo.";
+  if (input.lay === "tube") return "A fila ainda não encaixa malha em tubo: encaixe aqui mesmo.";
+  if (input.selvageMm) return "A fila ainda não guarda a ourela: encaixe aqui mesmo, ou deixe a ourela em branco.";
+  return null;
+}
+
+/** "Frente (M)"; a segunda peça de um par diz "par". */
+export function placementLabel(layout: Pick<MarkerLayout, "pieces" | "placements">, index: number): string {
+  const id = layout.placements[index]?.pieceId;
+  const piece = layout.pieces.find((p) => p.id === id);
+  return piece ? `${piece.name}${piece.pairCopy ? ", par" : ""} (${piece.size})` : "Peça";
+}
+
+/** Quais peças se sobrepõem e o que fazer (padrão: por que o risco ainda não pode ser salvo). */
+export function conflictText(layout: MarkerLayout, conflicts: MarkerConflicts, advice = "Separe as peças em vermelho para salvar."): string {
+  const first = conflicts[0];
+  if (!first) return "";
+  const pair = `${placementLabel(layout, first[0])} e ${placementLabel(layout, first[1])}`;
+  const more = conflicts.length > 1 ? `, e mais ${conflicts.length - 1} ${conflicts.length === 2 ? "par" : "pares"} de peças` : "";
+  const what = layout.gapMm > 0 ? `se sobrepõem ou estão mais perto que a folga de ${formatCm(layout.gapMm)} cm` : "se sobrepõem";
+  return `${pair}${more} ${what}. ${advice}`;
 }
 
 export function garmentCount(demand: SizeDemand): number {
@@ -291,7 +415,7 @@ export type SpreadSummary = {
   /** Comprimento de uma folha na mesa: o risco + as pontas (mm). */
   sheetLengthMm: number;
   totalMeters: number;
-  /** Peso (kg) com gramatura e largura; null sem eles. */
+  /** Peso (kg) com gramatura e largura (a do tecido aberto, com a ourela); null sem eles. */
   totalKg: number | null;
   /** Peças prontas por tamanho no enfesto inteiro. */
   produced: SizeDemand;
@@ -309,14 +433,14 @@ export type SpreadSummary = {
  * entram nos dois lados da comparação, então não mudam a economia.
  */
 export function spreadSummary(
-  layout: Pick<MarkerLayout, "lengthMm" | "efficiency" | "demand" | "widthMm">,
+  layout: Pick<MarkerLayout, "lengthMm" | "efficiency" | "demand" | "widthMm" | "lay" | "selvageMm">,
   opts: { plies: number; priceCentsPerMeter?: number | null; weightGsm?: number | null; referenceEfficiency?: number },
 ): SpreadSummary {
   const plies = Math.max(0, Math.trunc(opts.plies));
   const sheetLengthMm = layout.lengthMm + SPREAD_END_MM;
   const totalMeters = Math.round(((plies * sheetLengthMm) / 1000) * 100) / 100;
   const gsm = opts.weightGsm != null && opts.weightGsm > 0 ? opts.weightGsm : null;
-  const totalKg = gsm && layout.widthMm > 0 ? Math.round(((totalMeters * (layout.widthMm / 1000) * gsm) / 1000) * 100) / 100 : null;
+  const totalKg = gsm && layout.widthMm > 0 ? Math.round(((totalMeters * (clothWidthMm(layout) / 1000) * gsm) / 1000) * 100) / 100 : null;
   const produced = Object.fromEntries(Object.entries(layout.demand).map(([s, q]) => [s, q * plies]));
   const one = computeMarkerSavings(layout, opts.priceCentsPerMeter, opts.referenceEfficiency);
   const savedMm = (one.baselineLengthMm - layout.lengthMm) * plies;
@@ -335,9 +459,10 @@ export function spreadSummary(
 }
 
 /** O que tentar quando o risco sai pior que a referência. */
-export function worseMarkerTips(opts: { rotationMode: NestRotationMode | null; garmentsPerPly: number; sizesInMarker: number }): string[] {
+export function worseMarkerTips(opts: { rotationMode: NestRotationMode | null; garmentsPerPly: number; sizesInMarker: number; striped?: boolean }): string[] {
   const tips: string[] = [];
-  if (opts.rotationMode !== "cross_grain" && opts.rotationMode !== "one_way")
+  if (opts.striped) tips.push("Casar a listra gasta mais tecido que o liso: a referência não conta esse casamento.");
+  if (!opts.striped && opts.rotationMode !== "cross_grain" && opts.rotationMode !== "one_way")
     tips.push("Se o tecido não tem sentido nem listra, tente permitir 90° na contrafita.");
   if (opts.rotationMode === "one_way") tips.push("Se o tecido aceita, tente o fio nos dois sentidos (0° e 180°).");
   if (opts.garmentsPerPly < 4 || opts.sizesInMarker < 3)

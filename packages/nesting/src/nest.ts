@@ -15,6 +15,8 @@ import {
   type Paths64,
   type Point64,
 } from "clipper2-ts";
+import { copyKey, hasRepeat, matchEdges, matchMembers, type FabricRepeat, type MatchLink, type MatchMember } from "./match";
+import { freeSpans, lastInPhase, nextInPhase, type Phase } from "./scan";
 
 /**
  * Motor de encaixe: posiciona as peças num risco de largura fixa, gastando o
@@ -44,6 +46,14 @@ export type NestPiece = {
   mirrored?: boolean;
   /** Quantas cópias cortar. */
   quantity: number;
+  /**
+   * Meia peça com a dobra na dobra do tecido tubular: as pontas da linha da
+   * dobra, paralela ao fio. Ela fica exatamente numa das bordas do risco, e
+   * pode ir espelhada (a peça aberta sai a mesma).
+   */
+  fold?: readonly [Point, Point];
+  /** Roupas servidas por cada cópia: 2 = a peça sai das duas camadas do tubo e cada uma vai para uma roupa. */
+  yields?: 1 | 2;
 };
 
 export type NestRotation = 0 | 90 | 180 | 270;
@@ -76,6 +86,11 @@ export type NestOptions = {
    * risco; "left" = encosto; "hole" = buraco primeiro, onde a peça encosta em mais coisas sem alongar o risco.
    */
   placement?: NestPlacementCriterion;
+  /**
+   * Casar listra ou xadrez: as peças ligadas por `links` ficam no mesmo giro e
+   * na mesma fase do rapport. Com rapport ninguém vai a 90° (a listra viraria).
+   */
+  match?: { repeat: FabricRepeat; links: readonly MatchLink[] };
 };
 
 /** Transformação afim do molde para o risco: x' = a·x + c·y + tx, y' = b·x + d·y + ty. */
@@ -105,24 +120,31 @@ export type NestResult = {
 };
 
 /** Escala interna do Clipper (inteiros): 1 unidade = 0,1 mm. */
-const SCALE = 10;
+export const SCALE = 10;
 
-type Variant = {
+export type Variant = {
   key: string;
   rotation: NestRotation;
+  mirrored: boolean;
+  /** Peça na dobra do tubo: o único deslocamento em Y que põe a dobra na borda, em mm (exato, sem arredondar). */
+  edgeTy?: number;
   /** Do molde para o risco, sem a translação. */
   linear: Affine;
   /** Forma inchada, na escala interna, já transformada. */
   shape: Path64;
-  /** A forma em partes convexas (para o NFP). */
-  parts: Path64[];
+  /** A forma em partes convexas (para o NFP); null quando não deu para dividir. */
+  parts: Path64[] | null;
   minX: number;
   minY: number;
   maxX: number;
   maxY: number;
 };
 
+/** Cópia casada com outras: o grupo (a roupa) e o deslocamento dela nele (mm, no giro 0). */
+type Grouped = MatchMember & { extent: Map<NestRotation, [number, number]> };
+
 type Instance = {
+  match?: Grouped;
   piece: NestPiece;
   copy: number;
   area: number;
@@ -194,21 +216,44 @@ function outerPath(paths: Paths64): Path64 | null {
   return area(best) < 0 ? [...best].reverse() : best;
 }
 
-function makeVariant(piece: NestPiece, rotation: NestRotation, inflate: number, tolerance: number): Variant {
-  const linear = linearFor(piece.grain, rotation, piece.mirrored === true);
-  let path = toPath(piece.outline, linear);
+function makeVariant(piece: NestPiece, rotation: NestRotation, mirrored: boolean, widthMm: number, inflate: number, tolerance: number): Variant {
+  const linear = linearFor(piece.grain, rotation, mirrored);
+  const v = variantOf(piece.id, piece.outline, rotation, linear, inflate, tolerance, mirrored);
+  return piece.fold ? { ...v, edgeTy: foldShift(piece.fold, piece.outline, linear, widthMm) } : v;
+}
+
+/** Quanto andar em Y (mm) para a linha da dobra cair na borda do tubo, com a peça para dentro do tecido. */
+export function foldShift(fold: readonly [Point, Point], outline: readonly Point[], linear: Affine, widthMm: number): number {
+  const at = (p: Point) => linear.b * p.x + linear.d * p.y;
+  const line = (at(fold[0]) + at(fold[1])) / 2;
+  const ys = outline.map(at);
+  const below = Math.max(...ys) - line;
+  const above = line - Math.min(...ys);
+  return (below >= above ? 0 : widthMm) - line;
+}
+
+/** Quanto a forma de cálculo incha (metade da folga mais a tolerância), na escala interna. */
+export function inflation(gapMm = 0, toleranceMm = 1): { inflate: number; tolerance: number } {
+  const tolerance = Math.max(0.01, toleranceMm) * SCALE;
+  return { tolerance, inflate: tolerance + (Math.max(0, gapMm) / 2) * SCALE };
+}
+
+/** Forma de cálculo de uma peça com a transformação já pronta (também para mexer à mão, em `manual.ts`). */
+export function variantOf(id: string, outline: readonly Point[], rotation: NestRotation, linear: Affine, inflate: number, tolerance: number, mirrored = false): Variant {
+  let path = toPath(outline, linear);
   if (area(path) < 0) path = [...path].reverse();
   // Simplificação: todo ponto do contorno real fica a até `tolerance` do
   // simplificado. Inchar pela tolerância (mais a folga) devolve uma forma
   // que contém a peça real.
   const simple = ramerDouglasPeucker(path, tolerance);
   const shape = outerPath(inflatePaths([simple], inflate, JoinType.Miter, EndType.Polygon, 2));
-  if (!shape) throw new Error(`Peça "${piece.id}" sem área.`);
+  if (!shape) throw new Error(`Peça "${id}" sem área.`);
   const xs = shape.map((p) => p.x);
   const ys = shape.map((p) => p.y);
   return {
-    key: `${piece.id}|${rotation}`,
+    key: `${id}|${rotation}${mirrored ? "m" : ""}`,
     rotation,
+    mirrored,
     linear,
     shape,
     parts: convexParts(shape),
@@ -232,11 +277,17 @@ function isConvex(poly: Path64): boolean {
 /**
  * Partes convexas do polígono (anti-horário): triangulação do Clipper e
  * junção de triângulos vizinhos enquanto o resultado continuar convexo
- * (Hertel–Mehlhorn). Sem triangulação possível, devolve o polígono inteiro.
+ * (Hertel–Mehlhorn). null = não deu para dividir: a triangulação do Clipper
+ * às vezes diz que deu certo e devolve só um pedaço da peça (comum em blusa
+ * e camiseta), e o que falta viraria sobreposição no risco. Por isso a área
+ * é conferida.
  */
-export function convexParts(shape: Path64): Path64[] {
+export function convexParts(shape: Path64): Path64[] | null {
   const { result, solution } = triangulate([shape], false);
-  if (result !== TriangulateResult.success || solution.length === 0) return [shape];
+  if (result !== TriangulateResult.success) return null;
+  const whole = Math.abs(area(shape));
+  const covered = solution.reduce((s, t) => s + Math.abs(area(t)), 0);
+  if (Math.abs(covered - whole) > Math.max(1, whole * 1e-9)) return null;
   const polys: (Path64 | null)[] = solution.map((t) => (area(t) < 0 ? [...t].reverse() : t));
   const key = (a: Point64, b: Point64) => `${a.x},${a.y}>${b.x},${b.y}`;
   // Aresta orientada → polígono dono.
@@ -297,7 +348,14 @@ function convexHull(points: Point64[]): Path64 {
  * buracos são descartados (posições dentro de reentrâncias ficam
  * proibidas: perde-se um pouco, nunca sobrepõe).
  */
-function noFitPolygon(fixed: Variant, moving: Variant): Path64 {
+export function noFitPolygon(fixed: Variant, moving: Variant): Path64 {
+  // Sem as partes, a soma de Minkowski direta do Clipper, pelo contorno das duas formas: o mesmo resultado.
+  const direct = () => outerPath(minkowskiDiff(moving.shape, fixed.shape, true));
+  if (!fixed.parts || !moving.parts) {
+    const nfp = direct();
+    if (!nfp) throw new Error("NFP vazio.");
+    return nfp;
+  }
   const sums: Paths64 = [];
   for (const a of fixed.parts) {
     for (const b of moving.parts) {
@@ -306,7 +364,7 @@ function noFitPolygon(fixed: Variant, moving: Variant): Path64 {
       sums.push(convexHull(pts));
     }
   }
-  const nfp = outerPath(union(sums, FillRule.NonZero)) ?? outerPath(minkowskiDiff(moving.shape, fixed.shape, true));
+  const nfp = outerPath(union(sums, FillRule.NonZero)) ?? direct();
   if (!nfp) throw new Error("NFP vazio.");
   return nfp;
 }
@@ -317,37 +375,101 @@ export function rotationsForMode(mode?: NestRotationMode, oneWay?: boolean): Nes
   return [0, 180];
 }
 
+const inWidth = (y: number, widthMm: number) => y >= -0.01 && y <= widthMm + 0.01;
+
 type Prepared = {
   instances: Instance[];
   widthMm: number;
   W: number;
   maxLength: number;
   nfpCache: Map<string, Path64>;
+  /** Rapport na escala interna (0 = sem trava naquele sentido); null sem casamento. */
+  repeat: { x: number; y: number } | null;
+  /** Por cópia e giro: onde ela pode começar a roupa na trama (`groupStarts`). */
+  starts: Map<string, Uint8Array | null>;
+  groups: Map<number, Grouped[]>;
 };
+
+/** Giros deste encaixe: com rapport, nunca 90° (a listra viraria). */
+function rotationsFor(options: Pick<NestOptions, "rotationMode" | "oneWay" | "match">): NestRotation[] {
+  const all = rotationsForMode(options.rotationMode, options.oneWay);
+  return hasRepeat(options.match?.repeat) ? all.filter((r) => r === 0 || r === 180) : all;
+}
 
 /** Formas, giros e o cache de NFP: tudo o que não depende da ordem (reaproveitado entre as tentativas da busca). */
 function prepare(pieces: readonly NestPiece[], options: Omit<NestOptions, "onProgress">): Prepared {
   const widthMm = options.widthMm;
   if (!(widthMm > 0)) throw new Error("Largura do tecido inválida.");
-  const gap = Math.max(0, options.gapMm ?? 0);
-  const tolerance = Math.max(0.01, options.toleranceMm ?? 1) * SCALE;
-  const inflate = tolerance + (gap / 2) * SCALE;
-  const rotations = rotationsForMode(options.rotationMode, options.oneWay);
+  const { inflate, tolerance } = inflation(options.gapMm, options.toleranceMm);
+  const rotations = rotationsFor(options);
 
   const instances: Instance[] = [];
   for (const piece of pieces) {
     if (!Number.isInteger(piece.quantity) || piece.quantity < 0) throw new Error(`Quantidade inválida em "${piece.id}".`);
     if (piece.quantity === 0) continue;
     const pieceArea = polygonArea(piece.outline as Point[]);
-    const variants = rotations.map((r) => makeVariant(piece, r, inflate, tolerance));
+    const variants = piece.fold
+      ? rotations
+          .filter((r) => r === 0 || r === 180)
+          .flatMap((r) => [false, true].map((m) => makeVariant(piece, r, m, widthMm, inflate, tolerance)))
+          // Na dobra, a forma inchada passa da borda de propósito; do outro lado a peça de verdade tem de caber.
+          .filter((v) => piece.outline.every((p) => inWidth(v.linear.b * p.x + v.linear.d * p.y + v.edgeTy!, widthMm)))
+      : rotations.map((r) => makeVariant(piece, r, piece.mirrored === true, widthMm, inflate, tolerance));
     for (let copy = 0; copy < piece.quantity; copy++) instances.push({ piece, copy, area: pieceArea, variants, all: variants });
   }
   // Maiores primeiro; empate pela ordem de entrada (estável).
   instances.sort((x, y) => y.area - x.area);
 
   // Comprimento máximo do risco: todas as peças enfileiradas.
-  const maxLength = instances.reduce((s, i) => s + Math.max(...i.variants.map((v) => v.maxX - v.minX)), 0) + 10 * SCALE;
-  return { instances, widthMm, W: Math.round(widthMm * SCALE), maxLength, nfpCache: new Map() };
+  const match = hasRepeat(options.match?.repeat) ? options.match : undefined;
+  const repeat = match ? { x: match.repeat.warpMm * SCALE, y: match.repeat.weftMm * SCALE } : null;
+  const groups = new Map<number, Grouped[]>();
+  if (match) {
+    const linear = new Map(pieces.map((p) => [p.id, linearFor(p.grain, 0, p.mirrored === true)]));
+    const members = matchMembers(matchEdges(match.links, pieces), (p) => applyAffine(linear.get(p.pieceId)!, p));
+    for (const inst of instances) {
+      const m = members.get(copyKey(inst.piece.id, inst.copy));
+      if (!m) continue;
+      inst.match = { ...m, extent: new Map(inst.variants.map((v) => [v.rotation, [v.minY, v.maxY]])) };
+      groups.set(m.group, [...(groups.get(m.group) ?? []), inst.match]);
+    }
+  }
+
+  // Cada peça casada pode deixar até um rapport de vão antes dela.
+  const slack = repeat && groups.size > 0 ? instances.length * Math.ceil(repeat.x) : 0;
+  const maxLength = instances.reduce((s, i) => s + Math.max(0, ...i.variants.map((v) => v.maxX - v.minX)), 0) + 10 * SCALE + slack;
+  return { instances, widthMm, W: Math.round(widthMm * SCALE), maxLength, nfpCache: new Map(), repeat, starts: new Map(), groups };
+}
+
+/**
+ * Com rapport na trama, a primeira peça da roupa decide onde as outras
+ * podem ficar na largura. Uma peça quase tão larga quanto o tecido só cabe
+ * em algumas fases, então a primeira só pode começar onde todas ainda
+ * caibam. Devolve, a partir de `y0`, quais posições servem (null = todas).
+ */
+function groupStarts(prep: Prepared, inst: Instance, rotation: NestRotation, y0: number, y1: number): Uint8Array | null {
+  const key = `${copyKey(inst.piece.id, inst.copy)}|${rotation}`;
+  const known = prep.starts.get(key);
+  if (known !== undefined) return known;
+  const R = prep.repeat!.y;
+  const me = inst.match!;
+  const sign = rotation === 180 ? -1 : 1;
+  const tight: { lo: number; hi: number; offset: number }[] = [];
+  for (const m of prep.groups.get(me.group) ?? []) {
+    const extent = m.extent.get(rotation);
+    if (!extent || m === me) continue;
+    const lo = -extent[0];
+    const hi = prep.W - extent[1];
+    // Com um rapport inteiro de sobra, qualquer fase tem lugar; mais larga que o tecido, não cabe em nenhuma.
+    if (hi >= lo && hi - lo < R + 1) tight.push({ lo, hi, offset: sign * (m.y - me.y) * SCALE });
+  }
+  let out: Uint8Array | null = null;
+  if (tight.length) {
+    out = new Uint8Array(y1 - y0 + 1);
+    for (let y = y0; y <= y1; y++) out[y - y0] = tight.every((t) => nextInPhase(t.lo, { m: R, at: y + t.offset }) <= t.hi) ? 1 : 0;
+  }
+  prep.starts.set(key, out);
+  return out;
 }
 
 type Placed = {
@@ -409,6 +531,8 @@ function placeInOrder(prep: Prepared, order: readonly Instance[], opts: PlaceOpt
   let lengthMm = 0;
   /** Fim do risco até agora, nas formas de cálculo (inchadas), em unidades de SCALE. */
   let usedX = 0;
+  /** Onde cada roupa casada ficou: o giro e a translação do grupo, pela primeira peça dela. */
+  const leaders = new Map<number, { rotation: NestRotation; x: number; y: number }>();
 
   for (const [index, inst] of order.entries()) {
     if (index > 0) onProgress?.(index, order.length);
@@ -416,13 +540,20 @@ function placeInOrder(prep: Prepared, order: readonly Instance[], opts: PlaceOpt
     let best: { variant: Variant; x: number; y: number } | null = null;
     // Para "hole": [fora do buraco (0/1), −encostos, fim da peça, y]; menor ganha.
     let bestScore: number[] | null = null;
-    for (const v of inst.variants) {
+    const { repeat } = prep;
+    const leader = inst.match && leaders.get(inst.match.group);
+    // As outras peças da roupa seguem o giro da primeira.
+    const variants = leader ? inst.all.filter((v) => v.rotation === leader.rotation) : inst.variants;
+    for (const v of variants) {
       // Posições em que a forma fica dentro do tecido (o "inner fit").
       const x0 = -v.minX;
       const x1 = maxLength - v.maxX;
-      const y0 = -v.minY;
-      const y1 = W - v.maxY;
+      const edge = v.edgeTy === undefined ? null : Math.round(v.edgeTy * SCALE);
+      const y0 = edge ?? -v.minY;
+      const y1 = edge ?? W - v.maxY;
       if (y1 < y0) continue;
+      const starts = repeat && repeat.y > 0 && inst.match && !leader ? groupStarts(prep, inst, v.rotation, y0, y1) : null;
+      if (starts && !starts.includes(1)) continue;
       const fit: Path64 = [
         { x: x0, y: y0 },
         { x: x1, y: y0 },
@@ -438,33 +569,52 @@ function placeInOrder(prep: Prepared, order: readonly Instance[], opts: PlaceOpt
         }
         return nfp.map((q) => ({ x: q.x + p.x, y: q.y + p.y }));
       });
+      const consider = (q: { x: number; y: number }) => {
+        if (criterion === "hole") {
+          const right = q.x + v.maxX;
+          const inHole = placed.length > 0 && right <= usedX;
+          let contacts = 0;
+          if (inHole) {
+            if (q.y - y0 <= CONTACT_EPS) contacts++;
+            if (y1 - q.y <= CONTACT_EPS) contacts++;
+            if (q.x - x0 <= CONTACT_EPS) contacts++;
+            for (const b of blocked) if (onBoundary(q, b)) contacts++;
+          }
+          const score = [inHole ? 0 : 1, -contacts, right, q.y];
+          if (!bestScore || lexLess(score, bestScore)) {
+            bestScore = score;
+            best = { variant: v, x: q.x, y: q.y };
+          }
+          return;
+        }
+        const key = criterion === "right" ? q.x + v.maxX : q.x + v.minX;
+        const bestKey = best ? (criterion === "right" ? best.x + best.variant.maxX : best.x + best.variant.minX) : 0;
+        if (!best || key < bestKey || (key === bestKey && q.y < best.y)) best = { variant: v, x: q.x, y: q.y };
+      };
+
+      const sign = v.rotation === 180 ? -1 : 1;
+      const phase = (m: number, start: number, offset: number) => (m > 0 ? { m, at: start + sign * offset * SCALE } : null);
+      const px = leader && repeat ? phase(repeat.x, leader.x, inst.match!.x) : null;
+      const py = leader && repeat ? phase(repeat.y, leader.y, inst.match!.y) : null;
+      if (edge !== null || px || py) {
+        onLines({ blocked, x0, y0, y1, px, py, ends: criterion === "hole", until: usedX - v.maxX }, consider);
+        continue;
+      }
+
+      const allowed = (y: number) => !starts || starts[Math.round(y) - y0] === 1;
+      if (starts) {
+        // Além dos encaixes de sempre, o começo de cada faixa permitida da largura.
+        for (let y = y0; y <= y1; y++) {
+          if (!allowed(y) || (y > y0 && allowed(y - 1))) continue;
+          onLines({ blocked, x0, y0: y, y1: y, px: null, py: null, ends: criterion === "hole", until: usedX - v.maxX }, consider);
+        }
+      }
       const free = blocked.length ? difference([fit], union(blocked, FillRule.NonZero), FillRule.NonZero) : [fit];
       for (const path of free) {
         for (const q of path) {
           // Dentro da faixa (o recorte pode devolver ponto na borda exata).
-          if (q.y < y0 || q.y > y1 || q.x < x0) continue;
-          if (criterion === "hole") {
-            const right = q.x + v.maxX;
-            const inHole = placed.length > 0 && right <= usedX;
-            let contacts = 0;
-            if (inHole) {
-              if (q.y - y0 <= CONTACT_EPS) contacts++;
-              if (y1 - q.y <= CONTACT_EPS) contacts++;
-              if (q.x - x0 <= CONTACT_EPS) contacts++;
-              for (const b of blocked) if (onBoundary(q, b)) contacts++;
-            }
-            const score = [inHole ? 0 : 1, -contacts, right, q.y];
-            if (!bestScore || lexLess(score, bestScore)) {
-              bestScore = score;
-              best = { variant: v, x: q.x, y: q.y };
-            }
-            continue;
-          }
-          const key = criterion === "right" ? q.x + v.maxX : q.x + v.minX;
-          const bestKey = best ? (criterion === "right" ? best.x + best.variant.maxX : best.x + best.variant.minX) : 0;
-          if (!best || key < bestKey || (key === bestKey && q.y < best.y)) {
-            best = { variant: v, x: q.x, y: q.y };
-          }
+          if (q.y < y0 || q.y > y1 || q.x < x0 || !allowed(q.y)) continue;
+          consider(q);
         }
       }
     }
@@ -472,10 +622,19 @@ function placeInOrder(prep: Prepared, order: readonly Instance[], opts: PlaceOpt
       unplaced.push({ pieceId: inst.piece.id, copy: inst.copy });
       continue;
     }
+    best = best as { variant: Variant; x: number; y: number };
     placed.push(best);
+    if (inst.match && !leader) {
+      const sign = best.variant.rotation === 180 ? -1 : 1;
+      leaders.set(inst.match.group, {
+        rotation: best.variant.rotation,
+        x: best.x - sign * inst.match.x * SCALE,
+        y: best.y - sign * inst.match.y * SCALE,
+      });
+    }
     usedX = Math.max(usedX, best.x + best.variant.maxX);
-    const transform: Affine = { ...best.variant.linear, tx: best.x / SCALE, ty: best.y / SCALE };
-    placements.push({ pieceId: inst.piece.id, copy: inst.copy, rotation: best.variant.rotation, mirrored: inst.piece.mirrored === true, transform });
+    const transform: Affine = { ...best.variant.linear, tx: best.x / SCALE, ty: best.variant.edgeTy ?? best.y / SCALE };
+    placements.push({ pieceId: inst.piece.id, copy: inst.copy, rotation: best.variant.rotation, mirrored: best.variant.mirrored, transform });
     piecesArea += inst.area;
     for (const p of inst.piece.outline) lengthMm = Math.max(lengthMm, applyAffine(transform, p).x);
     if (bound !== undefined && lengthMm > bound) return null;
@@ -483,6 +642,63 @@ function placeInOrder(prep: Prepared, order: readonly Instance[], opts: PlaceOpt
 
   onProgress?.(order.length, order.length);
   return { placements, unplaced, piecesArea, lengthMm };
+}
+
+/**
+ * Candidatos quando a peça só pode ficar em certas retas: casada (a fase do
+ * rapport fixa x, y ou os dois) ou na dobra do tubo (y fixo). `until`: até
+ * esse x a peça ainda cabe dentro do risco; `ends` pede também o fim de
+ * cada vão (o encaixe nos buracos).
+ */
+function onLines(
+  l: { blocked: Paths64; x0: number; y0: number; y1: number; px: Phase | null; py: Phase | null; ends: boolean; until: number },
+  consider: (q: { x: number; y: number }) => void,
+) {
+  const { x0, y0, y1, px, py, ends, until } = l;
+  const boxes = l.blocked.map((path) => {
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const p of path) {
+      minX = Math.min(minX, p.x);
+      maxX = Math.max(maxX, p.x);
+      minY = Math.min(minY, p.y);
+      maxY = Math.max(maxY, p.y);
+    }
+    return { path, minX, maxX, minY, maxY };
+  });
+
+  if (px && y0 < y1) {
+    // Retas em pé, uma por repetição no fio, até a primeira com lugar (para buracos, todas as de dentro do risco).
+    const last = boxes.reduce((s, b) => Math.max(s, b.maxX), x0) + px.m + 1;
+    for (let x = nextInPhase(x0, px); x <= last; x = nextInPhase(x + 1, px)) {
+      let found = false;
+      for (const s of freeSpans(boxes.filter((b) => b.minX < x && b.maxX > x).map((b) => b.path), x, "x", y0, y1)) {
+        const y = py ? nextInPhase(s.from, py) : s.from;
+        if (y > s.to) continue;
+        found = true;
+        consider({ x, y });
+        if (ends && s.to > y) consider({ x, y: py ? lastInPhase(s.to, py) : s.to });
+        if (!ends) break;
+      }
+      if (found && (!ends || x > until)) return;
+    }
+    return;
+  }
+
+  // Retas deitadas: a borda do tubo, ou uma por repetição na trama.
+  for (let y = py ? nextInPhase(y0, py) : y0; y <= y1; y = py ? nextInPhase(y + 1, py) : y + 1) {
+    const near = boxes.filter((b) => b.minY < y && b.maxY > y).map((b) => b.path);
+    for (const s of freeSpans(near, y, "y", x0, Infinity)) {
+      const x = px ? nextInPhase(s.from, px) : s.from;
+      if (x > s.to) continue;
+      consider({ x, y });
+      if (!ends) break;
+      const end = px && s.to !== Infinity ? lastInPhase(s.to, px) : s.to;
+      if (end !== Infinity && end > x) consider({ x: end, y });
+    }
+  }
 }
 
 function lexLess(a: number[], b: number[]): boolean {
@@ -551,7 +767,7 @@ export function nestSearch(pieces: readonly NestPiece[], options: NestSearchOpti
   const deadline: Deadline | undefined = options.timeLimitMs === undefined ? undefined : { at: now() + options.timeLimitMs, now };
   const iterations = Math.max(0, Math.trunc(options.iterations ?? 200));
   const mode = options.rotationMode ?? (options.oneWay ? "one_way" : "two_way");
-  if (mode !== "cross_grain") return searchOnce(pieces, options, iterations, deadline, true, options.onProgress)!;
+  if (mode !== "cross_grain" || hasRepeat(options.match?.repeat)) return searchOnce(pieces, options, iterations, deadline, true, options.onProgress)!;
 
   // Com 90° liberado, metade da busca fica só em 0° e 180°: o guloso pega o 90° quando ele parece melhor
   // para a peça e a busca segue dali, perdendo o risco que fecha com o fio no comprimento (na saia de

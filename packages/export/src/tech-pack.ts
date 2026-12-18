@@ -1,5 +1,8 @@
 import { cutPieces, FABRIC_ROLE_PT, type FabricRole, type PatternDocument } from "@alinhavo/geometry";
 import { flatSketch, type FlatSketch } from "./flat-sketch";
+import { garmentChartOf, type GarmentChart, type PilotMeasurements } from "./garment-chart";
+
+export * from "./garment-chart";
 
 /**
  * Ficha técnica: os dados montados a partir do molde, do tecido e dos
@@ -159,7 +162,14 @@ export type TechPackInput = {
     laundryBriefing?: string | null;
   };
   pattern: { name: string; version: number; document: PatternDocument };
+  /**
+   * O outro bloco do modelo (Fase 12.10: o molde separado em regular e plus).
+   * A ficha junta as duas grades: os tamanhos dele saem deste documento.
+   */
+  block?: TechPackBlockInput | null;
   fabric: {
+    /** Id do tecido cadastrado (confere o tecido do encolhimento aplicado ao molde). */
+    id?: string | null;
     name: string;
     composition: string | null;
     widthMm: number | null;
@@ -180,8 +190,11 @@ export type TechPackInput = {
   sizeChart?: {
     name: string;
     sizes: string[];
-    rows: { name: string; toleranceMm?: number | null; bySizeMm: Record<string, number> }[];
+    /** `estimatedSizes`: tamanhos em que o valor é estimativa da tabela estendida, não medida (Fase 12.15; opcional). */
+    rows: { name: string; toleranceMm?: number | null; bySizeMm: Record<string, number>; estimatedSizes?: string[] }[];
   } | null;
+  /** Medidas tiradas na peça-piloto (Fase 12.11): saem ao lado das do molde. */
+  pilotMeasurements?: PilotMeasurements | null;
   /** Último risco salvo para esta versão do molde (o app escolhe; aqui só se confere a largura). */
   marker?: TechPackMarker | null;
   /** Texto técnico do produto (escrito pela equipe, com sugestão da IA); vazio fica de fora. */
@@ -263,7 +276,7 @@ export type TechPackData = {
   schema: 1;
   generatedAt: string;
   product: TechPackInput["product"];
-  pattern: { name: string; version: number; sizes: string[]; baseSize: string };
+  pattern: { name: string; version: number; sizes: string[]; baseSize: string; blocks?: TechPackBlock[] };
   pieces: TechPackPiece[];
   fabric: TechPackInput["fabric"];
   /**
@@ -287,7 +300,8 @@ export type TechPackData = {
   sizeChart?: {
     name: string;
     sizes: string[];
-    rows: { name: string; toleranceMm?: number | null; bySizeMm: Record<string, number> }[];
+    /** `estimatedSizes`: tamanhos em que o valor é estimativa da tabela estendida, não medida (Fase 12.15; opcional). */
+    rows: { name: string; toleranceMm?: number | null; bySizeMm: Record<string, number>; estimatedSizes?: string[] }[];
   };
   /** Texto técnico do produto (opcional: fichas antigas não têm). */
   technicalDescription?: string;
@@ -308,7 +322,71 @@ export type TechPackData = {
   /** Sequência operacional de costura com tempo padrão total e custo calculado pelo minuto costurado (opcional). */
   operationalSequence?: OperationalStep[];
   minuteCostSummary?: MinuteCostSummary;
+  /** Medidas da peça pronta por tamanho, antes e depois da lavanderia (Fase 12.11; opcional). */
+  garmentChart?: GarmentChart;
+  /** Encolhimento aplicado ao molde (Fase 12.9; opcional: fichas antigas não têm). */
+  patternShrinkage?: TechPackShrinkage;
 };
+
+export type TechPackBlockInput = { label: "regular" | "plus"; name: string; version: number; document: PatternDocument };
+/** Um dos dois blocos da grade (Fase 12.10): o molde, a versão e a faixa de tamanhos dele. */
+export type TechPackBlock = { label: "regular" | "plus"; name: string; version: number; sizes: string[]; baseSize: string };
+
+/** "Bloco regular 36–44 (Calça, v3) · Bloco plus 46–50 (Calça plus, v1)". */
+export function techPackBlocksText(blocks: readonly TechPackBlock[] | undefined): string | null {
+  if (!blocks || blocks.length < 2) return null;
+  const range = (s: string[]) => (s.length > 1 ? `${s[0]}–${s[s.length - 1]}` : (s[0] ?? ""));
+  return blocks.map((b) => `Bloco ${b.label} ${range(b.sizes)} (${b.name}, v${b.version}, base ${b.baseSize})`).join(" · ");
+}
+
+/**
+ * Se o molde está compensado pelo encolhimento (o registro do documento) e se
+ * o % bate com o tecido do produto: `null` quando não dá para conferir (sem
+ * tecido ou tecido sem os dois %).
+ */
+export type TechPackShrinkage = {
+  applied: { warpPct: number; weftPct: number; appliedAt: string } | null;
+  matchesFabric: boolean | null;
+};
+
+const samePct = (a: number, b: number) => Math.abs(a - b) < 0.005;
+
+/** O encolhimento do molde contra o tecido do produto (Fase 12.9). */
+export function patternShrinkageOf(doc: PatternDocument, fabric: TechPackInput["fabric"]): TechPackShrinkage {
+  const s = doc.shrinkage;
+  const fw = fabric?.shrinkageWarpPct ?? null;
+  const ft = fabric?.shrinkageWeftPct ?? null;
+  const known = fabric !== null && fw !== null && ft !== null;
+  if (!s) {
+    // Sem compensação: bate só se o tecido não encolhe.
+    return { applied: null, matchesFabric: known ? fw === 0 && ft === 0 : null };
+  }
+  const applied = { warpPct: s.warpPct, weftPct: s.weftPct, appliedAt: s.appliedAt };
+  if (!known) return { applied, matchesFabric: null };
+  const otherFabric = !!s.fabricId && !!fabric?.id && s.fabricId !== fabric.id;
+  return { applied, matchesFabric: !otherFabric && samePct(s.warpPct, fw) && samePct(s.weftPct, ft) };
+}
+
+const pctText = (v: number) => String(Math.round(v * 100) / 100).replace(".", ",");
+
+/** Texto do encolhimento do molde, o mesmo na tela, no PDF e no .xlsx. */
+export function patternShrinkageText(d: Pick<TechPackData, "patternShrinkage" | "fabric">): string | null {
+  const s = d.patternShrinkage;
+  if (!s) return null;
+  const f = d.fabric;
+  const fabricPct = f && f.shrinkageWarpPct != null && f.shrinkageWeftPct != null ? `urdume ${pctText(f.shrinkageWarpPct)}%, trama ${pctText(f.shrinkageWeftPct)}%` : null;
+  if (s.applied) {
+    const ap = `urdume ${pctText(s.applied.warpPct)}%, trama ${pctText(s.applied.weftPct)}%`;
+    if (s.matchesFabric === false) {
+      return `Molde compensado com ${ap}, diferente do tecido${fabricPct ? ` (${fabricPct})` : ""}. Confira antes do corte.`;
+    }
+    return `Molde compensado pelo encolhimento: ${ap}${s.matchesFabric ? " (o do tecido)" : ""}.`;
+  }
+  if (s.matchesFabric === false && fabricPct) {
+    return `Molde sem compensação de encolhimento; o tecido encolhe ${fabricPct}. Aplique no editor do molde antes do corte.`;
+  }
+  return "Molde sem compensação de encolhimento.";
+}
 
 const round1 = (v: number) => Math.round(v * 10) / 10;
 
@@ -386,20 +464,37 @@ export const TECH_PACK_STAGE_PT: Record<TechPackStage, string> = {
 export function buildTechPack(input: TechPackInput): TechPackData {
   const doc = input.pattern.document;
   const fabric = input.fabric;
-  const pieces: TechPackPiece[] = doc.pieces.map((p) => ({
+  const toPiece = (p: PatternDocument["pieces"][number]): TechPackPiece => ({
     name: p.name,
     ...(p.fabricRole && p.fabricRole !== "principal" ? { fabricRole: p.fabricRole } : {}),
     quantity: p.cutPair ? 2 : 1,
     onFold: p.fold !== undefined,
     bySize: {},
-  }));
+  });
+  const pieces: TechPackPiece[] = doc.pieces.map(toPiece);
+  // Fase 12.10: com o outro bloco, cada tamanho sai do bloco que o tem; as partes casam pelo id
+  // (o bloco nasceu da cópia), e uma parte que só o outro bloco tem entra no fim.
+  const block = input.block && !input.block.document.sizes.some((s) => doc.sizes.includes(s)) ? input.block : null;
+  const blockFirst = block?.label === "regular";
+  const sizes = !block ? doc.sizes : blockFirst ? [...block.document.sizes, ...doc.sizes] : [...doc.sizes, ...block.document.sizes];
+  const pieceIndex = new Map(doc.pieces.map((p, i) => [p.id, i]));
+  if (block) {
+    for (const p of block.document.pieces) {
+      if (!pieceIndex.has(p.id)) {
+        pieceIndex.set(p.id, pieces.length);
+        pieces.push(toPiece(p));
+      }
+    }
+  }
   const consumption: Record<string, TechPackConsumption> = {};
   const marker = usableMarker(input.marker, fabric?.widthMm ?? null);
   const efficiency = marker ? marker.efficiency : ESTIMATED_EFFICIENCY;
 
-  for (const size of doc.sizes) {
-    const cut = cutPieces(doc, size);
-    cut.forEach((c, i) => {
+  for (const size of sizes) {
+    const source = block && block.document.sizes.includes(size) ? block.document : doc;
+    const cut = cutPieces(source, size);
+    cut.forEach((c, j) => {
+      const i = pieceIndex.get(source.pieces[j]!.id)!;
       pieces[i]!.bySize[size] = { widthMm: round1(c.width), lengthMm: round1(c.length), cutAreaMm2: Math.round(c.cutArea) };
     });
     const area = cut.reduce((s, c) => s + c.cutArea * c.quantity, 0);
@@ -415,13 +510,19 @@ export function buildTechPack(input: TechPackInput): TechPackData {
     };
   }
 
+  const garmentChart = garmentChartOf(
+    sizes.map((size) => ({ size, doc: block && block.document.sizes.includes(size) ? block.document : doc })),
+    fabric,
+    input.pilotMeasurements,
+  );
+
   const trims = input.trims.map((t) => ({
     ...t,
     totalCents: t.unitPriceCents == null ? null : Math.round(t.quantity * t.unitPriceCents),
   }));
   const trimsCents = trims.reduce((s, t) => s + (t.totalCents ?? 0), 0);
   const materialCentsBySize = Object.fromEntries(
-    doc.sizes.map((s) => [s, consumption[s]!.fabricCents === null ? null : consumption[s]!.fabricCents! + trimsCents]),
+    sizes.map((s) => [s, consumption[s]!.fabricCents === null ? null : consumption[s]!.fabricCents! + trimsCents]),
   );
   const ops = input.operations;
   const hasOps = ops && (ops.sewingCents != null || ops.laundryCents != null || ops.wastePct != null);
@@ -434,7 +535,7 @@ export function buildTechPack(input: TechPackInput): TechPackData {
         laundryCents,
         wastePct,
         totalCentsBySize: Object.fromEntries(
-          doc.sizes.map((s) => {
+          sizes.map((s) => {
             const mat = materialCentsBySize[s] ?? null;
             const fab = consumption[s]!.fabricCents;
             if (mat === null || fab === null) return [s, null];
@@ -487,7 +588,21 @@ export function buildTechPack(input: TechPackInput): TechPackData {
     schema: 1,
     generatedAt: input.generatedAt,
     product: input.product,
-    pattern: { name: input.pattern.name, version: input.pattern.version, sizes: [...doc.sizes], baseSize: doc.baseSize },
+    pattern: {
+      name: input.pattern.name,
+      version: input.pattern.version,
+      sizes: [...sizes],
+      baseSize: doc.baseSize,
+      ...(block
+        ? {
+            blocks: (() => {
+              const me: TechPackBlock = { label: block.label === "plus" ? "regular" : "plus", name: input.pattern.name, version: input.pattern.version, sizes: [...doc.sizes], baseSize: doc.baseSize };
+              const other: TechPackBlock = { label: block.label, name: block.name, version: block.version, sizes: [...block.document.sizes], baseSize: block.document.baseSize };
+              return blockFirst ? [other, me] : [me, other];
+            })(),
+          }
+        : {}),
+    },
     pieces,
     fabric,
     consumption: marker ? { method: "nesting", efficiency, marker, bySize: consumption } : { method: "area", efficiency, bySize: consumption },
@@ -505,6 +620,8 @@ export function buildTechPack(input: TechPackInput): TechPackData {
     stage,
     ...(stageMissing.length > 0 ? { stageMissing } : {}),
     consumptionStages,
+    patternShrinkage: patternShrinkageOf(doc, fabric),
+    ...(garmentChart ? { garmentChart } : {}),
     sketch: flatSketch(doc),
   };
 }
@@ -568,6 +685,15 @@ export function defaultMeasurementToleranceMm(name: string, explicitToleranceMm?
   if (/\b(gola|colarinho|decote|pescoco|punho|abertura de punho)\b/.test(n)) return 2;
   if (/\b(busto|torax|peito|cintura|quadril|barra|roda|circunferencia|contorno)\b/.test(n)) return 10;
   return 5;
+}
+
+/** Valores da tabela de medidas que são estimativa (tabela estendida), em texto; null quando todos foram medidos. */
+export function sizeChartEstimateNote(chart: NonNullable<TechPackData["sizeChart"]>): string | null {
+  const parts = chart.rows
+    .map((r) => ({ name: r.name, sizes: chart.sizes.filter((s) => r.bySizeMm[s] != null && r.estimatedSizes?.includes(s)) }))
+    .filter((r) => r.sizes.length > 0)
+    .map((r) => `${r.name} (${r.sizes.join(", ")})`);
+  return parts.length > 0 ? `Estimativa pelo passo dos tamanhos, não medida em corpo: ${parts.join("; ")}. Confira antes de cortar.` : null;
 }
 
 /** Formata tolerância em mm como "± 0,5 cm" */

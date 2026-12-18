@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { garmentAtSize } from "@alinhavo/geometry";
+import { edgeNames, garmentAtSize } from "@alinhavo/geometry";
 import { createMannequin } from "./body/mannequin";
 import { floorCollider } from "./collider";
+import { crotchReading, crotchSeam, crotchSection } from "./crotch";
 import { easeMask, easePlanes, easeReadings, garmentCut, restPositions } from "./ease";
 import { FABRICS } from "./fabrics";
 import { meshPiece } from "./mesh";
 import { pieceHalf, placeGarment } from "./place";
 import { createSimulation } from "./simulation";
+import { SIT_MARGIN, sitReading } from "./sit";
 import { calca } from "./test-garments";
 
 /** Tubo de raio `r` em volta do eixo Y feito de um retângulo `width` × 200 mm do tecido plano (uma faixa de triângulos). */
@@ -98,5 +100,30 @@ describe("folga por região", () => {
     // No joelho de uma perna: a lateral e o entrepernas da frente e das costas, uma vez cada.
     const joelho = Object.fromEntries(by.joelho!.crossings.map((c) => [list[c.edge], c.count]));
     expect(joelho).toEqual({ "frente#2": 1, "frente#4": 1, "costas#2": 1, "costas#4": 1 });
+
+    // A volta no molde (folga sentada) contra a vestida, no mesmo corpo: a perda fica dentro da margem do veredito.
+    const flat = sitReading(body, body, meshes.map((mesh, i) => ({ mesh, placement: pieces[i]!.placement!, half: pieceHalf(pieces[i]!) })), 0.05).rows;
+    for (const region of ["quadril", "coxa"] as const) {
+      const onPattern = flat.find((r) => r.region === region)!.garment;
+      expect(by[region]!.garment, region).toBeGreaterThan(onPattern * (1 - SIT_MARGIN));
+      expect(by[region]!.garment, region).toBeLessThan(onPattern * 1.06);
+    }
+
+    // Gancho: a costura da frente (~29 cm) mais a das costas (~34 cm) contra a volta do corpo entre os mesmos pontos.
+    const names = edgeNames(calca());
+    const isCrotch = (id: string, segment: number) => {
+      const o = garment.origin[id]![segment]!;
+      return names[garment.source[id]!]![o.segment]?.startsWith("gancho") ?? false;
+    };
+    const seam = crotchSeam(meshes, sim.pieceOffset, isCrotch)!;
+    const gancho = crotchReading(seam, crotchSection(body), body, sim.positions)!;
+    expect(gancho.garment).toBeGreaterThan(620);
+    expect(gancho.garment).toBeLessThan(640);
+    expect(gancho.body).toBeGreaterThan(500);
+    expect(gancho.body).toBeLessThan(760);
+    expect(gancho.ease).toBeCloseTo(gancho.garment - gancho.body, 6);
+    // O gancho da roupa fica abaixo do gancho do corpo, a poucos centímetros.
+    expect(gancho.drop).toBeGreaterThan(0);
+    expect(gancho.drop).toBeLessThan(80);
   }, 120_000);
 });

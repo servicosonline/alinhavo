@@ -1,5 +1,5 @@
 import { BELLY_RANGE } from "./mannequin";
-import { readMeasurements, type MeasurementKey, type MeasurementReading } from "./measurements";
+import { FIT_TOLERANCE, readMeasurements, type MeasurementKey, type MeasurementReading } from "./measurements";
 
 /**
  * Corpo realista (Fase 7, M2): leitura do arquivo compacto gerado por
@@ -623,18 +623,147 @@ function solve(A: number[][], b: number[]): number[] {
   return x;
 }
 
+/** Diferença a partir da qual vale outra partida (cada uma custa segundos); abaixo, `widenTorso` resolve. */
+const RETRY_FROM = 0.035;
+/**
+ * Outras partidas, só quando a do corpo neutro para longe das medidas: os
+ * targets mudam de derivada no zero, e daí a descida às vezes não sai (um 60+
+ * parava com todas as voltas ~4% menores). Com mais "peso" ela passa.
+ */
+const RETRY_STARTS: readonly Partial<Record<Param, number>>[] = [{ peso: 0.4 }, { peso: 0.9, cintura: 0.5 }];
+
 /**
  * Ajusta os pesos dos targets às medidas (mínimos quadrados com Gauss-Newton,
  * pesos limitados a ±PARAM_LIMIT e um freio pequeno para ficar perto do
- * corpo de partida). A altura bate pela escala.
+ * corpo de partida). A altura bate pela escala. Corpo muito grande não cabe
+ * nos limites dos targets: o tronco chega à medida por `widenTorso`.
  */
 export function fitRealistic(asset: MakeHumanAsset, table: Record<string, number>, overrides: Partial<Record<MeasurementKey, number>> = {}, sex: BodySex = "feminino"): RealisticFit {
   const reading = readMeasurements(table, overrides);
+  const worst = (f: RealisticFit) =>
+    Math.max(...(["busto", "cintura", "quadril"] as const).map((k) => Math.abs(f.obtained[k] - reading.values[k]) / reading.values[k]));
+  let best = fitFrom(asset, reading, sex, {});
+  for (const start of RETRY_STARTS) {
+    // Já no limite do "peso", o corpo pedido é maior que o modelo: tentar de novo não ajuda.
+    if (worst(best) <= RETRY_FROM || best.weights.peso >= PARAM_LIMIT) break;
+    const other = fitFrom(asset, reading, sex, start);
+    if (worst(other) < worst(best)) best = other;
+  }
+  // O modelo não alcança o tronco pedido: ele deixa de mandar no ajuste (senão as pernas encurtam para
+  // compensar) e o que falta vem de `widenTorso`.
+  if (worst(best) > FIT_TOLERANCE) best = fitFrom(asset, reading, sex, best.weights, TORSO_OUT_OF_REACH);
+  return widenTorso(asset, best);
+}
+
+/** Pesos do ajuste quando o tronco pedido é maior que o do modelo. */
+const TORSO_OUT_OF_REACH: Partial<Record<MeasurementKey, number>> = { busto: 1, cintura: 0.5, quadril: 1, entrepernas: 4, coxa: 2, joelho: 2, tornozelo: 2 };
+/** Diferença (fração) a partir da qual a pele do tronco é levada à medida; abaixo dela o corpo não muda. */
+const WIDEN_FROM = 0.005;
+/** Quanto a pele pode andar, em fração da distância ao centro do corte. */
+const WIDEN_RANGE: readonly [number, number] = [-0.12, 0.8];
+
+/**
+ * Leva busto, cintura e quadril à medida pedida alargando (ou estreitando) a
+ * pele do tronco, quando os targets do MakeHuman não bastam. Em cada altura a
+ * pele anda a partir do centro do corte, na proporção da distância a ele. A
+ * proporção é achada por bissecção nas três alturas da fita e passa lisa de
+ * uma para a outra; morre no ombro e no alto da coxa. Na cintura e no busto o
+ * volume vai mais para a frente e os lados do que para as costas (forma de olho, a
+ * calibrar). Os braços ficam de fora pelo peso da pele; articulações e alturas
+ * não mudam. O colisor sai desta malha, então acompanha.
+ */
+export function widenTorso(asset: MakeHumanAsset, fit: RealisticFit): RealisticFit {
+  const want = fit.reading.values;
+  const keys = ["busto", "cintura", "quadril"] as const;
+  const off = (k: (typeof keys)[number]) => Math.abs(fit.obtained[k] - want[k]) / want[k] > WIDEN_FROM;
+  if (!keys.some(off)) return fit;
+
+  const trunk = topology(asset).masks.semBraco;
+  const tri = asset.triangles;
+  const n = asset.drawnCount;
+  const L = fit.measure.levels;
+  const H = L.top - L.floor;
+  const shoulderY = (L.tips.left.y + L.tips.right.y) / 2;
+  const low = L.crotch - 0.05 * H;
+  const hullAt = (pos: Float32Array, y: number) => convexHull(sliceMesh(pos, tri, trunk, { x: 0, y, z: 0 }, UP));
+
+  // Centro e meia profundidade do tronco por altura, alisados para o corte do gancho não marcar a pele.
+  const STEP = 10;
+  const raw: { cz: number; hd: number }[] = [];
+  for (let y = low; y <= shoulderY + STEP; y += STEP) {
+    const zs = hullAt(fit.positions, y).map((p) => p[1]);
+    const lo = Math.min(...zs);
+    const hi = Math.max(...zs);
+    raw.push(zs.length < 3 ? (raw.at(-1) ?? { cz: 0, hd: 100 }) : { cz: (lo + hi) / 2, hd: (hi - lo) / 2 });
+  }
+  const rows = raw.map((_, i) => {
+    const near = raw.slice(Math.max(0, i - 3), i + 4);
+    return { cz: near.reduce((s, r) => s + r.cz, 0) / near.length, hd: near.reduce((s, r) => s + r.hd, 0) / near.length };
+  });
+  const rowAt = (y: number) => {
+    const t = Math.max(0, Math.min(rows.length - 1.001, (y - low) / STEP));
+    const a = rows[Math.floor(t)]!;
+    const b = rows[Math.floor(t) + 1]!;
+    const f = t - Math.floor(t);
+    return { cz: a.cz + (b.cz - a.cz) * f, hd: a.hd + (b.hd - a.hd) * f };
+  };
+  /** Passa lisa de um nível para o outro (inclinação zero em cada um): na altura da fita só vale o nível dela. */
+  const between = (y: number, knots: readonly (readonly [number, number])[]) => {
+    if (y <= knots[0]![0] || y >= knots.at(-1)![0]) return 0;
+    const i = knots.findIndex((k) => y < k[0]);
+    const [y0, v0] = knots[i - 1]!;
+    const [y1, v1] = knots[i]!;
+    const t = (y - y0) / (y1 - y0);
+    return v0 + (v1 - v0) * t * t * (3 - 2 * t);
+  };
+
+  // Quanto de cada vértice não é braço.
+  const armGroups = new Set((["bracoE", "antebracoE", "maoE", "bracoD", "antebracoD", "maoD"] as const).map((g) => SKIN_GROUPS.indexOf(g)));
+  const free = new Float32Array(n);
+  for (let i = 0; i < n; i++) for (let k = 0; k < 4; k++) if (!armGroups.has(asset.skinGroups[i * 4 + k]!)) free[i] = free[i]! + asset.skinWeights[i * 4 + k]!;
+
+  const grow: Record<(typeof keys)[number], number> = { busto: 0, cintura: 0, quadril: 0 };
+  const shaped = (only?: number) => {
+    const knots = [[low, 0], [L.hip, grow.quadril], [L.waist, grow.cintura], [L.bust, grow.busto], [shoulderY, 0]] as const;
+    const bias = [[low, 0], [L.hip, 0], [L.waist, FRONT_BIAS], [L.bust, FRONT_BIAS], [shoulderY, 0]] as const;
+    const out = Float32Array.from(fit.positions);
+    for (let i = 0; i < n; i++) {
+      const y = out[i * 3 + 1]!;
+      // Na bissecção só interessa a faixa em volta da fita.
+      if (only !== undefined && Math.abs(y - only) > 60) continue;
+      const g = between(y, knots) * free[i]!;
+      if (g === 0) continue;
+      const { cz, hd } = rowAt(y);
+      const dz = out[i * 3 + 2]! - cz;
+      out[i * 3] = out[i * 3]! * (1 + g);
+      out[i * 3 + 2] = out[i * 3 + 2]! + g * dz * (1 + (between(y, bias) * Math.max(-hd, Math.min(hd, dz))) / hd);
+    }
+    return out;
+  };
+  const levelOf = { busto: L.bust, cintura: L.waist, quadril: L.hip };
+  for (const k of keys) {
+    if (!off(k)) continue;
+    let [lo, hi] = WIDEN_RANGE;
+    for (let step = 0; step < 18; step++) {
+      grow[k] = (lo + hi) / 2;
+      if (hullPerimeter(hullAt(shaped(levelOf[k]), levelOf[k])) < want[k]) lo = grow[k];
+      else hi = grow[k];
+    }
+  }
+  const positions = shaped();
+  const measure = measureShape(asset, positions, fit.measure.anchors);
+  return { ...fit, positions, measure: { ...measure, levels: L, joints: fit.measure.joints }, obtained: { ...measure.values } };
+}
+
+/** Na cintura e no busto: a frente cresce 1 + isto, as costas 1 − isto (por igual, o alto das costas vira corcunda). */
+const FRONT_BIAS = 0.75;
+
+function fitFrom(asset: MakeHumanAsset, reading: MeasurementReading, sex: BodySex, start: Partial<Record<Param, number>>, importance = FIT_WEIGHT): RealisticFit {
   const target = reading.values;
-  const w: Record<Param, number> = Object.fromEntries(PARAMS.map((p) => [p, 0])) as Record<Param, number>;
+  const w: Record<Param, number> = Object.fromEntries(PARAMS.map((p) => [p, start[p] ?? 0])) as Record<Param, number>;
   const residuals = (m: ShapeMeasure) => {
     const s = target.altura / m.values.altura;
-    return FIT_KEYS.map((k) => ((m.values[k] * s - target[k]) / target[k]) * (FIT_WEIGHT[k] ?? 1));
+    return FIT_KEYS.map((k) => ((m.values[k] * s - target[k]) / target[k]) * (importance[k] ?? 1));
   };
   const EPS = 0.05;
   let pos = shapePositions(asset, sex, w);

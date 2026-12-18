@@ -30,7 +30,7 @@ describe("DXF-AAMA", () => {
   const parsed = ler(dxf);
 
   it("abre num leitor DXF independente, com as camadas numeradas", () => {
-    expect(Object.keys(parsed.tables.layer.layers).sort()).toEqual(["0", "1", "14", "2", "3", "4", "7", "8"]);
+    expect(Object.keys(parsed.tables.layer.layers).sort()).toEqual(["0", "1", "13", "14", "15", "2", "3", "4", "7", "8"]);
     expect(dxf.startsWith("0\r\nSECTION\r\n")).toBe(true);
     expect(dxf.trimEnd().endsWith("EOF")).toBe(true);
   });
@@ -55,8 +55,18 @@ describe("DXF-AAMA", () => {
       "Grading Rule Table:",
       "Units: METRIC",
     ]);
-    const peca = parsed.blocks.Frente_G!.entities!.filter((e) => e.type === "TEXT").map((e) => e.text);
+    const peca = parsed.blocks.Frente_G!.entities!.filter((e) => e.type === "TEXT" && e.layer === "1").map((e) => e.text);
     expect(peca).toEqual(["Piece Name: Frente", "Size: G", "Quantity: 1"]);
+  });
+
+  it("etiqueta do molde na camada 15, em ASCII, com referência, tecido e quantas cortar", () => {
+    const doc = saia();
+    doc.pieces[0]!.fold = 3;
+    const d = ler(exportDxfAama(doc, { styleName: "Saia base", date: FIXED, label: { reference: "SA-01", fabricName: "Algodão" } }));
+    const etiqueta = d.blocks.Frente_G!.entities!.filter((e) => e.type === "TEXT" && e.layer === "15").map((e) => e.text);
+    expect(etiqueta).toEqual(["Ref. SA-01", "Frente", "Tamanho G", "Tecido: Algodao", "Cortar 1 na dobra"]);
+    // Uma linha só na camada 7: a seta do fio não pode virar outro fio em quem importa.
+    expect(d.blocks.Frente_G!.entities!.filter((e) => e.layer === "7")).toHaveLength(1);
   });
 
   it("peça de cortar par sai com quantidade 2", () => {

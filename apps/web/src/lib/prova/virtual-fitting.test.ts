@@ -13,6 +13,13 @@ describe("prova virtual: configuração gravada", () => {
     );
   });
 
+  it("diz quando o corpo era estimado; as rodadas antigas não dizem nada", () => {
+    expect(virtualSetupText(readVirtualSetup({ fabric: "Linho", estimated: true, changed: 1 }), "56", 2)).toBe(
+      "Tamanho 56 · molde v2 · Manequim · Em pé · Linho · corpo estimado · 1 medida trocada",
+    );
+    expect(readVirtualSetup({ estimated: "sim" }).estimated).toBeUndefined();
+  });
+
   it("o que não reconhece vira o padrão", () => {
     const s = readVirtualSetup({ body: "smpl", pose: "voando", heel: -5, changed: "três", limbsCut: 99, extra: 1 });
     expect(s).toEqual({ body: "manequim", sex: "feminino", pose: "em-pe", fabric: "tecido não informado", heel: 0, changed: 0, limbsCut: 4 });
@@ -37,6 +44,7 @@ describe("prova virtual: nota de folga", () => {
   const r = (region: EaseReading["region"], ease: number, below?: number): EaseReading => ({ region, ease, garment: 0, body: 0, crossings: [], ...(below ? { below } : {}) });
   it("usa a leitura da Prova, com a cintura que desceu", () => {
     expect(easeNoteFrom([r("cintura", -40, 77), r("joelho", 141)])).toBe("Folga na Prova: Cintura assentou 7,7 cm abaixo da cintura · Joelho +14,1 cm");
+    expect(easeNoteFrom([r("joelho", 141)], { garment: 630, body: 652, ease: -22, drop: 43 })).toBe("Folga na Prova: Joelho +14,1 cm · Gancho −2,2 cm, 4,3 cm abaixo do gancho do corpo");
     expect(easeNoteFrom([])).toBe("");
   });
 });

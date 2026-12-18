@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { PatternDocument } from "@alinhavo/geometry";
 import { addPreview, pendingMessage } from "./pending";
 
-const doc = (n: number) => ({ schema: 7, unit: "mm", sizes: ["M"], baseSize: "M", pieces: [], seams: [], n }) as unknown as PatternDocument;
+const doc = (n: number) => ({ schema: 8, unit: "mm", sizes: ["M"], baseSize: "M", pieces: [], seams: [], n }) as unknown as PatternDocument;
 
 describe("ajuste em prova antes de salvar", () => {
   it("dois ajustes vistos guardam o molde de antes do primeiro e as duas descrições", () => {

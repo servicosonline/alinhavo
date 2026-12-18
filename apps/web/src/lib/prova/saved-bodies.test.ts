@@ -36,8 +36,22 @@ describe("manequim salvo", () => {
     expect(Object.keys(p.measurements).sort()).toEqual([...MEASUREMENT_KEYS].sort());
     expect(p.measurements.busto).toBe(955);
     expect(p.conditions).toEqual({ belly: 1150, heel: 80, limbs: { leftArm: 1.5 } });
+    expect(p.estimated).toEqual([]);
     // Descalço não guarda salto.
     expect(savedBodyPayload(values, {}, 0).conditions).toEqual({});
+  });
+
+  it("a estimativa vai com o manequim e volta ao carregar (menos a medida que a pessoa troca depois)", () => {
+    const values = readMeasurements(TABELA_M, { altura: 1560, cintura: 800 }).values;
+    const payload = savedBodyPayload(values, {}, 0, ["altura"]);
+    expect(payload.estimated).toEqual(["altura"]);
+    const saved = readSavedBody({ ...row(payload.measurements, {}), estimated: [...payload.estimated, "inventada"] })!;
+    expect(saved.estimated).toEqual(["altura"]);
+    const r = applySavedBody(saved, TABELA_M);
+    expect(r.approx).toEqual({ altura: 1560 });
+    expect(r.overrides.cintura).toBe(800);
+    // Salvo antes da 12.15: sem a coluna, nada marcado.
+    expect(readSavedBody(row(payload.measurements, {}))!.estimated).toEqual([]);
   });
 
   it("ler do banco: só medidas e condições conhecidas e dentro dos limites", () => {

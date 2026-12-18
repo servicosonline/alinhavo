@@ -1,4 +1,5 @@
-import { emptyDocument, migratePattern, validatePattern, type PatternDocument } from "@alinhavo/geometry";
+import { emptyDocument, migratePattern, sizeRange, validatePattern, type PatternDocument } from "@alinhavo/geometry";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { Loading, NotConfigured, Trail } from "@/components/page-shell";
@@ -13,8 +14,11 @@ import { createClient } from "@/lib/supabase/server";
 import { SubmitButton } from "@/components/submit-button";
 import { linkSizeChart } from "../actions";
 import { ApprovalsList } from "./approvals-list";
+import { BaseToggle } from "./base-toggle";
 import { EditorClient } from "./editor-client";
+import { otherBlockDocument } from "@/lib/pattern-blocks";
 import type { EditorRailItem } from "@/components/editor/pattern-editor";
+import type { EditorFabric } from "@/lib/editor/shrinkage";
 
 type Params = PageProps<"/painel/[orgId]/moldes/[patternId]">["params"];
 
@@ -36,7 +40,7 @@ async function Molde({ params }: { params: Params }) {
   const [patternRes, role, plan, chartsRes, productRes] = await Promise.all([
     supabase
       .from("patterns")
-      .select("id, name, current_version, size_chart_id")
+      .select("id, name, current_version, size_chart_id, block_label, is_base")
       .eq("id", patternId)
       .eq("org_id", orgId)
       .maybeSingle(),
@@ -45,7 +49,7 @@ async function Molde({ params }: { params: Params }) {
     supabase.from("size_charts").select("id, name, sizes(id, label, position, is_base)").eq("org_id", orgId).order("name"),
     // O produto ligado a este molde (um por molde), para a trilha "Coleção › Produto › Molde"
     // e a composição do tecido dele (etiqueta de composição pronta nos acabamentos).
-    supabase.from("products").select("id, name, collection_id, collections(name), fabrics(composition)").eq("org_id", orgId).eq("pattern_id", patternId).maybeSingle(),
+    supabase.from("products").select("id, name, reference, collection_id, collections(name), fabrics(id, name, composition, shrinkage_warp_pct, shrinkage_weft_pct)").eq("org_id", orgId).eq("pattern_id", patternId).maybeSingle(),
   ]);
   const pattern = patternRes.data;
   if (!pattern) notFound();
@@ -89,14 +93,25 @@ async function Molde({ params }: { params: Params }) {
   const { data: measurementRows } = linkedSizes.length
     ? await supabase
         .from("measurements")
-        .select("size_id, name, value_mm")
+        .select("size_id, name, value_mm, estimated")
         .in(
           "size_id",
           linkedSizes.map((s) => s.id),
         )
         .eq("org_id", orgId)
-    : { data: [] as { size_id: string; name: string; value_mm: number }[] };
+    : { data: [] as { size_id: string; name: string; value_mm: number; estimated: boolean }[] };
   const chartMeasurements = { sizes: linkedSizes.map((s) => ({ id: s.id, label: s.label })), rows: measurementRows ?? [] };
+  // Fase 12.13: de onde dá para copiar a gradação (os outros moldes com versão salva).
+  const { data: gradingPatterns } = canEdit
+    ? await supabase
+        .from("patterns")
+        .select("id, name, is_base")
+        .eq("org_id", orgId)
+        .neq("id", pattern.id)
+        .is("archived_at", null)
+        .gt("current_version", 0)
+        .order("name")
+    : { data: null };
 
   let document: PatternDocument = emptyDocument();
   let versionNote: string | null = null;
@@ -120,13 +135,38 @@ async function Molde({ params }: { params: Params }) {
     document = doc;
     versionNote = version?.message ?? null;
   }
+  // Fase 12.10: o outro bloco (regular ou plus), com a faixa de tamanhos da versão atual dele.
+  const block = pattern.block_label ? await otherBlockDocument(supabase, orgId, pattern.id) : null;
 
   return (
     // O editor usa a largura da tela (data-largura, ver Container).
     <div className="space-y-3" data-largura="tela">
       {lockedByPlan && <PlanLock feature="moldes" />}
+      {pattern.block_label && (
+        <p className="rounded-md border border-linha/30 bg-linha/5 px-3 py-2 text-sm" data-blocos>
+          <strong>
+            Bloco {pattern.block_label} {sizeRange(document.sizes)}
+          </strong>
+          {block ? (
+            <>
+              {" · "}
+              <Link className={ui.link} href={`${base}/moldes/${block.id}`} data-outro-bloco>
+                Bloco {block.block_label} {sizeRange(block.doc.sizes)} ({block.name})
+              </Link>
+              . A ficha técnica e o encaixe do produto juntam os dois.
+            </>
+          ) : (
+            " · o outro bloco foi arquivado ou não pôde ser lido."
+          )}
+        </p>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-tinta-suave">Molde da organização · as versões ficam salvas, nada é sobrescrito.</p>
+        <div className="flex flex-wrap items-center gap-3">
+          <p className="text-sm text-tinta-suave">Molde da organização · as versões ficam salvas, nada é sobrescrito.</p>
+          {canEdit && pattern.current_version > 0 && (pattern.is_base || planAllows(plan, "moldes")) && (
+            <BaseToggle orgId={orgId} patternId={pattern.id} isBase={pattern.is_base} />
+          )}
+        </div>
         {canEdit ? (
           <form action={linkSizeChart} className="flex items-center gap-2 text-sm">
             <input type="hidden" name="orgId" value={orgId} />
@@ -169,9 +209,23 @@ async function Molde({ params }: { params: Params }) {
         chartGrade={chartGrade}
         chartMeasurements={chartMeasurements}
         fabricComposition={product?.fabrics?.composition ?? null}
+        fabric={editorFabric(product?.fabrics ?? null)}
+        labelInfo={product ? { reference: product.reference, fabricName: product.fabrics?.name ?? null } : undefined}
         exportLocked={planAllows(plan, "exportar") ? null : PLAN_LOCK_TEXT.exportar}
+        canSplitBlocks={canEdit && !pattern.block_label}
+        splitLocked={planAllows(plan, "moldes") ? null : PLAN_LOCK_TEXT.moldes}
+        gradingPatterns={(gradingPatterns ?? []).map((p) => ({ id: p.id, name: p.name, isBase: p.is_base }))}
       />
       <ApprovalsList supabase={supabase} orgId={orgId} patternId={pattern.id} canEdit={canApprove} />
     </div>
   );
+}
+
+/** O tecido do produto como o editor recebe (as colunas numeric chegam como texto). */
+function editorFabric(
+  f: { id: string; name: string; shrinkage_warp_pct: number | string | null; shrinkage_weft_pct: number | string | null } | null,
+): EditorFabric | null {
+  if (!f) return null;
+  const pct = (v: number | string | null) => (v === null || v === "" ? null : Number(v));
+  return { id: f.id, name: f.name, warpPct: pct(f.shrinkage_warp_pct), weftPct: pct(f.shrinkage_weft_pct) };
 }

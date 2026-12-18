@@ -1,4 +1,4 @@
-import { flattenOutline, pieceAtSize, type FabricRole, type PatternDocument } from "./pattern";
+import { flattenOutline, pieceAtSize, type FabricRole, type PatternDocument, type Piece } from "./pattern";
 import { polygonArea } from "./polygon";
 import { seamAllowanceOutline } from "./seam-allowance";
 import { unfoldPiece } from "./unfold";
@@ -22,6 +22,11 @@ export type CutPiece = {
   length: number;
 };
 
+/** Quantas vezes a parte é cortada (par = 2) e se vai no tecido dobrado. Vale para a ficha e a etiqueta. */
+export function cutCount(piece: Pick<Piece, "cutPair" | "fold">): { quantity: number; onFold: boolean } {
+  return { quantity: piece.cutPair ? 2 : 1, onFold: piece.fold !== undefined };
+}
+
 /**
  * As partes do molde como vão para o corte num tamanho: quantidade, dobra,
  * área e tamanho da peça aberta. Peça na dobra conta inteira (o tecido
@@ -37,8 +42,7 @@ export function cutPieces(doc: PatternDocument, size: string = doc.baseSize): Cu
       pieceId: p.id,
       name: p.name,
       fabricRole: p.fabricRole ?? "principal",
-      quantity: p.cutPair ? 2 : 1,
-      onFold: p.fold !== undefined,
+      ...cutCount(p),
       cutArea: polygonArea(cut),
       sewnArea: polygonArea(flattenOutline(open).polygon),
       width: Math.max(...xs) - Math.min(...xs),

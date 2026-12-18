@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { SPREAD_END_ALLOWANCE_MM } from "@alinhavo/export/cut-order-pdf";
-import { checkMarkerInput, COMMON_GRADE_CURVES, computeMarkerSavings, findUnpairedSymmetricPieces, formatDemand, formatEfficiency, formatMeters, formatPerGarment, gradeCurveFor, markerReference, referenceVerdict, pliesForTargets, readMarkerInput, SPREAD_END_MM, spreadSummary, worseMarkerTips } from "./marker";
+import { addNotch, pairNotchAcrossSeam } from "@alinhavo/geometry";
+import { buildMarkerLayout, layoutPlacements, markerConflicts, matchGaps, matchStep, moveMatched, movePlacement, nest } from "@alinhavo/nesting";
+import { exampleDocument } from "../examples";
+import { nestSetup } from "./setup";
+import { checkMarkerInput, clothNotes, matchSummary, matchText, pieceMark, queueRefusal, COMMON_GRADE_CURVES, computeMarkerSavings, conflictText, findUnpairedSymmetricPieces, formatDemand, formatEfficiency, formatMeters, formatPerGarment, gradeCurveFor, layoutFromRun, layoutInput, type MarkerInput, markerReference, placementLabel, referenceVerdict, pliesForTargets, readMarkerInput, SPREAD_END_MM, spreadSummary, worseMarkerTips } from "./marker";
 
 const sizes = ["P", "M", "G"];
 const raw = (demand: Record<string, string>, width = "150", gap = "", oneWay = false) => ({ demand, width, gap, oneWay });
@@ -184,5 +188,127 @@ describe("curvas da grade (Fase 11.2)", () => {
     }
     const g8 = gradeCurveFor(curve("curva-2-4"), grades[8]!);
     expect(g8.ok && g8.demand).toEqual({ "34": 2, "36": 4, "38": 4, "40": 4, "42": 4, "44": 4, "46": 4, "48": 2 });
+  });
+});
+
+describe("risco mexido à mão", () => {
+  const rect = [
+    { x: 0, y: 0 },
+    { x: 100, y: 0 },
+    { x: 100, y: 100 },
+    { x: 0, y: 100 },
+  ];
+  const piece = (name: string, pairCopy: boolean) => ({
+    id: `${name}@M${pairCopy ? "~par" : ""}`,
+    patternPieceId: name,
+    name,
+    size: "M",
+    pairCopy,
+    mirrored: pairCopy,
+    outline: rect,
+    grain: { x: 1, y: 0 },
+    quantity: 1,
+  });
+  const pieces = [piece("Frente", false), piece("Manga", false), piece("Manga", true)];
+  const input: MarkerInput = { demand: { M: 1 }, widthMm: 1000, gapMm: 5, oneWay: false, rotationMode: "cross_grain" };
+  const out = layoutFromRun(pieces, nest(pieces, input), input);
+  if ("error" in out) throw new Error(out.error);
+  const layout = out.layout;
+
+  it("salva com os mesmos campos do risco de origem, aceitos pelo servidor", () => {
+    expect(layoutInput(layout)).toEqual(input);
+    expect(checkMarkerInput(["P", "M"], layoutInput(layout))).toEqual(input);
+    const moved = movePlacement(layout, 0, 500, 0);
+    expect(() => buildMarkerLayout(pieces, layoutPlacements(moved), layoutInput(moved))).not.toThrow();
+  });
+
+  it("risco do motor com sobreposição aparece na tela (para separar), mas o servidor recusa", () => {
+    const { placements } = nest(pieces, input);
+    const stacked = placements.map((p, k) => (k === 1 ? { ...p, transform: { ...p.transform, tx: placements[0]!.transform.tx, ty: placements[0]!.transform.ty } } : p));
+    const shown = layoutFromRun(pieces, { placements: stacked, unplaced: [] }, input);
+    if ("error" in shown) throw new Error(shown.error);
+    expect(markerConflicts(shown.layout)).not.toEqual([]);
+    expect(() => buildMarkerLayout(pieces, stacked, input)).toThrow(/folga/);
+  });
+
+  it("diz quais peças se sobrepõem, com a folga e quantos pares", () => {
+    const i = (id: string) => layout.placements.findIndex((p) => p.pieceId === id);
+    const pair = placementLabel(layout, i("Manga@M~par"));
+    expect(pair).toBe("Manga, par (M)");
+    const one: [number, number] = [i("Frente@M"), i("Manga@M~par")];
+    expect(conflictText(layout, [])).toBe("");
+    expect(conflictText(layout, [one])).toBe("Frente (M) e Manga, par (M) se sobrepõem ou estão mais perto que a folga de 0,5 cm. Separe as peças em vermelho para salvar.");
+    expect(conflictText({ ...layout, gapMm: 0 }, [one, one, one])).toMatch(/^Frente \(M\) e Manga, par \(M\), e mais 2 pares de peças se sobrepõem\./);
+  });
+});
+
+describe("listra, tubo e ourela (Fase 12.17)", () => {
+  const raw = { demand: { P: "1", M: "1" }, width: "180", gap: "0", rotationMode: "two_way" as const };
+  const read = (extra: object) => {
+    const r = readMarkerInput(["P", "M"], { ...raw, ...extra }, 3);
+    if ("error" in r) throw new Error(r.error);
+    return r.input;
+  };
+
+  it("lê os campos; o tubo não tem ourela nem listra na largura, e com listra não há 90°", () => {
+    expect(read({ selvage: "1,5", repeatWarp: "0,635", repeatWeft: "8" })).toMatchObject({ selvageMm: 15, repeat: { warpMm: 6.35, weftMm: 80 } });
+    const tube = read({ lay: "tube", selvage: "1,5", repeatWarp: "4", repeatWeft: "8" });
+    expect(tube).toMatchObject({ lay: "tube", widthMm: 1800, repeat: { warpMm: 40, weftMm: 0 } });
+    expect(tube.selvageMm).toBeUndefined();
+    expect(read({ rotationMode: "cross_grain", repeatWarp: "4" }).rotationMode).toBe("two_way");
+    expect(read({ lay: "open", selvage: "", repeatWarp: " " })).not.toHaveProperty("repeat");
+    expect(readMarkerInput(["P"], { ...raw, demand: { P: "1" }, repeatWarp: "0,1" }, 3)).toEqual({ error: expect.stringMatching(/Repetição/) });
+    expect(readMarkerInput(["P"], { ...raw, demand: { P: "1" }, selvage: "11" }, 3)).toEqual({ error: expect.stringMatching(/Ourela/) });
+  });
+
+  it("confere o que chega do navegador com as mesmas regras", () => {
+    const ok = read({ selvage: "1", repeatWarp: "4", repeatWeft: "8" });
+    expect(checkMarkerInput(["P", "M"], ok)).toEqual(ok);
+    expect(checkMarkerInput(["P", "M"], { ...ok, lay: "tube" })).toMatchObject({ lay: "tube", repeat: { warpMm: 40, weftMm: 0 } });
+    for (const bad of [{ lay: "saco" }, { selvageMm: 101 }, { selvageMm: "1" }, { repeat: { warpMm: 1, weftMm: 0 } }, { repeat: { warpMm: NaN } }, { repeat: 4 }])
+      expect(checkMarkerInput(["P", "M"], { ...ok, ...bad })).toBeNull();
+  });
+
+  it("a fila recusa o que ela não guarda", () => {
+    expect(queueRefusal(read({}))).toBeNull();
+    expect(queueRefusal(read({ selvage: "1" }))).toMatch(/ourela/);
+    expect(queueRefusal(read({ repeatWarp: "4" }))).toMatch(/listra/);
+    expect(queueRefusal(read({ lay: "tube" }))).toMatch(/tubo/);
+  });
+
+  /** A saia de exemplo com um pique na lateral, repetido do outro lado. */
+  function striped(extra: object) {
+    let doc = exampleDocument("saia");
+    const seam = doc.seams!.find((s) => s.a.piece !== s.b.piece)!;
+    const n = addNotch(doc, seam.a.piece, { segment: seam.a.segment, t: 0.4, label: "quadril" });
+    doc = pairNotchAcrossSeam(n.doc, seam.a.piece, n.notchId!).doc;
+    const input = { ...read(extra), demand: { P: 1, M: 1 } };
+    const { pieces, links, options } = nestSetup(doc, null, input);
+    const out = layoutFromRun(pieces, nest(pieces, options), input, links);
+    if ("error" in out) throw new Error(out.error);
+    return { layout: out.layout, pieces, links };
+  }
+
+  it("risco listrado: casa, volta igual ao servidor e acusa a peça que saiu da listra", () => {
+    const { layout, pieces, links } = striped({ repeatWarp: "5", selvage: "1" });
+    expect(links.length).toBeGreaterThan(0);
+    expect(matchSummary(layout).matched).toBeGreaterThan(0);
+    const input = checkMarkerInput(["P", "M"], layoutInput(layout))!;
+    expect(() => buildMarkerLayout(pieces, layoutPlacements(layout), input, { links })).not.toThrow();
+    const index = layout.placements.findIndex((_, i) => matchStep(layout, i).warp > 0);
+    const moved = movePlacement(layout, index, 2000 + 13, 0);
+    expect(matchText(moved, matchGaps(moved).broken)).toMatch(/não casa entre/);
+    expect(() => buildMarkerLayout(pieces, layoutPlacements(moved), input, { links })).toThrow(/não casa/);
+    expect(matchGaps(moveMatched(layout, index, 2000 + 13, 0)).broken).toEqual([]);
+    expect(clothNotes(layout).join()).toMatch(/5 cm no comprimento.*ourela de 1 cm/);
+  });
+
+  it("malha em tubo: guarda a largura aberta, e o peso conta o tecido inteiro", () => {
+    const { layout } = striped({ lay: "tube" });
+    expect([layout.widthMm, layoutInput(layout).widthMm]).toEqual([900, 1800]);
+    const kg = (l: typeof layout) => spreadSummary(l, { plies: 10, weightGsm: 200 }).totalKg!;
+    expect(kg(layout)).toBeCloseTo(spreadSummary(layout, { plies: 10 }).totalMeters * 1.8 * 0.2, 1);
+    expect(kg({ ...layout, lay: undefined, widthMm: 1800, selvageMm: 20 })).toBeGreaterThan(kg(layout));
+    expect(layout.pieces.map(pieceMark).some((t) => /dobra/.test(t))).toBe(true);
   });
 });

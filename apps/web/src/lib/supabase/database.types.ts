@@ -162,7 +162,7 @@ type SizeRow = {
   position: number;
   is_base: boolean;
 } & Timestamps;
-type MeasurementRow = { id: string; org_id: string; size_id: string; name: string; value_mm: number } & Timestamps;
+type MeasurementRow = { id: string; org_id: string; size_id: string; name: string; value_mm: number; estimated: boolean } & Timestamps;
 type PatternRow = {
   id: string;
   org_id: string;
@@ -171,6 +171,12 @@ type PatternRow = {
   current_version: number;
   created_by: string | null;
   archived_at: string | null;
+  /** Fase 12.10: o bloco regular deste molde (só no bloco plus). */
+  block_of: string | null;
+  /** Fase 12.10: "regular" ou "plus" depois de separar em dois blocos. */
+  block_label: "regular" | "plus" | null;
+  /** Fase 12.13: base da biblioteca (aparece no "Começar de"). */
+  is_base: boolean;
 } & Timestamps;
 type PatternVersionRow = {
   id: string;
@@ -297,6 +303,8 @@ type ProductRow = {
   reissued_from_product_id: string | null;
   /** Consumo linear de tecido medido no corte da peça-piloto (metros por peça). */
   pilot_consumption_m: number | null;
+  /** Fase 12.11: medidas tiradas na piloto ({ size, washed, values em mm }); leia com readPilotMeasurements. */
+  pilot_measurements: Json | null;
   /** Origem de produção na banca de croquis (propria = insourcing | private_label = outsourcing). */
   sourcing_mode: ProductSourcingMode;
   /** Decisão na banca de croquis (pendente | aprovado | descartado). */
@@ -406,6 +414,17 @@ type FabricProvaColumns = {
   /** Largura real que a foto mostra, em cm. */
   texture_cm: number | null;
 };
+/** O tecido no Encaixe (Fase 12.17), mm. */
+type FabricEncaixeColumns = {
+  /** Repetição da listra ou do xadrez no fio (comprimento). */
+  rapport_warp_mm: number | null;
+  /** Repetição na trama (largura). */
+  rapport_weft_mm: number | null;
+  /** Ourela de cada lado, fora da largura útil. */
+  selvage_mm: number | null;
+  /** Malha em tubo; width_mm continua a do tecido aberto. */
+  tubular: boolean;
+};
 type FabricRow = {
   id: string;
   org_id: string;
@@ -423,6 +442,7 @@ type FabricRow = {
   shrinkage_weft_pct: number | null;
   preset: FabricPreset | null;
 } & FabricProvaColumns &
+  FabricEncaixeColumns &
   Timestamps;
 export type TrimUnit = "un" | "par" | "m" | "cm";
 type ProductTrimRow = {
@@ -664,6 +684,9 @@ type MarkerRow = {
   layout: Json;
   created_by: string | null;
   created_at: string;
+  /** Fase 12.10: o outro bloco cujas peças entraram no risco, e a versão dele. */
+  block_pattern_id: string | null;
+  block_version: number | null;
 };
 
 export type NestJobStatus = "fila" | "rodando" | "pronto" | "erro";
@@ -701,6 +724,8 @@ export type BodyPresetRow = {
   name: string;
   measurements: Json;
   conditions: Json;
+  /** Fase 12.15: medidas que eram estimativa ao salvar. */
+  estimated: string[];
   created_by: string | null;
   created_at: string;
   updated_at: string;
@@ -794,14 +819,14 @@ export type Database = {
       };
       measurements: {
         Row: MeasurementRow;
-        Insert: { org_id: string; size_id: string; name: string; value_mm: number };
-        Update: { value_mm?: number };
+        Insert: { org_id: string; size_id: string; name: string; value_mm: number; estimated?: boolean };
+        Update: { value_mm?: number; estimated?: boolean };
         Relationships: [OrgFk<"measurements_size_id_org_id_fkey", "size_id", "sizes">];
       };
       patterns: {
         Row: PatternRow;
         Insert: { org_id: string; name: string; size_chart_id?: string | null };
-        Update: { name?: string; size_chart_id?: string | null; archived_at?: string | null };
+        Update: { name?: string; size_chart_id?: string | null; archived_at?: string | null; is_base?: boolean };
         Relationships: [
           Fk<"patterns_org_id_fkey", "org_id", "orgs">,
           OrgFk<"patterns_size_chart_id_org_id_fkey", "size_chart_id", "size_charts">,
@@ -871,6 +896,7 @@ export type Database = {
           cost_ceiling_cents?: number | null;
           reissued_from_product_id?: string | null;
           pilot_consumption_m?: number | null;
+          pilot_measurements?: Json | null;
           sourcing_mode?: ProductSourcingMode;
           sketch_board_decision?: SketchBoardDecision;
           surface_briefing?: string | null;
@@ -897,6 +923,7 @@ export type Database = {
           cost_ceiling_cents?: number | null;
           reissued_from_product_id?: string | null;
           pilot_consumption_m?: number | null;
+          pilot_measurements?: Json | null;
           sourcing_mode?: ProductSourcingMode;
           sketch_board_decision?: SketchBoardDecision;
           surface_briefing?: string | null;
@@ -1064,8 +1091,8 @@ export type Database = {
       };
       body_presets: {
         Row: BodyPresetRow;
-        Insert: { org_id: string; name: string; measurements: Json; conditions?: Json };
-        Update: { name?: string; measurements?: Json; conditions?: Json };
+        Insert: { org_id: string; name: string; measurements: Json; conditions?: Json; estimated?: string[] };
+        Update: { name?: string; measurements?: Json; conditions?: Json; estimated?: string[] };
         Relationships: [Fk<"body_presets_org_id_fkey", "org_id", "orgs">];
       };
       fabrics: {
@@ -1081,7 +1108,7 @@ export type Database = {
           shrinkage_warp_pct?: number | null;
           shrinkage_weft_pct?: number | null;
           preset?: FabricPreset | null;
-        } & Partial<FabricProvaColumns>;
+        } & Partial<FabricProvaColumns & FabricEncaixeColumns>;
         Update: {
           name?: string;
           composition?: string | null;
@@ -1092,7 +1119,7 @@ export type Database = {
           shrinkage_warp_pct?: number | null;
           shrinkage_weft_pct?: number | null;
           preset?: FabricPreset | null;
-        } & Partial<FabricProvaColumns>;
+        } & Partial<FabricProvaColumns & FabricEncaixeColumns>;
         Relationships: [Fk<"fabrics_org_id_fkey", "org_id", "orgs">];
       };
       product_trims: {
@@ -1423,7 +1450,20 @@ export type Database = {
         };
         Returns: PatternVersionRow;
       };
+      extend_size_chart: { Args: { p_chart_id: string; p_last_size_id: string; p_sizes: Json }; Returns: number };
       set_base_size: { Args: { p_size_id: string }; Returns: undefined };
+      split_pattern_blocks: {
+        Args: {
+          p_pattern_id: string;
+          p_expected_version: number;
+          p_regular: Json;
+          p_plus: Json;
+          p_plus_name: string;
+          p_regular_message: string;
+          p_plus_message: string;
+        };
+        Returns: string;
+      };
       create_approval: {
         Args: {
           p_pattern_id: string;
@@ -1620,6 +1660,7 @@ export type Database = {
           p_length_mm: number;
           p_efficiency: number;
           p_layout: Json;
+          p_block_version?: number | null;
         };
         Returns: MarkerRow;
       };

@@ -37,6 +37,7 @@ Rascunho para orientar a Fase 0. Toda tabela de negócio tem `org_id`, `created_
 
 - **Perfil:** só a própria pessoa lê e escreve. CPF e CNPJ conferidos pelo dígito verificador (`private.valid_cpf`, `private.valid_cnpj`). Dado pessoal (LGPD): não vai para a equipe nem para o registro.
 - **Plano:** toda organização nova nasce em teste de 15 dias (gatilho `orgs_trial`; as que já existiam viraram `cortesia`). Ninguém escreve pelo app; membros leem. `org_plan_status(org)` devolve o status de agora (teste vencido = `vencida`) e os dias que faltam. O plano bloqueia desde 17/11/2026 (`private.org_plan`, `private.plan_allows`; teste vencido ou cancelado = Grátis; ver a migração `20261117040000_bloqueio_por_plano.sql`). Ler nunca é bloqueado.
+- **Medidas da piloto** (migração `20261218100000_medidas_peca_pronta.sql`, testes em `medidas-piloto.test.ts`): `products.pilot_measurements`, `{ size, washed, values }` em mm, um tamanho só, conferido por `private.valid_pilot_measurements`; quem edita produtos grava, e o lacre da piloto trava.
 - **Capa e prazo** (migração `20261115130000_capa_prazo_limite_ia.sql`, testes em `capa-prazo.test.ts`): `orgs.thumbnail_path` (só aponta para `<org_id>/…` no bucket público `org-capas`; só dono e admin enviam e trocam) e `products.due_on` (data de entrega; quem edita produtos define). A mesma migração baixou o limite de IA para 50 textos + 10 fotos por organização por mês.
 - **Acompanhamento da cliente** (`20261115200000_acompanhamento.sql`, testes em `acompanhamento.test.ts`): `tracking_links` (org_id, produto ou coleção, token, o que mostrar em `show`, validade, cancelado, última abertura). Só por `create_tracking_link` e `revoke_tracking_link` (quem edita produtos; até 50 ativos por organização); leitura sem conta só por `public_tracking(token)`, que só inclui o que foi marcado; `touch_tracking` marca a abertura.
 - **Resultados** (`20261115210000_resultados.sql`): `roi_settings` (uma por organização: pilotos, tecido, preço do metro, horas e valor da hora de antes, tecido do mês, aproveitamento e a meta, em mm e centavos) e `roi_months` (pilotos cortados por mês, sempre no dia 1). Dono e admin escrevem; membros leem.
@@ -51,9 +52,9 @@ Rascunho para orientar a Fase 0. Toda tabela de negócio tem `org_id`, `created_
 | `clients` | org_id, nome (o cliente da confecção, opcional) |
 | `size_charts` | org_id, client_id?, nome, unidade, template? (tabela pronta de onde partiu, id em `lib/size-chart-templates.ts`; só na criação) |
 | `sizes` | size_chart_id, rótulo (P, M, 38…), ordem, base (bool) |
-| `measurements` | size_id, medida (busto, cintura…), valor_mm |
+| `measurements` | size_id, medida (busto, cintura…), valor_mm, `estimated` (saiu de "Estender a tabela" e ninguém mediu; digitar um valor tira a marca, por gatilho). Os tamanhos estimados entram por `extend_size_chart(tabela, último tamanho, tamanhos)`: de 1 a 6 no fim da tabela, tudo ou nada, recusa se a tabela mudou, e vai para `activity_log` como `tabela_estendida` |
 | `avatars` | org_id, size_id, parâmetros do corpo (jsonb), arquivo no Storage |
-| `body_presets` | org_id, nome (único na organização), `measurements` (as 15 medidas do corpo em mm), `conditions` (gestante, membro cortado, salto). Manequim salvo na Prova: todo membro lê, quem edita moldes cria, atualiza e apaga; até 100 por organização (gatilho, erro 54000). Ainda não liga a `clients` (sem tela de clientes) |
+| `body_presets` | org_id, nome (único na organização), `measurements` (as 15 medidas do corpo em mm), `conditions` (gestante, membro cortado, salto), `estimated` (as medidas que eram estimativa ao salvar). Manequim salvo na Prova: todo membro lê, quem edita moldes cria, atualiza e apaga; até 100 por organização (gatilho, erro 54000). Ainda não liga a `clients` (sem tela de clientes) |
 
 ## Coleção e produto
 
@@ -81,15 +82,16 @@ O documento do molde guarda: partes, pontos, curvas, piques, fio, regras de grad
 
 - Tabelas `clients`, `size_charts`, `sizes`, `measurements`, `patterns`, `pattern_versions`.
 - Leitura para qualquer membro; escrita para owner, admin e modelista (`private.can_edit_patterns`); apagar molde só owner e admin.
+- `patterns.is_base` (Fase 12.13): molde da biblioteca de bases, que aparece no "Começar de". Marca quem edita moldes, nos planos com mais de um molde; desmarcar vale em qualquer plano. Vai para `activity_log` (`molde_base`, `molde_base_desfeita`).
 - **Vínculos com `org_id`**: as chaves estrangeiras entre essas tabelas são compostas `(id, org_id)`. Nem quem participa de duas organizações consegue ligar o tamanho de uma à tabela da outra.
 - **Um tamanho base por tabela** (índice único parcial); troque com `set_base_size(size_id)`.
 - **Versões imutáveis**: só nascem por `save_pattern_version(molde, documento, origem, versão_esperada, mensagem)`, que numera 1, 2, 3… e recusa salvar se outra pessoa salvou antes (`versão_esperada` desatualizada). Nem o dono do banco altera uma versão (trigger).
-- O documento precisa ter `schema` 1 a 7 (do 2 em diante, com `seams`), `unit` "mm", `sizes` e `pieces`, e menos de 2 MB. A validação completa (`validatePattern`) roda no app antes de salvar.
+- O documento precisa ter `schema` 1 a 8 (do 2 em diante, com `seams`), `unit` "mm", `sizes` e `pieces`, e menos de 2 MB. A validação completa (`validatePattern`) roda no app antes de salvar.
 - Medidas em mm, positivas e com nome em minúsculas, únicas por tamanho.
 
 ## Tecido e prova
 
-Tecido (`fabrics`): além de largura, gramatura e preço, o comportamento na Prova (`preset`, um dos 12 da biblioteca) e o ajuste da confecção: `stretch_pct`, `drape` (1–5), `thickness_mm` (até 2,5), `texture` (foto, data URL) e `texture_cm` (largura real da foto).
+Tecido (`fabrics`): além de largura, gramatura e preço, o comportamento na Prova (`preset`, um dos 12 da biblioteca) e o ajuste da confecção: `stretch_pct`, `drape` (1–5), `thickness_mm` (até 2,5), `texture` (foto, data URL) e `texture_cm` (largura real da foto). Para o Encaixe (Fase 12.17): `rapport_warp_mm` e `rapport_weft_mm` (repetição da listra ou do xadrez no fio e na trama, 2–1000), `selvage_mm` (ourela de cada lado, fora da largura útil) e `tubular`; `width_mm` é sempre a largura útil do tecido **aberto**, também na malha em tubo.
 
 | Tabela | Campos principais |
 |---|---|

@@ -52,3 +52,9 @@ export function bounds(points: Point[]) {
   }
   return { minX, minY, maxX, maxY };
 }
+
+/** O rótulo da peça no risco: nome, tamanho e, no tubo, se sai das duas camadas ou vai na dobra. */
+export function markerLabel(piece: { name: string; size: string; layers?: string }): string {
+  const mark = piece.layers === "par" || piece.layers === "dupla" ? " x2" : piece.layers === "dobra" ? " (dobra)" : "";
+  return `${piece.name} ${piece.size}${mark}`;
+}

@@ -125,7 +125,7 @@ const PERGUNTAS = [
   },
   {
     p: "Funciona com o meu plotter?",
-    r: "O molde sai em DXF-AAMA, o padrão que plotters e cortadoras leem, e em PDF em escala 1:1 para imprimir em folhas A4. O risco do encaixe sai em DXF e em PLT (HPGL).",
+    r: "O molde sai em DXF-AAMA, o padrão que plotters e cortadoras leem, e em PDF em escala 1:1, para plotter (A0 ou rolo, com todos os tamanhos sobrepostos se você quiser) ou em folhas A4. O risco do encaixe sai em DXF e em PLT (HPGL).",
   },
   {
     p: "A cliente precisa criar conta para aprovar?",

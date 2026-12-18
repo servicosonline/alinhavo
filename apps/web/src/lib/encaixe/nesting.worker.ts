@@ -1,6 +1,7 @@
 /// <reference lib="webworker" />
-import { nest, nestSearch, patternNestPieces } from "@alinhavo/nesting";
+import { nest, nestSearch } from "@alinhavo/nesting";
 import type { FromNestWorker, NestRequest } from "./protocol";
+import { nestSetup } from "./setup";
 
 /**
  * Worker do Encaixe: monta as peças da demanda e roda o motor fora da tela,
@@ -18,35 +19,29 @@ scope.onmessage = (e: MessageEvent<NestRequest>) => {
   const req = e.data;
   if (req.type !== "run" && req.type !== "search") return;
   try {
-    const pieces = patternNestPieces(req.doc, req.demand, req.fabricRole ? { fabricRole: req.fabricRole } : undefined);
+    const { pieces, links, options } = nestSetup(req.doc, req.blockDoc, req);
     if (req.type === "search") {
       let lastLength = Infinity;
       const result = nestSearch(pieces, {
-        widthMm: req.widthMm,
-        gapMm: req.gapMm,
-        oneWay: req.oneWay,
-        rotationMode: req.rotationMode,
+        ...options,
         iterations: SEARCH_ITERATIONS,
         timeLimitMs: req.timeLimitMs ?? SEARCH_DEFAULT_MS,
         onProgress: (done, total, best) => {
           post({ type: "progress", id: req.id, done, total });
           if (best.unplaced.length === 0 && best.lengthMm < lastLength) {
             lastLength = best.lengthMm;
-            post({ type: "improved", id: req.id, pieces, result: best });
+            post({ type: "improved", id: req.id, pieces, links, result: best });
           }
         },
       });
-      post({ type: "done", id: req.id, pieces, result });
+      post({ type: "done", id: req.id, pieces, links, result });
       return;
     }
     const result = nest(pieces, {
-      widthMm: req.widthMm,
-      gapMm: req.gapMm,
-      oneWay: req.oneWay,
-      rotationMode: req.rotationMode,
+      ...options,
       onProgress: (done, total) => post({ type: "progress", id: req.id, done, total }),
     });
-    post({ type: "done", id: req.id, pieces, result });
+    post({ type: "done", id: req.id, pieces, links, result });
   } catch (err) {
     post({ type: "error", id: req.id, message: err instanceof Error ? err.message : "Erro no encaixe." });
   }

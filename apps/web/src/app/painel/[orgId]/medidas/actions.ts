@@ -5,6 +5,8 @@ import { redirect } from "next/navigation";
 import type { FormState } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
 import { isUuid } from "@/lib/ids";
+import { dbErrorMessage } from "@/lib/db-error";
+import { extendSizeChart, parseSizes, type ChartValues } from "@/lib/size-chart-extend";
 import { findTemplate } from "@/lib/size-chart-templates";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
@@ -21,16 +23,6 @@ async function ready(path: string) {
   const user = await getCurrentUser();
   if (!user) redirect(`/entrar?next=${encodeURIComponent(path)}`);
   return createClient();
-}
-
-/** "PP, P, M" → ["PP", "P", "M"] (maiúsculas, sem repetidos). */
-function parseSizes(text: string): string[] {
-  const out: string[] = [];
-  for (const raw of text.split(/[,;\s]+/)) {
-    const s = raw.trim().toUpperCase();
-    if (s && s.length <= 20 && !out.includes(s)) out.push(s);
-  }
-  return out;
 }
 
 export async function createSizeChart(orgId: string, _prev: FormState, formData: FormData): Promise<FormState> {
@@ -89,6 +81,48 @@ export async function addSize(orgId: string, chartId: string, _prev: FormState, 
   return { ok: `Tamanho ${label} incluído.` };
 }
 
+/**
+ * Estender a tabela (Fase 12.15): tamanhos novos pelo passo dos dois últimos.
+ * A conta é refeita aqui com o que está no banco (a tela só mostra a prévia);
+ * a função do banco grava tudo de uma vez, com as medidas marcadas.
+ */
+export async function extendChart(orgId: string, chartId: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  if (!isUuid(orgId) || !isUuid(chartId)) return { error: "Pedido inválido." };
+  const supabase = await ready(`/painel/${orgId}/medidas/${chartId}`);
+  if (!supabase) return { error: NO_CONFIG };
+
+  const texts = { noPermission: NO_PERMISSION, fallback: "Não foi possível estender a tabela. Tente de novo." };
+  const { data: sizes, error: readError } = await supabase
+    .from("sizes")
+    .select("id, label, measurements(name, value_mm)")
+    .eq("size_chart_id", chartId)
+    .eq("org_id", orgId)
+    .order("position");
+  const last = sizes?.at(-1);
+  if (readError || !sizes || !last) return { error: readError ? texts.fallback : "Inclua tamanhos e medidas antes de estender." };
+
+  const values: ChartValues = {};
+  for (const s of sizes) for (const m of s.measurements) (values[m.name] ??= {})[s.label] = Number(m.value_mm);
+  const result = extendSizeChart(
+    sizes.map((s) => s.label),
+    values,
+    parseSizes(String(formData.get("sizes") ?? "")),
+  );
+  if ("error" in result) return { error: result.error };
+
+  const { error } = await supabase.rpc("extend_size_chart", {
+    p_chart_id: chartId,
+    p_last_size_id: last.id,
+    p_sizes: result.sizes.map((label) => ({
+      label,
+      values: Object.fromEntries(result.rows.flatMap((r) => (r.bySize[label] === undefined ? [] : [[r.name, r.bySize[label]]]))),
+    })),
+  });
+  if (error) return { error: dbErrorMessage(error, texts) };
+  revalidatePath(`/painel/${orgId}/medidas/${chartId}`);
+  return { ok: `${result.sizes.join(", ")} na tabela, com as medidas marcadas como estimadas.` };
+}
+
 export async function sizeAction(formData: FormData) {
   const orgId = formData.get("orgId");
   const chartId = formData.get("chartId");
@@ -100,6 +134,9 @@ export async function sizeAction(formData: FormData) {
 
   if (op === "base") {
     await supabase.rpc("set_base_size", { p_size_id: sizeId });
+  } else if (op === "confirm") {
+    // As medidas estimadas deste tamanho foram conferidas: valem como medidas.
+    await supabase.from("measurements").update({ estimated: false }).eq("size_id", sizeId).eq("org_id", orgId).eq("estimated", true);
   } else if (op === "remove") {
     await supabase.from("sizes").delete().eq("id", sizeId).eq("size_chart_id", chartId);
   } else if (op === "up" || op === "down") {

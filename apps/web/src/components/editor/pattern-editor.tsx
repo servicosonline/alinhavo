@@ -3,13 +3,43 @@
 import {
   addDart,
   addFinish,
-  addJeansBalanceNotches,
+  addAntiTwistNotches,
+  edgeNames,
+  notchPairIssues,
+  pairNotchAcrossSeam,
+  realignNotchPair,
+  setSeamEase,
+  setSeamTolerance,
+  unlinkNotch,
+  SEAM_EASE_PRESETS,
+  SEAM_TOLERANCE_PRESETS,
   addNotch,
   addRectPiece,
   addSeam,
   applyGrade,
-  applyShrinkageCompensation,
+  duplicatePiece,
+  mirrorPiece,
+  type MirrorAxis,
+  addHole,
+  addInternalLine,
+  addParallelLine,
+  anchorAt,
+  parallelPiece,
+  removeHole,
+  removeInternalLine,
+  setHoleDiameter,
+  setInternalLineLabel,
+  type AnchoredPoint,
+  cutPieceByLine,
+  joinPieces,
+  nearestParam,
+  spreadPiece,
+  transferDart,
+  applyShrinkage,
+  undoShrinkage,
   blockBreakWarning,
+  sizeRange,
+  splitBlocks,
   BODY_ANCHORS,
   BODY_SIDES,
   FABRIC_ROLES,
@@ -21,11 +51,9 @@ import {
   removeNotch,
   removeSeam,
   seamAt,
-  seamIssuesAcrossSizes,
   updateDart,
   updateFinish,
   updateNotch,
-  seamLengths,
   setCutPair,
   setFold,
   setGrainlineAngle,
@@ -36,6 +64,7 @@ import {
   type BodyLeg,
   type BodySide,
   type FabricRole,
+  type LabelInfo,
   type NewDart,
   type NewNotch,
   type PiecePlacement,
@@ -67,10 +96,16 @@ import Link from "next/link";
 import { BrandSymbol } from "../brand-mark";
 import { ModuleIcon, type ModuleIconName } from "../icons";
 import { ui } from "../ui";
-import { PatternCanvas, type DragTarget, type Selection } from "./canvas";
+import { PatternCanvas, type CanvasHit, type DragTarget, type EditorTool, type Selection } from "./canvas";
+import { measureReading, measureText, nextPicks, type MeasurePick } from "@/lib/editor/measure";
+import { formatSmall, notchPairAlerts, notchPairState, offWord, openSeamAlerts, seamFromHere, seamNumber } from "@/lib/editor/seam-alerts";
+import { fabricHasShrinkage, fieldsMatchFabric, parseShrinkageFields, shrinkageAppliedText, shrinkageDefaults, shrinkageWarnings, type EditorFabric } from "@/lib/editor/shrinkage";
+import { InternalsPanel, ParallelLineControl } from "./internals-panel";
+import { SpreadControl } from "./spread-panel";
 import { ExportMenu } from "./export-menu";
 import { FinishesPanel } from "./finishes-panel";
 import { SegmentNotchesAndDartsPanel } from "./notches-darts-panel";
+import { CopyGradingFrom, CopyPointGrading, PointNamesOverlay, type GradingSources, type ShowPointNames } from "./copy-grading";
 import { GradePresetChips, SeamPresetChips } from "./presets";
 import { ProvaSide, type SideProva } from "./prova-side";
 import { CmField, TextField } from "../fields";
@@ -107,6 +142,16 @@ type Props = {
   fabricComposition?: string | null;
   /** Exportar fora do plano: o aviso no lugar do menu (sem ele, exporta). */
   exportLocked?: string | null;
+  /** Referência e tecido do produto ligado, para a etiqueta de cada parte (tela, PDF e DXF). */
+  labelInfo?: LabelInfo;
+  /** Tecido do produto ligado (encolhimento com memória). Sem ele, o % é digitado à mão. */
+  fabric?: EditorFabric | null;
+  /** "Separar em dois blocos" (Fase 12.10; só no painel). Devolve o erro, ou null quando deu certo. */
+  onSplitBlocks?: () => Promise<string | null>;
+  /** Motivo do plano para o botão de separar ficar travado (o banco também recusa). */
+  splitBlocksLocked?: string | null;
+  /** Moldes de onde copiar a gradação (Fase 12.13). Sem ele, só se copia de ponto para ponto. */
+  gradingSources?: GradingSources;
 };
 
 /** Na tela dividida, o painel da direita mostra as propriedades do molde ou os controles da Prova. */
@@ -114,34 +159,9 @@ type SideTab = "molde" | "prova";
 
 export type EditorRailItem = { icon: ModuleIconName; label: string; href?: string; active?: boolean };
 
-/** Costuras cujos dois lados não têm o mesmo comprimento (mais de 0,5 mm), no base ou nos tamanhos da grade. */
-function openSeams(doc: PatternDocument): string[] {
-  const out: string[] = [];
-  const issues = seamIssuesAcrossSizes(doc, 0.5);
-  for (const issue of issues) {
-    const seam = doc.seams.find((s) => s.id === issue.seamId);
-    if (!seam) continue;
-    const a = doc.pieces.find((p) => p.id === seam.a.piece)?.name ?? "";
-    const b = doc.pieces.find((p) => p.id === seam.b.piece)?.name ?? "";
-    const baseLen = issue.bySize[doc.baseSize];
-    const otherSizes = Object.keys(issue.bySize).filter((s) => s !== doc.baseSize);
-    if (baseLen) {
-      const gradeSuffix = otherSizes.length > 0 ? ` (e em ${otherSizes.join(", ")})` : "";
-      out.push(`A costura ${seamNumber(doc, seam)} não fecha: ${a} ${formatCm(baseLen.a)} cm, ${b} ${formatCm(baseLen.b)} cm${gradeSuffix}.`);
-    } else if (otherSizes.length > 0) {
-      const firstSize = otherSizes[0]!;
-      const l = issue.bySize[firstSize]!;
-      out.push(
-        `A costura ${seamNumber(doc, seam)} abre na grade (${otherSizes.join(", ")}): em ${firstSize}, ${a} ${formatCm(l.a)} cm e ${b} ${formatCm(l.b)} cm.`,
-      );
-    }
-  }
-  return out;
-}
-
 const snapMm = (v: number) => Math.round(v); // arrastar encaixa no mm inteiro
 
-export function PatternEditor({ initialDocument, title, subtitle, headerNote, readOnly = false, onSave, chartGrade = null, onTryOn, trail, rail, approvalHref, sideProva, fabricComposition = null, exportLocked = null }: Props) {
+export function PatternEditor({ initialDocument, title, subtitle, headerNote, readOnly = false, onSave, chartGrade = null, onTryOn, trail, rail, approvalHref, sideProva, fabricComposition = null, exportLocked = null, labelInfo, fabric = null, onSplitBlocks, splitBlocksLocked = null, gradingSources }: Props) {
   const history = useHistory(initialDocument);
   const doc = history.value;
   const [selection, setSelection] = useState<Selection>(null);
@@ -154,6 +174,14 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
   const [showGrade, setShowGrade] = useState(false);
   /** Segmento esperando o par para virar costura ("Costurar com…"). */
   const [sewFrom, setSewFrom] = useState<{ pieceId: string; index: number } | null>(null);
+  const [tool, setToolState] = useState<EditorTool>("select");
+  const [measurePicks, setMeasurePicks] = useState<MeasurePick[]>([]);
+  /** Ferramenta Linha: a primeira ponta, esperando a segunda. */
+  const [lineStart, setLineStart] = useState<{ pieceId: string; at: AnchoredPoint; pos: Point } | null>(null);
+  /** Transferir pence: a pence que vai para o lugar clicado. */
+  const [transferFrom, setTransferFrom] = useState<{ pieceId: string; dartId: string } | null>(null);
+  /** Nomes dos pontos no quadro, com os marcados, enquanto um painel de copiar gradação está aberto. */
+  const [pointNames, setPointNames] = useState<ReadonlySet<string> | null>(null);
   const dragStart = useRef<PatternDocument | null>(null);
   const [split, setSplit] = useState(false);
   const [sideTab, setSideTab] = useState<SideTab>("molde");
@@ -164,7 +192,7 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
 
   const dirty = doc !== saved;
   const errors = useMemo(() => validatePattern(doc), [doc]);
-  const seamAlerts = useMemo(() => openSeams(doc), [doc]);
+  const seamAlerts = useMemo(() => [...openSeamAlerts(doc), ...notchPairAlerts(doc)], [doc]);
   const tryOnBlocked =
     errors.length > 0
       ? "Corrija os erros do molde antes de provar."
@@ -183,14 +211,6 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
   }, [selection, doc]);
   const piece = sel ? doc.pieces.find((p) => p.id === sel.pieceId) : undefined;
 
-  // Avisa antes de sair com alterações não salvas.
-  useEffect(() => {
-    if (!dirty || !onSave) return;
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty, onSave]);
-
   const apply = useCallback(
     (next: PatternDocument) => {
       if (readOnly) return;
@@ -200,11 +220,95 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
     [history, readOnly],
   );
 
+  const setTool = useCallback((t: EditorTool) => {
+    setToolState(t);
+    setMeasurePicks([]);
+    setLineStart(null);
+    setTransferFrom(null);
+    setSewFrom(null);
+  }, []);
+  // Linha e Furo editam o desenho: só no tamanho base e fora da leitura.
+  const editTools = !readOnly && viewingBase;
+  const activeTool: EditorTool =
+    (!editTools && (tool === "line" || tool === "hole" || tool === "transfer")) || (tool === "transfer" && !transferFrom) ? "select" : tool;
+  const reading = useMemo(() => (tool === "measure" ? measureReading(doc, viewSize, measurePicks) : null), [tool, doc, viewSize, measurePicks]);
+  const onToolClick = useCallback(
+    ({ hit, at }: { hit: CanvasHit | null; at: Point }) => {
+      if (activeTool === "measure" && hit?.kind === "point") setMeasurePicks((p) => nextPicks(p, { pieceId: hit.pieceId, pointId: hit.pointId }));
+      if (activeTool === "transfer" && transferFrom && hit && hit.pieceId === transferFrom.pieceId) {
+        const current = history.value;
+        const target = current.pieces.find((p) => p.id === hit.pieceId);
+        if (!target) return;
+        let to: { segment: number; t: number } | null = null;
+        if (hit.kind === "segment") to = { segment: hit.index, t: nearestParam(target, hit.index, at) };
+        else if (hit.kind === "point") {
+          const i = target.outline.findIndex((_, k) => (k === 0 ? target.start : target.outline[k - 1]!.to) === hit.pointId);
+          if (i >= 0) to = { segment: i, t: 0 };
+        }
+        if (!to) return;
+        const r = transferDart(current, target.id, transferFrom.dartId, to);
+        if (r.error) {
+          setStatus({ tone: "error", text: r.error });
+          return;
+        }
+        apply(r.doc);
+        setToolState("select");
+        setTransferFrom(null);
+        setSelection({ kind: "piece", pieceId: target.id });
+        setStatus({ tone: "ok", text: ["A pence foi para o lugar novo, com o mesmo ângulo.", ...r.warnings].join(" ") });
+        return;
+      }
+      if ((activeTool !== "line" && activeTool !== "hole") || !hit) return;
+      const current = history.value;
+      const target = current.pieces.find((p) => p.id === hit.pieceId);
+      if (!target) return;
+      const anchored: AnchoredPoint | null = hit.kind === "point" ? { anchor: hit.pointId, offset: { x: 0, y: 0 } } : anchorAt(target, at);
+      if (!anchored) return;
+      const base = target.points[anchored.anchor]!;
+      const pos = { x: base.x + anchored.offset.x, y: base.y + anchored.offset.y };
+      if (activeTool === "hole") {
+        const r = addHole(current, target.id, anchored);
+        if (r.holeId) apply(r.doc);
+        return;
+      }
+      if (!lineStart || lineStart.pieceId !== target.id) {
+        if (lineStart) setStatus({ tone: "error", text: "As duas pontas da linha precisam ficar na mesma parte. Começando de novo nesta." });
+        setLineStart({ pieceId: target.id, at: anchored, pos });
+        return;
+      }
+      const r = addInternalLine(current, target.id, { from: lineStart.at, to: anchored });
+      if (r.lineId) apply(r.doc);
+      setLineStart(null);
+    },
+    [activeTool, history.value, lineStart, apply, transferFrom],
+  );
+  const toolOverlay = useMemo(() => {
+    if (activeTool === "line" && lineStart) {
+      const p = lineStart.pos;
+      // eslint-disable-next-line react/display-name
+      return (px: (n: number) => number) => (
+        <circle cx={p.x} cy={p.y} r={px(6)} fill="none" stroke="var(--linha)" strokeWidth={2} vectorEffect="non-scaling-stroke" data-line-start />
+      );
+    }
+    if (tool !== "measure" || !reading) return undefined;
+    const r = reading;
+    // eslint-disable-next-line react/display-name
+    return (px: (n: number) => number) => <MeasureOverlay reading={r} px={px} />;
+  }, [tool, activeTool, reading, lineStart]);
+
+  // Avisa antes de sair com alterações não salvas.
+  useEffect(() => {
+    if (!dirty || !onSave) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty, onSave]);
+
   // Atalhos de teclado (fora de campos de texto).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
-      if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable)) return;
+      if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable)) return;
       const mod = e.ctrlKey || e.metaKey;
       if (mod && e.key.toLowerCase() === "z") {
         e.preventDefault();
@@ -217,13 +321,22 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
         e.preventDefault();
         history.apply(removePoint(history.value, sel.pieceId, sel.pointId));
       } else if (e.key === "Escape") {
-        if (sewFrom) setSewFrom(null);
+        if (tool !== "select") setTool("select");
+        else if (sewFrom) setSewFrom(null);
         else setSelection(null);
+      } else if (!mod && e.key.toLowerCase() === "m") {
+        setTool(tool === "measure" ? "select" : "measure");
+      } else if (!mod && e.key.toLowerCase() === "v") {
+        setTool("select");
+      } else if (!mod && e.key.toLowerCase() === "l" && !readOnly && viewingBase) {
+        setTool(tool === "line" ? "select" : "line");
+      } else if (!mod && e.key.toLowerCase() === "f" && !readOnly && viewingBase) {
+        setTool(tool === "hole" ? "select" : "hole");
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [history, sel, readOnly, viewingBase, sewFrom]);
+  }, [history, sel, readOnly, viewingBase, sewFrom, tool, setTool]);
 
   /**
    * Seleção vinda do quadro. No modo "Costurar com…", o próximo segmento
@@ -376,6 +489,8 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
           Enquadrar
         </button>
         <span className="mx-1 hidden h-6 w-px bg-tinta/15 sm:block" aria-hidden="true" />
+        <ToolPicker tool={activeTool} onTool={setTool} editable={editTools} />
+        <span className="mx-1 hidden h-6 w-px bg-tinta/15 sm:block" aria-hidden="true" />
         <label className="flex items-center gap-1.5 text-sm">
           <span className="text-tinta-suave">Tamanho</span>
           <select className={ui.select} value={viewSize} onChange={(e) => setViewSize(e.target.value)} aria-label="Tamanho na tela">
@@ -395,6 +510,7 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
           <ExportMenu
             doc={doc}
             title={title}
+            labelInfo={labelInfo}
             disabledReason={
               exportLocked
                 ? exportLocked
@@ -407,6 +523,45 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
           />
         </div>
       </div>
+      {tool === "measure" && (
+        <p className="flex flex-wrap items-center justify-between gap-2 border-b border-tinta/10 bg-linha/5 px-4 py-2 text-xs text-tinta" role="status" data-measure-readout>
+          <span>
+            <strong>Medir</strong> ({viewSize}): {measureText(reading)}
+          </span>
+          <button type="button" className="underline" onClick={() => setTool("select")}>
+            Sair (Esc)
+          </button>
+        </p>
+      )}
+      {activeTool === "transfer" && (
+        <p className="flex flex-wrap items-center justify-between gap-2 border-b border-tinta/10 bg-linha/5 px-4 py-2 text-xs text-tinta" role="status" data-tool-hint>
+          <span>
+            <strong>Transferir pence</strong>: clique no lugar novo, no contorno da mesma parte. Ela gira em volta da ponta e abre lá com o mesmo ângulo.
+          </span>
+          <button type="button" className="underline" onClick={() => setTool("select")}>
+            Cancelar (Esc)
+          </button>
+        </p>
+      )}
+      {(activeTool === "line" || activeTool === "hole") && (
+        <p className="flex flex-wrap items-center justify-between gap-2 border-b border-tinta/10 bg-linha/5 px-4 py-2 text-xs text-tinta" role="status" data-tool-hint>
+          <span>
+            {activeTool === "hole" ? (
+              <>
+                <strong>Furo</strong>: clique na parte onde vai o furo. Ele fica preso ao ponto mais perto e segue a gradação dele.
+              </>
+            ) : (
+              <>
+                <strong>Linha</strong>:{" "}
+                {lineStart ? "clique na outra ponta, na mesma parte." : "clique na primeira ponta, dentro de uma parte (num ponto, ela começa exatamente nele)."}
+              </>
+            )}
+          </span>
+          <button type="button" className="underline" onClick={() => setTool("select")}>
+            Sair (Esc)
+          </button>
+        </p>
+      )}
       {sewFrom && (
         <p className="flex flex-wrap items-center justify-between gap-2 border-b border-tinta/10 bg-costura/10 px-4 py-2 text-xs text-tinta" role="status">
           <span>
@@ -466,11 +621,24 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
           <PatternCanvas
             doc={doc}
             viewSize={viewSize}
+            labelInfo={labelInfo}
             showGrade={showGrade}
             selection={sel}
             readOnly={readOnly}
             fitKey={fitKey}
             sewing={sewFrom !== null}
+            tool={activeTool}
+            onToolClick={onToolClick}
+            overlay={
+              pointNames
+                ? (px) => (
+                    <>
+                      {toolOverlay?.(px)}
+                      <PointNamesOverlay doc={doc} size={viewSize} marked={pointNames} px={px} />
+                    </>
+                  )
+                : toolOverlay
+            }
             onSelect={onCanvasSelect}
             onDragStart={onDragStart}
             onDragMove={onDragMove}
@@ -524,6 +692,7 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
               }}
               onBase={(base) => apply(setBaseSize(doc, base))}
               chartGrade={chartGrade}
+              blocks={onSplitBlocks ? { onSplit: onSplitBlocks, blockedReason: splitBlocksLocked ?? (dirty ? "Salve as alterações antes de separar." : null) } : null}
               onApplyChart={(grade) => {
                 if (!grade.baseSize) return "A tabela de medidas ainda não tem tamanho base.";
                 const r = applyGrade(doc, grade.sizes, grade.baseSize);
@@ -531,6 +700,19 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
                 apply(r.doc);
                 return null;
               }}
+              copyFrom={
+                gradingSources && gradingSources.list.length > 0 && doc.pieces.length > 0 && !readOnly ? (
+                  <CopyGradingFrom
+                    doc={doc}
+                    sources={gradingSources}
+                    onShowNames={setPointNames}
+                    onApply={(next, points) => {
+                      apply(next);
+                      setStatus({ tone: "ok", text: `Gradação copiada para ${points} ${points === 1 ? "ponto" : "pontos"}. O desenho do tamanho base não mudou.` });
+                    }}
+                  />
+                ) : null
+              }
             />
           )}
 
@@ -547,6 +729,8 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
               }}
             />
           )}
+
+          {!piece && <ShrinkagePanel key={doc.shrinkage?.appliedAt ?? "sem"} doc={doc} fabric={fabric} readOnly={readOnly} onApply={apply} />}
 
           {piece && sel && (
             <div className={`${ui.card} space-y-4 p-4`}>
@@ -568,11 +752,46 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
                   onPlacement={(p) => apply(setPlacement(doc, piece.id, p))}
                   onCutPair={(on) => apply(setCutPair(doc, piece.id, on))}
                   onGrainAngle={(deg) => apply(setGrainlineAngle(doc, piece.id, deg))}
-                  onShrinkage={(warpPct, weftPct) => apply(applyShrinkageCompensation(doc, warpPct, weftPct, piece.id))}
                   onSelectSegment={(i) => setSelection({ kind: "segment", pieceId: piece.id, index: i })}
+                  onDuplicate={() => {
+                    const r = duplicatePiece(doc, piece.id);
+                    if (!r.pieceId) return;
+                    apply(r.doc);
+                    setSelection({ kind: "piece", pieceId: r.pieceId });
+                    setFitKey((k) => k + 1);
+                  }}
+                  onMirror={(axis) => apply(mirrorPiece(doc, piece.id, axis))}
                   onRemove={() => {
                     apply(removePiece(doc, piece.id));
                     setSelection(null);
+                  }}
+                />
+              )}
+
+              {sel.kind === "piece" && (
+                <InternalsPanel
+                  piece={piece}
+                  readOnly={readOnly || !viewingBase}
+                  onLabel={(id, label) => apply(setInternalLineLabel(doc, piece.id, id, label))}
+                  onRemoveLine={(id) => apply(removeInternalLine(doc, piece.id, id))}
+                  onDiameter={(id, mm) => apply(setHoleDiameter(doc, piece.id, id, mm))}
+                  onRemoveHole={(id) => apply(removeHole(doc, piece.id, id))}
+                  onCutByLine={(lineId) => {
+                    const r = cutPieceByLine(doc, piece.id, lineId);
+                    if (r.error || !r.pieces) {
+                      setStatus({ tone: "error", text: r.error ?? "Não deu para cortar." });
+                      return;
+                    }
+                    apply(r.doc);
+                    setSelection({ kind: "piece", pieceId: r.pieces[1] });
+                    setStatus({ tone: "ok", text: ["A parte virou duas, costuradas pela borda nova.", ...r.warnings].join(" ") });
+                  }}
+                  onParallelPiece={(distance, name) => {
+                    const r = parallelPiece(doc, piece.id, distance, name);
+                    if (!r.pieceId) return;
+                    apply(r.doc);
+                    setSelection({ kind: "piece", pieceId: r.pieceId });
+                    setFitKey((k) => k + 1);
                   }}
                 />
               )}
@@ -615,6 +834,11 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
                   readOnly={readOnly}
                   onStep={(step) => apply(setPointStepGrading(doc, piece.id, sel.pointId, step))}
                   onSize={(size, delta) => apply(setPointGrading(doc, piece.id, sel.pointId, size, delta))}
+                  onShowNames={setPointNames}
+                  onCopy={(next, count) => {
+                    apply(next);
+                    setStatus({ tone: "ok", text: `Gradação do ponto ${sel.pointId} copiada para ${count} ${count === 1 ? "ponto" : "pontos"}.` });
+                  }}
                 />
               )}
 
@@ -632,8 +856,32 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
                   }}
                   onUnsew={(id) => apply(removeSeam(doc, id))}
                   onFlip={(id) => apply(flipSeam(doc, id))}
+                  onEase={(id, mm) => {
+                    const next = setSeamEase(doc, id, mm);
+                    if (next !== doc) apply(next);
+                  }}
+                  onTolerance={(id, mm) => {
+                    const next = setSeamTolerance(doc, id, mm);
+                    if (next !== doc) apply(next);
+                  }}
+                  onJoin={(id) => {
+                    const r = joinPieces(doc, id);
+                    if (r.error || !r.pieceId) {
+                      setStatus({ tone: "error", text: r.error ?? "Não deu para juntar." });
+                      return;
+                    }
+                    apply(r.doc);
+                    setSelection({ kind: "piece", pieceId: r.pieceId });
+                    setFitKey((k) => k + 1);
+                    setStatus({ tone: "ok", text: ["As duas partes viraram uma.", ...r.warnings].join(" ") });
+                  }}
                   onFold={(on) => apply(setFold(doc, piece.id, on ? sel.index : null))}
                   onToggle={() => apply(toggleCurve(doc, piece.id, sel.index))}
+                  onMirror={() => {
+                    apply(mirrorPiece(doc, piece.id, { segment: sel.index }));
+                    // O contorno anda ao contrário: o mesmo segmento passa a ser o n − 1 − i.
+                    setSelection({ kind: "segment", pieceId: piece.id, index: piece.outline.length - 1 - sel.index });
+                  }}
                   onSplit={() => {
                     const { doc: next, pointId } = splitSegment(doc, piece.id, sel.index);
                     apply(next);
@@ -650,9 +898,28 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
                     if (next !== doc) apply(next);
                   }}
                   onRemoveNotch={(id) => apply(removeNotch(doc, piece.id, id))}
-                  onAddJeansNotches={() => {
-                    const next = addJeansBalanceNotches(doc, piece.id, sel.index);
+                  onPairNotch={(id) => {
+                    const r = pairNotchAcrossSeam(doc, piece.id, id);
+                    if (r.error) setStatus({ tone: "error", text: r.error });
+                    else apply(r.doc);
+                  }}
+                  onUnlinkNotch={(id) => apply(unlinkNotch(doc, piece.id, id))}
+                  onRealignNotch={(id) => {
+                    const next = realignNotchPair(doc, piece.id, id);
                     if (next !== doc) apply(next);
+                  }}
+                  onAntiTwist={() => {
+                    const r = addAntiTwistNotches(doc, piece.id);
+                    if (r.error) {
+                      setStatus({ tone: "error", text: r.error });
+                      return;
+                    }
+                    if (r.doc !== doc) apply(r.doc);
+                    const done =
+                      r.added === 0 && r.paired === 0
+                        ? "Os piques antitorção já estavam no lugar."
+                        : `${r.added} ${r.added === 1 ? "pique novo" : "piques novos"} na lateral e na entreperna, ${r.paired} repetido${r.paired === 1 ? "" : "s"} do outro lado da costura.`;
+                    setStatus({ tone: "ok", text: [done, ...r.warnings].join(" ") });
                   }}
                   onAddDart={(d) => {
                     const r = addDart(doc, piece.id, d);
@@ -663,6 +930,37 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
                     if (next !== doc) apply(next);
                   }}
                   onRemoveDart={(id) => apply(removeDart(doc, piece.id, id))}
+                  onTransferDart={(id) => {
+                    setTool("transfer");
+                    setTransferFrom({ pieceId: piece.id, dartId: id });
+                  }}
+                />
+              )}
+              {sel.kind === "segment" && !readOnly && viewingBase && (
+                <SpreadControl
+                  key={`${piece.id}:${sel.index}`}
+                  piece={piece}
+                  segment={sel.index}
+                  onSpread={(spec) => {
+                    const r = spreadPiece(doc, piece.id, spec);
+                    if (r.error) {
+                      setStatus({ tone: "error", text: r.error });
+                      return;
+                    }
+                    apply(r.doc);
+                    setSelection({ kind: "piece", pieceId: piece.id });
+                    setFitKey((k) => k + 1);
+                    setStatus({ tone: "ok", text: r.warnings.join(" ") });
+                  }}
+                />
+              )}
+              {sel.kind === "segment" && !readOnly && viewingBase && (
+                <ParallelLineControl
+                  onCreate={(distance) => {
+                    const r = addParallelLine(doc, piece.id, sel.index, distance);
+                    if (r.lineId) apply(r.doc);
+                    else setStatus({ tone: "error", text: "Não deu para criar a paralela com essa distância." });
+                  }}
                 />
               )}
             </div>
@@ -786,10 +1084,6 @@ function PiecesPanel({
 }
 
 /** Número da costura para mostrar (posição na lista, a partir de 1). */
-function seamNumber(doc: PatternDocument, seam: Seam): number {
-  return doc.seams.findIndex((s) => s.id === seam.id) + 1;
-}
-
 const SIDE_LABEL: Record<BodySide, string> = { frente: "Frente", costas: "Costas", esquerda: "Lado esquerdo", direita: "Lado direito" };
 const ANCHOR_LABEL: Record<BodyAnchor, string> = { ombro: "Ombro", busto: "Busto", cintura: "Cintura", quadril: "Quadril" };
 
@@ -803,8 +1097,9 @@ function PieceInspector({
   onPlacement,
   onCutPair,
   onGrainAngle,
-  onShrinkage,
   onSelectSegment,
+  onDuplicate,
+  onMirror,
   onRemove,
 }: {
   doc: PatternDocument;
@@ -818,8 +1113,9 @@ function PieceInspector({
   /** Fio em graus a partir do urdume (0° urdume, 90° trama, 45° viés); null tira o fio. */
   onGrainAngle: (deg: number | null) => void;
   /** Amplia a parte para compensar o encolhimento do tecido (% no urdume e % na trama). */
-  onShrinkage: (warpPct: number, weftPct: number) => void;
   onSelectSegment: (i: number) => void;
+  onDuplicate: () => void;
+  onMirror: (axis: MirrorAxis) => void;
   onRemove: () => void;
 }) {
   const lengths = segmentLengths(piece);
@@ -976,7 +1272,6 @@ function PieceInspector({
           </div>
         )}
       </fieldset>
-      {!readOnly && <ShrinkageCompensation key={piece.id} onApply={onShrinkage} />}
       <div>
         <h3 className={ui.eyebrow}>Segmentos</h3>
         <ul className="mt-1 divide-y divide-tinta/10 text-sm">
@@ -1000,9 +1295,22 @@ function PieceInspector({
         <p className="mt-2 text-xs text-tinta-suave">Contorno de corte com {cut.length} vértices.</p>
       </div>
       {!readOnly && (
-        <button type="button" className={`${ui.buttonGhost} w-full text-linha`} onClick={onRemove}>
-          Apagar parte
-        </button>
+        <div className="space-y-2" data-piece-actions>
+          <div className="grid grid-cols-3 gap-2">
+            <button type="button" className={ui.buttonGhost} onClick={onDuplicate} title="Cria uma cópia ao lado, sem as costuras" data-duplicate-piece>
+              Duplicar
+            </button>
+            <button type="button" className={ui.buttonGhost} onClick={() => onMirror("vertical")} title="Espelha da esquerda para a direita" data-mirror-piece="vertical">
+              Espelhar ↔
+            </button>
+            <button type="button" className={ui.buttonGhost} onClick={() => onMirror("horizontal")} title="Espelha de cima para baixo" data-mirror-piece="horizontal">
+              Espelhar ↕
+            </button>
+          </div>
+          <button type="button" className={`${ui.buttonGhost} w-full text-linha`} onClick={onRemove}>
+            Apagar parte
+          </button>
+        </div>
       )}
     </div>
   );
@@ -1025,46 +1333,93 @@ function grainAngleOf(piece: Piece): number | null {
   return ((deg % 180) + 180) % 180;
 }
 
-/** Compensação de encolhimento: amplia a parte pelo urdume e pela trama (uma edição, desfaz com Ctrl+Z). */
-function ShrinkageCompensation({ onApply }: { onApply: (warpPct: number, weftPct: number) => void }) {
-  const [warp, setWarp] = useState("");
-  const [weft, setWeft] = useState("");
+/**
+ * Encolhimento com memória (Fase 12.9): amplia o molde inteiro pelo % do
+ * tecido do produto (ou digitado), grava o registro e recusa aplicar de novo;
+ * "Desfazer encolhimento" faz a conta inversa. Cada um é uma edição (Ctrl+Z).
+ */
+function ShrinkagePanel({
+  doc,
+  fabric,
+  readOnly,
+  onApply,
+}: {
+  doc: PatternDocument;
+  fabric: EditorFabric | null;
+  readOnly: boolean;
+  onApply: (next: PatternDocument) => void;
+}) {
+  const initial = shrinkageDefaults(fabric);
+  const [warp, setWarp] = useState(initial.warp);
+  const [weft, setWeft] = useState(initial.weft);
   const [error, setError] = useState<string | null>(null);
-  const parse = (v: string) => (v.trim() === "" ? 0 : Number(v.replace(",", ".")));
+  const record = doc.shrinkage;
+  const warnings = shrinkageWarnings(record, fabric);
   return (
-    <fieldset className="space-y-2 border-t border-tinta/10 pt-3" data-encolhimento>
-      <legend className="text-xs font-medium">Compensar encolhimento</legend>
-      <div className="grid grid-cols-2 gap-2">
-        <label className="block text-xs">
-          <span>Urdume (%)</span>
-          <input className={`${ui.input} text-sm`} inputMode="decimal" value={warp} placeholder="0" onChange={(e) => setWarp(e.target.value)} />
-        </label>
-        <label className="block text-xs">
-          <span>Trama (%)</span>
-          <input className={`${ui.input} text-sm`} inputMode="decimal" value={weft} placeholder="0" onChange={(e) => setWeft(e.target.value)} />
-        </label>
-      </div>
-      <button
-        type="button"
-        className={`${ui.buttonGhost} w-full`}
-        onClick={() => {
-          const w = parse(warp);
-          const t = parse(weft);
-          if (!Number.isFinite(w) || !Number.isFinite(t) || w < 0 || t < 0 || w > 50 || t > 50 || (w === 0 && t === 0)) {
-            setError("Informe entre 0 e 50% em pelo menos um dos sentidos.");
-            return;
-          }
-          setError(null);
-          onApply(w, t);
-          setWarp("");
-          setWeft("");
-        }}
-      >
-        Ampliar a parte
-      </button>
-      <p className="text-xs text-tinta-suave">Amplia pelo fio da parte para a peça voltar à medida depois de lavada. Aplique uma vez só.</p>
+    <section className={`${ui.card} space-y-2 p-4`} data-encolhimento={record ? "aplicado" : "nao"}>
+      <h3 className={ui.eyebrow}>Encolhimento</h3>
+      {record ? (
+        <>
+          <p className="text-sm" data-encolhimento-texto>{shrinkageAppliedText(record, fabric)}</p>
+          {!readOnly && (
+            <button
+              type="button"
+              className={`${ui.buttonGhost} w-full`}
+              onClick={() => {
+                const r = undoShrinkage(doc);
+                if (r.error) return setError(r.error);
+                setError(null);
+                onApply(r.doc);
+              }}
+            >
+              Desfazer encolhimento
+            </button>
+          )}
+        </>
+      ) : (
+        <>
+          <p className="text-sm text-tinta-suave">Molde sem compensação de encolhimento.</p>
+          {!readOnly && (
+            <>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block text-xs">
+                  <span>Urdume (%)</span>
+                  <input className={`${ui.input} text-sm`} inputMode="decimal" value={warp} placeholder="0" onChange={(e) => setWarp(e.target.value)} />
+                </label>
+                <label className="block text-xs">
+                  <span>Trama (%)</span>
+                  <input className={`${ui.input} text-sm`} inputMode="decimal" value={weft} placeholder="0" onChange={(e) => setWeft(e.target.value)} />
+                </label>
+              </div>
+              <button
+                type="button"
+                className={`${ui.buttonGhost} w-full`}
+                onClick={() => {
+                  const v = parseShrinkageFields(warp, weft);
+                  if ("error" in v) return setError(v.error);
+                  const fabricId = fieldsMatchFabric(fabric, v.warpPct, v.weftPct) ? fabric?.id : undefined;
+                  const r = applyShrinkage(doc, { ...v, fabricId }, new Date().toISOString());
+                  if (r.error) return setError(r.error);
+                  setError(null);
+                  onApply(r.doc);
+                }}
+              >
+                Aplicar no molde inteiro
+              </button>
+              <p className="text-xs text-tinta-suave">
+                {fabricHasShrinkage(fabric) ? `% do tecido ${fabric.name}. ` : ""}Amplia cada parte pelo fio dela para a peça voltar à medida depois de lavada. Fica gravado na versão; para trocar o %, desfaça antes.
+              </p>
+            </>
+          )}
+        </>
+      )}
+      {warnings.map((w) => (
+        <p key={w} className="text-xs text-linha" role="status" data-encolhimento-aviso>
+          {w}
+        </p>
+      ))}
       {error && <p className="text-xs text-linha">{error}</p>}
-    </fieldset>
+    </section>
   );
 }
 
@@ -1111,6 +1466,7 @@ function SegmentInspector({
   readOnly,
   viewingBase,
   onToggle,
+  onMirror,
   onSplit,
   onSeam,
   onLength,
@@ -1118,14 +1474,21 @@ function SegmentInspector({
   onSewPair,
   onUnsew,
   onFlip,
+  onJoin,
   onFold,
   onAddNotch,
   onUpdateNotch,
   onRemoveNotch,
-  onAddJeansNotches,
+  onPairNotch,
+  onUnlinkNotch,
+  onRealignNotch,
+  onAntiTwist,
+  onEase,
+  onTolerance,
   onAddDart,
   onUpdateDart,
   onRemoveDart,
+  onTransferDart,
 }: {
   doc: PatternDocument;
   piece: Piece;
@@ -1135,26 +1498,39 @@ function SegmentInspector({
   viewingBase: boolean;
   onLength: (mm: number) => void;
   onToggle: () => void;
+  /** Espelha a parte inteira pela reta deste segmento (só segmento reto). */
+  onMirror: () => void;
   onSplit: () => void;
   onSeam: (mm: number | null) => void;
   onStartSew: () => void;
   onSewPair: () => void;
   onUnsew: (seamId: string) => void;
   onFlip: (seamId: string) => void;
+  onJoin?: (seamId: string) => void;
   onFold: (on: boolean) => void;
   onAddNotch: (n: NewNotch) => void;
   onUpdateNotch: (id: string, patch: Partial<NewNotch>) => void;
   onRemoveNotch: (id: string) => void;
-  onAddJeansNotches: () => void;
+  onPairNotch: (id: string) => void;
+  onUnlinkNotch: (id: string) => void;
+  onRealignNotch: (id: string) => void;
+  onAntiTwist: () => void;
+  onEase: (seamId: string, mm: number) => void;
+  onTolerance: (seamId: string, mm: number | null) => void;
   onAddDart: (d: NewDart) => void;
   onUpdateDart: (id: string, patch: Partial<NewDart>) => void;
   onRemoveDart: (id: string) => void;
+  onTransferDart?: (id: string) => void;
 }) {
   const seg = piece.outline[index]!;
   const len = segmentLengths(piece)[index] ?? 0;
   const own = piece.seamAllowanceByEdge?.[index] ?? null;
   const isFold = piece.fold === index;
   const seam = seamAt(doc, { piece: piece.id, segment: index });
+  const names = edgeNames(doc)[piece.id] ?? [];
+  const isLeg = names.some((n) => n?.startsWith("lateral")) && names.some((n) => n?.startsWith("entrepernas"));
+  const pairIssues = notchPairIssues(doc);
+  const pairStates = Object.fromEntries((piece.notches ?? []).map((n) => [n.id, notchPairState(doc, piece.id, n.id, pairIssues)]));
   return (
     <div className="space-y-4">
       <p className="text-sm">
@@ -1171,7 +1547,31 @@ function SegmentInspector({
         />
       )}
       {seam ? (
-        <SeamInfo doc={doc} seam={seam} pieceId={piece.id} index={index} readOnly={readOnly} onUnsew={onUnsew} onFlip={onFlip} />
+        <>
+          <SeamInfo
+            key={`${seam.id}:${piece.id}:${index}`}
+            doc={doc}
+            seam={seam}
+            pieceId={piece.id}
+            index={index}
+            readOnly={readOnly}
+            onUnsew={onUnsew}
+            onFlip={onFlip}
+            onEase={onEase}
+            onTolerance={onTolerance}
+          />
+          {!readOnly && viewingBase && onJoin && seam.a.piece !== seam.b.piece && (
+            <button
+              type="button"
+              className={`${ui.buttonGhost} w-full`}
+              data-join-seam={seam.id}
+              title="Une as duas partes numa só por esta costura (a outra parte gira até encostar)"
+              onClick={() => onJoin(seam.id)}
+            >
+              Juntar as duas partes por esta costura
+            </button>
+          )}
+        </>
       ) : (
         !readOnly && (
           <div className="grid grid-cols-2 gap-2">
@@ -1206,6 +1606,11 @@ function SegmentInspector({
           <button type="button" className={ui.buttonGhost} onClick={onSplit}>
             Inserir ponto
           </button>
+          {seg.kind === "line" && viewingBase && (
+            <button type="button" className={`${ui.buttonGhost} col-span-2`} onClick={onMirror} data-mirror-segment title="A parte passa para o outro lado desta reta; o segmento fica onde está">
+              Espelhar a parte por este segmento
+            </button>
+          )}
         </div>
       )}
       <CmField
@@ -1228,17 +1633,25 @@ function SegmentInspector({
         onAddNotch={onAddNotch}
         onUpdateNotch={onUpdateNotch}
         onRemoveNotch={onRemoveNotch}
-        onAddJeansNotches={onAddJeansNotches}
+        pairStates={pairStates}
+        onPairNotch={onPairNotch}
+        onUnlinkNotch={onUnlinkNotch}
+        onRealignNotch={onRealignNotch}
+        onAntiTwist={isLeg ? onAntiTwist : undefined}
         onAddDart={onAddDart}
         onUpdateDart={onUpdateDart}
         onRemoveDart={onRemoveDart}
+        onTransferDart={readOnly || !viewingBase ? undefined : onTransferDart}
       />
       {seg.kind === "cubic" && !readOnly && <p className="text-xs text-tinta-suave">Arraste os quadradinhos vermelhos para ajustar a curva.</p>}
     </div>
   );
 }
 
-/** Com quem o segmento está costurado, a diferença de comprimento e o sentido. */
+/**
+ * Com quem o segmento está costurado, a diferença de comprimento, o
+ * embebimento combinado, a tolerância e o sentido (Fase 12.8).
+ */
 function SeamInfo({
   doc,
   seam,
@@ -1247,6 +1660,8 @@ function SeamInfo({
   readOnly,
   onUnsew,
   onFlip,
+  onEase,
+  onTolerance,
 }: {
   doc: PatternDocument;
   seam: Seam;
@@ -1255,30 +1670,122 @@ function SeamInfo({
   readOnly: boolean;
   onUnsew: (seamId: string) => void;
   onFlip: (seamId: string) => void;
+  onEase: (seamId: string, mm: number) => void;
+  onTolerance: (seamId: string, mm: number | null) => void;
 }) {
-  const thisIsA = seam.a.piece === pieceId && seam.a.segment === index;
-  const other = thisIsA ? seam.b : seam.a;
+  const self = seam.a.piece === seam.b.piece && seam.a.segment === seam.b.segment;
+  const here = seamFromHere(doc, seam, pieceId, index);
+  const other = here.thisIsA ? seam.b : seam.a;
   const otherName = doc.pieces.find((p) => p.id === other.piece)?.name ?? other.piece;
-  const lengths = seamLengths(doc).get(seam.id);
-  const diff = lengths ? (thisIsA ? lengths.diff : -lengths.diff) : 0;
+  const { diff, ease, off, tolerance } = here;
+  const fits = Math.abs(off) <= tolerance + 1e-9;
+  // Quem embebe: o lado combinado, ou, sem embebimento, o lado que hoje é maior.
+  const [thisSide, setThisSide] = useState(ease !== 0 ? ease > 0 : diff >= 0);
+  const easeSide = ease !== 0 ? ease > 0 : thisSide;
+  const setEase = (mm: number, side = easeSide) => onEase(seam.id, here.easeFor(mm, side));
+  const tolPreset = SEAM_TOLERANCE_PRESETS.some((p) => p.mm === tolerance);
   return (
-    <div className="space-y-2 rounded-md border border-costura/30 bg-costura/5 p-3 text-xs">
+    <div className="space-y-2 rounded-md border border-costura/30 bg-costura/5 p-3 text-xs" data-seam-info={seam.id}>
       <p className="text-sm">
         <strong className="text-costura">Costura {seamNumber(doc, seam)}</strong>{" "}
-        {seam.a.piece === seam.b.piece && seam.a.segment === seam.b.segment
-          ? `com o mesmo segmento do par espelhado de ${otherName}.`
-          : `com o segmento ${other.segment + 1} de ${otherName}.`}
+        {self ? `com o mesmo segmento do par espelhado de ${otherName}.` : `com o segmento ${other.segment + 1} de ${otherName}.`}
       </p>
       <p>
-        {Math.abs(diff) < 0.5
+        {Math.abs(diff) < 0.05
           ? "Os dois lados têm o mesmo comprimento."
           : `Este lado tem ${formatCm(Math.abs(diff))} cm a ${diff > 0 ? "mais" : "menos"} que o outro.`}
+      </p>
+      {ease !== 0 && (
+        <p>
+          Embebimento combinado: <strong>{formatCm(Math.abs(ease))} cm</strong> {ease > 0 ? "neste lado" : `em ${otherName}`}.
+        </p>
+      )}
+      <p className={fits ? "text-tinta-suave" : "font-medium text-linha"} data-seam-fit={fits ? "ok" : "aberta"}>
+        {fits
+          ? `Fecha${ease !== 0 ? " com o embebimento" : ""} (tolerância ${formatSmall(tolerance)}).`
+          : offWord(ease, off) === "falta"
+            ? `${formatSmall(Math.abs(off)).startsWith("1 ") ? "Falta" : "Faltam"} ${formatSmall(Math.abs(off))} para o embebimento combinado: passa da tolerância de ${formatSmall(tolerance)}.`
+            : `Sobra ${formatSmall(Math.abs(off))}${ease !== 0 ? " além do embebimento" : ""}: passa da tolerância de ${formatSmall(tolerance)}.`}
       </p>
       <p className="text-tinta-suave">
         {seam.direction === "opposite"
           ? "Junta o começo deste segmento com o fim do outro."
           : "Junta o começo deste segmento com o começo do outro."}
       </p>
+      {!readOnly && !self && (
+        <div className="space-y-2 border-t border-costura/20 pt-2">
+          <div className="grid grid-cols-2 gap-2">
+            <CmField
+              key={`ease-${seam.id}-${ease}`}
+              label="Embebimento"
+              valueMm={Math.abs(ease)}
+              min={0}
+              max={100}
+              onCommit={(mm) => mm !== null && setEase(mm)}
+            />
+            <label className="block text-xs">
+              <span className="font-medium">Quem embebe</span>
+              <select
+                className={`${ui.input} mt-1 py-1.5 text-sm`}
+                value={easeSide ? "este" : "outro"}
+                data-ease-side
+                onChange={(e) => {
+                  const side = e.target.value === "este";
+                  setThisSide(side);
+                  if (ease !== 0) setEase(Math.abs(ease), side);
+                }}
+              >
+                <option value="este">Este lado</option>
+                <option value="outro">{otherName}</option>
+              </select>
+            </label>
+          </div>
+          <div className="flex flex-wrap gap-1.5" data-ease-presets>
+            {SEAM_EASE_PRESETS.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                title={p.hint}
+                className={`rounded-full border px-2 py-0.5 text-[11px] ${Math.abs(ease) === p.mm ? "border-costura bg-costura/10" : "border-tinta/20 hover:border-tinta/50"}`}
+                onClick={() => setEase(p.mm)}
+              >
+                {p.name}
+              </button>
+            ))}
+            {Math.abs(off) > 0.05 && Math.abs(diff) >= 0.5 && (
+              <button
+                type="button"
+                className="rounded-full border border-tinta/20 px-2 py-0.5 text-[11px] hover:border-tinta/50"
+                title="Grava a diferença de agora, no tamanho base, como embebimento combinado"
+                data-ease-from-diff
+                onClick={() => {
+                  setThisSide(diff >= 0);
+                  setEase(Math.abs(diff), diff >= 0);
+                }}
+              >
+                Usar a diferença ({formatCm(Math.abs(diff))} cm)
+              </button>
+            )}
+          </div>
+          <label className="block text-xs">
+            <span className="font-medium">Tolerância</span>
+            <select
+              className={`${ui.input} mt-1 py-1.5 text-sm`}
+              value={String(tolerance)}
+              data-seam-tolerance
+              onChange={(e) => onTolerance(seam.id, Number(e.target.value))}
+            >
+              {SEAM_TOLERANCE_PRESETS.map((p) => (
+                <option key={p.id} value={String(p.mm)} title={p.hint}>
+                  {p.name}
+                  {p.id === "justa" ? " (padrão)" : ""}
+                </option>
+              ))}
+              {!tolPreset && <option value={String(tolerance)}>{formatSmall(tolerance)}</option>}
+            </select>
+          </label>
+        </div>
+      )}
       {!readOnly && (
         <div className="grid grid-cols-2 gap-2">
           <button type="button" className={ui.buttonGhost} onClick={() => onFlip(seam.id)}>
@@ -1300,9 +1807,15 @@ function GradePanel({
   onBase,
   chartGrade,
   onApplyChart,
+  blocks,
+  copyFrom,
 }: {
   doc: PatternDocument;
   readOnly: boolean;
+  /** "Copiar a gradação de outro molde" (Fase 12.13), no fim do painel. */
+  copyFrom?: React.ReactNode;
+  /** "Separar em dois blocos" (Fase 12.10). Sem ele, o alerta de quebra de bloco só avisa. */
+  blocks?: { onSplit: () => Promise<string | null>; blockedReason: string | null } | null;
   /** Devolve false se a grade foi recusada. */
   onSizes: (sizes: string[]) => boolean;
   onBase: (base: string) => void;
@@ -1374,11 +1887,49 @@ function GradePanel({
       {(() => {
         const warn = blockBreakWarning(doc.sizes);
         return warn ? (
-          <p className="rounded-md border border-linha/30 bg-linha/5 px-3 py-2 text-xs text-linha" data-block-break-warning>
-            {warn}
-          </p>
+          <div className="space-y-2 rounded-md border border-linha/30 bg-linha/5 px-3 py-2 text-xs text-linha" data-block-break-warning>
+            <p>{warn}</p>
+            {blocks && !readOnly && <SplitBlocksButton doc={doc} blocks={blocks} />}
+          </div>
         ) : null;
       })()}
+      {copyFrom}
+    </div>
+  );
+}
+
+/**
+ * Fase 12.10: separa o molde em dois (regular e plus), cada um com o seu base.
+ * Pede confirmação dizendo o que acontece; o servidor refaz a divisão pela versão salva.
+ */
+function SplitBlocksButton({ doc, blocks }: { doc: PatternDocument; blocks: { onSplit: () => Promise<string | null>; blockedReason: string | null } }) {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const split = splitBlocks(doc);
+  if ("error" in split) return null;
+  const regular = sizeRange(split.regularSizes);
+  const plus = sizeRange(split.plusSizes);
+  return (
+    <div className="space-y-1 text-tinta">
+      <button
+        type="button"
+        className={`${ui.buttonGhost} w-full`}
+        disabled={pending || blocks.blockedReason !== null}
+        data-split-blocks
+        onClick={async () => {
+          const ok = window.confirm(
+            `Separar em dois blocos?\n\nEste molde fica com o bloco regular (${regular}, base ${split.regular.baseSize}) numa versão nova. Um molde novo nasce com o bloco plus (${plus}, base ${split.plus.baseSize}). Cada tamanho continua igual; daqui em diante cada bloco tem a sua gradação.`,
+          );
+          if (!ok) return;
+          setPending(true);
+          setError(await blocks.onSplit());
+          setPending(false);
+        }}
+      >
+        {pending ? "Separando…" : `Separar em dois blocos (${regular} · ${plus})`}
+      </button>
+      {blocks.blockedReason && <p className="text-tinta-suave">{blocks.blockedReason}</p>}
+      {error && <p className="text-linha">{error}</p>}
     </div>
   );
 }
@@ -1390,6 +1941,8 @@ function PointGrading({
   readOnly,
   onStep,
   onSize,
+  onCopy,
+  onShowNames,
 }: {
   doc: PatternDocument;
   piece: Piece;
@@ -1397,6 +1950,9 @@ function PointGrading({
   readOnly: boolean;
   onStep: (step: Point) => void;
   onSize: (size: string, delta: Point | null) => void;
+  /** A gradação deste ponto copiada para outros (Fase 12.13): o documento pronto e quantos pontos. */
+  onCopy: (next: PatternDocument, count: number) => void;
+  onShowNames: ShowPointNames;
 }) {
   const step = linearStep(piece, pointId, doc.sizes, doc.baseSize);
   const deltas = piece.grading?.[pointId] ?? {};
@@ -1490,6 +2046,7 @@ function PointGrading({
           })}
         </tbody>
       </table>
+      {!readOnly && <CopyPointGrading key={`${piece.id}-${pointId}`} doc={doc} from={{ pieceId: piece.id, pointId }} onApply={onCopy} onShowNames={onShowNames} />}
     </div>
   );
 }
@@ -1499,3 +2056,55 @@ function freeSpot(doc: PatternDocument): Point {
   const xs = doc.pieces.flatMap((p) => Object.values(p.points).map((q) => q.x));
   return { x: xs.length ? Math.round(Math.max(...xs) + 80) : 0, y: 0 };
 }
+
+/** Ferramentas do quadro. Cada etapa da Fase 12 acrescenta as suas; as que editam (`edits`) só no tamanho base. */
+const TOOLS: { id: EditorTool; label: string; key: string; hint: string; edits?: boolean }[] = [
+  { id: "select", label: "Selecionar", key: "V", hint: "Selecionar e arrastar pontos, alças e partes" },
+  { id: "measure", label: "Medir", key: "M", hint: "Medir entre dois pontos: reta, ΔX, ΔY e pelo contorno" },
+  { id: "line", label: "Linha", key: "L", hint: "Linha interna: bolso, vinco, recorte (as duas pontas na mesma parte)", edits: true },
+  { id: "hole", label: "Furo", key: "F", hint: "Furo de broca: ponta de pence, posição de bolso", edits: true },
+];
+
+function ToolPicker({ tool, onTool, editable }: { tool: EditorTool; onTool: (t: EditorTool) => void; editable: boolean }) {
+  return (
+    <div className="flex items-center gap-1" role="group" aria-label="Ferramenta">
+      {TOOLS.map((t) => (
+        <button
+          key={t.id}
+          type="button"
+          aria-pressed={tool === t.id}
+          title={`${t.hint} (${t.key})`}
+          data-tool-button={t.id}
+          disabled={t.edits && !editable}
+          className={`rounded-md border px-2.5 py-1 text-sm disabled:opacity-40 ${tool === t.id ? "border-tinta bg-tinta text-papel" : "border-tinta/20 bg-white hover:bg-papel-escuro"}`}
+          onClick={() => onTool(t.id)}
+        >
+          {t.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** A medida desenhada no papel: os dois pontos, a reta e o valor. */
+function MeasureOverlay({ reading, px }: { reading: NonNullable<ReturnType<typeof measureReading>>; px: (n: number) => number }) {
+  const { a, b, straight } = reading;
+  return (
+    <g data-measure-overlay>
+      <circle cx={a.x} cy={a.y} r={px(7)} fill="none" stroke="var(--linha)" strokeWidth={2} vectorEffect="non-scaling-stroke" />
+      {b && straight && (
+        <>
+          <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="var(--linha)" strokeWidth={1.5} strokeDasharray="6 4" vectorEffect="non-scaling-stroke" />
+          <circle cx={b.x} cy={b.y} r={px(7)} fill="none" stroke="var(--linha)" strokeWidth={2} vectorEffect="non-scaling-stroke" />
+          <g transform={`translate(${(a.x + b.x) / 2} ${(a.y + b.y) / 2 - px(12)})`}>
+            <rect x={-px(34)} y={-px(10)} width={px(68)} height={px(16)} rx={px(3)} fill="var(--linha)" />
+            <text textAnchor="middle" y={px(2)} fontSize={px(11)} fill="white">
+              {formatCm(straight.distance)} cm
+            </text>
+          </g>
+        </>
+      )}
+    </g>
+  );
+}
+

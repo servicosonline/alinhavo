@@ -27,6 +27,10 @@ describe("formulário de tecido", () => {
         thickness_mm: null,
         texture: null,
         texture_cm: null,
+        rapport_warp_mm: null,
+        rapport_weft_mm: null,
+        selvage_mm: null,
+        tubular: false,
       },
     });
   });
@@ -46,6 +50,14 @@ describe("formulário de tecido", () => {
       texture: FOTO,
       texture_cm: 20,
     });
+  });
+
+  it("no Encaixe: rapport com centésimo de mm, ourela e tubo", () => {
+    const r = readFabricForm(form({ name: "Malha listrada", rapportWarp: "0,635", rapportWeft: "8", selvage: "1,5", tubular: "sim" }));
+    expect("fields" in r && r.fields).toMatchObject({ rapport_warp_mm: 6.35, rapport_weft_mm: 80, selvage_mm: 15, tubular: true });
+    const bads: Record<string, string>[] = [{ rapportWarp: "0,1" }, { rapportWeft: "101" }, { rapportWarp: "abc" }];
+    for (const bad of bads) expect(readFabricForm(form({ name: "X", ...bad }))).toEqual({ error: expect.stringMatching(/Repetição/) });
+    expect(readFabricForm(form({ name: "X", selvage: "11" }))).toEqual({ error: expect.stringMatching(/Ourela/) });
   });
 
   it("foto sem largura usa 10 cm; sem foto, a largura some", () => {

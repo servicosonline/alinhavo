@@ -7,7 +7,7 @@ import { SubmitButton } from "@/components/submit-button";
 import { ui } from "@/components/ui";
 import { prepareFinishImage } from "@/lib/finish-image";
 import { formatMoney } from "@/lib/money";
-import { formatCm } from "@/lib/units";
+import { formatCm, formatCmFine } from "@/lib/units";
 import { createFabric, updateFabric } from "./actions";
 
 /** Os presets da biblioteca, para o "Comportamento na Prova". */
@@ -83,7 +83,7 @@ export function FabricForm({ orgId }: { orgId: string }) {
       </label>
       <div className="flex flex-wrap items-center gap-3 sm:col-span-3">
         <SubmitButton pendingText="Cadastrando…">Cadastrar tecido</SubmitButton>
-        <span className="text-xs text-tinta-suave">Elasticidade, caimento, espessura e foto ficam em Editar, depois de cadastrar.</span>
+        <span className="text-xs text-tinta-suave">Listra, ourela, malha em tubo, elasticidade, caimento e foto ficam em Editar, depois de cadastrar.</span>
         <Feedback state={state} />
       </div>
     </ActionForm>
@@ -106,6 +106,10 @@ export type EditableFabric = {
   thickness_mm: number | null;
   texture: string | null;
   texture_cm: number | null;
+  rapport_warp_mm: number | null;
+  rapport_weft_mm: number | null;
+  selvage_mm: number | null;
+  tubular: boolean;
 };
 
 const numText = (v: number | string | null) => (v === null || v === "" ? "" : String(Number(v)).replace(".", ","));
@@ -171,6 +175,49 @@ export function FabricEditForm({ orgId, fabric, canEdit }: { orgId: string; fabr
         <label className="block">
           <span className={ui.label}>Encolhimento trama (%)</span>
           <input name="shrinkageWeft" inputMode="decimal" defaultValue={numText(fabric.shrinkage_weft_pct ?? null)} className={ui.input} />
+        </label>
+      </fieldset>
+
+      <fieldset className="grid gap-3 sm:grid-cols-3" disabled={!canEdit} data-fabric-encaixe>
+        <legend className={`${ui.eyebrow} mb-1`}>No Encaixe</legend>
+        <p className="text-xs text-tinta-suave sm:col-span-3">
+          Listra, xadrez, ourela e malha em tubo: o Encaixe já abre com estes dados. Deixe em branco no tecido liso.
+        </p>
+        <label className="block">
+          <span className={ui.label}>Repetição no comprimento (cm)</span>
+          <input
+            name="rapportWarp"
+            inputMode="decimal"
+            defaultValue={fabric.rapport_warp_mm == null ? "" : formatCmFine(Number(fabric.rapport_warp_mm))}
+            placeholder="Ex.: 4"
+            className={ui.input}
+          />
+          <span className="mt-1 block text-[11px] text-tinta-suave">No sentido do fio: a listra atravessada, de ourela a ourela.</span>
+        </label>
+        <label className="block">
+          <span className={ui.label}>Repetição na largura (cm)</span>
+          <input
+            name="rapportWeft"
+            inputMode="decimal"
+            defaultValue={fabric.rapport_weft_mm == null ? "" : formatCmFine(Number(fabric.rapport_weft_mm))}
+            placeholder="Ex.: 4"
+            className={ui.input}
+          />
+          <span className="mt-1 block text-[11px] text-tinta-suave">A listra ao comprido. No xadrez, preencha as duas.</span>
+        </label>
+        <label className="block">
+          <span className={ui.label}>Ourela de cada lado (cm)</span>
+          <input name="selvage" inputMode="decimal" defaultValue={fabric.selvage_mm == null ? "" : formatCm(Number(fabric.selvage_mm))} placeholder="Ex.: 1" className={ui.input} />
+          <span className="mt-1 block text-[11px] text-tinta-suave">Fica fora da largura útil e entra no peso do enfesto.</span>
+        </label>
+        <label className="flex items-start gap-2 text-sm sm:col-span-3">
+          <input type="checkbox" name="tubular" value="sim" defaultChecked={fabric.tubular} className="mt-1" />
+          <span>
+            Malha em tubo
+            <span className="block text-[11px] text-tinta-suave">
+              A largura útil continua a do tecido aberto (a volta inteira do tubo): um tubo de 90 cm na mesa tem 180 cm.
+            </span>
+          </span>
         </label>
       </fieldset>
 

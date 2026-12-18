@@ -70,7 +70,7 @@ function calcaCostas(): Piece {
       S: { x: 312, y: 282 }, // ponta do gancho
       V: { x: 252, y: 980 }, // entrepernas na barra
       U: { x: 37, y: 980 }, // lateral na barra
-      T: { x: -40, y: 200 }, // lateral no quadril
+      T: { x: -40, y: 199.5 }, // lateral no quadril
     },
     start: "P",
     outline: [
@@ -79,7 +79,7 @@ function calcaCostas(): Piece {
       line("V"), // 2 entrepernas
       line("U"), // 3 barra
       line("T"), // 4 lateral da perna
-      { kind: "cubic", c1: { x: -40, y: 120 }, c2: { x: -25, y: 40 }, to: "P" }, // 5 lateral do quadril
+      { kind: "cubic", c1: { x: -44, y: 120 }, c2: { x: -34, y: 40 }, to: "P" }, // 5 lateral do quadril
     ],
     grading: { P: g(-10), T: g(-10), U: g(-5), V: g(5), S: g(3) },
     seamAllowance: 10,

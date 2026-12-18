@@ -1,6 +1,6 @@
 "use client";
 
-import type { BodyConditions, BodyMeasurements } from "@alinhavo/cloth";
+import type { BodyConditions, BodyMeasurements, MeasurementKey } from "@alinhavo/cloth";
 import { useState, useTransition } from "react";
 import {
   isSavedBodyActive,
@@ -18,6 +18,8 @@ type Props = {
   values: BodyMeasurements;
   conditions: BodyConditions;
   heel: number;
+  /** As medidas que são estimativa agora: a marca vai com o manequim. */
+  estimated: readonly MeasurementKey[];
   onLoad: (saved: SavedBody) => void;
   disabled?: boolean;
 };
@@ -27,7 +29,7 @@ type Props = {
  * edita moldes, salvar o corpo da tela com um nome (o mesmo nome atualiza) ou
  * apagar o escolhido.
  */
-export function SavedBodiesSection({ library, values, conditions, heel, onLoad, disabled }: Props) {
+export function SavedBodiesSection({ library, values, conditions, heel, estimated, onLoad, disabled }: Props) {
   const [list, setList] = useState(library.initial);
   const [chosen, setChosen] = useState("");
   const [name, setName] = useState("");
@@ -43,7 +45,7 @@ export function SavedBodiesSection({ library, values, conditions, heel, onLoad, 
   const save = () =>
     start(async () => {
       setMessage(null);
-      const r = await library.save(trimmed, savedBodyPayload(values, conditions, heel));
+      const r = await library.save(trimmed, savedBodyPayload(values, conditions, heel, estimated));
       if (!r.ok) return setMessage({ kind: "error", text: r.error });
       setList(r.list);
       if (r.savedId) setChosen(r.savedId);
@@ -104,6 +106,7 @@ export function SavedBodiesSection({ library, values, conditions, heel, onLoad, 
       {active && (
         <p className="text-[11px] text-tinta-suave" data-saved-body-active>
           Vestindo: <strong className="text-tinta">{active.name}</strong>
+          {active.estimated.length > 0 && " (com medidas estimadas)"}
         </p>
       )}
       {library.canEdit && (

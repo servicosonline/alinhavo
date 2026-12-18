@@ -13,13 +13,33 @@ export interface FaqItem {
 export const SUPPORT_FAQ: FaqItem[] = [
   {
     q: "Como começo um molde?",
-    a: "Em Moldes, clique em Novo molde. Dá para começar de um exemplo (saia, calça ou conjunto) e ajustar, ou do zero com um retângulo e arrastar os pontos.",
-    tags: "criar molde novo começar exemplo",
+    a: "Em Moldes, clique em Novo molde. Dá para começar de um exemplo (saia, calça ou conjunto) e ajustar, de uma base sua, ou do zero com um retângulo e arrastar os pontos.",
+    tags: "criar molde novo começar exemplo base",
+  },
+  {
+    q: "Como monto a minha biblioteca de bases?",
+    a: "Abra o molde pronto, já salvo, e clique em Marcar como base. Ele passa a aparecer em Começar de, no Novo molde: o molde novo nasce como cópia da versão atual da base, e mexer nele não muda a base. É do plano Modelista ou do Confecção.",
+    tags: "base bases biblioteca bloco reaproveitar copiar molde",
+  },
+  {
+    q: "Como copio a gradação para outro ponto ou outro molde?",
+    a: "Clique num ponto e, na gradação dele, em Copiar para outros pontos: dá para copiar igual ou espelhado em X, para o outro lado da dobra. Para trazer a gradação de outro molde, sem nada selecionado, use Copiar a gradação de outro molde no painel Gradação: o editor casa as partes e os pontos pelo nome e mostra o que ficou de fora antes de aplicar. Os dois moldes precisam ter o tamanho base deste na grade.",
+    tags: "gradacao graduar copiar ponto espelhar regra tamanhos grade",
+  },
+  {
+    q: "Como trago um molde do Audaces ou do Lectra?",
+    a: "No seu CAD, exporte o modelo em DXF-AAMA. Em Moldes, clique em Importar DXF, escolha o arquivo e confira as peças antes de criar o molde. Costuras, dobra e posição na Prova você marca no editor depois. É do plano Modelista ou do Confecção.",
+    tags: "importar dxf aama astm audaces lectra cad arquivo trazer",
   },
   {
     q: "Como provo o molde em 3D?",
     a: "No editor, escolha em cada parte o lado do corpo (seção Na Prova) e clique em Provar. Ligue uma tabela de medidas ao molde para o manequim ter as medidas certas.",
     tags: "prova 3d manequim vestir simular",
+  },
+  {
+    q: "Como provo em plus size, petite ou 60+?",
+    a: "Para tamanhos maiores, abra a tabela em Tabelas de medidas e use Estender a tabela: os tamanhos novos seguem o passo dos dois últimos e ficam marcados como estimados até você digitar a medida certa ou confirmar. Inclua os mesmos tamanhos na grade do molde. Para petite e 60+, na Prova abra Corpo do manequim e escolha o Tipo de corpo. Tudo isso é estimativa: a Prova avisa Corpo estimado, e o que vale é a medida tirada numa pessoa.",
+    tags: "plus size petite idosa 60 tamanho grande estender tabela corpo estimado medidas",
   },
   {
     q: "A Prova está lenta ou travando.",
@@ -38,8 +58,8 @@ export const SUPPORT_FAQ: FaqItem[] = [
   },
   {
     q: "Como exporto para o plotter?",
-    a: "No editor, use Exportar: DXF-AAMA (plotters e cortadoras) ou PDF 1:1 em folhas A4. O risco do encaixe sai em DXF e PLT.",
-    tags: "exportar plotter dxf pdf plt imprimir",
+    a: "No editor, use Exportar: DXF-AAMA (plotters e cortadoras) ou PDF em escala real. No PDF, escolha o papel (A0, rolo de 90, 120 ou 160 cm, ou folhas A4 para emendar) e um tamanho ou o ninho, com todos os tamanhos sobrepostos. Imprima em 100% e confira o quadrado de 10 cm. O risco do encaixe sai em DXF e PLT.",
+    tags: "exportar plotter dxf pdf plt imprimir a0 rolo ninho graduação",
   },
   {
     q: "Como convido alguém da equipe?",
@@ -58,8 +78,13 @@ export const SUPPORT_FAQ: FaqItem[] = [
   },
   {
     q: "Como faço o encaixe (risco)?",
-    a: "Na página do produto, abra Encaixe, informe a largura do tecido e a quantidade por tamanho e clique em Encaixar. Salve o risco para a ficha técnica usar o aproveitamento medido.",
-    tags: "encaixe risco aproveitamento tecido corte",
+    a: "Na página do produto, abra Encaixe, informe a largura do tecido e a quantidade por tamanho e clique em Encaixar. Para ajustar, use Mexer à mão: arraste, gire ou encoste a peça (as sobrepostas ficam em vermelho e não deixam salvar). Salve o risco para a ficha técnica usar o aproveitamento medido.",
+    tags: "encaixe risco aproveitamento tecido corte mexer mao arrastar girar encostar",
+  },
+  {
+    q: "Como encaixo tecido listrado, xadrez ou malha em tubo?",
+    a: "Em Tecidos, abra o tecido em Editar e, na parte No Encaixe, informe a repetição da listra ou do xadrez, a ourela e se a malha é em tubo; o Encaixe já abre com esses dados, e você pode mudar ali. Para casar a listra, o molde precisa de piques em par: no editor, marque o pique na costura e use Repetir do outro lado. Na malha em tubo, a largura é a do tecido aberto.",
+    tags: "listra listrado xadrez rapport casar casamento tubular tubo malha ramado ourela encaixe",
   },
   {
     q: "Como registro a prova da piloto e lacro a peça para produção?",
@@ -83,8 +108,8 @@ export const SUPPORT_FAQ: FaqItem[] = [
   },
   {
     q: "Como adiciono piques, pences ou compenso o encolhimento no molde?",
-    a: "No editor 2D, selecione uma borda para inserir piques (ou os 5 piques do jeans) e pences. Com uma parte selecionada, use Compensar encolhimento (urdume e trama %) para ampliar o molde antes do corte.",
-    tags: "pique piques pence pences encolhimento lavanderia jeans molde editor",
+    a: "No editor 2D, selecione uma borda para inserir piques e pences. Numa borda costurada, Repetir do outro lado põe o mesmo pique na outra parte, no ponto que encontra este, e o editor avisa se os dois se desencontrarem; na perna da calça, Piques antitorção (jeans) divide os piques entre a lateral e a entreperna e já repete cada um do outro lado. Com uma parte selecionada, use Compensar encolhimento (urdume e trama %) para ampliar o molde antes do corte.",
+    tags: "pique piques pence pences encolhimento lavanderia jeans molde editor antitorcao par costura",
   },
   {
     q: "Como calculo o custo-minuto de costura e monto a sequência operacional?",

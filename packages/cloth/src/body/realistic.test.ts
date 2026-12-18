@@ -10,10 +10,11 @@ import { createSimulation } from "../simulation";
 import { saia } from "../test-garments";
 import { convexHull, decodeMakeHuman, fitRealistic, hullPerimeter, jointPositions, PARAM_LIMIT, sliceMesh, SKIN_GROUPS } from "./makehuman";
 import { bodyBones, motionClip, motionPose, posedWith } from "./motion";
-import { buildRealistic, createRealisticBody, realisticBuilder, realisticModel } from "./realistic";
-import type { MeasurementKey } from "./measurements";
+import { armRoom, armsOut, buildRealistic, createRealisticBody, realisticBuilder, realisticModel } from "./realistic";
+import { bodyMisses, type MeasurementKey } from "./measurements";
 
 const asset = decodeMakeHuman(MAKEHUMAN_DATA);
+const PLUS_66 = { altura: 1660, busto: 1480, cintura: 1320, quadril: 1540 };
 const TABELA_M = { busto: 880, cintura: 720, quadril: 900, altura: 1650 };
 
 describe("arquivo do corpo realista", () => {
@@ -62,6 +63,75 @@ describe("ajuste às medidas (mínimos quadrados)", () => {
       for (const w of Object.values(fit.weights)) expect(Math.abs(w)).toBeLessThanOrEqual(PARAM_LIMIT);
     });
   }
+
+  it("60+: o ajuste não para no meio do caminho (as voltas saíam todas ~4% menores)", () => {
+    const fit = fitRealistic(asset, { altura: 1680, busto: 920, cintura: 740, quadril: 1000 }, { altura: 1646, busto: 957, cintura: 829, quadril: 1020, coxa: 553 });
+    expect(bodyMisses(fit.reading.values, fit.obtained)).toEqual([]);
+  }, 60_000);
+
+  it("plus grande: o tronco passa do limite dos targets e chega à medida (a cintura de 120 cm saía com 112)", () => {
+    for (const [table, sex] of [
+      [{ altura: 1660, busto: 1360, cintura: 1200, quadril: 1420 }, "feminino"],
+      [PLUS_66, "feminino"],
+      [{ altura: 1780, busto: 1400, cintura: 1350, quadril: 1350 }, "masculino"],
+    ] as const) {
+      const fit = fitRealistic(asset, table, {}, sex);
+      for (const k of ["busto", "cintura", "quadril", "altura"] as const) expect(Math.abs(fit.obtained[k] - table[k]) / table[k], `${k} ${table[k]}`).toBeLessThan(0.006);
+      for (const k of ["entrepernas", "coxa", "braco"] as const) expect(Math.abs(fit.obtained[k] / fit.reading.values[k] - 1), k).toBeLessThan(0.05);
+    }
+  }, 60_000);
+
+  it("os braços abrem só em quem tem o quadril largo, até a mão sair da carne", () => {
+    expect(armsOut(realisticModel(asset, TABELA_M))).toBe(0);
+    const plus = realisticModel(asset, PLUS_66);
+    expect(armRoom(plus, 0)).toBeLessThan(0);
+    expect(armsOut(plus)).toBeLessThan(25);
+    expect(armRoom(plus, armsOut(plus))).toBeGreaterThanOrEqual(12);
+  }, 60_000);
+
+  it("no desenho, a pele das pernas não passa do colisor (a coxa aparecia através da saia)", () => {
+    const legs = ["coxaE", "canelaE", "coxaD", "canelaD"].map((g) => SKIN_GROUPS.indexOf(g as (typeof SKIN_GROUPS)[number]));
+    for (const table of [TABELA_M, PLUS_66])
+      for (const pose of ["em-pe", "sentada"] as const) {
+        const m = realisticModel(asset, table);
+        const { body } = buildRealistic(m, pose);
+        const P = body.mesh.display!;
+        let worst = 0;
+        for (let v = 0; v < P.length / 3; v++) {
+          let best = 0;
+          for (let k = 1; k < 4; k++) if (m.skinWeights[v * 4 + k]! > m.skinWeights[v * 4 + best]!) best = k;
+          if (legs.includes(m.skinGroups[v * 4 + best]!)) worst = Math.max(worst, body.collider.query(P[v * 3]!, P[v * 3 + 1]!, P[v * 3 + 2]!).distance);
+        }
+        expect(worst, `${table.quadril} ${pose}`).toBeLessThan(3);
+      }
+  }, 60_000);
+
+  it("plus grande: a pele fica no colisor e a distância cumpre o contrato do Collider", () => {
+    const m = realisticModel(asset, PLUS_66);
+    const band = Math.max(FABRIC_MAX_THICKNESS, ...Object.values(FABRICS).map((f) => f.thickness)) + TRUSTED_CLEARANCE_MM;
+    const h = 0.5;
+    for (const pose of ["em-pe", "passo", "bracos-abertos", "sentada"] as const) {
+      const { body } = buildRealistic(m, pose);
+      const P = body.mesh.positions;
+      let outside = 0;
+      let worst = 0;
+      for (let v = 0; v < P.length / 3; v++) {
+        const s = { x: P[v * 3]!, y: P[v * 3 + 1]!, z: P[v * 3 + 2]! };
+        const q = body.collider.query(s.x, s.y, s.z);
+        if (q.distance > 5) outside++;
+        if (v % 5) continue;
+        for (let t = 0.5; t <= band; t += 0.5) {
+          const p = { x: s.x + q.normal.x * t, y: s.y + q.normal.y * t, z: s.z + q.normal.z * t };
+          const d = body.collider.query(p.x, p.y, p.z).distance;
+          if (d <= 0 || d > band) continue;
+          for (const [ex, ey, ez] of [[h, 0, 0], [-h, 0, 0], [0, h, 0], [0, -h, 0], [0, 0, h], [0, 0, -h]] as const)
+            worst = Math.max(worst, (d - body.collider.query(p.x + ex, p.y + ey, p.z + ez).distance) / h);
+        }
+      }
+      if (pose === "em-pe") expect(outside / (P.length / 3)).toBeLessThan(0.04);
+      expect(worst, pose).toBeLessThanOrEqual(MAX_OVERESTIMATE);
+    }
+  }, 60_000);
 
   it("braço normal por padrão: a volta no meio do braço fica perto da medida (antes saía ~15 cm num corpo M)", () => {
     for (const c of cases) {

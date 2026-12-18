@@ -1,15 +1,17 @@
 "use server";
 
 import { migratePattern, validatePattern } from "@alinhavo/geometry";
-import { buildMarkerLayout, MarkerLayoutError, patternNestPieces } from "@alinhavo/nesting";
+import { buildMarkerLayout, MarkerLayoutError } from "@alinhavo/nesting";
 import { revalidatePath } from "next/cache";
 import { getCurrentUser } from "@/lib/auth";
 import { dbErrorMessage } from "@/lib/db-error";
 import { checkMarkerInput } from "@/lib/encaixe/marker";
+import { nestSetup } from "@/lib/encaixe/setup";
 import { isUuid } from "@/lib/ids";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import type { Json } from "@/lib/supabase/database.types";
 import { createClient } from "@/lib/supabase/server";
+import { otherBlock } from "@/lib/pattern-blocks";
 
 // Permissão de verdade: RLS e create_marker (owner, admin e modelista, no plano Confecção).
 
@@ -34,10 +36,12 @@ export async function saveMarker(
   version: number,
   input: unknown,
   placements: unknown,
+  blockVersion: number | null = null,
 ): Promise<SaveMarkerState> {
   const c = await ctx(orgId, productId);
   if (!c) return { error: "Sua sessão expirou ou o pedido é inválido." };
   if (!Number.isInteger(version) || version < 1) return { error: "Versão do molde inválida." };
+  if (blockVersion !== null && (!Number.isInteger(blockVersion) || blockVersion < 1)) return { error: "Versão do outro bloco inválida." };
 
   const { data: product } = await c.supabase.from("products").select("pattern_id, fabric_id").eq("id", productId).eq("org_id", orgId).maybeSingle();
   if (!product) return { error: "Produto não encontrado." };
@@ -50,13 +54,24 @@ export async function saveMarker(
   const doc = migratePattern(row?.document);
   if (!doc || validatePattern(doc).length > 0) return { error: "A versão do molde não pôde ser lida." };
 
-  const settings = checkMarkerInput(doc.sizes, input);
+  // Fase 12.10: com o outro bloco, as peças dos tamanhos dele saem da versão dele.
+  let blockDoc = null;
+  if (blockVersion !== null) {
+    const block = await otherBlock(c.supabase, orgId, product.pattern_id);
+    if (!block) return { error: "Este molde não tem outro bloco." };
+    if (block.current_version !== blockVersion) return { error: "O outro bloco ganhou uma versão nova desde que você encaixou. Recarregue a página e encaixe de novo." };
+    const { data: brow } = await c.supabase.from("pattern_versions").select("document").eq("pattern_id", block.id).eq("number", blockVersion).maybeSingle();
+    blockDoc = migratePattern(brow?.document);
+    if (!blockDoc || validatePattern(blockDoc).length > 0) return { error: "A versão do outro bloco não pôde ser lida." };
+  }
+
+  const settings = checkMarkerInput(blockDoc ? [...doc.sizes, ...blockDoc.sizes] : doc.sizes, input);
   if (!settings) return { error: "Demanda ou medidas do tecido inválidas." };
 
   let layout;
   try {
-    const pieces = patternNestPieces(doc, settings.demand, settings.fabricRole ? { fabricRole: settings.fabricRole } : undefined);
-    layout = buildMarkerLayout(pieces, placements, settings);
+    const { pieces, links } = nestSetup(doc, blockDoc, settings);
+    layout = buildMarkerLayout(pieces, placements, settings, { links });
   } catch (err) {
     if (err instanceof MarkerLayoutError) return { error: `O risco não confere com o molde: ${err.message}` };
     return { error: "Não foi possível conferir o risco." };
@@ -71,6 +86,7 @@ export async function saveMarker(
     p_length_mm: layout.lengthMm,
     p_efficiency: layout.efficiency,
     p_layout: layout as unknown as Json,
+    ...(blockDoc ? { p_block_version: blockVersion } : {}),
   });
   if (error || !marker) return { error: dbErrorMessage(error, { noPermission: NO_PERMISSION, fallback: "Não foi possível salvar o encaixe." }) };
   revalidatePath(`/painel/${orgId}/produtos/${productId}`);

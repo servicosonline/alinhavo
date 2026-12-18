@@ -1,10 +1,26 @@
-import { FABRIC_ROLES, FABRIC_ROLE_PT, validatePattern, type FabricRole, type Notch, type PatternDocument, type Piece, type Point, type Segment } from "@alinhavo/geometry";
+import {
+  anchorAt,
+  FABRIC_ROLES,
+  FABRIC_ROLE_PT,
+  HOLE_DIAMETER_DEFAULT,
+  validatePattern,
+  type FabricRole,
+  type Hole,
+  type InternalLine,
+  type Notch,
+  type PatternDocument,
+  type Piece,
+  type Point,
+  type Segment,
+} from "@alinhavo/geometry";
 
 /**
  * Importação de moldes em DXF-AAMA / ASTM (ASCII DXF R12+).
  * Lê blocos (`BLOCKS`) ou entidades soltas (`ENTITIES`), inverte o eixo Y do DXF,
  * detecta unidades (mm vs. polegadas × 25,4), reconstrói contornos da camada 14
  * (linha de costura) ou camada 1 (linha de corte), fio (camada 7), piques (camada 4),
+ * linhas internas (camada 8: LINE e POLYLINE aberta) e furos (camada 13, POINT; o
+ * diâmetro não vem no arquivo e entra o padrão `HOLE_DIAMETER_DEFAULT`),
  * metadados (`Piece Name`, `Size`, `Quantity`, `Material`, `Sample Size`) e calcula
  * automaticamente a gradação (`grading`) quando o arquivo traz vários tamanhos da mesma peça.
  */
@@ -327,6 +343,10 @@ type ExtractedCandidate = {
   turnPoints: Point[];
   grainLine: { from: Point; to: Point } | null;
   notchLines: { from: Point; to: Point }[];
+  /** Camada 8, em mm com Y para baixo: cada uma é a sequência de pontos da linha. */
+  internalChains: Point[][];
+  /** Camada 13: centros dos furos. */
+  holeCenters: Point[];
 };
 
 function extractFromEntityGroup(entities: readonly RawEntity[], offset: Point, scale: number, fallbackName: string): ExtractedCandidate | null {
@@ -340,6 +360,13 @@ function extractFromEntityGroup(entities: readonly RawEntity[], offset: Point, s
   const turnPoints: Point[] = [];
   let grainLine: { from: Point; to: Point } | null = null;
   const notchLines: { from: Point; to: Point }[] = [];
+  const internalChains: Point[][] = [];
+  const holeCenters: Point[] = [];
+  let closedOn8: Point[] | null = null;
+  const toMm = (p: Point): Point => {
+    const s = shift(p);
+    return { x: round1(s.x * scale), y: round1(-s.y * scale) };
+  };
 
   for (const e of entities) {
     const layer = e.layer.trim().toUpperCase();
@@ -352,10 +379,19 @@ function extractFromEntityGroup(entities: readonly RawEntity[], offset: Point, s
       if (mQty) quantity = Math.max(1, Math.min(20, Number(mQty[1])));
       const mMat = /^Material:\s*(.+)$/i.exec(e.text);
       if (mMat) fabricRole = parseFabricRoleLabel(mMat[1]!);
+    } else if (e.type === "POLYLINE" && layer === "8") {
+      // Linha interna. Polilinha fechada só vira contorno se o arquivo não tiver outro (abaixo).
+      const pts: Point[] = [];
+      for (const v of e.vertices) {
+        const p = toMm(v);
+        if (!pts.length || dist(pts.at(-1)!, p) > 0.2) pts.push(p);
+      }
+      if (pts.length >= 2) internalChains.push(pts);
+      if (e.closed && pts.length >= 3 && (!closedOn8 || pts.length > closedOn8.length)) closedOn8 = pts;
     } else if (e.type === "POLYLINE" && e.vertices.length >= 3) {
       const pts = dedupPolygon(e.vertices.map(shift), scale);
       if (pts.length < 3) continue;
-      if (layer === "14" || layer === "8" || layer.includes("SEW")) {
+      if (layer === "14" || layer.includes("SEW")) {
         if (!sewPoly || pts.length > sewPoly.length) sewPoly = pts;
       } else if (layer === "1" || layer === "0" || layer.includes("CUT") || layer.includes("BOUNDARY")) {
         if (!cutPoly || pts.length > cutPoly.length) cutPoly = pts;
@@ -363,7 +399,9 @@ function extractFromEntityGroup(entities: readonly RawEntity[], offset: Point, s
         cutPoly = pts;
       }
     } else if (e.type === "POINT") {
-      if (layer === "2" || layer === "3") {
+      if (layer === "13" || layer.includes("DRILL")) {
+        holeCenters.push(toMm(e.at));
+      } else if (layer === "2" || layer === "3") {
         const s = shift(e.at);
         turnPoints.push({ x: round1(s.x * scale), y: round1(-s.y * scale) });
       }
@@ -376,11 +414,19 @@ function extractFromEntityGroup(entities: readonly RawEntity[], offset: Point, s
         if (dist(pA, pB) > 1) grainLine = { from: pA, to: pB };
       } else if (layer === "4" || layer.includes("NOTCH") || layer.includes("SLIT")) {
         if (dist(pA, pB) > 0.3) notchLines.push({ from: pA, to: pB });
+      } else if (layer === "8") {
+        if (dist(pA, pB) > 0.5) internalChains.push([pA, pB]);
       }
     }
   }
+  if (!sewPoly && !cutPoly && closedOn8) {
+    // Arquivo que desenha a costura na camada 8: a maior polilinha fechada dela é o contorno.
+    const contour: Point[] = closedOn8;
+    sewPoly = contour;
+    internalChains.splice(internalChains.indexOf(contour), 1);
+  }
   if (!sewPoly && !cutPoly) return null;
-  return { pieceName, size, quantity, fabricRole, sewPoly, cutPoly, turnPoints, grainLine, notchLines };
+  return { pieceName, size, quantity, fabricRole, sewPoly, cutPoly, turnPoints, grainLine, notchLines, internalChains, holeCenters };
 }
 
 function estimateSeamAllowance(cutPoly: readonly Point[], sewPoly: readonly Point[]): number {
@@ -482,6 +528,27 @@ function buildPieceFromCandidate(cand: ExtractedCandidate, id: string): Piece | 
     ...(cand.quantity === 2 ? { cutPair: true as const } : {}),
     ...(notches.length > 0 ? { notches } : {}),
   };
+  // Linhas internas e furos presos ao ponto mais perto (seguem a gradação dele).
+  const lines: InternalLine[] = [];
+  for (const chain of cand.internalChains) {
+    const from = anchorAt(piece, chain[0]!);
+    const to = anchorAt(piece, chain.at(-1)!);
+    if (!from || !to || dist(chain[0]!, chain.at(-1)!) < 0.5) continue;
+    const line: InternalLine = { id: `L${lines.length + 1}`, from, to };
+    const seg = buildSegmentBetween(chain, "fim");
+    if (seg.kind === "cubic") {
+      line.c1 = { x: round1(seg.c1.x - chain[0]!.x), y: round1(seg.c1.y - chain[0]!.y) };
+      line.c2 = { x: round1(seg.c2.x - chain.at(-1)!.x), y: round1(seg.c2.y - chain.at(-1)!.y) };
+    }
+    lines.push(line);
+  }
+  if (lines.length) piece.lines = lines;
+  const holes: Hole[] = [];
+  for (const c of cand.holeCenters) {
+    const at = anchorAt(piece, c);
+    if (at) holes.push({ id: `F${holes.length + 1}`, ...at, diameter: HOLE_DIAMETER_DEFAULT });
+  }
+  if (holes.length) piece.holes = holes;
   if (cand.fabricRole) piece.fabricRole = cand.fabricRole;
   if (cand.grainLine) {
     piece.grainline = { from: { ...cand.grainLine.from }, to: { ...cand.grainLine.to } };
@@ -608,7 +675,7 @@ export function importDxfAama(content: string): DxfImportResult {
     return { ok: false, error: "Não foi possível converter os contornos do DXF em peças válidas." };
   }
   const doc: PatternDocument = {
-    schema: 7,
+    schema: 8,
     unit: "mm",
     sizes,
     baseSize,

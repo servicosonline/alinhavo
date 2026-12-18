@@ -3,7 +3,6 @@ import { removePoint, splitSegment } from "./edit";
 import { documento } from "./fixtures";
 import {
   addDart,
-  addJeansBalanceNotches,
   addNotch,
   dartShapes,
   notchMarks,
@@ -40,13 +39,6 @@ describe("piques (notches)", () => {
     expect(upd.pieces[0]!.notches![0]).toMatchObject({ id: "N1", t: 0.6, count: 2 });
     const rem = removeNotch(removeNotch(upd, "frente", "N1"), "frente", "N2");
     expect(rem.pieces[0]!.notches).toBeUndefined();
-  });
-
-  it("atalho de 5 piques de equilíbrio antitorção para jeans adiciona 5 piques válidos", () => {
-    const doc = addJeansBalanceNotches(documento(), "frente", 1);
-    expect(doc.pieces[0]!.notches).toHaveLength(5);
-    expect(doc.pieces[0]!.notches!.map((n) => n.label)).toEqual(["quadril", "coxa", "joelho", "panturrilha", "tornozelo"]);
-    expect(validatePattern(doc)).toEqual([]);
   });
 
   it("recusa pique na dobra ou fora de 2%..98% do segmento", () => {

@@ -1,4 +1,4 @@
-import type { BodyConditions, BodyKind, BodyOverrides, BodyPose, BodySex, Decal, EaseReading, FabricPreset, FabricTuning, MapSummary, MotionId, Seat } from "@alinhavo/cloth";
+import type { BodyConditions, BodyKind, BodyMiss, BodyOverrides, BodyPose, BodySex, CrotchReading, Decal, EaseReading, FabricPreset, FabricTuning, MapSummary, MotionId, Seat, SitReading } from "@alinhavo/cloth";
 import type { PatternDocument } from "@alinhavo/geometry";
 import type { ProvaEdges } from "./edges";
 import type { LookExtra } from "./look";
@@ -91,6 +91,8 @@ export type ReadyMessage = {
   skipped: string[];
   /** Medidas que o corpo estimou (não vieram da tabela). */
   estimated: string[];
+  /** Voltas em que o corpo não chegou à medida pedida (corpo realista num plus grande). */
+  misses: BodyMiss[];
   /** Esticamento máximo do tecido do molde em prova (fração), o vermelho do mapa de pressão. */
   fabricLimit: number;
   /** As roupas, na ordem da simulação: o molde em prova primeiro, depois as do look. */
@@ -101,6 +103,8 @@ export type ReadyMessage = {
   decals: Decal[];
   /** Bordas do molde em prova ligadas aos segmentos do molde (para clicar e ajustar). */
   edges: ProvaEdges;
+  /** Folga sentada e o veredito (Fase 12.14), pelo molde em prova; null fora da pose sentada. */
+  sit: SitReading | null;
 };
 
 /** Mapas por vértice e resumo para a leitura em texto. */
@@ -116,6 +120,8 @@ export type ProvaMaps = {
    * do corpo; `crossings` aponta para `ReadyMessage.edges.list`). Só em pé.
    */
   ease: EaseReading[];
+  /** Gancho do molde em prova, em mm: comprimento contra o corpo e altura. Só em pé; null sem gancho. */
+  crotch: CrotchReading | null;
 };
 
 export type FrameMessage = {

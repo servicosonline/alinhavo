@@ -10,6 +10,7 @@ const maps = (stretch: number[], clearance: number[]): ProvaMaps => ({
   clearance: Float32Array.from(clearance),
   summary,
   ease: [],
+  crotch: null,
 });
 const part = (start: number, count: number, fabric: ProvaPart["fabric"], fabricLimit: number, main = false): ProvaPart => ({
   name: fabric,

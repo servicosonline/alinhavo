@@ -1,14 +1,18 @@
 import {
   BELLY_RANGE,
   LIMB_WHOLE,
+  MEASUREMENT_KEYS,
   MEASUREMENT_RANGE,
+  measurementKey,
   readMeasurements,
   type BodyConditions,
   type BodyMeasurements,
+  type BodyMiss,
   type BodyOverrides,
   type LimbId,
   type MeasurementKey,
 } from "@alinhavo/cloth";
+import { formatCm } from "../units";
 
 /**
  * Manequim ajustado na Prova: as medidas do corpo trocadas na tela, por cima
@@ -97,11 +101,12 @@ export function bodyMeasurements(table: Record<string, number>, overrides: BodyO
 // Tipos de corpo e condições
 // ---------------------------------------------------------------------------
 
-export type BodyTypeId = "magro" | "plus" | "musculoso";
+export type BodyTypeId = "magro" | "plus" | "musculoso" | "petite" | "60mais";
 
 /**
  * Tipos de corpo prontos: multiplicam as medidas da tabela do tamanho. São
- * ponto de partida visual, não norma (a pessoa vê os valores e ajusta).
+ * ponto de partida visual, não norma (a pessoa vê os valores e ajusta), e a
+ * Prova avisa "corpo estimado" enquanto valerem (`estimatedBody`).
  */
 export const BODY_TYPES: { id: BodyTypeId; name: string; factors: Partial<Record<MeasurementKey, number>> }[] = [
   {
@@ -119,6 +124,18 @@ export const BODY_TYPES: { id: BodyTypeId; name: string; factors: Partial<Record
     name: "Musculoso",
     factors: { busto: 1.08, cintura: 0.98, braco: 1.28, coxa: 1.15, ombro: 1.1, larguraDasCostas: 1.12, pescoco: 1.1, punho: 1.04 },
   },
+  {
+    // O mesmo manequim, mais baixo: encurta os comprimentos e não as voltas.
+    id: "petite",
+    name: "Petite (baixa estatura)",
+    factors: { altura: 0.93, entrepernas: 0.92, comprimentoDoBraco: 0.93, alturaDoQuadril: 0.94, ombro: 0.96, larguraDasCostas: 0.97 },
+  },
+  {
+    // Um pouco mais baixo, cintura e barriga mais cheias, coxa mais fina.
+    id: "60mais",
+    name: "60+",
+    factors: { altura: 0.98, entrepernas: 0.985, busto: 1.04, cintura: 1.12, quadril: 1.02, braco: 1.04, coxa: 0.97, larguraDasCostas: 1.02 },
+  },
 ];
 
 /** Medidas do tipo de corpo sobre as da tabela (presas aos limites do corpo). */
@@ -130,6 +147,66 @@ export function bodyTypeOverrides(base: BodyMeasurements, id: BodyTypeId): BodyO
     out = setBodyOverride(out, base, key, base[key] * factor);
   }
   return out;
+}
+
+/** De onde veio cada medida que ninguém tirou de um corpo (cada medida num grupo só). */
+export type EstimatedBody = {
+  /** A tabela não tem: o corpo calcula pela proporção das outras. */
+  proportion: MeasurementKey[];
+  /** Está na tabela, mas saiu de "Estender a tabela". */
+  table: MeasurementKey[];
+  /** Saiu de um tipo de corpo pronto, ou de um manequim salvo com estimativa. */
+  type: MeasurementKey[];
+};
+
+/**
+ * O que é estimativa no corpo que está vestindo. `tableEstimated`: nomes da
+ * tabela marcados como estimados neste tamanho. `approx`: as medidas que
+ * vieram de um tipo de corpo ou de manequim salvo; a que a pessoa trocou
+ * depois (valor diferente) deixa de ser estimativa.
+ */
+export function estimatedBody(
+  table: Record<string, number>,
+  tableEstimated: readonly string[] = [],
+  overrides: BodyOverrides = {},
+  approx: BodyOverrides = {},
+): EstimatedBody {
+  const proportion = readMeasurements(table, overrides).estimated;
+  const marked = new Set(tableEstimated.map((n) => n.trim().toLowerCase()));
+  // Dois nomes podem cair na mesma medida (busto e tórax): vale o último, como na leitura do corpo.
+  const fromTable = new Map<MeasurementKey, boolean>();
+  for (const name of Object.keys(table)) {
+    const key = measurementKey(name);
+    if (key) fromTable.set(key, marked.has(name.trim().toLowerCase()));
+  }
+  const out: EstimatedBody = { proportion, table: [], type: [] };
+  for (const key of MEASUREMENT_KEYS) {
+    if (overrides[key] !== undefined) {
+      if (approx[key] === overrides[key]) out.type.push(key);
+    } else if (fromTable.get(key) && !proportion.includes(key)) out.table.push(key);
+  }
+  return out;
+}
+
+/** As medidas estimadas, todas juntas. */
+export function estimatedKeys(e: EstimatedBody): MeasurementKey[] {
+  const all = new Set([...e.proportion, ...e.table, ...e.type]);
+  return MEASUREMENT_KEYS.filter((k) => all.has(k));
+}
+
+/** As frases do aviso "corpo estimado", uma por origem; vazia quando todas as medidas foram dadas. */
+export function estimatedLines(e: EstimatedBody): string[] {
+  const names = (keys: MeasurementKey[]) => keys.map((k) => BODY_FIELD_NAME[k]).join(", ");
+  const lines: string[] = [];
+  if (e.type.length > 0) lines.push(`Aproximadas pelo tipo de corpo ou manequim salvo: ${names(e.type)}.`);
+  if (e.table.length > 0) lines.push(`Da tabela estendida, pelo passo dos tamanhos: ${names(e.table)}.`);
+  if (e.proportion.length > 0) lines.push(`Faltam na tabela, calculadas pela proporção do corpo: ${names(e.proportion)}.`);
+  return lines;
+}
+
+/** "cintura saiu com 111,9 cm em vez de 120 cm" para cada volta em que o corpo não chegou à medida. */
+export function bodyMissText(misses: readonly BodyMiss[]): string {
+  return misses.map((m) => `${BODY_FIELD_NAME[m.key]} saiu com ${formatCm(Math.round(m.got))} cm em vez de ${formatCm(Math.round(m.asked))} cm`).join("; ");
 }
 
 export type LimbKind = "arm" | "leg";

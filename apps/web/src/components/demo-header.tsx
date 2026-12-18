@@ -3,17 +3,20 @@ import { BrandLogo } from "./brand-mark";
 import { ModuleIcon, type ModuleIconName } from "./icons";
 import { ui } from "./ui";
 
-const DEMOS: { id: "editor" | "prova" | "scan"; href: string; label: string; icon: ModuleIconName }[] = [
+type DemoId = "editor" | "prova" | "scan" | "importar";
+
+const DEMOS: { id: DemoId; href: string; label: string; icon: ModuleIconName }[] = [
   { id: "editor", href: "/experimentar", label: "Molde", icon: "moldes" },
   { id: "prova", href: "/experimentar/prova", label: "Prova 3D", icon: "prova" },
   { id: "scan", href: "/experimentar/scan", label: "Scan", icon: "scan" },
+  { id: "importar", href: "/experimentar/importar", label: "Importar DXF", icon: "moldes" },
 ];
 
 /**
- * Barra do /experimentar: o logo, os três módulos que dá para testar sem conta e o convite para criar
+ * Barra do /experimentar: o logo, os módulos que dá para testar sem conta e o convite para criar
  * a conta (o teste de 15 dias grátis). Embaixo, a faixa que lembra que nada é salvo.
  */
-export function DemoHeader({ current }: { current: "editor" | "prova" | "scan" }) {
+export function DemoHeader({ current }: { current: DemoId }) {
   return (
     <header className="border-b border-tinta/10 bg-papel">
       <div className="flex w-full flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 sm:px-6 lg:px-10">

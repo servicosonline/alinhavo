@@ -18,6 +18,8 @@ const RESEW_DELAY_MS = 600;
 export type SideProva = {
   /** Medidas por tamanho para o molde como está na tela (a grade pode mudar no editor). */
   measurementsFor: (doc: PatternDocument) => Record<string, Record<string, number>>;
+  /** Medidas da tabela estendida (estimadas), por tamanho. Sem isso, nenhuma. */
+  estimatedFor?: (doc: PatternDocument) => Record<string, string[]>;
 };
 
 type Props = {
@@ -55,8 +57,9 @@ export function ProvaSide({ doc, ready, notReady, readOnly, prova, controlsTarge
     return () => clearTimeout(t);
   }, [doc, ready, shown]);
 
-  const { measurementsFor } = prova;
+  const { measurementsFor, estimatedFor } = prova;
   const measurements = useMemo(() => (shown ? measurementsFor(shown) : {}), [shown, measurementsFor]);
+  const estimated = useMemo(() => (shown ? estimatedFor?.(shown) : undefined), [shown, estimatedFor]);
   const saveMode = useMemo<ProvaSaveMode>(
     () => (readOnly ? { kind: "readonly" } : { kind: "editor", onApply: (next) => onApply(next) }),
     [readOnly, onApply],
@@ -74,7 +77,7 @@ export function ProvaSide({ doc, ready, notReady, readOnly, prova, controlsTarge
           {ready ? "Costurando a alteração…" : `Mostrando a última versão que deu para provar. ${notReady}`}
         </p>
       )}
-      <ProvaStudio doc={shown} measurementsBySize={measurements} saveMode={saveMode} controlsTarget={controlsTarget} />
+      <ProvaStudio doc={shown} measurementsBySize={measurements} estimatedBySize={estimated} saveMode={saveMode} controlsTarget={controlsTarget} />
     </div>
   );
 }

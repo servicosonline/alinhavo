@@ -1,15 +1,17 @@
 "use client";
 
-import type { PatternDocument } from "@alinhavo/geometry";
+import type { LabelInfo, PatternDocument } from "@alinhavo/geometry";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import type { SideProva } from "@/components/editor/prova-side";
 import { saveForProva } from "@/lib/prova/handoff";
 import { measurementsBySize, type ChartSizeRow, type MeasurementRow } from "@/lib/prova/measurements";
 import { PatternEditor, type ChartGrade, type EditorRailItem } from "@/components/editor/pattern-editor";
-import { savePatternVersion } from "../actions";
+import { loadGradingSource, savePatternVersion, splitPatternBlocks } from "../actions";
+import type { GradingSources } from "@/components/editor/copy-grading";
 import { VersionNote } from "@/components/version-note";
 import { savedVersionNote } from "@/lib/version-note";
+import type { EditorFabric } from "@/lib/editor/shrinkage";
 
 /** Liga o editor ao servidor e acompanha a versão atual (para detectar conflito ao salvar). */
 export function EditorClient({
@@ -26,7 +28,12 @@ export function EditorClient({
   approvalHref,
   chartMeasurements,
   fabricComposition,
+  fabric = null,
+  labelInfo,
   exportLocked = null,
+  canSplitBlocks = false,
+  splitLocked = null,
+  gradingPatterns = [],
 }: {
   orgId: string;
   patternId: string;
@@ -44,16 +51,30 @@ export function EditorClient({
   chartMeasurements: { sizes: ChartSizeRow[]; rows: MeasurementRow[] };
   /** Composição do tecido do produto ligado ao molde (null sem produto ou sem tecido). */
   fabricComposition: string | null;
+  /** Tecido do produto ligado, com o encolhimento cadastrado (null sem produto ou sem tecido). */
+  fabric?: EditorFabric | null;
+  /** Referência e tecido do produto ligado, para a etiqueta do molde. */
+  labelInfo?: LabelInfo;
   /** Exportar fora do plano (aviso no menu). */
   exportLocked?: string | null;
+  /** "Separar em dois blocos" (Fase 12.10): só quem edita, num molde ainda sem blocos. */
+  canSplitBlocks?: boolean;
+  /** O plano não deixa ter mais um molde (o bloco plus): o botão aparece travado, com o motivo. */
+  splitLocked?: string | null;
+  /** Os outros moldes da organização com versão salva, para copiar a gradação (Fase 12.13). */
+  gradingPatterns?: GradingSources["list"];
 }) {
   const [version, setVersion] = useState(initialVersion);
   const [note, setNote] = useState(initialNote);
   // Prova ao lado: as medidas casam com a grade do molde como está na tela.
   const sideProva = useMemo<SideProva>(
-    () => ({ measurementsFor: (doc) => measurementsBySize(doc.sizes, chartMeasurements.sizes, chartMeasurements.rows).bySize }),
+    () => ({
+      measurementsFor: (doc) => measurementsBySize(doc.sizes, chartMeasurements.sizes, chartMeasurements.rows).bySize,
+      estimatedFor: (doc) => measurementsBySize(doc.sizes, chartMeasurements.sizes, chartMeasurements.rows).estimated,
+    }),
     [chartMeasurements],
   );
+  const gradingSources = useMemo<GradingSources>(() => ({ list: gradingPatterns, load: (id) => loadGradingSource(orgId, id) }), [gradingPatterns, orgId]);
   const router = useRouter();
   return (
     <PatternEditor
@@ -68,7 +89,22 @@ export function EditorClient({
       approvalHref={version === 0 ? undefined : approvalHref}
       sideProva={sideProva}
       fabricComposition={fabricComposition}
+      fabric={fabric}
+      labelInfo={labelInfo}
       exportLocked={exportLocked}
+      splitBlocksLocked={splitLocked}
+      gradingSources={gradingSources}
+      onSplitBlocks={
+        canSplitBlocks && version > 0
+          ? async () => {
+              const r = await splitPatternBlocks(orgId, patternId, version);
+              if (!r.ok) return r.error;
+              // A versão nova (só o regular) entra recarregando a página, com os links dos dois blocos.
+              window.location.reload();
+              return null;
+            }
+          : undefined
+      }
       onTryOn={
         version === 0
           ? undefined // a Prova do painel parte de uma versão salva

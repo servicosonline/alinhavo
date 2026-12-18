@@ -1,4 +1,4 @@
-import type { NestResult, PatternNestPiece } from "@alinhavo/nesting";
+import type { MatchLink, NestResult, PatternNestPiece } from "@alinhavo/nesting";
 import type { FromNestWorker, NestRequest } from "./protocol";
 
 /**
@@ -6,7 +6,7 @@ import type { FromNestWorker, NestRequest } from "./protocol";
  * encaixe. `cancel` mata o Worker na hora (o motor não tem pausa) e recusa
  * a promessa com `NestCancelled`; um `run` novo cancela o anterior.
  */
-type NestRun = { pieces: PatternNestPiece[]; result: NestResult };
+type NestRun = { pieces: PatternNestPiece[]; links: MatchLink[]; result: NestResult };
 
 export type NestRunner = {
   run(req: Omit<NestRequest, "type" | "id">, onProgress?: (done: number, total: number) => void): Promise<NestRun>;
@@ -67,14 +67,14 @@ export function createNestRunner(): NestRunner {
         if (msg.id !== id) return;
         if (msg.type === "progress") onProgress?.(msg.done, msg.total);
         else if (msg.type === "improved") {
-          if (pending?.id === id) pending.best = { pieces: msg.pieces, result: msg.result };
-          onImprove?.({ pieces: msg.pieces, result: msg.result });
+          if (pending?.id === id) pending.best = { pieces: msg.pieces, links: msg.links, result: msg.result };
+          onImprove?.({ pieces: msg.pieces, links: msg.links, result: msg.result });
         } else if (msg.type === "error") {
           settle();
           reject(new Error(msg.message));
         } else {
           settle();
-          resolve({ pieces: msg.pieces, result: msg.result });
+          resolve({ pieces: msg.pieces, links: msg.links, result: msg.result });
         }
       };
       w.onerror = () => {
