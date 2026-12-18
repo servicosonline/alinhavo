@@ -10,7 +10,8 @@
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run --test-timeout=60000",
-    "calibrate": "vitest run --config calibration/vitest.config.ts --silent=false --reporter=verbose"
+    "calibrate": "vitest run --config calibration/vitest.config.ts --silent=false --reporter=verbose",
+    "bench": "vitest run --config bench/vitest.config.ts --silent=false --reporter=verbose"
   },
   "dependencies": {
     "@alinhavo/geometry": "*",

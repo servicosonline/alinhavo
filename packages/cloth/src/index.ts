@@ -7,6 +7,7 @@ export * from "./uv";
 export * from "./fabrics";
 export * from "./collider";
 export * from "./simulation";
+export * from "./solver";
 export * from "./layers";
 export * from "./decals";
 export * from "./place";

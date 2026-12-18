@@ -16,6 +16,7 @@ import type { Collider, Vec3 } from "../collider";
 import { stretchCompliance, type Fabric } from "../fabrics";
 import { meshPiece, type PieceMesh } from "../mesh";
 import { createSimulation, type Placement, type Simulation } from "../simulation";
+import type { SolverId } from "../solver";
 import { CALIBRATION_ITERATIONS, CALIBRATION_SPACING } from "./settings";
 import type { Direction } from "./measurements";
 
@@ -34,7 +35,7 @@ export const DRAPE_CIRCLE_RADIUS = 150;
 
 const TOP = 500; // altura do tampo e do disco, longe do chão
 
-export type BenchOptions = { spacing?: number; iterations?: number; maxSeconds?: number };
+export type BenchOptions = { spacing?: number; iterations?: number; maxSeconds?: number; solver?: SolverId };
 
 /** Fio da parte para cada direção do teste: o comprimento da tira (o Y do molde) no fio, na trama ou no viés. */
 function grainFor(d: Direction): { from: Point; to: Point } {
@@ -167,6 +168,7 @@ export function cantileverDrop(fabric: Fabric, overhangMm: number, options: Benc
     fabric,
     colliders: [table],
     iterations: options.iterations ?? CALIBRATION_ITERATIONS,
+    solver: options.solver,
   });
   const tip: number[] = [];
   for (let i = 0; i < mesh.positions.length / 2; i++) {
@@ -437,6 +439,7 @@ export function discDrape(fabric: Fabric, options: BenchOptions = {}): DrapeResu
     fabric,
     colliders: [discCollider({ x: 0, z: 0 }, TOP, DISC_RADIUS)],
     iterations: options.iterations ?? CALIBRATION_ITERATIONS,
+    solver: options.solver,
   });
   const { settled, seconds } = settle(sim, options.maxSeconds ?? 20);
   const nb = mesh.boundaryCount;
