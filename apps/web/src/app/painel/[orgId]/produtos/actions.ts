@@ -383,6 +383,7 @@ export async function generateTechPack(orgId: string, productId: string): Promis
     pattern: { name: pattern.name, version: pattern.current_version, document: doc },
     fabric: f
       ? {
+          id: product.fabric_id,
           name: f.name,
           composition: f.composition,
           widthMm: f.width_mm,

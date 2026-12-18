@@ -15,6 +15,7 @@ import { linkSizeChart } from "../actions";
 import { ApprovalsList } from "./approvals-list";
 import { EditorClient } from "./editor-client";
 import type { EditorRailItem } from "@/components/editor/pattern-editor";
+import type { EditorFabric } from "@/lib/editor/shrinkage";
 
 type Params = PageProps<"/painel/[orgId]/moldes/[patternId]">["params"];
 
@@ -45,7 +46,7 @@ async function Molde({ params }: { params: Params }) {
     supabase.from("size_charts").select("id, name, sizes(id, label, position, is_base)").eq("org_id", orgId).order("name"),
     // O produto ligado a este molde (um por molde), para a trilha "Coleção › Produto › Molde"
     // e a composição do tecido dele (etiqueta de composição pronta nos acabamentos).
-    supabase.from("products").select("id, name, collection_id, collections(name), fabrics(composition)").eq("org_id", orgId).eq("pattern_id", patternId).maybeSingle(),
+    supabase.from("products").select("id, name, collection_id, collections(name), fabrics(id, name, composition, shrinkage_warp_pct, shrinkage_weft_pct)").eq("org_id", orgId).eq("pattern_id", patternId).maybeSingle(),
   ]);
   const pattern = patternRes.data;
   if (!pattern) notFound();
@@ -169,9 +170,19 @@ async function Molde({ params }: { params: Params }) {
         chartGrade={chartGrade}
         chartMeasurements={chartMeasurements}
         fabricComposition={product?.fabrics?.composition ?? null}
+        fabric={editorFabric(product?.fabrics ?? null)}
         exportLocked={planAllows(plan, "exportar") ? null : PLAN_LOCK_TEXT.exportar}
       />
       <ApprovalsList supabase={supabase} orgId={orgId} patternId={pattern.id} canEdit={canApprove} />
     </div>
   );
+}
+
+/** O tecido do produto como o editor recebe (as colunas numeric chegam como texto). */
+function editorFabric(
+  f: { id: string; name: string; shrinkage_warp_pct: number | string | null; shrinkage_weft_pct: number | string | null } | null,
+): EditorFabric | null {
+  if (!f) return null;
+  const pct = (v: number | string | null) => (v === null || v === "" ? null : Number(v));
+  return { id: f.id, name: f.name, warpPct: pct(f.shrinkage_warp_pct), weftPct: pct(f.shrinkage_weft_pct) };
 }

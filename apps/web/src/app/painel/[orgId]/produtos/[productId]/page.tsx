@@ -65,6 +65,7 @@ import {
   TECH_PACK_STAGE_PT,
   hasCutGrade,
   stageMissingText,
+  patternShrinkageText,
   techPackStageInfo,
   wasteAlertText,
   type TechPackData,
@@ -1304,6 +1305,14 @@ async function Produto({
                                 {money(d.operations.totalCentsBySize[base!]!)}
                               </>
                             )}
+                          </span>
+                        )}
+                        {patternShrinkageText(d) && (
+                          <span
+                            className={`block text-xs ${d.patternShrinkage?.matchesFabric === false ? "text-linha" : "text-tinta-suave"}`}
+                            data-pack-shrinkage={d.patternShrinkage?.applied ? "compensado" : "sem"}
+                          >
+                            {patternShrinkageText(d)}
                           </span>
                         )}
                       </span>

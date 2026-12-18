@@ -1,6 +1,6 @@
 import { PDFDocument, type PDFFont, type PDFPage, rgb, StandardFonts } from "pdf-lib";
 import { readFlatSketch, sketchPath, type SketchView } from "./flat-sketch";
-import { cm, consumptionNote, consumptionSource, defaultMeasurementToleranceMm, grams, meters, money, PRODUCT_STATUS_PT, squareMeters, stageMissingText, toleranceCm, type TechPackData, wasteAlertText } from "./tech-pack";
+import { cm, consumptionNote, consumptionSource, defaultMeasurementToleranceMm, grams, meters, money, patternShrinkageText, PRODUCT_STATUS_PT, squareMeters, stageMissingText, toleranceCm, type TechPackData, wasteAlertText } from "./tech-pack";
 
 /**
  * PDF da ficha técnica (A4 retrato). Fontes padrão do PDF (WinAnsi): o que
@@ -406,6 +406,12 @@ export async function exportTechPackPdf(data: TechPackData, opts: { number?: num
         ...sizes.map((s) => (r.bySizeMm[s] != null ? cm(r.bySizeMm[s]!) : "—")),
       ]),
     );
+  }
+
+  const shrinkText = patternShrinkageText(data);
+  if (shrinkText) {
+    heading(ctx, "Encolhimento do molde");
+    text(ctx, shrinkText, { size: 9, color: data.patternShrinkage?.matchesFabric === false ? INK : SOFT });
   }
 
   if (f && (f.shrinkageWarpPct == null || f.shrinkageWeftPct == null)) {

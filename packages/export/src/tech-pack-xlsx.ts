@@ -1,4 +1,4 @@
-import { defaultMeasurementToleranceMm, stageMissingText, TECH_PACK_STAGE_PT, type TechPackData, wasteAlertText } from "./tech-pack";
+import { defaultMeasurementToleranceMm, patternShrinkageText, stageMissingText, TECH_PACK_STAGE_PT, type TechPackData, wasteAlertText } from "./tech-pack";
 
 // ---------------------------------------------------------------------------
 // Exportação da Ficha Técnica em planilha Excel (.xlsx — OOXML SpreadsheetML)
@@ -211,6 +211,7 @@ export function techPackSheets(data: TechPackData, opts: { number?: number } = {
     ["Preço do tecido por kg (R$)", centsToReais(f?.pricePerKgCents)],
     ["Encolhimento urdume (%)", f?.shrinkageWarpPct ?? null],
     ["Encolhimento trama (%)", f?.shrinkageWeftPct ?? null],
+    ["Encolhimento do molde", patternShrinkageText(data) ?? "—"],
     ["Costura / facção (R$/peça)", centsToReais(op?.sewingCents)],
     ["Tempo padrão de costura (min)", data.minuteCostSummary?.totalMinutes ?? null],
     ["Custo-minuto da fábrica (R$/min)", centsToReais(data.minuteCostSummary?.minuteCostCents)],

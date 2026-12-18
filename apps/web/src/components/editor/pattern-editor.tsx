@@ -35,7 +35,8 @@ import {
   nearestParam,
   spreadPiece,
   transferDart,
-  applyShrinkageCompensation,
+  applyShrinkage,
+  undoShrinkage,
   blockBreakWarning,
   BODY_ANCHORS,
   BODY_SIDES,
@@ -95,6 +96,7 @@ import { ui } from "../ui";
 import { PatternCanvas, type CanvasHit, type DragTarget, type EditorTool, type Selection } from "./canvas";
 import { measureReading, measureText, nextPicks, type MeasurePick } from "@/lib/editor/measure";
 import { formatSmall, notchPairAlerts, notchPairState, offWord, openSeamAlerts, seamFromHere, seamNumber } from "@/lib/editor/seam-alerts";
+import { fabricHasShrinkage, fieldsMatchFabric, parseShrinkageFields, shrinkageAppliedText, shrinkageDefaults, shrinkageWarnings, type EditorFabric } from "@/lib/editor/shrinkage";
 import { InternalsPanel, ParallelLineControl } from "./internals-panel";
 import { SpreadControl } from "./spread-panel";
 import { ExportMenu } from "./export-menu";
@@ -136,6 +138,8 @@ type Props = {
   fabricComposition?: string | null;
   /** Exportar fora do plano: o aviso no lugar do menu (sem ele, exporta). */
   exportLocked?: string | null;
+  /** Tecido do produto ligado (encolhimento com memória). Sem ele, o % é digitado à mão. */
+  fabric?: EditorFabric | null;
 };
 
 /** Na tela dividida, o painel da direita mostra as propriedades do molde ou os controles da Prova. */
@@ -145,7 +149,7 @@ export type EditorRailItem = { icon: ModuleIconName; label: string; href?: strin
 
 const snapMm = (v: number) => Math.round(v); // arrastar encaixa no mm inteiro
 
-export function PatternEditor({ initialDocument, title, subtitle, headerNote, readOnly = false, onSave, chartGrade = null, onTryOn, trail, rail, approvalHref, sideProva, fabricComposition = null, exportLocked = null }: Props) {
+export function PatternEditor({ initialDocument, title, subtitle, headerNote, readOnly = false, onSave, chartGrade = null, onTryOn, trail, rail, approvalHref, sideProva, fabricComposition = null, exportLocked = null, fabric = null }: Props) {
   const history = useHistory(initialDocument);
   const doc = history.value;
   const [selection, setSelection] = useState<Selection>(null);
@@ -687,6 +691,8 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
             />
           )}
 
+          {!piece && <ShrinkagePanel key={doc.shrinkage?.appliedAt ?? "sem"} doc={doc} fabric={fabric} readOnly={readOnly} onApply={apply} />}
+
           {piece && sel && (
             <div className={`${ui.card} space-y-4 p-4`}>
               <div className="flex items-center justify-between gap-2">
@@ -707,7 +713,6 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
                   onPlacement={(p) => apply(setPlacement(doc, piece.id, p))}
                   onCutPair={(on) => apply(setCutPair(doc, piece.id, on))}
                   onGrainAngle={(deg) => apply(setGrainlineAngle(doc, piece.id, deg))}
-                  onShrinkage={(warpPct, weftPct) => apply(applyShrinkageCompensation(doc, warpPct, weftPct, piece.id))}
                   onSelectSegment={(i) => setSelection({ kind: "segment", pieceId: piece.id, index: i })}
                   onDuplicate={() => {
                     const r = duplicatePiece(doc, piece.id);
@@ -1048,7 +1053,6 @@ function PieceInspector({
   onPlacement,
   onCutPair,
   onGrainAngle,
-  onShrinkage,
   onSelectSegment,
   onDuplicate,
   onMirror,
@@ -1065,7 +1069,6 @@ function PieceInspector({
   /** Fio em graus a partir do urdume (0° urdume, 90° trama, 45° viés); null tira o fio. */
   onGrainAngle: (deg: number | null) => void;
   /** Amplia a parte para compensar o encolhimento do tecido (% no urdume e % na trama). */
-  onShrinkage: (warpPct: number, weftPct: number) => void;
   onSelectSegment: (i: number) => void;
   onDuplicate: () => void;
   onMirror: (axis: MirrorAxis) => void;
@@ -1225,7 +1228,6 @@ function PieceInspector({
           </div>
         )}
       </fieldset>
-      {!readOnly && <ShrinkageCompensation key={piece.id} onApply={onShrinkage} />}
       <div>
         <h3 className={ui.eyebrow}>Segmentos</h3>
         <ul className="mt-1 divide-y divide-tinta/10 text-sm">
@@ -1287,46 +1289,93 @@ function grainAngleOf(piece: Piece): number | null {
   return ((deg % 180) + 180) % 180;
 }
 
-/** Compensação de encolhimento: amplia a parte pelo urdume e pela trama (uma edição, desfaz com Ctrl+Z). */
-function ShrinkageCompensation({ onApply }: { onApply: (warpPct: number, weftPct: number) => void }) {
-  const [warp, setWarp] = useState("");
-  const [weft, setWeft] = useState("");
+/**
+ * Encolhimento com memória (Fase 12.9): amplia o molde inteiro pelo % do
+ * tecido do produto (ou digitado), grava o registro e recusa aplicar de novo;
+ * "Desfazer encolhimento" faz a conta inversa. Cada um é uma edição (Ctrl+Z).
+ */
+function ShrinkagePanel({
+  doc,
+  fabric,
+  readOnly,
+  onApply,
+}: {
+  doc: PatternDocument;
+  fabric: EditorFabric | null;
+  readOnly: boolean;
+  onApply: (next: PatternDocument) => void;
+}) {
+  const initial = shrinkageDefaults(fabric);
+  const [warp, setWarp] = useState(initial.warp);
+  const [weft, setWeft] = useState(initial.weft);
   const [error, setError] = useState<string | null>(null);
-  const parse = (v: string) => (v.trim() === "" ? 0 : Number(v.replace(",", ".")));
+  const record = doc.shrinkage;
+  const warnings = shrinkageWarnings(record, fabric);
   return (
-    <fieldset className="space-y-2 border-t border-tinta/10 pt-3" data-encolhimento>
-      <legend className="text-xs font-medium">Compensar encolhimento</legend>
-      <div className="grid grid-cols-2 gap-2">
-        <label className="block text-xs">
-          <span>Urdume (%)</span>
-          <input className={`${ui.input} text-sm`} inputMode="decimal" value={warp} placeholder="0" onChange={(e) => setWarp(e.target.value)} />
-        </label>
-        <label className="block text-xs">
-          <span>Trama (%)</span>
-          <input className={`${ui.input} text-sm`} inputMode="decimal" value={weft} placeholder="0" onChange={(e) => setWeft(e.target.value)} />
-        </label>
-      </div>
-      <button
-        type="button"
-        className={`${ui.buttonGhost} w-full`}
-        onClick={() => {
-          const w = parse(warp);
-          const t = parse(weft);
-          if (!Number.isFinite(w) || !Number.isFinite(t) || w < 0 || t < 0 || w > 50 || t > 50 || (w === 0 && t === 0)) {
-            setError("Informe entre 0 e 50% em pelo menos um dos sentidos.");
-            return;
-          }
-          setError(null);
-          onApply(w, t);
-          setWarp("");
-          setWeft("");
-        }}
-      >
-        Ampliar a parte
-      </button>
-      <p className="text-xs text-tinta-suave">Amplia pelo fio da parte para a peça voltar à medida depois de lavada. Aplique uma vez só.</p>
+    <section className={`${ui.card} space-y-2 p-4`} data-encolhimento={record ? "aplicado" : "nao"}>
+      <h3 className={ui.eyebrow}>Encolhimento</h3>
+      {record ? (
+        <>
+          <p className="text-sm" data-encolhimento-texto>{shrinkageAppliedText(record, fabric)}</p>
+          {!readOnly && (
+            <button
+              type="button"
+              className={`${ui.buttonGhost} w-full`}
+              onClick={() => {
+                const r = undoShrinkage(doc);
+                if (r.error) return setError(r.error);
+                setError(null);
+                onApply(r.doc);
+              }}
+            >
+              Desfazer encolhimento
+            </button>
+          )}
+        </>
+      ) : (
+        <>
+          <p className="text-sm text-tinta-suave">Molde sem compensação de encolhimento.</p>
+          {!readOnly && (
+            <>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block text-xs">
+                  <span>Urdume (%)</span>
+                  <input className={`${ui.input} text-sm`} inputMode="decimal" value={warp} placeholder="0" onChange={(e) => setWarp(e.target.value)} />
+                </label>
+                <label className="block text-xs">
+                  <span>Trama (%)</span>
+                  <input className={`${ui.input} text-sm`} inputMode="decimal" value={weft} placeholder="0" onChange={(e) => setWeft(e.target.value)} />
+                </label>
+              </div>
+              <button
+                type="button"
+                className={`${ui.buttonGhost} w-full`}
+                onClick={() => {
+                  const v = parseShrinkageFields(warp, weft);
+                  if ("error" in v) return setError(v.error);
+                  const fabricId = fieldsMatchFabric(fabric, v.warpPct, v.weftPct) ? fabric?.id : undefined;
+                  const r = applyShrinkage(doc, { ...v, fabricId }, new Date().toISOString());
+                  if (r.error) return setError(r.error);
+                  setError(null);
+                  onApply(r.doc);
+                }}
+              >
+                Aplicar no molde inteiro
+              </button>
+              <p className="text-xs text-tinta-suave">
+                {fabricHasShrinkage(fabric) ? `% do tecido ${fabric.name}. ` : ""}Amplia cada parte pelo fio dela para a peça voltar à medida depois de lavada. Fica gravado na versão; para trocar o %, desfaça antes.
+              </p>
+            </>
+          )}
+        </>
+      )}
+      {warnings.map((w) => (
+        <p key={w} className="text-xs text-linha" role="status" data-encolhimento-aviso>
+          {w}
+        </p>
+      ))}
       {error && <p className="text-xs text-linha">{error}</p>}
-    </fieldset>
+    </section>
   );
 }
 

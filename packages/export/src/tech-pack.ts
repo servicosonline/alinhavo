@@ -160,6 +160,8 @@ export type TechPackInput = {
   };
   pattern: { name: string; version: number; document: PatternDocument };
   fabric: {
+    /** Id do tecido cadastrado (confere o tecido do encolhimento aplicado ao molde). */
+    id?: string | null;
     name: string;
     composition: string | null;
     widthMm: number | null;
@@ -308,7 +310,58 @@ export type TechPackData = {
   /** Sequência operacional de costura com tempo padrão total e custo calculado pelo minuto costurado (opcional). */
   operationalSequence?: OperationalStep[];
   minuteCostSummary?: MinuteCostSummary;
+  /** Encolhimento aplicado ao molde (Fase 12.9; opcional: fichas antigas não têm). */
+  patternShrinkage?: TechPackShrinkage;
 };
+
+/**
+ * Se o molde está compensado pelo encolhimento (o registro do documento) e se
+ * o % bate com o tecido do produto: `null` quando não dá para conferir (sem
+ * tecido ou tecido sem os dois %).
+ */
+export type TechPackShrinkage = {
+  applied: { warpPct: number; weftPct: number; appliedAt: string } | null;
+  matchesFabric: boolean | null;
+};
+
+const samePct = (a: number, b: number) => Math.abs(a - b) < 0.005;
+
+/** O encolhimento do molde contra o tecido do produto (Fase 12.9). */
+export function patternShrinkageOf(doc: PatternDocument, fabric: TechPackInput["fabric"]): TechPackShrinkage {
+  const s = doc.shrinkage;
+  const fw = fabric?.shrinkageWarpPct ?? null;
+  const ft = fabric?.shrinkageWeftPct ?? null;
+  const known = fabric !== null && fw !== null && ft !== null;
+  if (!s) {
+    // Sem compensação: bate só se o tecido não encolhe.
+    return { applied: null, matchesFabric: known ? fw === 0 && ft === 0 : null };
+  }
+  const applied = { warpPct: s.warpPct, weftPct: s.weftPct, appliedAt: s.appliedAt };
+  if (!known) return { applied, matchesFabric: null };
+  const otherFabric = !!s.fabricId && !!fabric?.id && s.fabricId !== fabric.id;
+  return { applied, matchesFabric: !otherFabric && samePct(s.warpPct, fw) && samePct(s.weftPct, ft) };
+}
+
+const pctText = (v: number) => String(Math.round(v * 100) / 100).replace(".", ",");
+
+/** Texto do encolhimento do molde, o mesmo na tela, no PDF e no .xlsx. */
+export function patternShrinkageText(d: Pick<TechPackData, "patternShrinkage" | "fabric">): string | null {
+  const s = d.patternShrinkage;
+  if (!s) return null;
+  const f = d.fabric;
+  const fabricPct = f && f.shrinkageWarpPct != null && f.shrinkageWeftPct != null ? `urdume ${pctText(f.shrinkageWarpPct)}%, trama ${pctText(f.shrinkageWeftPct)}%` : null;
+  if (s.applied) {
+    const ap = `urdume ${pctText(s.applied.warpPct)}%, trama ${pctText(s.applied.weftPct)}%`;
+    if (s.matchesFabric === false) {
+      return `Molde compensado com ${ap}, diferente do tecido${fabricPct ? ` (${fabricPct})` : ""}. Confira antes do corte.`;
+    }
+    return `Molde compensado pelo encolhimento: ${ap}${s.matchesFabric ? " (o do tecido)" : ""}.`;
+  }
+  if (s.matchesFabric === false && fabricPct) {
+    return `Molde sem compensação de encolhimento; o tecido encolhe ${fabricPct}. Aplique no editor do molde antes do corte.`;
+  }
+  return "Molde sem compensação de encolhimento.";
+}
 
 const round1 = (v: number) => Math.round(v * 10) / 10;
 
@@ -505,6 +558,7 @@ export function buildTechPack(input: TechPackInput): TechPackData {
     stage,
     ...(stageMissing.length > 0 ? { stageMissing } : {}),
     consumptionStages,
+    patternShrinkage: patternShrinkageOf(doc, fabric),
     sketch: flatSketch(doc),
   };
 }

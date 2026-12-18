@@ -10,6 +10,7 @@ import { PatternEditor, type ChartGrade, type EditorRailItem } from "@/component
 import { savePatternVersion } from "../actions";
 import { VersionNote } from "@/components/version-note";
 import { savedVersionNote } from "@/lib/version-note";
+import type { EditorFabric } from "@/lib/editor/shrinkage";
 
 /** Liga o editor ao servidor e acompanha a versão atual (para detectar conflito ao salvar). */
 export function EditorClient({
@@ -26,6 +27,7 @@ export function EditorClient({
   approvalHref,
   chartMeasurements,
   fabricComposition,
+  fabric = null,
   exportLocked = null,
 }: {
   orgId: string;
@@ -44,6 +46,8 @@ export function EditorClient({
   chartMeasurements: { sizes: ChartSizeRow[]; rows: MeasurementRow[] };
   /** Composição do tecido do produto ligado ao molde (null sem produto ou sem tecido). */
   fabricComposition: string | null;
+  /** Tecido do produto ligado, com o encolhimento cadastrado (null sem produto ou sem tecido). */
+  fabric?: EditorFabric | null;
   /** Exportar fora do plano (aviso no menu). */
   exportLocked?: string | null;
 }) {
@@ -68,6 +72,7 @@ export function EditorClient({
       approvalHref={version === 0 ? undefined : approvalHref}
       sideProva={sideProva}
       fabricComposition={fabricComposition}
+      fabric={fabric}
       exportLocked={exportLocked}
       onTryOn={
         version === 0

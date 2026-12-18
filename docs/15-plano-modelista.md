@@ -122,7 +122,7 @@ Branch: `fase-12-8-embebimento-piques`.
 
 ### 12.9 Encolhimento com memória (Sonnet, com o Opus em `geometry`; pequeno)
 Branch: `fase-12-9-encolhimento`.
-**Situação:** A fazer. Depende da 12.1.
+**Situação:** Feito na branch. `packages/geometry/src/shrinkage.ts`: `applyShrinkage(doc, { warpPct, weftPct, fabricId? }, appliedAt)` amplia **o molde inteiro** (o registro é do documento) e grava `shrinkage`; recusa um molde já compensado; `undoShrinkage` faz a conta inversa e tira o registro. A escala (`scalePieceByGrain` em `edit.ts`) passou a girar em volta da **média dos pontos** de cada parte (o centro da caixa saía do lugar com o fio girado e o desfazer deslocava a parte) e leva também o deslocamento dos acabamentos presos a um ponto. Testes em `shrinkage.test.ts`: ida e volta a ≤ 0,1 mm com fio a 0°, 30°, 45° e 90°, curva, gradação, linha, furo e etiqueta; recusa da segunda aplicação. No editor, o bloco "Encolhimento" no painel do molde (fora de uma parte; saiu o "Compensar encolhimento" por parte, que não gravava nada): campos com o % do tecido do produto, "Aplicar no molde inteiro", o texto "Encolhimento aplicado: urdume 3%, trama 5% (Denim 12 oz)" e "Desfazer encolhimento"; avisos quando o tecido do produto mudou, quando o % do tecido mudou e quando o tecido não tem % ("a confirmar"); regras em `apps/web/src/lib/editor/shrinkage.ts` (com teste). O registro só guarda o tecido quando os campos são o % dele (digitado = "digitado à mão"). Na ficha, campo opcional `patternShrinkage` (`patternShrinkageOf`, `patternShrinkageText`) na tela, no PDF e no `.xlsx`: compensado ou não e se bate com o tecido. Sem migração (o campo é do schema 8). Visto no navegador no `/experimentar` (aplicar e desfazer). **Limites:** com urdume diferente de trama, uma costura entre partes de fios diferentes passa a acusar diferença depois de aplicar (é o que o tecido faz; o aviso fica); a tela com o tecido do produto só foi conferida pelos testes (precisa de login).
 
 - aplicar grava `shrinkage` no documento, com o % vindo do tecido do produto ligado ao molde; uma segunda aplicação é recusada (decisão 4);
 - "Desfazer encolhimento" faz a conta inversa, com teste de ida e volta;
@@ -219,7 +219,7 @@ São os itens que a modelista não testou (seção 4):
 - **Scan com foto real** de molde de papel, tirada no celular. É o que decide a compra da modelista de PME.
 - **O DXF-AAMA do app aberto no Audaces e no Lectra.**
 - **O PLT do risco numa plotter.**
-- Aplicar o encolhimento e conferir as medidas depois (vira teste automático na 12.9).
+- Aplicar o encolhimento e conferir as medidas depois. **Coberto na 12.9** pelo teste de ida e volta em `packages/geometry/src/shrinkage.test.ts` (desfazer = a lavagem, escala por 1 − %); falta só a peça real lavada.
 - O diário de provas físicas e o lacre da piloto, no celular e no tablet, durante uma prova.
 
 ---

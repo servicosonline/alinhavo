@@ -1,7 +1,7 @@
 import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { saia } from "./fixture";
-import { buildTechPack, consumptionNote, consumptionSource, ESTIMATED_EFFICIENCY, hasCutGrade, meters, money, stageMissingText, techPackStageInfo, type TechPackColorway, type TechPackInput, wasteAlertText } from "./tech-pack";
+import { buildTechPack, consumptionNote, consumptionSource, ESTIMATED_EFFICIENCY, hasCutGrade, meters, money, patternShrinkageText, stageMissingText, techPackStageInfo, type TechPackColorway, type TechPackInput, wasteAlertText } from "./tech-pack";
 import { exportTechPackPdf, winAnsiSafe } from "./tech-pack-pdf";
 
 function input(overrides: Partial<TechPackInput> = {}): TechPackInput {
@@ -345,5 +345,41 @@ describe("ficha técnica", () => {
       const bytes = await exportTechPackPdf(data, {});
       expect(bytes.byteLength).toBeGreaterThan(1000);
     });
+  });
+});
+
+describe("encolhimento do molde na ficha (12.9)", () => {
+  const denim = { id: "t1", name: "Denim", composition: null, widthMm: 1500, weightGsm: 400, priceCents: 3990, shrinkageWarpPct: 3, shrinkageWeftPct: 5 };
+  const compensado = () => ({ ...saia(), shrinkage: { warpPct: 3, weftPct: 5, fabricId: "t1", appliedAt: "2026-12-17T12:00:00.000Z" } });
+
+  it("molde compensado pelo % do tecido", () => {
+    const d = buildTechPack(input({ fabric: denim, pattern: { name: "Saia", version: 1, document: compensado() } }));
+    expect(d.patternShrinkage).toEqual({ applied: { warpPct: 3, weftPct: 5, appliedAt: "2026-12-17T12:00:00.000Z" }, matchesFabric: true });
+    expect(patternShrinkageText(d)).toBe("Molde compensado pelo encolhimento: urdume 3%, trama 5% (o do tecido).");
+  });
+
+  it("molde compensado com outro % ou de outro tecido avisa", () => {
+    const outroPct = buildTechPack(input({ fabric: { ...denim, shrinkageWeftPct: 6 }, pattern: { name: "Saia", version: 1, document: compensado() } }));
+    expect(outroPct.patternShrinkage?.matchesFabric).toBe(false);
+    expect(patternShrinkageText(outroPct)).toMatch(/diferente do tecido \(urdume 3%, trama 6%\)/);
+    const outroTecido = buildTechPack(input({ fabric: { ...denim, id: "t2" }, pattern: { name: "Saia", version: 1, document: compensado() } }));
+    expect(outroTecido.patternShrinkage?.matchesFabric).toBe(false);
+  });
+
+  it("molde sem compensação: avisa quando o tecido encolhe; sem % do tecido não confere", () => {
+    const d = buildTechPack(input({ fabric: denim }));
+    expect(d.patternShrinkage).toEqual({ applied: null, matchesFabric: false });
+    expect(patternShrinkageText(d)).toMatch(/sem compensação.*urdume 3%, trama 5%.*Aplique/);
+    const semPct = buildTechPack(input());
+    expect(semPct.patternShrinkage).toEqual({ applied: null, matchesFabric: null });
+    expect(patternShrinkageText(semPct)).toBe("Molde sem compensação de encolhimento.");
+    const naoEncolhe = buildTechPack(input({ fabric: { ...denim, shrinkageWarpPct: 0, shrinkageWeftPct: 0 } }));
+    expect(naoEncolhe.patternShrinkage?.matchesFabric).toBe(true);
+  });
+
+  it("fichas antigas não têm o campo; o PDF com o aviso abre", async () => {
+    expect(patternShrinkageText({ fabric: null })).toBeNull();
+    const bytes = await exportTechPackPdf(buildTechPack(input({ fabric: { ...denim, shrinkageWeftPct: 6 }, pattern: { name: "Saia", version: 1, document: compensado() } })), { number: 4 });
+    expect((await PDFDocument.load(bytes)).getPageCount()).toBeGreaterThan(0);
   });
 });
