@@ -156,7 +156,7 @@ A medida sai do **molde 2D** por tamanho, e não da Prova 3D (`ease.ts` depende 
 
 ### 12.12 PDF de plotter e etiqueta do molde (Sonnet; médio)
 Branch: `fase-12-12-pdf-plotter`.
-**Situação:** A fazer.
+**Situação:** Feita (2026-12-18), sem publicar e sem conferir numa plotter de verdade. No rolo e no A0, as partes são arrumadas no papel (podem girar 90°) e o quadrado de 10 cm vai no alto da primeira folha; cada página do rolo tem até 5 m, o limite dos leitores de PDF. O ninho leva a linha de corte, os piques e as marcações de cada tamanho, sem a linha de costura, com um tracejado por tamanho (10 diferentes; depois repetem) e legenda, e sai também em A4. O tecido da etiqueta é o nome do tecido do produto nas partes do principal; nas outras, a matéria-prima. Na tela, com a parte pequena demais, fica só o nome. No DXF, a seta do fio continua uma linha simples na camada 7.
 
 - **PDF:** em A0 ou na largura do rolo (90, 120 ou 160 cm), além do A4, com o ninho de tamanhos (todos sobrepostos, um traço por tamanho) ou um tamanho por vez;
 - **etiqueta de cada parte**, na tela, no PDF e no DXF (texto na camada 15): referência, parte, tamanho, tecido ou matéria-prima, "cortar N" (dobra e par contam) e a seta do fio.
@@ -219,6 +219,7 @@ São os itens que a modelista não testou (seção 4):
 - **Scan com foto real** de molde de papel, tirada no celular. É o que decide a compra da modelista de PME.
 - **O DXF-AAMA do app aberto no Audaces e no Lectra.**
 - **O PLT do risco numa plotter.**
+- **O PDF do molde em A0 e no rolo, impresso numa plotter** em 100%, conferindo o quadrado de 10 cm (12.12).
 - Aplicar o encolhimento e conferir as medidas depois. **Coberto na 12.9** pelo teste de ida e volta em `packages/geometry/src/shrinkage.test.ts` (desfazer = a lavagem, escala por 1 − %); falta só a peça real lavada.
 - O diário de provas físicas e o lacre da piloto, no celular e no tablet, durante uma prova.
 

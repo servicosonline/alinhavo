@@ -17,6 +17,7 @@ export * from "./internal-edit";
 export * from "./unfold";
 export * from "./grading";
 export * from "./cut";
+export * from "./piece-label";
 export * from "./presets";
 export * from "./edge-names";
 export * from "./cut-join";

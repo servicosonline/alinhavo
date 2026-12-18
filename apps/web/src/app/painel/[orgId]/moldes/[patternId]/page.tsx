@@ -48,7 +48,7 @@ async function Molde({ params }: { params: Params }) {
     supabase.from("size_charts").select("id, name, sizes(id, label, position, is_base)").eq("org_id", orgId).order("name"),
     // O produto ligado a este molde (um por molde), para a trilha "Coleção › Produto › Molde"
     // e a composição do tecido dele (etiqueta de composição pronta nos acabamentos).
-    supabase.from("products").select("id, name, collection_id, collections(name), fabrics(id, name, composition, shrinkage_warp_pct, shrinkage_weft_pct)").eq("org_id", orgId).eq("pattern_id", patternId).maybeSingle(),
+    supabase.from("products").select("id, name, reference, collection_id, collections(name), fabrics(id, name, composition, shrinkage_warp_pct, shrinkage_weft_pct)").eq("org_id", orgId).eq("pattern_id", patternId).maybeSingle(),
   ]);
   const pattern = patternRes.data;
   if (!pattern) notFound();
@@ -193,6 +193,7 @@ async function Molde({ params }: { params: Params }) {
         chartMeasurements={chartMeasurements}
         fabricComposition={product?.fabrics?.composition ?? null}
         fabric={editorFabric(product?.fabrics ?? null)}
+        labelInfo={product ? { reference: product.reference, fabricName: product.fabrics?.name ?? null } : undefined}
         exportLocked={planAllows(plan, "exportar") ? null : PLAN_LOCK_TEXT.exportar}
         canSplitBlocks={canEdit && !pattern.block_label}
         splitLocked={planAllows(plan, "moldes") ? null : PLAN_LOCK_TEXT.moldes}

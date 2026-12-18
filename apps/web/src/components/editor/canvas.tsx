@@ -6,6 +6,7 @@ import {
   seamAllowanceOutline,
   segmentLengths,
   segmentStart,
+  type LabelInfo,
   type PatternDocument,
   type Point,
 } from "@alinhavo/geometry";
@@ -14,6 +15,7 @@ import { formatCm } from "@/lib/units";
 import { piecePath, polygonPath, segmentPath } from "./svg-path";
 import { FinishesLayer } from "./finishes-layer";
 import { InternalsLayer } from "./internals-layer";
+import { LabelLayer } from "./label-layer";
 import { NotchesAndDartsLayer } from "./notches-darts-layer";
 
 export type Selection =
@@ -46,6 +48,8 @@ type Props = {
   doc: PatternDocument;
   /** Tamanho desenhado. Fora do base, o desenho é só para consulta. */
   viewSize: string;
+  /** Referência e tecido do produto, para a etiqueta de cada parte. */
+  labelInfo?: LabelInfo;
   /** Sobrepõe o contorno de todos os outros tamanhos. */
   showGrade: boolean;
   selection: Selection;
@@ -68,6 +72,7 @@ type Props = {
 export function PatternCanvas({
   doc: source,
   viewSize,
+  labelInfo,
   showGrade,
   selection,
   readOnly: readOnlyProp,
@@ -348,16 +353,7 @@ export function PatternCanvas({
                   data-index={i}
                 />
               ))}
-              <text
-                x={centroid(piece.points).x}
-                y={centroid(piece.points).y}
-                textAnchor="middle"
-                fontSize={px(13)}
-                fill="var(--tinta-suave)"
-                className="pointer-events-none"
-              >
-                {piece.name}
-              </text>
+              <LabelLayer piece={piece} size={viewSize} info={labelInfo} scale={vp.scale} />
             </g>
           );
         })}

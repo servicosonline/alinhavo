@@ -1,6 +1,6 @@
 "use client";
 
-import type { PatternDocument } from "@alinhavo/geometry";
+import type { LabelInfo, PatternDocument } from "@alinhavo/geometry";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import type { SideProva } from "@/components/editor/prova-side";
@@ -28,6 +28,7 @@ export function EditorClient({
   chartMeasurements,
   fabricComposition,
   fabric = null,
+  labelInfo,
   exportLocked = null,
   canSplitBlocks = false,
   splitLocked = null,
@@ -50,6 +51,8 @@ export function EditorClient({
   fabricComposition: string | null;
   /** Tecido do produto ligado, com o encolhimento cadastrado (null sem produto ou sem tecido). */
   fabric?: EditorFabric | null;
+  /** Referência e tecido do produto ligado, para a etiqueta do molde. */
+  labelInfo?: LabelInfo;
   /** Exportar fora do plano (aviso no menu). */
   exportLocked?: string | null;
   /** "Separar em dois blocos" (Fase 12.10): só quem edita, num molde ainda sem blocos. */
@@ -79,6 +82,7 @@ export function EditorClient({
       sideProva={sideProva}
       fabricComposition={fabricComposition}
       fabric={fabric}
+      labelInfo={labelInfo}
       exportLocked={exportLocked}
       splitBlocksLocked={splitLocked}
       onSplitBlocks={

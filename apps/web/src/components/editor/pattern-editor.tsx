@@ -64,6 +64,7 @@ import {
   type BodyLeg,
   type BodySide,
   type FabricRole,
+  type LabelInfo,
   type NewDart,
   type NewNotch,
   type PiecePlacement,
@@ -140,6 +141,8 @@ type Props = {
   fabricComposition?: string | null;
   /** Exportar fora do plano: o aviso no lugar do menu (sem ele, exporta). */
   exportLocked?: string | null;
+  /** Referência e tecido do produto ligado, para a etiqueta de cada parte (tela, PDF e DXF). */
+  labelInfo?: LabelInfo;
   /** Tecido do produto ligado (encolhimento com memória). Sem ele, o % é digitado à mão. */
   fabric?: EditorFabric | null;
   /** "Separar em dois blocos" (Fase 12.10; só no painel). Devolve o erro, ou null quando deu certo. */
@@ -155,7 +158,7 @@ export type EditorRailItem = { icon: ModuleIconName; label: string; href?: strin
 
 const snapMm = (v: number) => Math.round(v); // arrastar encaixa no mm inteiro
 
-export function PatternEditor({ initialDocument, title, subtitle, headerNote, readOnly = false, onSave, chartGrade = null, onTryOn, trail, rail, approvalHref, sideProva, fabricComposition = null, exportLocked = null, fabric = null, onSplitBlocks, splitBlocksLocked = null }: Props) {
+export function PatternEditor({ initialDocument, title, subtitle, headerNote, readOnly = false, onSave, chartGrade = null, onTryOn, trail, rail, approvalHref, sideProva, fabricComposition = null, exportLocked = null, labelInfo, fabric = null, onSplitBlocks, splitBlocksLocked = null }: Props) {
   const history = useHistory(initialDocument);
   const doc = history.value;
   const [selection, setSelection] = useState<Selection>(null);
@@ -502,6 +505,7 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
           <ExportMenu
             doc={doc}
             title={title}
+            labelInfo={labelInfo}
             disabledReason={
               exportLocked
                 ? exportLocked
@@ -612,6 +616,7 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
           <PatternCanvas
             doc={doc}
             viewSize={viewSize}
+            labelInfo={labelInfo}
             showGrade={showGrade}
             selection={sel}
             readOnly={readOnly}

@@ -92,7 +92,7 @@ export function dxfPoint(w: DxfWriter, layer: string, p: Point) {
   w.pair(30, 0);
 }
 
-export function dxfText(w: DxfWriter, layer: string, at: Point, value: string, height: number) {
+export function dxfText(w: DxfWriter, layer: string, at: Point, value: string, height: number, angle = 0) {
   w.pair(0, "TEXT");
   w.pair(8, layer);
   w.pair(10, at.x);
@@ -100,6 +100,7 @@ export function dxfText(w: DxfWriter, layer: string, at: Point, value: string, h
   w.pair(30, 0);
   w.pair(40, height);
   w.pair(1, ascii(value));
+  if (angle) w.pair(50, angle);
 }
 
 export function dxfLine(w: DxfWriter, layer: string, a: Point, b: Point) {

@@ -43,8 +43,8 @@ export const SUPPORT_FAQ: FaqItem[] = [
   },
   {
     q: "Como exporto para o plotter?",
-    a: "No editor, use Exportar: DXF-AAMA (plotters e cortadoras) ou PDF 1:1 em folhas A4. O risco do encaixe sai em DXF e PLT.",
-    tags: "exportar plotter dxf pdf plt imprimir",
+    a: "No editor, use Exportar: DXF-AAMA (plotters e cortadoras) ou PDF em escala real. No PDF, escolha o papel (A0, rolo de 90, 120 ou 160 cm, ou folhas A4 para emendar) e um tamanho ou o ninho, com todos os tamanhos sobrepostos. Imprima em 100% e confira o quadrado de 10 cm. O risco do encaixe sai em DXF e PLT.",
+    tags: "exportar plotter dxf pdf plt imprimir a0 rolo ninho graduação",
   },
   {
     q: "Como convido alguém da equipe?",
