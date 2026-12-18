@@ -37,6 +37,7 @@ Rascunho para orientar a Fase 0. Toda tabela de negócio tem `org_id`, `created_
 
 - **Perfil:** só a própria pessoa lê e escreve. CPF e CNPJ conferidos pelo dígito verificador (`private.valid_cpf`, `private.valid_cnpj`). Dado pessoal (LGPD): não vai para a equipe nem para o registro.
 - **Plano:** toda organização nova nasce em teste de 15 dias (gatilho `orgs_trial`; as que já existiam viraram `cortesia`). Ninguém escreve pelo app; membros leem. `org_plan_status(org)` devolve o status de agora (teste vencido = `vencida`) e os dias que faltam. O plano bloqueia desde 17/11/2026 (`private.org_plan`, `private.plan_allows`; teste vencido ou cancelado = Grátis; ver a migração `20261117040000_bloqueio_por_plano.sql`). Ler nunca é bloqueado.
+- **Medidas da piloto** (migração `20261218100000_medidas_peca_pronta.sql`, testes em `medidas-piloto.test.ts`): `products.pilot_measurements`, `{ size, washed, values }` em mm, um tamanho só, conferido por `private.valid_pilot_measurements`; quem edita produtos grava, e o lacre da piloto trava.
 - **Capa e prazo** (migração `20261115130000_capa_prazo_limite_ia.sql`, testes em `capa-prazo.test.ts`): `orgs.thumbnail_path` (só aponta para `<org_id>/…` no bucket público `org-capas`; só dono e admin enviam e trocam) e `products.due_on` (data de entrega; quem edita produtos define). A mesma migração baixou o limite de IA para 50 textos + 10 fotos por organização por mês.
 - **Acompanhamento da cliente** (`20261115200000_acompanhamento.sql`, testes em `acompanhamento.test.ts`): `tracking_links` (org_id, produto ou coleção, token, o que mostrar em `show`, validade, cancelado, última abertura). Só por `create_tracking_link` e `revoke_tracking_link` (quem edita produtos; até 50 ativos por organização); leitura sem conta só por `public_tracking(token)`, que só inclui o que foi marcado; `touch_tracking` marca a abertura.
 - **Resultados** (`20261115210000_resultados.sql`): `roi_settings` (uma por organização: pilotos, tecido, preço do metro, horas e valor da hora de antes, tecido do mês, aproveitamento e a meta, em mm e centavos) e `roi_months` (pilotos cortados por mês, sempre no dia 1). Dono e admin escrevem; membros leem.
@@ -51,9 +52,9 @@ Rascunho para orientar a Fase 0. Toda tabela de negócio tem `org_id`, `created_
 | `clients` | org_id, nome (o cliente da confecção, opcional) |
 | `size_charts` | org_id, client_id?, nome, unidade, template? (tabela pronta de onde partiu, id em `lib/size-chart-templates.ts`; só na criação) |
 | `sizes` | size_chart_id, rótulo (P, M, 38…), ordem, base (bool) |
-| `measurements` | size_id, medida (busto, cintura…), valor_mm |
+| `measurements` | size_id, medida (busto, cintura…), valor_mm, `estimated` (saiu de "Estender a tabela" e ninguém mediu; digitar um valor tira a marca, por gatilho). Os tamanhos estimados entram por `extend_size_chart(tabela, último tamanho, tamanhos)`: de 1 a 6 no fim da tabela, tudo ou nada, recusa se a tabela mudou, e vai para `activity_log` como `tabela_estendida` |
 | `avatars` | org_id, size_id, parâmetros do corpo (jsonb), arquivo no Storage |
-| `body_presets` | org_id, nome (único na organização), `measurements` (as 15 medidas do corpo em mm), `conditions` (gestante, membro cortado, salto). Manequim salvo na Prova: todo membro lê, quem edita moldes cria, atualiza e apaga; até 100 por organização (gatilho, erro 54000). Ainda não liga a `clients` (sem tela de clientes) |
+| `body_presets` | org_id, nome (único na organização), `measurements` (as 15 medidas do corpo em mm), `conditions` (gestante, membro cortado, salto), `estimated` (as medidas que eram estimativa ao salvar). Manequim salvo na Prova: todo membro lê, quem edita moldes cria, atualiza e apaga; até 100 por organização (gatilho, erro 54000). Ainda não liga a `clients` (sem tela de clientes) |
 
 ## Coleção e produto
 
@@ -81,15 +82,16 @@ O documento do molde guarda: partes, pontos, curvas, piques, fio, regras de grad
 
 - Tabelas `clients`, `size_charts`, `sizes`, `measurements`, `patterns`, `pattern_versions`.
 - Leitura para qualquer membro; escrita para owner, admin e modelista (`private.can_edit_patterns`); apagar molde só owner e admin.
+- `patterns.is_base` (Fase 12.13): molde da biblioteca de bases, que aparece no "Começar de". Marca quem edita moldes, nos planos com mais de um molde; desmarcar vale em qualquer plano. Vai para `activity_log` (`molde_base`, `molde_base_desfeita`).
 - **Vínculos com `org_id`**: as chaves estrangeiras entre essas tabelas são compostas `(id, org_id)`. Nem quem participa de duas organizações consegue ligar o tamanho de uma à tabela da outra.
 - **Um tamanho base por tabela** (índice único parcial); troque com `set_base_size(size_id)`.
 - **Versões imutáveis**: só nascem por `save_pattern_version(molde, documento, origem, versão_esperada, mensagem)`, que numera 1, 2, 3… e recusa salvar se outra pessoa salvou antes (`versão_esperada` desatualizada). Nem o dono do banco altera uma versão (trigger).
-- O documento precisa ter `schema` 1 a 7 (do 2 em diante, com `seams`), `unit` "mm", `sizes` e `pieces`, e menos de 2 MB. A validação completa (`validatePattern`) roda no app antes de salvar.
+- O documento precisa ter `schema` 1 a 8 (do 2 em diante, com `seams`), `unit` "mm", `sizes` e `pieces`, e menos de 2 MB. A validação completa (`validatePattern`) roda no app antes de salvar.
 - Medidas em mm, positivas e com nome em minúsculas, únicas por tamanho.
 
 ## Tecido e prova
 
-Tecido (`fabrics`): além de largura, gramatura e preço, o comportamento na Prova (`preset`, um dos 12 da biblioteca) e o ajuste da confecção: `stretch_pct`, `drape` (1–5), `thickness_mm` (até 2,5), `texture` (foto, data URL) e `texture_cm` (largura real da foto).
+Tecido (`fabrics`): além de largura, gramatura e preço, o comportamento na Prova (`preset`, um dos 12 da biblioteca) e o ajuste da confecção: `stretch_pct`, `drape` (1–5), `thickness_mm` (até 2,5), `texture` (foto, data URL) e `texture_cm` (largura real da foto). Para o Encaixe (Fase 12.17): `rapport_warp_mm` e `rapport_weft_mm` (repetição da listra ou do xadrez no fio e na trama, 2–1000), `selvage_mm` (ourela de cada lado, fora da largura útil) e `tubular`; `width_mm` é sempre a largura útil do tecido **aberto**, também na malha em tubo.
 
 | Tabela | Campos principais |
 |---|---|
@@ -114,7 +116,7 @@ Tecido (`fabrics`): além de largura, gramatura e preço, o comportamento na Pro
 | Tabela | Campos principais |
 |---|---|
 | `markers` | **(feito)** org_id, product_id, number, pattern_id + pattern_version (versão fixa), fabric_id?, width_mm, demand (jsonb, tamanho → peças), length_mm, efficiency (0 a 1), layout (jsonb formato 1: peças com contorno e posições) |
-| `nest_jobs` | **(feito)** org_id, product_id, pattern_id + pattern_version, width_mm, gap_mm, one_way, demand, status (`fila`, `rodando`, `pronto`, `erro`), progress, attempts, claimed_by + lease_until (prazo), marker_id, error |
+| `nest_jobs` | **(feito)** org_id, product_id, pattern_id + pattern_version, width_mm, gap_mm, one_way, rotation_mode (`two_way`, `one_way`, `cross_grain`), fabric_role (matéria-prima ou `all`), demand, status (`fila`, `rodando`, `pronto`, `erro`), progress, attempts, claimed_by + lease_until (prazo), marker_id, error |
 
 - **Risco (markers):** só nasce por `create_marker` (quem edita moldes, no plano com encaixe: `private.can_nest`), que numera 1, 2, 3… por produto e confere que a versão do molde existe e que o tecido é da organização. Imutável (trigger); quem edita moldes apaga. O encaixe é calculado no navegador; a Server Action confere as posições contra as peças da versão do molde e recalcula comprimento e aproveitamento antes de gravar.
 - **Fila (nest_jobs):** só pelas funções `enqueue_nest_job`, `claim_nest_job`, `nest_job_progress`, `finish_nest_job`, `fail_nest_job`, `release_nest_job` e `retry_nest_job` (quem edita moldes, no plano com encaixe: `private.can_nest`). Quem pega tem 2 minutos, renovados a cada aviso de progresso; vencido, o pedido volta a ficar disponível, e depois de 3 tentativas vira erro. Só quem pegou conclui; concluir cria o risco e liga ao pedido na mesma transação. Até 50 pedidos esperando por organização. Membros leem; quem edita apaga.
@@ -156,6 +158,18 @@ Tecido (`fabrics`): além de largura, gramatura e preço, o comportamento na Pro
 - **Sem conta:** `public_contractor(token)` (abertura contada; remessas da facção sem as canceladas e com as encerradas dos últimos 60 dias; campo a campo, sem observação interna, documento, pagamentos nem custo), `contractor_confirm_receipt(token, remessa, quantidades, obs)` e `contractor_report_return(token, remessa, 1ª, 2ª, extravio, obs)`. Link revogado, vencido, de facção desativada ou de organização fora do plano Confecção dá o mesmo "indisponível"; remessa de outra facção, cancelada ou encerrada recusa (22023).
 - **Declarado × conferido (decisão 3 da Fase 11):** as funções só escrevem as colunas da facção; `returned_*` e `status` continuam da confecção, e o saldo usa só eles. O app não escreve as colunas da facção (update por coluna). Retorno a conferir = `declared_at` depois de `return_checked_at`.
 - **Avisos:** o dono e os admins recebem no sino (`private.notify_org_managers`) só quando muda (primeira confirmação ou contagem diferente). Atividade sem conta (`user_id` nulo): `faccao_confirmou_recebimento`, `faccao_informou_retorno`; da equipe: `faccao_link_criado`, `faccao_link_revogado`. Sem o nome da facção no registro.
+
+## Estoque de rolos (Fase 11.11)
+
+| Tabela | Campos principais |
+|---|---|
+| `fabric_rolls` | **(feito)** org_id, fabric_id, lot_code (partida), width_mm (largura útil medida no rolo), initial_meters, meters (o que resta), color?, notes?, created_by. A situação (disponível, reservado, usado) não é gravada: sai das reservas abertas e dos metros |
+| `fabric_roll_reservations` | **(feito)** org_id, roll_id, order_id? (nulo depois de apagar a OP), order_number (foto), used_m e confirmed_at/confirmed_by (só na baixa), reserved_by. Uma reserva aberta por rolo (índice parcial) |
+
+- **Acesso:** todo membro lê; quem mexe nas OPs (`private.can_manage_production`, plano Confecção) cadastra, corrige, apaga, reserva e solta. Reservar só em OP aberta (pronta ou cancelada recusa) e rolo com metros e sem outra reserva aberta; a chave composta não deixa rolo de outra organização entrar.
+- **Baixa:** só por `confirm_roll_usage(reserva, metros)` (`security definer`): a pessoa informa os metros usados (mais que zero, até os metros do rolo); confirma uma vez. Nenhuma troca de etapa da OP mexe no estoque, nem a do gatilho da remessa à facção. Corrigir os metros à mão só com o rolo livre.
+- **OP cancelada ou apagada** solta as reservas abertas; a confirmada fica como histórico (sem a OP). Rolo com baixa não é apagado (só com o tecido ou a organização).
+- **Atividade:** `rolo_cadastrado` (metros, largura), `rolo_reservado` (número da OP), `rolo_baixa` (número da OP, metros). Sem a partida nem a cor.
 
 ## Storage (buckets)
 

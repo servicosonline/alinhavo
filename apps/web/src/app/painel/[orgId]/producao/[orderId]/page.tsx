@@ -29,7 +29,10 @@ import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import { DownloadCutOrderButton, SpreadPlanBox } from "../../produtos/[productId]/colorways-view";
 import { NewSubcontractLotForm } from "../../produtos/[productId]/subcontract-view";
-import { deleteOrder, setOrderStage } from "../actions";
+import { deleteOrder, releaseRoll, setOrderStage } from "../actions";
+import { ConfirmRollUsageForm, ReserveRollForm } from "../order-rolls";
+import { formatRollMeters, freeRolls, rollLabel, ROLL_COLUMNS } from "@/lib/fabric-rolls";
+import { formatCm } from "@/lib/units";
 import { OrderEditForm } from "../order-forms";
 
 export default function OrdemPage({ params }: PageProps<"/painel/[orgId]/producao/[orderId]">) {
@@ -82,17 +85,44 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
   ]);
   const p = productRes.data;
   if (!p) notFound();
-  const [patternRes, fabricRes] = await Promise.all([
+  const [patternRes, fabricRes, rollsRes, orderReservationsRes] = await Promise.all([
     p.pattern_id ? supabase.from("patterns").select("name, current_version").eq("org_id", orgId).eq("id", p.pattern_id).maybeSingle() : Promise.resolve({ data: null }),
     p.fabric_id
       ? supabase
           .from("fabrics")
-          .select("name, composition, width_mm, weight_gsm, shrinkage_warp_pct, shrinkage_weft_pct")
+          .select("name, composition, width_mm, weight_gsm, shrinkage_warp_pct, shrinkage_weft_pct, selvage_mm, tubular")
           .eq("org_id", orgId)
           .eq("id", p.fabric_id)
           .maybeSingle()
       : Promise.resolve({ data: null }),
+    // Rolos do tecido do produto (Fase 11.11) e as reservas desta OP.
+    p.fabric_id
+      ? supabase.from("fabric_rolls").select(ROLL_COLUMNS).eq("org_id", orgId).eq("fabric_id", p.fabric_id).order("width_mm")
+      : Promise.resolve({ data: [] }),
+    supabase
+      .from("fabric_roll_reservations")
+      .select("id, roll_id, used_m, confirmed_at")
+      .eq("org_id", orgId)
+      .eq("order_id", o.id)
+      .order("created_at"),
   ]);
+  const fabricRolls = rollsRes.data ?? [];
+  const orderReservations = orderReservationsRes.data ?? [];
+  // Rolos com reserva aberta em qualquer OP (não ficam livres).
+  const { data: openElsewhere } = fabricRolls.length
+    ? await supabase
+        .from("fabric_roll_reservations")
+        .select("roll_id")
+        .eq("org_id", orgId)
+        .is("confirmed_at", null)
+        .in("roll_id", fabricRolls.map((r) => r.id))
+    : { data: [] };
+  const reservedRollIds = new Set((openElsewhere ?? []).map((r) => r.roll_id));
+  // Com rolos reservados, a mesa é a do rolo mais estreito deles (o alerta de largura do enfesto usa ele).
+  const reservedWidths = orderReservations
+    .filter((r) => !r.confirmed_at)
+    .flatMap((r) => fabricRolls.filter((x) => x.id === r.roll_id).map((x) => x.width_mm));
+  const tableWidthMm = reservedWidths.length > 0 ? Math.min(...reservedWidths) : null;
 
   const today = todayInBrazil();
   const quantities = readSizeCounts(o.quantities);
@@ -111,8 +141,9 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
       ? {
           name: fabric.name,
           composition: fabric.composition ?? null,
-          widthMm: fabric.width_mm,
+          widthMm: tableWidthMm ?? fabric.width_mm,
           weightGsm: fabric.weight_gsm ?? null,
+          selvageMm: fabric.selvage_mm != null && !fabric.tubular ? Number(fabric.selvage_mm) : null,
           shrinkageWarpPct: fabric.shrinkage_warp_pct != null ? Number(fabric.shrinkage_warp_pct) : null,
           shrinkageWeftPct: fabric.shrinkage_weft_pct != null ? Number(fabric.shrinkage_weft_pct) : null,
         }
@@ -161,6 +192,23 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
   const stageIndex = (BOARD_STAGES as readonly string[]).indexOf(o.stage);
   const nextStage = stageIndex >= 0 && stageIndex < BOARD_STAGES.length - 1 ? BOARD_STAGES[stageIndex + 1]! : null;
 
+  // Rolos da OP: a reserva aberta espera os metros usados (a baixa nunca é sozinha).
+  const rollById = new Map(fabricRolls.map((r) => [r.id, r]));
+  const openReservations = orderReservations
+    .filter((r) => !r.confirmed_at)
+    .flatMap((r) => {
+      const roll = rollById.get(r.roll_id);
+      return roll ? [{ id: r.id, roll }] : [];
+    });
+  const confirmedReservations = orderReservations.filter((r) => r.confirmed_at);
+  const confirmedRollsMissing = confirmedReservations.filter((r) => !rollById.has(r.roll_id)).length;
+  const reservedMeters = Math.round(openReservations.reduce((s, r) => s + Number(r.roll.meters), 0) * 100) / 100;
+  const usedMeters = Math.round(confirmedReservations.reduce((s, r) => s + Number(r.used_m ?? 0), 0) * 100) / 100;
+  const leavingCutNeedsUsage = o.stage === "corte" && openReservations.length > 0;
+  const usagePastCut = openReservations.length > 0 && o.stage !== "corte" && o.stage !== "cancelada";
+  const available = freeRolls(fabricRolls, reservedRollIds);
+  const narrowRolls = marker ? openReservations.filter((r) => r.roll.width_mm + 5 < marker.width_mm) : [];
+
   return (
     <div className="space-y-8">
       <PageHeader
@@ -194,7 +242,7 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
         </p>
         {canEdit && (
           <div className="flex flex-wrap gap-2">
-            {nextStage && stageButton(nextStage)}
+            {nextStage && !leavingCutNeedsUsage && stageButton(nextStage)}
             {isOpenStage(o.stage) && stageButton("cancelada")}
             {!isOpenStage(o.stage) && stageButton("corte")}
           </div>
@@ -213,6 +261,102 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
           {fabric && ` · ${fabric.name}`}
         </p>
         {spread && <SpreadPlanBox plan={spread} />}
+      </section>
+
+      <section className={`${ui.card} space-y-4`} aria-labelledby="rolos-op" data-section="rolos-op">
+        <div className="space-y-1">
+          <h2 id="rolos-op" className={ui.h2}>
+            Rolos
+          </h2>
+          <p className="text-sm text-tinta-suave">
+            Reserve os rolos que vão para a mesa. A baixa no estoque acontece quando você confirma os metros usados de cada um, ao sair do
+            corte.
+          </p>
+        </div>
+        {usagePastCut && (
+          <p className={`${ui.error} text-sm`} role="status" data-roll-usage-pending>
+            O corte desta OP já passou: confirme os metros usados dos rolos reservados para dar baixa no estoque.
+          </p>
+        )}
+        {leavingCutNeedsUsage && nextStage && (
+          <p className="text-sm text-tinta-suave">
+            Para passar para {PRODUCTION_STAGE_LABEL[nextStage]}, confirme abaixo os metros usados de cada rolo.
+          </p>
+        )}
+        {openReservations.length > 0 && (
+          <div className="space-y-2" data-open-reservations>
+            <p className="text-sm">
+              Reservados: <strong>{formatRollMeters(reservedMeters)}</strong>
+              {spread && <> para cerca de {formatRollMeters(spread.totalMeters)} do enfesto</>}.
+            </p>
+            {narrowRolls.map((r) => (
+              <p key={r.id} className={`${ui.error} text-xs`} role="status">
+                O rolo {r.roll.lot_code} tem {formatCm(r.roll.width_mm)} cm úteis, menos que o risco ({formatCm(marker!.width_mm)} cm).
+              </p>
+            ))}
+            {canEdit && (
+              <ul className="space-y-1 text-sm">
+                {openReservations.map((r) => (
+                  <li key={r.id} className="flex flex-wrap items-center justify-between gap-2">
+                    <span>{rollLabel(r.roll)}</span>
+                    <form action={releaseRoll}>
+                      <input type="hidden" name="orgId" value={orgId} />
+                      <input type="hidden" name="orderId" value={o.id} />
+                      <input type="hidden" name="reservationId" value={r.id} />
+                      <SubmitButton variant="ghost" pendingText="…">
+                        Soltar
+                      </SubmitButton>
+                    </form>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {canEdit && o.stage !== "cancelada" && (
+              <div className="rounded-xl border border-tinta/10 bg-papel p-4">
+                <h3 className="mb-2 text-sm font-medium">Metros usados no corte</h3>
+                <ConfirmRollUsageForm
+                  orgId={orgId}
+                  orderId={o.id}
+                  reservations={openReservations}
+                  nextStage={leavingCutNeedsUsage && nextStage ? { id: nextStage, label: PRODUCTION_STAGE_LABEL[nextStage] } : null}
+                />
+              </div>
+            )}
+          </div>
+        )}
+        {confirmedReservations.length > 0 && (
+          <div className="text-sm" data-confirmed-reservations>
+            <p>
+              Baixa confirmada: <strong>{formatRollMeters(usedMeters)}</strong>
+            </p>
+            <ul className="text-xs text-tinta-suave">
+              {confirmedReservations.map((r) => {
+                const roll = rollById.get(r.roll_id);
+                return (
+                  <li key={r.id}>
+                    {roll ? `${roll.lot_code} · ${formatCm(roll.width_mm)} cm` : "Rolo de outro tecido"}: {formatRollMeters(r.used_m ?? 0)} em{" "}
+                    {formatDay(r.confirmed_at!.slice(0, 10))}
+                  </li>
+                );
+              })}
+            </ul>
+            {confirmedRollsMissing > 0 && <p className="text-xs text-tinta-suave">Parte dos rolos é de outro tecido (o tecido do produto mudou).</p>}
+          </div>
+        )}
+        {!p.fabric_id ? (
+          <p className={ui.muted}>Ligue o tecido ao produto, na aba Materiais, para reservar rolos.</p>
+        ) : canEdit && isOpenStage(o.stage) ? (
+          available.length > 0 ? (
+            <ReserveRollForm orgId={orgId} orderId={o.id} rolls={available} />
+          ) : (
+            <p className={ui.muted}>
+              Nenhum rolo livre de {fabric?.name ?? "deste tecido"}.{" "}
+              <Link href={`/painel/${orgId}/tecidos/${p.fabric_id}`} className={ui.link}>
+                Cadastrar rolos
+              </Link>
+            </p>
+          )
+        ) : null}
       </section>
 
       <section className="space-y-3" aria-labelledby="remessas-op">

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lotMoney, readContractorView, receiptDiff, returnToCheck, viewTotals } from "./contractor-link";
+import { contractorWhatsappUrl, lotMoney, readContractorView, receiptDiff, returnToCheck, viewTotals, whatsappNumber } from "./contractor-link";
 
 const raw = (over: Record<string, unknown> = {}) => ({
   id: "l1",
@@ -62,5 +62,27 @@ describe("link da facção", () => {
     expect(lotMoney(v.lots[0]!)).toEqual({ checkedCents: 8000, toCheckCents: 20800 });
     expect(lotMoney(v.lots[1]!)).toEqual({ checkedCents: 24000, toCheckCents: null });
     expect(viewTotals(v.lots)).toEqual({ checkedCents: 32000, toCheckCents: 12800 });
+  });
+});
+
+describe("WhatsApp da facção", () => {
+  it("tira o número do contato cadastrado, com o 55", () => {
+    expect(whatsappNumber("(47) 99999-0000")).toBe("5547999990000");
+    expect(whatsappNumber("47 3333-0000")).toBe("554733330000");
+    expect(whatsappNumber("+55 47 99999-0000")).toBe("5547999990000");
+    expect(whatsappNumber("047 99999-0000")).toBe("5547999990000");
+  });
+
+  it("sem um telefone inteiro, abre sem destinatário", () => {
+    expect(whatsappNumber("Dona Maria")).toBeNull();
+    expect(whatsappNumber("99999-0000")).toBeNull();
+    expect(whatsappNumber(null)).toBeNull();
+    expect(contractorWhatsappUrl("https://x/faccao/t", "Facção A", "", "Dona Maria")).toMatch(/^https:\/\/wa\.me\/\?text=/);
+  });
+
+  it("leva o número e o nome da confecção no link", () => {
+    const url = contractorWhatsappUrl("https://x/faccao/t", "Facção A", "Ateliê B", "(47) 99999-0000");
+    expect(url.startsWith("https://wa.me/5547999990000?text=")).toBe(true);
+    expect(decodeURIComponent(url.split("text=")[1]!)).toContain("da Ateliê B");
   });
 });

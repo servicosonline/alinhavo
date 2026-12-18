@@ -1,6 +1,7 @@
 /// <reference lib="webworker" />
-import { garmentAtSize, migratePattern, validatePattern, type FoldLine, type GarmentFinish, type PatternDocument, type Piece, type Seam } from "@alinhavo/geometry";
+import { edgeNames, garmentAtSize, migratePattern, validatePattern, type FoldLine, type GarmentFinish, type PatternDocument, type Piece, type Seam } from "@alinhavo/geometry";
 import {
+  bodyMisses,
   createMannequin,
   createSimulation,
   FABRICS,
@@ -17,6 +18,12 @@ import {
   easeMask,
   easePlanes,
   easeReadings,
+  crotchReading,
+  crotchSeam,
+  crotchSection,
+  sitReading,
+  type CrotchSeam,
+  type CrotchSection,
   restPositions,
   type EasePlane,
   type EaseVertexMask,
@@ -85,6 +92,8 @@ type Running = {
   colliders: Collider[];
   /** Folga por região (só em pé): planos no corpo, o que é cada vértice do molde em prova, o tecido plano e as bordas. */
   ease: { body: Body; planes: EasePlane[]; mask: EaseVertexMask; rest: Float64Array; edges: { lines: Uint32Array; owner: Int32Array } } | null;
+  /** Gancho (só em pé, e só se o molde tem): a costura na malha e o corte do corpo no meio. */
+  crotch: { body: Body; seam: CrotchSeam; section: CrotchSection } | null;
 };
 
 let current: Running | null = null;
@@ -238,6 +247,27 @@ async function build(setup: ProvaSetup, fresh: () => boolean = () => true) {
           edges,
         }
       : null;
+  // Gancho: as bordas com esse nome no molde (a costura de uma parte com o próprio par).
+  const names = edgeNames(doc);
+  const seam =
+    setup.pose === "em-pe"
+      ? crotchSeam(mainMeshes, sim.pieceOffset, (id, segment) => {
+          const from = main.origin[id]?.[segment];
+          const piece = main.source[id];
+          return !!from && !!piece && !!names[piece]?.[from.segment]?.startsWith("gancho");
+        })
+      : null;
+  // Folga sentada: a volta do molde, com a roupa posta no corpo em pé, contra a do corpo sentado.
+  const standing = setup.pose === "sentada" ? (await makeBody({ ...setup, pose: "em-pe" })).body : null;
+  if (!fresh()) return;
+  const sit = standing
+    ? sitReading(
+        standing,
+        body,
+        mainMeshes.map((mesh, i) => ({ mesh, placement: placed[i]!.piece.placement!, half: pieceHalf(placed[i]!.piece) })),
+        fabric.maxStretch,
+      )
+    : null;
 
   current = {
     sim,
@@ -252,6 +282,7 @@ async function build(setup: ProvaSetup, fresh: () => boolean = () => true) {
     builder: made.builder,
     colliders,
     ease,
+    crotch: seam ? { body, seam, section: crotchSection(body) } : null,
   };
 
   post({
@@ -266,10 +297,12 @@ async function build(setup: ProvaSetup, fresh: () => boolean = () => true) {
     },
     skipped,
     estimated: body.fit.reading.estimated,
+    misses: bodyMisses(body.fit.reading.values, body.fit.obtained),
     fabricLimit: fabric.maxStretch,
     parts,
     lookNotes,
     edges,
+    sit,
     // Acabamentos de todas as roupas, presos à malha (a cena os move com o tecido).
     decals: garmentDecals(
       wears.flatMap((w) => w.finishes),
@@ -295,6 +328,7 @@ function maps(r: Running): ProvaMaps {
       r.fabricLimit,
     ),
     ease: r.ease ? easeReadings(r.ease.planes, r.ease.body, r.sim.positions, r.sim.triangles, r.mainTriangles, r.ease.rest, r.ease.mask, r.ease.edges) : [],
+    crotch: r.crotch ? crotchReading(r.crotch.seam, r.crotch.section, r.crotch.body, r.sim.positions) : null,
   };
 }
 

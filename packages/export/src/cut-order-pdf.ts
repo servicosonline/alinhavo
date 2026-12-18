@@ -1,6 +1,11 @@
 import { PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib";
 import { winAnsiSafe } from "./tech-pack-pdf";
+import { sortSizes } from "./sizes";
 import { HOMOLOGATION_STATUS_PT, type TechPackColorway, type TechPackMarker } from "./tech-pack";
+import { pliesByColor, sheetLengthMm as sheetLength, spreadKg, spreadMeters } from "./spread";
+
+// A conta das folhas mora em `spread.ts` (a mesma do encaixe); reexportada para quem já importava daqui.
+export { pliesForTargets, SPREAD_END_ALLOWANCE_MM } from "./spread";
 
 /**
  * Ordem de Corte visual em PDF (A4 retrato), feita para a sala de corte e para
@@ -28,6 +33,8 @@ export type CutOrderInput = {
     composition: string | null;
     widthMm: number | null;
     weightGsm: number | null;
+    /** Ourela de cada lado, mm: fora da largura útil, mas pesa no enfesto. */
+    selvageMm?: number | null;
     shrinkageWarpPct?: number | null;
     shrinkageWeftPct?: number | null;
   } | null;
@@ -41,25 +48,6 @@ export type CutOrderInput = {
   orderNumber?: number | null;
   colorways: TechPackColorway[];
 };
-
-/** Folhas para cortar ao menos `targets` de cada tamanho com o risco de `demand` peças por folha. */
-export function pliesForTargets(
-  demand: Record<string, number>,
-  targets: Record<string, number>,
-): { plies: number; impossible: string[] } {
-  let plies = 0;
-  const impossible: string[] = [];
-  for (const [size, want] of Object.entries(targets)) {
-    if (!(want > 0)) continue;
-    const per = demand[size] ?? 0;
-    if (per <= 0) {
-      impossible.push(size);
-      continue;
-    }
-    plies = Math.max(plies, Math.ceil(want / per));
-  }
-  return { plies, impossible };
-}
 
 const PAGE = { w: 595.28, h: 841.89 };
 const MARGIN = 36;
@@ -108,9 +96,6 @@ function drawLine(ctx: Ctx, text: string, opts: { size?: number; bold?: boolean;
   });
   ctx.y -= 4;
 }
-
-/** Ponta de enfesto padrão (30 mm = 3 cm: 1,5 cm de cada lado da mesa). */
-export const SPREAD_END_ALLOWANCE_MM = 30;
 
 export type SpreadPlan = {
   /** Comprimento de 1 folha na mesa (comprimento do risco + 3 cm de pontas de enfesto), em mm. */
@@ -168,7 +153,7 @@ export function computeSpreadPlan(input: CutOrderInput, totalGarments: number): 
       : null;
   }
 
-  const sheetLengthMm = m.lengthMm + SPREAD_END_ALLOWANCE_MM;
+  const sheetLengthMm = sheetLength(m.lengthMm);
   const demand = Object.fromEntries(
     Object.entries(input.markerDemand ?? {}).filter(([, n]) => Number.isFinite(n) && n > 0),
   ) as Record<string, number>;
@@ -180,34 +165,20 @@ export function computeSpreadPlan(input: CutOrderInput, totalGarments: number): 
   let totalMeters: number;
   if (perSheet > 0) {
     // Cada folha é de uma cor só: as folhas saem por variante (o tamanho que mais pede manda) e somam.
-    let total = 0;
-    const missing = new Set<string>();
-    for (const cw of input.colorways) {
-      const targets: Record<string, number> = {};
-      for (const [s, q] of Object.entries(cw.quantities ?? {})) if (q > 0) targets[s] = q;
-      const r = pliesForTargets(demand, targets);
-      total += r.plies;
-      r.impossible.forEach((s) => missing.add(s));
-      for (const [s, per] of Object.entries(demand)) {
-        const extra = r.plies * per - (targets[s] ?? 0);
-        if (extra > 0) overcut[s] = (overcut[s] ?? 0) + extra;
-      }
-    }
-    plies = total;
-    missingSizes = [...missing];
+    const r = pliesByColor(demand, input.colorways.map((cw) => cw.quantities ?? {}));
+    plies = r.plies;
+    Object.assign(overcut, r.overcut);
+    missingSizes = r.missingSizes;
     metersPerGarment = Math.round(((sheetLengthMm / 1000) / perSheet) * 1000) / 1000;
-    totalMeters = Math.round(((total * sheetLengthMm) / 1000) * 100) / 100;
+    totalMeters = spreadMeters(r.plies, m.lengthMm);
   } else {
     const garmentsInMarker = Math.max(1, input.pattern?.sizes.length ?? 1);
     metersPerGarment = Math.round(((sheetLengthMm / 1000) / garmentsInMarker) * 1000) / 1000;
     totalMeters = Math.round(metersPerGarment * Math.max(0, totalGarments) * 100) / 100;
   }
-  const fWidth = input.fabric?.widthMm ?? m.widthMm;
+  const fWidth = (input.fabric?.widthMm ?? m.widthMm) + 2 * (input.fabric?.selvageMm ?? 0);
   const gsm = input.fabric?.weightGsm ?? null;
-  const totalKg =
-    gsm && fWidth > 0 && totalMeters > 0
-      ? Math.round(((totalMeters * (fWidth / 1000) * gsm) / 1000) * 100) / 100
-      : null;
+  const totalKg = spreadKg(totalMeters, fWidth, gsm);
 
   let widthMismatchWarning: string | null = null;
   if (input.fabric?.widthMm != null && Math.abs(input.fabric.widthMm - m.widthMm) > 5) {
@@ -237,7 +208,7 @@ function inferSizes(input: CutOrderInput): string[] {
       if (k.trim()) seen.add(k);
     }
   }
-  return seen.size > 0 ? Array.from(seen) : ["P", "M", "G"];
+  return seen.size > 0 ? sortSizes(seen) : ["P", "M", "G"];
 }
 
 export async function exportCutOrderPdf(input: CutOrderInput): Promise<Uint8Array> {

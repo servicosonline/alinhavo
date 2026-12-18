@@ -1,5 +1,6 @@
 "use client";
 
+import { sortSizes } from "@alinhavo/export/sizes";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -32,6 +33,8 @@ export type QueueJob = {
   attempts: number;
   error: string | null;
   widthMm: number;
+  /** Matéria-prima e giro, quando não são os comuns (`jobNotes`). */
+  notes: string[];
   demand: Record<string, number>;
   version: number;
   createdAt: string;
@@ -103,7 +106,7 @@ export function NestQueue({ orgId, jobs, canProcess }: { orgId: string; jobs: Qu
         setCurrent({ jobId: job.id, productName: job.productName, done: 0, total: 0 });
         let last = Date.now();
         try {
-          const { pieces, result } = await runner.run({ doc: job.doc, ...job.input }, (done, total) => {
+          const { pieces, links, result } = await runner.run({ doc: job.doc, ...job.input }, (done, total) => {
             setCurrent({ jobId: job.id, productName: job.productName, done, total });
             if (Date.now() - last >= PROGRESS_EVERY_MS) {
               last = Date.now();
@@ -112,7 +115,7 @@ export function NestQueue({ orgId, jobs, canProcess }: { orgId: string; jobs: Qu
               });
             }
           });
-          const out = layoutFromRun(pieces, result, job.input);
+          const out = layoutFromRun(pieces, result, job.input, links);
           const saved = "error" in out ? await failNestJob(orgId, job.id, out.error) : await finishNestJob(orgId, job.id, result.placements);
           if (saved.error) setNote(`${job.productName}: ${saved.error}`);
           holding = null;
@@ -196,7 +199,7 @@ export function NestQueue({ orgId, jobs, canProcess }: { orgId: string; jobs: Qu
                   {j.productName}
                 </Link>
                 <p className="text-xs text-tinta-suave">
-                  {formatCm(j.widthMm)} cm · versão {j.version} · {formatDate(j.createdAt)}
+                  {[`${formatCm(j.widthMm)} cm`, ...j.notes].join(" · ")} · versão {j.version} · {formatDate(j.createdAt)}
                 </p>
                 {j.error && <p className="text-xs text-linha">{j.error}</p>}
               </div>
@@ -213,7 +216,7 @@ export function NestQueue({ orgId, jobs, canProcess }: { orgId: string; jobs: Qu
                   · {jobStatusText(j)}
                   {j.mine && j.status === "rodando" && " (neste usuário)"}
                   <span className="block text-xs text-tinta-suave">
-                    {formatDemand(Object.keys(j.demand), j.demand)} · {formatCm(j.widthMm)} cm · molde versão {j.version} · {formatDate(j.createdAt)}
+                    {formatDemand(sortSizes(Object.keys(j.demand)), j.demand)} · {[`${formatCm(j.widthMm)} cm`, ...j.notes].join(" · ")} · molde versão {j.version} · {formatDate(j.createdAt)}
                   </span>
                   {j.error && <span className="block text-xs text-linha">{j.error}</span>}
                 </span>

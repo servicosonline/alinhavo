@@ -1,5 +1,6 @@
 import { PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib";
 import { winAnsiSafe } from "./tech-pack-pdf";
+import { sortSizes } from "./sizes";
 
 /**
  * Romaneio de Remessa e Retorno de Facção em PDF (A4 retrato).
@@ -12,9 +13,9 @@ import { winAnsiSafe } from "./tech-pack-pdf";
 export type SubcontractNoteStatus = "enviado" | "parcial" | "concluido" | "cancelado";
 
 export const SUBCONTRACT_STATUS_PT: Record<SubcontractNoteStatus, string> = {
-  enviado: "Enviado para faccao",
+  enviado: "Enviado para a facção",
   parcial: "Retorno parcial",
-  concluido: "Concluido / Conferido",
+  concluido: "Concluído / conferido",
   cancelado: "Cancelado",
 };
 
@@ -163,7 +164,7 @@ export async function exportSubcontractNotePdf(input: SubcontractNoteInput): Pro
   const ctx: Ctx = { doc, page, font, bold, y: PAGE.h - MARGIN };
 
   const { lot, product } = input;
-  const sizes = input.sizes.length > 0 ? input.sizes : Object.keys(lot.sentQuantities);
+  const sizes = input.sizes.length > 0 ? input.sizes : sortSizes(Object.keys(lot.sentQuantities));
   const summary = summarizeSubcontractLot(lot, {
     totalSewingMinutes: input.totalSewingMinutes,
     minuteCostCents: input.minuteCostCents,
@@ -176,7 +177,7 @@ export async function exportSubcontractNotePdf(input: SubcontractNoteInput): Pro
   const meta = [
     product.collection && `Colecao: ${product.collection}`,
     lot.colorwayName && `Variante/Cor: ${lot.colorwayName}`,
-    `Situacao: ${SUBCONTRACT_STATUS_PT[lot.status]}`,
+    `Situação: ${SUBCONTRACT_STATUS_PT[lot.status]}`,
     `Emitido em ${input.generatedAt.slice(0, 10)}`,
   ].filter(Boolean);
   drawLine(ctx, meta.join("   ·   "), { size: 9, color: SOFT });

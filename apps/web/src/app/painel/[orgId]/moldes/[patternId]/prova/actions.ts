@@ -13,6 +13,7 @@ import {
   cleanSavedBodyName,
   readSavedBodies,
   readSavedConditions,
+  readSavedEstimated,
   readSavedMeasurements,
   type SavedBodiesResult,
   type SavedBody,
@@ -120,7 +121,7 @@ export async function fabricPhoto(orgId: string, fabricId: string): Promise<Fabr
 const BODY_TEXTS = { noPermission: "Só donos, admins e modelistas salvam e apagam manequins.", fallback: "Não conseguimos salvar o manequim agora. Tente de novo." };
 
 async function savedBodiesOf(supabase: Awaited<ReturnType<typeof createClient>>, orgId: string): Promise<SavedBody[]> {
-  const { data } = await supabase.from("body_presets").select("id, name, measurements, conditions, updated_at").eq("org_id", orgId);
+  const { data } = await supabase.from("body_presets").select("id, name, measurements, conditions, estimated, updated_at").eq("org_id", orgId);
   return readSavedBodies(data ?? []);
 }
 
@@ -136,13 +137,14 @@ export async function saveBodyPreset(orgId: string, rawName: string, payload: Sa
   const measurements = readSavedMeasurements(payload?.measurements);
   if (!isUuid(orgId) || Object.keys(measurements).length === 0) return { ok: false, error: "Pedido inválido." };
   const conditions = readSavedConditions(payload?.conditions);
+  const estimated = readSavedEstimated(payload?.estimated);
   if (!(await getCurrentUser())) return { ok: false, error: "Sua sessão expirou. Entre de novo." };
 
   const supabase = await createClient();
   const { data: existing } = await supabase.from("body_presets").select("id").eq("org_id", orgId).eq("name", name.value).maybeSingle();
   const res = existing
-    ? await supabase.from("body_presets").update({ measurements, conditions }).eq("id", existing.id).eq("org_id", orgId).select("id")
-    : await supabase.from("body_presets").insert({ org_id: orgId, name: name.value, measurements, conditions }).select("id");
+    ? await supabase.from("body_presets").update({ measurements, conditions, estimated }).eq("id", existing.id).eq("org_id", orgId).select("id")
+    : await supabase.from("body_presets").insert({ org_id: orgId, name: name.value, measurements, conditions, estimated }).select("id");
   const id = res.data?.[0]?.id;
   if (res.error || !id) {
     if (res.error) console.error("[prova] manequim não salvo:", res.error.code);

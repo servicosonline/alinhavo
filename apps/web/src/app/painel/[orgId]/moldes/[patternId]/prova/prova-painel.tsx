@@ -33,6 +33,7 @@ export function ProvaPainel({
   versionNote: initialNote,
   savedDoc: initialDoc,
   measurementsBySize,
+  estimatedBySize,
   canEdit,
   approvalLocked = null,
   lookOptions,
@@ -58,6 +59,8 @@ export function ProvaPainel({
   versionNote: string | null;
   savedDoc: PatternDocument;
   measurementsBySize: Record<string, Record<string, number>>;
+  /** Medidas da tabela estendida (estimadas), por tamanho. */
+  estimatedBySize: Record<string, string[]>;
   canEdit: boolean;
   /** Aprovação fora do plano: o aviso no lugar do botão. */
   approvalLocked?: string | null;
@@ -169,6 +172,7 @@ export function ProvaPainel({
       <ProvaStudio
         doc={doc}
         measurementsBySize={measurementsBySize}
+        estimatedBySize={estimatedBySize}
         saveMode={saveMode}
         approval={approval}
         catalogPhoto={catalogPhoto}

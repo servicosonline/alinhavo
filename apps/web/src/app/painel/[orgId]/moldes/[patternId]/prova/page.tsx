@@ -88,7 +88,7 @@ async function Prova({ params }: { params: Params }) {
       .eq("org_id", orgId)
       .order("name"),
     // Manequins salvos (corpo com nome), da organização.
-    supabase.from("body_presets").select("id, name, measurements, conditions, updated_at").eq("org_id", orgId),
+    supabase.from("body_presets").select("id, name, measurements, conditions, estimated, updated_at").eq("org_id", orgId),
   ]);
   const doc = migratePattern(versionRes.data?.document);
   if (!doc || validatePattern(doc).length > 0) {
@@ -105,8 +105,8 @@ async function Prova({ params }: { params: Params }) {
     : { data: [] as { id: string; label: string }[] };
   const sizeIds = (chartSizes ?? []).map((s) => s.id);
   const { data: rows } = sizeIds.length
-    ? await supabase.from("measurements").select("size_id, name, value_mm").in("size_id", sizeIds).eq("org_id", orgId)
-    : { data: [] as { size_id: string; name: string; value_mm: number }[] };
+    ? await supabase.from("measurements").select("size_id, name, value_mm, estimated").in("size_id", sizeIds).eq("org_id", orgId)
+    : { data: [] as { size_id: string; name: string; value_mm: number; estimated: boolean }[] };
   const measurements = measurementsBySize(doc.sizes, chartSizes ?? [], rows ?? []);
 
   // Look da coleção (Fase 10.4): os moldes dos outros produtos da mesma coleção vêm primeiro, mesmo
@@ -216,6 +216,7 @@ async function Prova({ params }: { params: Params }) {
         versionNote={versionRes.data?.message ?? null}
         savedDoc={doc}
         measurementsBySize={measurements.bySize}
+        estimatedBySize={measurements.estimated}
         lookOptions={lookOptions}
         catalog={catalog}
         fittingDiary={fittingDiary}

@@ -1,7 +1,7 @@
 import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { saia } from "./fixture";
-import { buildTechPack, consumptionNote, consumptionSource, ESTIMATED_EFFICIENCY, hasCutGrade, meters, money, stageMissingText, techPackStageInfo, type TechPackColorway, type TechPackInput, wasteAlertText } from "./tech-pack";
+import { buildTechPack, consumptionNote, consumptionSource, ESTIMATED_EFFICIENCY, hasCutGrade, meters, money, otherRolesNote, patternShrinkageText, sizeChartEstimateNote, stageMissingText, techPackBlocksText, techPackStageInfo, type TechPackColorway, type TechPackInput, wasteAlertText } from "./tech-pack";
 import { exportTechPackPdf, winAnsiSafe } from "./tech-pack-pdf";
 
 function input(overrides: Partial<TechPackInput> = {}): TechPackInput {
@@ -51,6 +51,27 @@ describe("ficha técnica", () => {
     expect(semPreco.consumption.bySize.M!.meters).not.toBeNull();
     expect(semPreco.consumption.bySize.M!.weightG).toBeNull();
     expect(semPreco.consumption.bySize.M!.fabricCents).toBeNull();
+  });
+
+  it("forro e entretela não entram nos metros nem no custo do tecido principal, e a ficha avisa", () => {
+    const com = saia();
+    com.pieces.push({ ...com.pieces[0]!, id: "forro", name: "Forro", fabricRole: "forro" }, { ...com.pieces[0]!, id: "cos", name: "Cós", fabricRole: "entretela" });
+    const marker = { number: 3, widthMm: 1500, lengthMm: 2400, efficiency: 0.86 };
+    for (const extra of [{}, { marker }]) {
+      const so = buildTechPack(input(extra));
+      const data = buildTechPack(input({ ...extra, pattern: { name: "Saia base", version: 3, document: com } }));
+      expect(data.consumption.bySize).toEqual(so.consumption.bySize);
+      expect(data.materialCentsBySize).toEqual(so.materialCentsBySize);
+      expect(data.consumptionStages).toEqual(so.consumptionStages);
+      expect(data.pieces).toHaveLength(so.pieces.length + 2);
+      expect(data.consumption.otherRoles).toEqual(["forro", "entretela"]);
+      expect(consumptionNote(data.consumption)).toMatch(/não inclui forro e entretela/);
+      expect("otherRoles" in so.consumption).toBe(false);
+      expect(otherRolesNote(so.consumption)).toBeNull();
+    }
+    const soForro = saia();
+    soForro.pieces = soForro.pieces.map((p) => ({ ...p, fabricRole: "forro" as const }));
+    expect(buildTechPack(input({ pattern: { name: "F", version: 1, document: soForro } })).consumption.bySize.M).toMatchObject({ areaMm2: 0, meters: null, fabricCents: null });
   });
 
   it("com risco do Encaixe na largura do tecido: aproveitamento medido, marcado como do encaixe", () => {
@@ -163,6 +184,28 @@ describe("ficha técnica", () => {
     expect(data.operations?.totalCentsBySize.M).toBe(matM + Math.round((fabM * 5) / 100) + 650 + 200);
     expect(data.sizeChart?.rows.length).toBe(2);
     const pdf = await PDFDocument.load(await exportTechPackPdf(data, { number: 5 }));
+    expect(pdf.getPageCount()).toBeGreaterThanOrEqual(1);
+    expect(sizeChartEstimateNote(data.sizeChart!)).toBeNull();
+  });
+
+  it("diz na ficha quais medidas da tabela são estimativa (tabela estendida)", async () => {
+    const data = buildTechPack(
+      input({
+        sizeChart: {
+          name: "Plus",
+          sizes: ["54", "56", "58"],
+          rows: [
+            { name: "cintura", bySizeMm: { "54": 1065, "56": 1120, "58": 1175 }, estimatedSizes: ["56", "58"] },
+            { name: "quadril", bySizeMm: { "54": 1280, "56": 1330 }, estimatedSizes: ["58"] },
+          ],
+        },
+      }),
+    );
+    // O 58 do quadril não tem valor: não entra.
+    expect(sizeChartEstimateNote(data.sizeChart!)).toBe(
+      "Estimativa pelo passo dos tamanhos, não medida em corpo: cintura (56, 58). Confira antes de cortar.",
+    );
+    const pdf = await PDFDocument.load(await exportTechPackPdf(data, { number: 1 }));
     expect(pdf.getPageCount()).toBeGreaterThanOrEqual(1);
   });
 
@@ -345,5 +388,72 @@ describe("ficha técnica", () => {
       const bytes = await exportTechPackPdf(data, {});
       expect(bytes.byteLength).toBeGreaterThan(1000);
     });
+  });
+});
+
+describe("encolhimento do molde na ficha (12.9)", () => {
+  const denim = { id: "t1", name: "Denim", composition: null, widthMm: 1500, weightGsm: 400, priceCents: 3990, shrinkageWarpPct: 3, shrinkageWeftPct: 5 };
+  const compensado = () => ({ ...saia(), shrinkage: { warpPct: 3, weftPct: 5, fabricId: "t1", appliedAt: "2026-12-17T12:00:00.000Z" } });
+
+  it("molde compensado pelo % do tecido", () => {
+    const d = buildTechPack(input({ fabric: denim, pattern: { name: "Saia", version: 1, document: compensado() } }));
+    expect(d.patternShrinkage).toEqual({ applied: { warpPct: 3, weftPct: 5, appliedAt: "2026-12-17T12:00:00.000Z" }, matchesFabric: true });
+    expect(patternShrinkageText(d)).toBe("Molde compensado pelo encolhimento: urdume 3%, trama 5% (o do tecido).");
+  });
+
+  it("molde compensado com outro % ou de outro tecido avisa", () => {
+    const outroPct = buildTechPack(input({ fabric: { ...denim, shrinkageWeftPct: 6 }, pattern: { name: "Saia", version: 1, document: compensado() } }));
+    expect(outroPct.patternShrinkage?.matchesFabric).toBe(false);
+    expect(patternShrinkageText(outroPct)).toMatch(/diferente do tecido \(urdume 3%, trama 6%\)/);
+    const outroTecido = buildTechPack(input({ fabric: { ...denim, id: "t2" }, pattern: { name: "Saia", version: 1, document: compensado() } }));
+    expect(outroTecido.patternShrinkage?.matchesFabric).toBe(false);
+  });
+
+  it("molde sem compensação: avisa quando o tecido encolhe; sem % do tecido não confere", () => {
+    const d = buildTechPack(input({ fabric: denim }));
+    expect(d.patternShrinkage).toEqual({ applied: null, matchesFabric: false });
+    expect(patternShrinkageText(d)).toMatch(/sem compensação.*urdume 3%, trama 5%.*Aplique/);
+    const semPct = buildTechPack(input());
+    expect(semPct.patternShrinkage).toEqual({ applied: null, matchesFabric: null });
+    expect(patternShrinkageText(semPct)).toBe("Molde sem compensação de encolhimento.");
+    const naoEncolhe = buildTechPack(input({ fabric: { ...denim, shrinkageWarpPct: 0, shrinkageWeftPct: 0 } }));
+    expect(naoEncolhe.patternShrinkage?.matchesFabric).toBe(true);
+  });
+
+  it("fichas antigas não têm o campo; o PDF com o aviso abre", async () => {
+    expect(patternShrinkageText({ fabric: null })).toBeNull();
+    const bytes = await exportTechPackPdf(buildTechPack(input({ fabric: { ...denim, shrinkageWeftPct: 6 }, pattern: { name: "Saia", version: 1, document: compensado() } })), { number: 4 });
+    expect((await PDFDocument.load(bytes)).getPageCount()).toBeGreaterThan(0);
+  });
+});
+
+describe("ficha com os dois blocos (12.10)", () => {
+  // Bloco plus: o mesmo molde, com a grade G1–G2 (a ficha só olha os tamanhos e as peças).
+  const plus = () => {
+    const d = saia();
+    return { ...d, sizes: [...d.sizes].map((s) => `${s}+`), baseSize: `${d.baseSize}+`, pieces: d.pieces.map((p) => ({ ...p, grading: Object.fromEntries(Object.entries(p.grading ?? {}).map(([pt, by]) => [pt, Object.fromEntries(Object.entries(by).map(([sz, v]) => [`${sz}+`, v]))])) })) };
+  };
+
+  it("junta as grades: o regular primeiro, cada tamanho do seu bloco", () => {
+    const reg = saia();
+    const d = buildTechPack(input({ block: { label: "plus", name: "Saia plus", version: 2, document: plus() } }));
+    expect(d.pattern.sizes).toEqual([...reg.sizes, ...reg.sizes.map((s) => `${s}+`)]);
+    expect(d.pattern.blocks?.map((b) => b.label)).toEqual(["regular", "plus"]);
+    for (const s of d.pattern.sizes) expect(d.consumption.bySize[s]!.areaMm2).toBeGreaterThan(0);
+    // O mesmo desenho nos dois blocos (a cópia): o tamanho base de cada um gasta igual.
+    expect(d.consumption.bySize[`${reg.baseSize}+`]!.areaMm2).toBe(d.consumption.bySize[reg.baseSize]!.areaMm2);
+    expect(d.pieces[0]!.bySize[`${reg.baseSize}+`]).toBeDefined();
+    expect(techPackBlocksText(d.pattern.blocks)).toMatch(/^Bloco regular .* · Bloco plus .*\(Saia plus, v2, base /);
+  });
+
+  it("a ficha do plus põe o regular primeiro; bloco com tamanho repetido fica de fora", async () => {
+    const d = buildTechPack(input({ pattern: { name: "Saia plus", version: 1, document: plus() }, block: { label: "regular", name: "Saia", version: 3, document: saia() } }));
+    expect(d.pattern.sizes[0]).toBe(saia().sizes[0]);
+    expect(d.pattern.blocks?.[0]).toMatchObject({ label: "regular", name: "Saia", version: 3 });
+    const repetido = buildTechPack(input({ block: { label: "plus", name: "X", version: 1, document: saia() } }));
+    expect(repetido.pattern.blocks).toBeUndefined();
+    expect(repetido.pattern.sizes).toEqual(saia().sizes);
+    const bytes = await exportTechPackPdf(d, { number: 5 });
+    expect((await PDFDocument.load(bytes)).getPageCount()).toBeGreaterThan(0);
   });
 });

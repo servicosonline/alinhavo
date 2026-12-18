@@ -49,7 +49,7 @@ export function MarkerEconomics({
   const perPly = computeMarkerSavings(layout, priceCentsPerMeter, reference.efficiency);
   const spread = spreadSummary(layout, { plies, priceCentsPerMeter, weightGsm, referenceEfficiency: reference.efficiency });
   const tips = spread.worseThanReference
-    ? worseMarkerTips({ rotationMode: layout.rotationMode ?? (layout.oneWay ? "one_way" : "two_way"), garmentsPerPly: spread.plies > 0 ? spread.garments / spread.plies : 0, sizesInMarker: markerSizes.length })
+    ? worseMarkerTips({ rotationMode: layout.rotationMode ?? (layout.oneWay ? "one_way" : "two_way"), garmentsPerPly: spread.plies > 0 ? spread.garments / spread.plies : 0, sizesInMarker: markerSizes.length, striped: layout.repeat !== undefined })
     : [];
 
   return (

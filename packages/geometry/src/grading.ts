@@ -199,3 +199,229 @@ export function blockBreakWarning(sizes: readonly string[]): string | null {
   if (!hasDeepPlus) return null;
   return `Quebra de bloco recomendada: a grade cruza do regular (${regulars[0]}–${regulars[regulars.length - 1]}) para o plus size (${plus.join(", ")}). Acima do 44/G o corpo cresce de forma alométrica; revise ângulos de cava, ombro e gancho traseiro ou separe em dois blocos.`;
 }
+
+/** Onde a grade passa do regular para o plus (índice do primeiro tamanho plus), ou null. */
+export function blockBreakIndex(sizes: readonly string[]): number | null {
+  if (!blockBreakWarning(sizes)) return null;
+  const k = sizes.findIndex((s) => PLUS_SIZES.has(s.trim().toUpperCase()));
+  return k >= 1 && k < sizes.length ? k : null;
+}
+
+export type BlockSplit = {
+  regular: PatternDocument;
+  plus: PatternDocument;
+  regularSizes: string[];
+  plusSizes: string[];
+};
+
+/**
+ * "Separar em dois blocos" (Fase 12.10, decisão 1a): o mesmo molde com só a
+ * faixa regular e com só a faixa plus. O regular fica com o base de antes se
+ * ele for regular (senão o do meio da faixa); o plus, com o do meio da faixa
+ * plus. Trocar o base nunca muda um tamanho, então cada tamanho sai igual ao
+ * que era; daqui em diante cada bloco tem a sua gradação.
+ */
+export function splitBlocks(doc: PatternDocument): BlockSplit | { error: string } {
+  const k = blockBreakIndex(doc.sizes);
+  if (k === null) return { error: "A grade não cruza do regular para o plus size: não há o que separar." };
+  const regularSizes = doc.sizes.slice(0, k);
+  const plusSizes = doc.sizes.slice(k);
+  const middle = (s: string[]) => s[Math.floor((s.length - 1) / 2)]!;
+  const regularBase = regularSizes.includes(doc.baseSize) ? doc.baseSize : middle(regularSizes);
+  const regular = setSizes(setBaseSize(doc, regularBase), regularSizes);
+  const plus = setSizes(setBaseSize(doc, middle(plusSizes)), plusSizes);
+  if (regular.sizes.join() !== regularSizes.join() || plus.sizes.join() !== plusSizes.join()) {
+    return { error: "Não foi possível separar a grade." };
+  }
+  return { regular, plus, regularSizes, plusSizes };
+}
+
+/** "36–44" ou "P–G": a faixa de uma grade, para os rótulos do bloco. */
+export function sizeRange(sizes: readonly string[]): string {
+  if (sizes.length === 0) return "";
+  return sizes.length === 1 ? sizes[0]! : `${sizes[0]}–${sizes[sizes.length - 1]}`;
+}
+
+// ---------------------------------------------------------------------------
+// Copiar a gradação (Fase 12.13)
+// ---------------------------------------------------------------------------
+
+/** `same` copia ΔX e ΔY como estão; `mirrorX` troca o sinal do ΔX (o outro lado da dobra). */
+export type GradingCopyMode = "same" | "mirrorX";
+export type PointRef = { pieceId: string; pointId: string };
+
+/**
+ * Copia a gradação de um ponto para outros, tamanho por tamanho (a irregular
+ * vai inteira). Só a gradação muda: o desenho do tamanho base fica igual.
+ * O próprio ponto de origem e destinos que não existem são ignorados.
+ */
+export function copyPointGrading(doc: PatternDocument, from: PointRef, to: readonly PointRef[], mode: GradingCopyMode = "same"): PatternDocument {
+  const source = doc.pieces.find((p) => p.id === from.pieceId);
+  if (!source || !(from.pointId in source.points)) return doc;
+  const k = mode === "mirrorX" ? -1 : 1;
+  const bySize = Object.fromEntries(
+    Object.entries(source.grading?.[from.pointId] ?? {}).map(([size, d]) => [size, { x: d.x * k + 0, y: d.y }]),
+  );
+  const targets = to.filter(
+    (t) => !(t.pieceId === from.pieceId && t.pointId === from.pointId) && doc.pieces.some((p) => p.id === t.pieceId && t.pointId in p.points),
+  );
+  if (targets.length === 0) return doc;
+  return mapPieces(doc, (p) => {
+    const mine = targets.filter((t) => t.pieceId === p.id);
+    if (mine.length === 0) return p;
+    const grading = { ...(p.grading ?? {}) };
+    for (const t of mine) grading[t.pointId] = { ...bySize };
+    return withGrading(p, grading);
+  });
+}
+
+/** O que a cópia lê do molde de origem: a grade e, por parte, os pontos e a gradação (sem o resto do documento). */
+export type GradingSource = Pick<PatternDocument, "sizes" | "baseSize"> & {
+  pieces: Pick<Piece, "id" | "name" | "points" | "grading">[];
+};
+
+export function gradingSource(doc: PatternDocument): GradingSource {
+  return {
+    sizes: doc.sizes,
+    baseSize: doc.baseSize,
+    pieces: doc.pieces.map(({ id, name, points, grading }) => ({ id, name, points, ...(grading ? { grading } : {}) })),
+  };
+}
+
+/** Uma parte do molde na prévia: de qual parte da origem vem e o que acontece com cada ponto. */
+export type GradingCopyPiece = {
+  pieceId: string;
+  /** Parte da origem; null = nenhuma casou (a parte fica como está). */
+  sourceId: string | null;
+  /** Pontos com o mesmo nome nos dois moldes: recebem a gradação. */
+  matched: string[];
+  /** Desses, os que mudam de fato. */
+  changed: string[];
+  /** Pontos só deste molde: ficam com a gradação que têm. */
+  unmatched: string[];
+  /** Pontos só da origem: não vão para lugar nenhum. */
+  missing: string[];
+};
+
+export type GradingCopyPlan = {
+  doc: PatternDocument;
+  pieces: GradingCopyPiece[];
+  /** Partes da origem que não foram para nenhuma parte. */
+  unusedSources: string[];
+  /** Tamanhos que a origem não tem e que seguem o passo regular dela. */
+  extrapolated: string[];
+  /** Tamanhos que a origem não tem e que ficam como estavam em algum ponto (gradação irregular). */
+  kept: string[];
+};
+
+const plainName = (s: string) =>
+  s
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+
+/** Id automático do editor ("parte1"): igual em dois moldes não quer dizer a mesma parte. */
+const isGenericId = (id: string) => /^parte\d*$/.test(id);
+
+/** A parte da origem com o mesmo nome (ou, sem ela, o mesmo id); na dúvida, nenhuma. */
+function matchSourcePiece(piece: Piece, source: GradingSource): string | null {
+  const named = source.pieces.filter((s) => plainName(s.name) === plainName(piece.name));
+  if (named.length === 1) return named[0]!.id;
+  if (named.length > 1) return named.find((s) => s.id === piece.id)?.id ?? null;
+  return isGenericId(piece.id) ? null : (source.pieces.find((s) => s.id === piece.id)?.id ?? null);
+}
+
+/**
+ * A gradação de um ponto da origem contada a partir do base do destino, nos
+ * tamanhos do destino. Tamanho que a origem não tem: o passo dos tamanhos em
+ * comum, se for regular; senão `null` (fica como estava).
+ */
+function gradingOnto(g: Record<string, Point>, source: GradingSource, sizes: string[], baseSize: string): Record<string, Point | null> {
+  const at = (size: string) => (size === source.baseSize ? ZERO : (g[size] ?? ZERO));
+  const origin = at(baseSize);
+  const base = sizes.indexOf(baseSize);
+  const shared = sizes.flatMap((size, i) =>
+    size !== baseSize && source.sizes.includes(size) ? [{ size, n: i - base, d: { x: round(at(size).x - origin.x), y: round(at(size).y - origin.y) } }] : [],
+  );
+  // O passo sai do tamanho em comum mais longe do base (menos erro de arredondamento).
+  const far = shared.reduce<(typeof shared)[number] | null>((m, s) => (!m || Math.abs(s.n) > Math.abs(m.n) ? s : m), null);
+  const step = far ? { x: far.d.x / far.n, y: far.d.y / far.n } : null;
+  const regular = step !== null && shared.every(({ n, d }) => Math.abs(d.x - step.x * n) <= 0.1 && Math.abs(d.y - step.y * n) <= 0.1);
+  const out: Record<string, Point | null> = {};
+  sizes.forEach((size, i) => {
+    if (size === baseSize) return;
+    const hit = shared.find((s) => s.size === size);
+    out[size] = hit ? hit.d : regular ? { x: round(step.x * (i - base)), y: round(step.y * (i - base)) } : null;
+  });
+  return out;
+}
+
+/**
+ * Copia a gradação de outro molde, pela parte e pelo nome do ponto (os nomes
+ * A, B, C se repetem em cada parte, então o ponto só casa dentro da parte que
+ * casou). `pairs` troca a parte da origem de uma parte do molde (null = não
+ * copiar). Só a gradação muda: o desenho do base, a grade e o resto ficam.
+ * Devolve o documento pronto junto com a prévia do que casou.
+ */
+export function copyGradingFrom(
+  doc: PatternDocument,
+  source: GradingSource,
+  pairs: Readonly<Record<string, string | null>> = {},
+): GradingCopyPlan | { error: string } {
+  if (!source.sizes.includes(doc.baseSize)) {
+    return {
+      error: `O outro molde não tem o tamanho ${doc.baseSize}, que é o base deste (a grade dele é ${source.sizes.join(", ")}). Deixe os dois com a mesma grade antes de copiar.`,
+    };
+  }
+  const others = doc.sizes.filter((s) => s !== doc.baseSize);
+  if (!others.some((s) => source.sizes.includes(s))) {
+    return { error: `Os dois moldes só têm em comum o tamanho ${doc.baseSize}: não há gradação para copiar.` };
+  }
+
+  const absent = others.filter((s) => !source.sizes.includes(s));
+  const kept = new Set<string>();
+  const extrapolated = new Set<string>();
+  const pieces: GradingCopyPiece[] = [];
+  const next = mapPieces(doc, (p) => {
+    const chosen = p.id in pairs ? pairs[p.id]! : matchSourcePiece(p, source);
+    const from = source.pieces.find((s) => s.id === chosen);
+    const ids = Object.keys(p.points);
+    if (!from) {
+      pieces.push({ pieceId: p.id, sourceId: null, matched: [], changed: [], unmatched: ids, missing: [] });
+      return p;
+    }
+    const matched = ids.filter((id) => id in from.points);
+    const changed: string[] = [];
+    const grading = { ...(p.grading ?? {}) };
+    for (const id of matched) {
+      const before = p.grading?.[id] ?? {};
+      const mapped = gradingOnto(from.grading?.[id] ?? {}, source, doc.sizes, doc.baseSize);
+      const after: Record<string, Point> = {};
+      for (const [size, d] of Object.entries(mapped)) {
+        after[size] = d ?? before[size] ?? ZERO;
+        if (absent.includes(size)) (d ? extrapolated : kept).add(size);
+      }
+      if (others.some((s) => after[s]!.x !== (before[s]?.x ?? 0) || after[s]!.y !== (before[s]?.y ?? 0))) changed.push(id);
+      grading[id] = after;
+    }
+    pieces.push({
+      pieceId: p.id,
+      sourceId: from.id,
+      matched,
+      changed,
+      unmatched: ids.filter((id) => !(id in from.points)),
+      missing: Object.keys(from.points).filter((id) => !(id in p.points)),
+    });
+    return changed.length ? withGrading(p, grading) : p;
+  });
+  const used = new Set(pieces.map((p) => p.sourceId));
+  return {
+    doc: pieces.some((p) => p.changed.length > 0) ? next : doc,
+    pieces,
+    unusedSources: source.pieces.filter((s) => !used.has(s.id)).map((s) => s.id),
+    extrapolated: absent.filter((s) => extrapolated.has(s)),
+    kept: absent.filter((s) => kept.has(s)),
+  };
+}

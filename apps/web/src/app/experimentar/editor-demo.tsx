@@ -1,10 +1,12 @@
 "use client";
 
+import { gradingSource } from "@alinhavo/geometry";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { PatternEditor } from "@/components/editor/pattern-editor";
 import { ui } from "@/components/ui";
 import { EXAMPLES, exampleDocument, isExampleId, type ExampleId } from "@/lib/examples";
+import type { GradingSources } from "@/components/editor/copy-grading";
 import type { SideProva } from "@/components/editor/prova-side";
 import { demoMeasurements } from "@/lib/prova/demo-measurements";
 import { saveForProva } from "@/lib/prova/handoff";
@@ -21,6 +23,14 @@ export function EditorDemo() {
   const router = useRouter();
   const [example, setExample] = useState<ExampleId>("saia");
   const doc = useMemo(() => exampleDocument(example), [example]);
+  // Copiar a gradação: aqui, dos outros exemplos.
+  const gradingSources = useMemo<GradingSources>(
+    () => ({
+      list: EXAMPLES.filter((e) => e.id !== example).map(({ id, name }) => ({ id, name })),
+      load: async (id) => (isExampleId(id) ? { ok: true, source: gradingSource(exampleDocument(id)) } : { ok: false, error: "Exemplo não encontrado." }),
+    }),
+    [example],
+  );
   const current = EXAMPLES.find((e) => e.id === example)!;
   return (
     <div className="space-y-3">
@@ -52,6 +62,7 @@ export function EditorDemo() {
           { icon: "scan", label: "Scan", href: "/experimentar/scan" },
         ]}
         sideProva={DEMO_PROVA}
+        gradingSources={gradingSources}
         onTryOn={(d) => {
           saveForProva(d);
           router.push("/experimentar/prova");

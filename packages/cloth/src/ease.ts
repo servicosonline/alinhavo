@@ -20,7 +20,10 @@ import type { PieceMesh } from "./mesh";
  * mesmo plano (o tronco pelas medidas obtidas no corpo, `fit.obtained`, que já
  * são medidas assim).
  *
- * Só em pé: sentado ou em passo, um corte na horizontal pega coxa e quadril juntos.
+ * A roupa vestida só é cortada em pé (`easeReadings`). Sentada, um corte na
+ * horizontal pegaria coxa e quadril juntos: `easePlanes` segue os ossos (o
+ * quadril pela dobra entre o tronco e a coxa, o joelho pela dobra dele) e dá a
+ * volta do corpo, que `sit.ts` compara com a volta do molde.
  */
 export type EaseRegion = "busto" | "cintura" | "quadril" | "coxa" | "joelho" | "boca" | "braco";
 
@@ -154,7 +157,24 @@ function bodyGirth(body: Body, o: Vec, n: Vec, radius: number, side?: BodyLeg, n
 }
 
 /**
- * Os planos das medidas no corpo em pé. A boca da perna depende da roupa (é a
+ * Quadril sentado: o plano pela dobra entre o tronco e a coxa, que passa pelas
+ * articulações do quadril e desce para trás até embaixo do bumbum. A volta é
+ * medida na malha sentada (a da tabela é a de em pé).
+ */
+function seatedHip(body: Body): EasePlane | null {
+  const L = body.landmarks;
+  const [hl, kl] = L.legs.left;
+  const [hr, kr] = L.legs.right;
+  if (!hl || !kl || !hr || !kr) return null;
+  const mid = lerp(hl, hr, 0.5);
+  const thigh = unit(sub(lerp(kl, kr, 0.5), mid));
+  const n = unit(sub(UP, thigh));
+  const reach = 2 * Math.max(L.hip.halfWidth, L.hip.halfDepth);
+  return { region: "quadril", o: mid, n, body: bodyGirth(body, mid, n, reach, undefined, true) };
+}
+
+/**
+ * Os planos das medidas no corpo em pé ou sentado. A boca da perna depende da roupa (é a
  * altura da barra), então entra em `easeReadings`.
  */
 export function easePlanes(body: Body): EasePlane[] {
@@ -164,18 +184,22 @@ export function easePlanes(body: Body): EasePlane[] {
     out.push({ region, o: { x: 0, y: s.y, z: s.centerZ }, n: UP, body: girth });
   torso("busto", L.bust, body.fit.obtained.busto);
   torso("cintura", L.waist, body.fit.obtained.cintura);
-  torso("quadril", L.hip, body.fit.obtained.quadril);
+  const seated = body.pose === "sentada";
+  const hipFold = seated ? seatedHip(body) : null;
+  if (hipFold) out.push(hipFold);
+  else torso("quadril", L.hip, body.fit.obtained.quadril);
   for (const side of ["esquerda", "direita"] as const) {
     const leg = side === "esquerda" ? L.legs.left : L.legs.right;
     const [hip, knee, ankle] = leg as [LegSample, LegSample, LegSample];
     if (hip && knee && ankle) {
-      // Coxa: 5 cm abaixo do gancho, no eixo da coxa.
-      const t = Math.min(0.6, Math.max(0.05, (hip.y - (L.crotch.y - 50)) / Math.max(1, hip.y - knee.y)));
+      // Coxa: 5 cm abaixo do gancho, no eixo da coxa (sentada, a mesma distância ao longo do osso).
+      const t = Math.min(0.6, Math.max(0.05, (hip.y - (L.crotch.y - 50)) / Math.max(1, seated ? Math.hypot(knee.x - hip.x, knee.y - hip.y, knee.z - hip.z) : hip.y - knee.y)));
       const coxa = onAxis(hip, knee, t);
-      out.push({ region: "coxa", o: coxa.p, n: coxa.n, limb: { kind: "leg", side }, body: bodyGirth(body, coxa.p, coxa.n, coxa.r * 1.8, side) });
+      out.push({ region: "coxa", o: coxa.p, n: coxa.n, limb: { kind: "leg", side }, body: bodyGirth(body, coxa.p, coxa.n, coxa.r * 1.8, side, seated) });
       const j = onAxis(knee, ankle, 0);
+      // Do quadril ao tornozelo: na perna reta é o próprio eixo; no joelho dobrado, o plano pela dobra.
       const n = unit(sub(ankle, hip));
-      out.push({ region: "joelho", o: j.p, n, limb: { kind: "leg", side }, body: bodyGirth(body, j.p, n, j.r * 1.8, side) });
+      out.push({ region: "joelho", o: j.p, n, limb: { kind: "leg", side }, body: bodyGirth(body, j.p, n, j.r * 1.8, side, seated) });
     }
     const arm = side === "esquerda" ? L.arms.left : L.arms.right;
     const [shoulder, elbow] = arm as [LegSample, LegSample];
@@ -242,6 +266,8 @@ export type EaseCut = {
   /** Volta da roupa no molde (mm) e quanto do ângulo em volta do eixo ela cobre (0 a 1). */
   length: number;
   coverage: number;
+  /** Maior trecho seguido em volta do eixo sem roupa (0 a 1): a frente sozinha deixa meia volta vazia. */
+  gap: number;
 };
 
 const BINS = 36;
@@ -301,7 +327,14 @@ export function garmentCut(
     const last = Math.floor(((a0 + span + Math.PI) / (2 * Math.PI)) * BINS);
     for (let b = first; b <= last; b++) bins[((b % BINS) + BINS) % BINS] = 1;
   }
-  return { length, coverage: bins.reduce((s, b) => s + b, 0) / BINS };
+  let gap = 0;
+  let run = 0;
+  // Duas voltas: o vão pode passar pelo começo da contagem.
+  for (let b = 0; b < BINS * 2; b++) {
+    run = bins[b % BINS] ? 0 : run + 1;
+    gap = Math.max(gap, Math.min(run, BINS));
+  }
+  return { length, coverage: bins.reduce((s, b) => s + b, 0) / BINS, gap: gap / BINS };
 }
 
 /**

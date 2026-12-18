@@ -1,7 +1,7 @@
 "use client";
 
-import { FABRIC_ROLES, FABRIC_ROLE_PT, type PatternDocument } from "@alinhavo/geometry";
-import { isNestFabricFilter, type MarkerLayout, type NestFabricFilter, type NestPlacement, type NestRotationMode } from "@alinhavo/nesting";
+import { FABRIC_ROLES, FABRIC_ROLE_PT, sizeRange, type PatternDocument } from "@alinhavo/geometry";
+import { isNestFabricFilter, layoutPlacements, markerConflicts, matchGaps, type MarkerLayout, type NestFabricFilter, type NestLay, type NestPlacement, type NestRotationMode } from "@alinhavo/nesting";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { ui } from "@/components/ui";
@@ -10,26 +10,38 @@ import {
   COMMON_FABRIC_WIDTHS_CM,
   COMMON_GRADE_CURVES,
   findUnpairedSymmetricPieces,
+  conflictText,
   gradeCurveFor,
   type MarkerReference,
   formatEfficiency,
   referenceVerdict,
-  formatMeters,
-  formatPerGarment,
   isRotationMode,
   layoutFromRun,
+  piecesPerGarment,
+  queueRefusal,
   readMarkerInput,
   ROTATION_MODES,
   type MarkerInput,
 } from "@/lib/encaixe/marker";
 import { createNestRunner, NestCancelled, type NestRunner } from "@/lib/encaixe/nest-runner";
 import { enqueueNestJob } from "@/app/painel/[orgId]/encaixes/actions";
-import { formatCm, parseCmToMm } from "@/lib/units";
+import { formatCm, formatCmFine, parseCmToMm } from "@/lib/units";
 import { MarkerEconomics } from "./marker-economics";
+import { MarkerEditor } from "./marker-editor";
+import { MarkerNumbers } from "./marker-numbers";
+import { formatRollMeters, rollWidthWarning as widthWarningFor, type RollLike } from "@/lib/fabric-rolls";
 import { MarkerView } from "./marker-view";
+import { MatchReport } from "./marker-fabric";
+import { isClean, useMarkerEdit } from "./use-marker-edit";
 
 /** Teto de tempo da busca de um risco melhor (no Worker, no navegador de quem usa). */
 const SEARCH_SECONDS = 20;
+
+/** O outro bloco do modelo: o documento da versão atual, o número dela e o rótulo ("regular" ou "plus"). */
+export type EncaixeBlock = { doc: PatternDocument; version: number; label: "regular" | "plus" };
+
+/** O que o cadastro do tecido já diz ao Encaixe (listra, ourela, tubo), mm. */
+export type FabricCloth = { tubular: boolean; rapportWarpMm: number | null; rapportWeftMm: number | null; selvageMm: number | null };
 
 type Status =
   | { kind: "idle" }
@@ -65,10 +77,13 @@ export function EncaixeStudio({
   doc,
   defaultWidthMm,
   fabricWidthMm = null,
+  fabricCloth = null,
   fabricPriceCents = null,
   fabricWeightGsm = null,
   reference = { efficiency: 0.8, source: "default" },
+  rolls = [],
   canSave,
+  block = null,
 }: {
   orgId: string;
   productId: string;
@@ -76,24 +91,41 @@ export function EncaixeStudio({
   doc: PatternDocument;
   defaultWidthMm: number;
   fabricWidthMm?: number | null;
+  fabricCloth?: FabricCloth | null;
   fabricPriceCents?: number | null;
   fabricWeightGsm?: number | null;
   /** Aproveitamento de referência da comparação (`markerReference`, pelo de antes da confecção). */
   reference?: MarkerReference;
+  /** Rolos livres do tecido, do mais estreito ao mais largo (Fase 11.11). */
+  rolls?: RollLike[];
   canSave: boolean;
+  /** O outro bloco do modelo (Fase 12.10: regular e plus em moldes separados), encaixado junto. */
+  block?: EncaixeBlock | null;
 }) {
-  const [demand, setDemand] = useState<Record<string, string>>(() => Object.fromEntries(doc.sizes.map((s) => [s, "1"])));
+  // Com o outro bloco, a demanda tem os tamanhos dos dois (o regular primeiro).
+  const sizes = useMemo(() => (block ? (block.label === "plus" ? [...doc.sizes, ...block.doc.sizes] : [...block.doc.sizes, ...doc.sizes]) : doc.sizes), [doc.sizes, block]);
+  const [demand, setDemand] = useState<Record<string, string>>(() => Object.fromEntries(sizes.map((s) => [s, "1"])));
   // A curva que acabou de ser aplicada ("Curva 1-2-1: P 1 · M 2 · G 1"); some ao editar um tamanho à mão.
   const [appliedCurve, setAppliedCurve] = useState<string | null>(null);
-  const gradeCurves = useMemo(() => COMMON_GRADE_CURVES.map((c) => ({ id: c.id, ...gradeCurveFor(c, doc.sizes) })), [doc.sizes]);
+  const gradeCurves = useMemo(() => COMMON_GRADE_CURVES.map((c) => ({ id: c.id, ...gradeCurveFor(c, sizes) })), [sizes]);
   const [width, setWidth] = useState(() => formatCm(defaultWidthMm));
+  // O rolo escolhido para a largura (some quando a pessoa digita outra largura ou escolhe uma comum).
+  const [rollId, setRollId] = useState<string | null>(null);
   const [gap, setGap] = useState("0");
   const [rotationMode, setRotationMode] = useState<NestRotationMode>("two_way");
   const [fabricRole, setFabricRole] = useState<NestFabricFilter>("principal");
+  const [lay, setLay] = useState<NestLay>(fabricCloth?.tubular ? "tube" : "open");
+  const [selvage, setSelvage] = useState(() => (fabricCloth?.selvageMm ? formatCm(fabricCloth.selvageMm) : ""));
+  const [repeatWarp, setRepeatWarp] = useState(() => (fabricCloth?.rapportWarpMm ? formatCmFine(fabricCloth.rapportWarpMm) : ""));
+  const [repeatWeft, setRepeatWeft] = useState(() => (fabricCloth?.rapportWeftMm ? formatCmFine(fabricCloth.rapportWeftMm) : ""));
+  const tube = lay === "tube";
+  const striped = repeatWarp.trim() !== "" || (!tube && repeatWeft.trim() !== "");
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const [saved, setSaved] = useState<{ error?: string; ok?: string; number?: number } | null>(null);
   const [saving, startSaving] = useTransition();
   const runnerRef = useRef<NestRunner | null>(null);
+  // "Mexer à mão" no risco calculado; mexer de novo depois de salvar libera outro risco.
+  const edit = useMarkerEdit(() => setSaved(null));
   const [queued, setQueued] = useState<{ error?: string; ok?: string } | null>(null);
   const [queuing, startQueuing] = useTransition();
 
@@ -111,19 +143,11 @@ export function EncaixeStudio({
     () => doc.pieces.some((p) => p.fabricRole && p.fabricRole !== "principal"),
     [doc],
   );
-  const piecesPerGarment = useMemo(
-    () =>
-      doc.pieces
-        .filter((p) => fabricRole === "all" || (p.fabricRole ?? "principal") === fabricRole)
-        .reduce((s, p) => s + (p.cutPair ? 2 : 1), 0),
-    [doc, fabricRole],
-  );
+  const perGarment = useMemo(() => piecesPerGarment(doc.pieces, fabricRole), [doc, fabricRole]);
   const unpairedSymmetricNames = useMemo(() => findUnpairedSymmetricPieces(doc.pieces), [doc]);
   const typedWidthMm = parseCmToMm(width);
-  const rollWidthWarning =
-    fabricWidthMm != null && typedWidthMm != null && Math.abs(typedWidthMm - fabricWidthMm) > 5
-      ? `Atenção (Poka-Yoke de Largura do Rolo): o tecido da ficha técnica tem ${formatCm(fabricWidthMm)} cm úteis, mas o risco está sendo configurado em ${width} cm. Confira a largura ourela a ourela no rolo real antes de enfestar.`
-      : null;
+  const chosenRoll = rolls.find((r) => r.id === rollId) ?? null;
+  const rollWidthWarning = widthWarningFor({ widthMm: typedWidthMm, widthText: width, chosenRoll, availableRolls: rolls, fabricWidthMm });
 
   useEffect(() => {
     const runner = createNestRunner();
@@ -131,17 +155,24 @@ export function EncaixeStudio({
     return () => runner.dispose();
   }, []);
 
+  const doneLayout = status.kind === "done" ? status.layout : null;
+  const doneConflicts = useMemo(() => (doneLayout ? markerConflicts(doneLayout) : []), [doneLayout]);
+  // O encaixe já sai casado; a conferência é a mesma do servidor.
+  const clean = edit.current ? isClean(edit.current) : doneConflicts.length === 0 && (!doneLayout || matchGaps(doneLayout).broken.length === 0);
+
   const changed = () => {
+    edit.close();
     setSaved(null);
     setQueued(null);
     if (status.kind === "searching") runnerRef.current?.cancel();
     if (status.kind !== "running") setStatus({ kind: "idle" });
   };
 
-  const read = () => readMarkerInput(doc.sizes, { demand, width, gap, oneWay: rotationMode === "one_way", rotationMode, fabricRole }, piecesPerGarment);
+  const read = () => readMarkerInput(sizes, { demand, width, gap, oneWay: rotationMode === "one_way", rotationMode, fabricRole, lay, selvage, repeatWarp, repeatWeft }, perGarment);
 
   const run = async () => {
     const r = read();
+    edit.close();
     setSaved(null);
     setQueued(null);
     if ("error" in r) {
@@ -150,8 +181,8 @@ export function EncaixeStudio({
     }
     setStatus({ kind: "running", done: 0, total: 0 });
     try {
-      const { pieces, result } = await runnerRef.current!.run({ doc, ...r.input }, (done, total) => setStatus({ kind: "running", done, total }));
-      const out = layoutFromRun(pieces, result, r.input);
+      const { pieces, links, result } = await runnerRef.current!.run({ doc, blockDoc: block?.doc, ...r.input }, (done, total) => setStatus({ kind: "running", done, total }));
+      const out = layoutFromRun(pieces, result, r.input, links);
       setStatus("error" in out ? { kind: "error", message: out.error } : { kind: "done", layout: out.layout, input: r.input, placements: result.placements });
     } catch (err) {
       if (err instanceof NestCancelled) return;
@@ -176,20 +207,20 @@ export function EncaixeStudio({
     const began = Date.now();
     const shorter = (layout: MarkerLayout, than: MarkerLayout) => layout.lengthMm < than.lengthMm - 0.5;
     try {
-      const { pieces, result } = await runnerRef.current!.search(
-        { doc, ...start.input },
+      const { pieces, links, result } = await runnerRef.current!.search(
+        { doc, blockDoc: block?.doc, ...start.input },
         SEARCH_SECONDS * 1000,
         () => {
           const seconds = Math.floor((Date.now() - began) / 1000);
           setStatus((s) => (s.kind === "searching" && s.seconds !== seconds ? { ...s, seconds } : s));
         },
-        ({ pieces: ps, result: r }) => {
-          const out = layoutFromRun(ps, r, start.input);
+        ({ pieces: ps, links: ls, result: r }) => {
+          const out = layoutFromRun(ps, r, start.input, ls);
           if ("error" in out) return;
           setStatus((s) => (s.kind === "searching" && shorter(out.layout, s.layout) ? { ...s, layout: out.layout, placements: r.placements } : s));
         },
       );
-      const out = layoutFromRun(pieces, result, start.input);
+      const out = layoutFromRun(pieces, result, start.input, links);
       const found = !("error" in out) && shorter(out.layout, start.layout);
       // Só fecha a busca se a tela ainda está nela (mudou o formulário ou cancelou: fica como está).
       setStatus((s) => {
@@ -215,6 +246,15 @@ export function EncaixeStudio({
       setQueued({ error: r.error });
       return;
     }
+    if (block && Object.entries(r.input.demand).some(([s, q]) => q > 0 && block.doc.sizes.includes(s))) {
+      setQueued({ error: `A fila ainda não junta os dois blocos: encaixe aqui mesmo os tamanhos do bloco ${block.label} (${sizeRange(block.doc.sizes)}).` });
+      return;
+    }
+    const refusal = queueRefusal(r.input);
+    if (refusal) {
+      setQueued({ error: refusal });
+      return;
+    }
     startQueuing(async () => {
       setQueued(await enqueueNestJob(orgId, productId, r.input));
     });
@@ -222,9 +262,11 @@ export function EncaixeStudio({
 
   const save = () => {
     if (status.kind !== "done") return;
-    const { input, placements } = status;
+    if (!clean) return;
+    const { input } = status;
+    const placements = edit.current ? layoutPlacements(edit.current.layout) : status.placements;
     startSaving(async () => {
-      setSaved(await saveMarker(orgId, productId, version, input, placements));
+      setSaved(await saveMarker(orgId, productId, version, input, placements, block?.version ?? null));
     });
   };
 
@@ -268,7 +310,7 @@ export function EncaixeStudio({
                   aria-describedby={curve.ok ? undefined : `curva-${curve.id}-motivo`}
                   onClick={() => {
                     if (!curve.ok) return;
-                    setDemand(Object.fromEntries(doc.sizes.map((s) => [s, String(curve.demand[s] ?? 0)])));
+                    setDemand(Object.fromEntries(sizes.map((s) => [s, String(curve.demand[s] ?? 0)])));
                     setAppliedCurve(`${curve.label}: ${curve.summary}`);
                     changed();
                   }}
@@ -279,7 +321,7 @@ export function EncaixeStudio({
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
-            {doc.sizes.map((s) => (
+            {sizes.map((s) => (
               <label key={s} className="block w-20">
                 <span className="text-xs text-tinta-suave">{s}</span>
                 <input
@@ -310,18 +352,40 @@ export function EncaixeStudio({
         <fieldset className="grid gap-3 sm:grid-cols-3 sm:items-end" disabled={running}>
           <div className="space-y-1">
             <label className="block">
-              <span className={ui.label}>Largura útil do tecido (cm)</span>
+              <span className={ui.label}>{tube ? "Largura útil do tecido aberto (cm)" : "Largura útil do tecido (cm)"}</span>
               <input
                 name="largura"
                 inputMode="decimal"
                 value={width}
                 onChange={(e) => {
                   setWidth(e.target.value);
+                  setRollId(null);
                   changed();
                 }}
                 className={ui.input}
               />
             </label>
+            {rolls.length > 0 && (
+              <div className="flex flex-wrap gap-1" data-roll-presets>
+                <span className="w-full text-[11px] text-tinta-suave">Rolos em estoque (do mais estreito):</span>
+                {rolls.map((r) => (
+                  <button
+                    key={r.id}
+                    type="button"
+                    aria-pressed={rollId === r.id}
+                    className={`rounded border px-1.5 py-0.5 text-[11px] ${rollId === r.id ? "border-tinta bg-tinta text-white" : "border-tinta/15 bg-papel text-tinta-suave hover:bg-tinta/5 hover:text-tinta"}`}
+                    data-roll-preset={r.id}
+                    onClick={() => {
+                      setWidth(formatCm(r.width_mm));
+                      setRollId(r.id);
+                      changed();
+                    }}
+                  >
+                    {r.lot_code} · {formatCm(r.width_mm)} cm · {formatRollMeters(r.meters)}
+                  </button>
+                ))}
+              </div>
+            )}
             <div className="flex flex-wrap gap-1" data-width-presets>
               {COMMON_FABRIC_WIDTHS_CM.map((w) => (
                 <button
@@ -331,6 +395,7 @@ export function EncaixeStudio({
                   data-width-preset={w.cm}
                   onClick={() => {
                     setWidth(String(w.cm));
+                    setRollId(null);
                     changed();
                   }}
                 >
@@ -356,7 +421,7 @@ export function EncaixeStudio({
             <span className={ui.label}>Giro e sentido do fio</span>
             <select
               name="giro"
-              value={rotationMode}
+              value={striped && rotationMode === "cross_grain" ? "two_way" : rotationMode}
               onChange={(e) => {
                 if (isRotationMode(e.target.value)) setRotationMode(e.target.value);
                 changed();
@@ -364,12 +429,83 @@ export function EncaixeStudio({
               className={ui.input}
             >
               {ROTATION_MODES.map((m) => (
-                <option key={m.value} value={m.value}>
+                <option key={m.value} value={m.value} disabled={striped && m.value === "cross_grain"}>
                   {m.label}
                 </option>
               ))}
             </select>
           </label>
+          <div className="grid gap-3 sm:col-span-3 sm:grid-cols-2 lg:grid-cols-4" data-cloth-fields>
+            <label className="block">
+              <span className={ui.label}>Como o tecido vai na mesa</span>
+              <select
+                name="mesa"
+                value={lay}
+                onChange={(e) => {
+                  setLay(e.target.value === "tube" ? "tube" : "open");
+                  changed();
+                }}
+                className={ui.input}
+              >
+                <option value="open">Aberto, uma camada</option>
+                <option value="tube">Malha em tubo, fechada (duas camadas)</option>
+              </select>
+              <span className="mt-1 block text-[11px] text-tinta-suave" data-lay-hint>
+                {tube
+                  ? `${typedWidthMm ? `Na mesa, ${formatCm(typedWidthMm / 2)} cm. ` : ""}A parte na dobra vai encostada na dobra do tubo, e o par sai de um corte só.`
+                  : "Tubo aberto na faca também é aberto."}
+              </span>
+            </label>
+            <label className="block">
+              <span className={ui.label}>Ourela de cada lado (cm)</span>
+              <input
+                name="ourela"
+                inputMode="decimal"
+                value={tube ? "" : selvage}
+                disabled={tube}
+                placeholder="0"
+                onChange={(e) => {
+                  setSelvage(e.target.value);
+                  changed();
+                }}
+                className={ui.input}
+              />
+              <span className="mt-1 block text-[11px] text-tinta-suave">{tube ? "O tubo não tem ourela." : "Fora da largura útil; entra no peso do enfesto."}</span>
+            </label>
+            <label className="block">
+              <span className={ui.label}>Repetição no comprimento (cm)</span>
+              <input
+                name="rapport-fio"
+                inputMode="decimal"
+                value={repeatWarp}
+                placeholder="Liso"
+                onChange={(e) => {
+                  setRepeatWarp(e.target.value);
+                  changed();
+                }}
+                className={ui.input}
+              />
+              <span className="mt-1 block text-[11px] text-tinta-suave">Listra atravessada. No xadrez, preencha as duas.</span>
+            </label>
+            <label className="block">
+              <span className={ui.label}>Repetição na largura (cm)</span>
+              <input
+                name="rapport-trama"
+                inputMode="decimal"
+                value={tube ? "" : repeatWeft}
+                disabled={tube}
+                placeholder="Liso"
+                onChange={(e) => {
+                  setRepeatWeft(e.target.value);
+                  changed();
+                }}
+                className={ui.input}
+              />
+              <span className="mt-1 block text-[11px] text-tinta-suave">
+                {tube ? "No tubo fechado só casa a listra atravessada." : "Listra ao comprido."}
+              </span>
+            </label>
+          </div>
           {hasMultipleFabrics && (
             <label className="block sm:col-span-3">
               <span className={ui.label}>Matéria-prima deste risco (separação por tecido)</span>
@@ -392,18 +528,6 @@ export function EncaixeStudio({
               </select>
             </label>
           )}
-          <label className="flex items-center gap-2 pb-2 text-sm sm:col-span-3">
-            <input
-              type="checkbox"
-              name="sentido"
-              checked={rotationMode === "one_way"}
-              onChange={(e) => {
-                setRotationMode(e.target.checked ? "one_way" : "two_way");
-                changed();
-              }}
-            />
-            Tecido com sentido (não gira peças)
-          </label>
         </fieldset>
         <div className="flex flex-wrap items-center gap-2">
           <button type="submit" className={ui.buttonPrimary} disabled={running}>
@@ -458,11 +582,11 @@ export function EncaixeStudio({
               Parar e ficar com o melhor
             </button>
           </div>
-          <MarkerView layout={status.layout} sizes={doc.sizes} />
+          <MarkerView layout={status.layout} sizes={sizes} />
         </div>
       )}
 
-      {status.kind === "done" && (
+      {status.kind === "done" && !edit.current && (
         <div className="flex flex-wrap items-center gap-3 text-sm" data-search-panel>
           {(() => {
             const verdict = referenceVerdict(status.layout.efficiency, reference);
@@ -493,42 +617,37 @@ export function EncaixeStudio({
       )}
 
       {status.kind === "done" && (() => {
+        const shown = edit.current?.layout ?? status.layout;
         return (
           <div className="space-y-3" data-result>
-            <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
-              <div>
-                <dt className="text-tinta-suave">Comprimento</dt>
-                <dd className="font-semibold" data-length>
-                  {formatMeters(status.layout.lengthMm)}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-tinta-suave">Aproveitamento</dt>
-                <dd className="font-semibold" data-efficiency>
-                  {formatEfficiency(status.layout.efficiency)}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-tinta-suave">Por peça pronta</dt>
-                <dd className="font-semibold">{formatPerGarment(status.layout.lengthMm, status.layout.demand)}</dd>
-              </div>
-              <div>
-                <dt className="text-tinta-suave">Peças cortadas</dt>
-                <dd className="font-semibold">{status.layout.placements.length}</dd>
-              </div>
-            </dl>
+            <MarkerNumbers layout={shown} />
+            <MatchReport layout={shown} />
             <MarkerEconomics
               orgId={orgId}
-              layout={status.layout}
-              sizes={doc.sizes}
+              layout={shown}
+              sizes={sizes}
               priceCentsPerMeter={fabricPriceCents}
               weightGsm={fabricWeightGsm}
               reference={reference}
             />
-            <MarkerView layout={status.layout} sizes={doc.sizes} />
+            {edit.current ? (
+              <MarkerEditor edit={edit} sizes={sizes} disabled={saving} />
+            ) : (
+              <>
+                <MarkerView layout={status.layout} sizes={sizes} conflicts={doneConflicts} />
+                {doneConflicts.length > 0 && (
+                  <p className={ui.error} role="alert">
+                    {conflictText(status.layout, doneConflicts)}
+                  </p>
+                )}
+                <button type="button" className={ui.buttonGhost} onClick={() => edit.start(status.layout)} disabled={saving} data-edit-marker>
+                  Mexer à mão
+                </button>
+              </>
+            )}
             {canSave ? (
               <div className="flex flex-wrap items-center gap-2">
-                <button type="button" className={ui.buttonPrimary} onClick={save} disabled={saving || saved?.ok !== undefined}>
+                <button type="button" className={ui.buttonPrimary} onClick={save} disabled={saving || saved?.ok !== undefined || !clean}>
                   {saving ? "Salvando…" : "Salvar encaixe"}
                 </button>
                 {saved?.error && (

@@ -1,6 +1,7 @@
 import { flattenOutline, isFabricRole, type CubicSegment, type FabricRole, type PatternDocument, type Piece, type PiecePlacement, type Segment } from "./pattern";
 import { distance, signedArea, type Point } from "./polygon";
 import { dropFinishesAt, remapFinishes } from "./finishes";
+import { dropInternalsAt, transformInternals } from "./internal";
 import { remapNotchesAndDarts } from "./notches-darts";
 import { dropPieceSeams, remapSeams } from "./seams";
 
@@ -14,7 +15,7 @@ const lerp = (a: Point, b: Point, t: number): Point => ({ x: a.x + (b.x - a.x) *
 const round = (v: number) => Math.round(v * 10) / 10; // décimo de mm
 
 export function emptyDocument(sizes: string[] = ["P", "M", "G"], baseSize = "M"): PatternDocument {
-  return { schema: 7, unit: "mm", sizes: [...sizes], baseSize, pieces: [], seams: [] };
+  return { schema: 8, unit: "mm", sizes: [...sizes], baseSize, pieces: [], seams: [] };
 }
 
 function updatePiece(doc: PatternDocument, pieceId: string, fn: (p: Piece) => Piece | null): PatternDocument {
@@ -394,7 +395,8 @@ export function removePoint(doc: PatternDocument, pieceId: string, pointId: stri
     const points = { ...p.points };
     delete points[pointId];
     // Etiqueta ou estampa presa ao ponto apagado sai junto.
-    const piece: Piece = { ...dropFinishesAt(p, pointId), points, start, outline };
+    // Linha interna ou furo presos a ele também.
+    const piece: Piece = { ...dropInternalsAt(dropFinishesAt(p, pointId), pointId), points, start, outline };
     if (byEdge && Object.keys(byEdge).length) piece.seamAllowanceByEdge = byEdge;
     else delete piece.seamAllowanceByEdge;
     if (p.grading?.[pointId]) {
@@ -571,10 +573,11 @@ export function setGrainlineAngle(doc: PatternDocument, pieceId: string, angleDe
 
 /**
  * Aplica compensação de encolhimento (urdume % e trama %) escalando as partes
- * do molde a partir do centro de cada parte, ao longo do fio dela (urdume = direção
- * do fio; trama = perpendicular ao fio). Se o tecido encolhe `s`% (0 < s <= 50),
- * o molde é ampliado pelo fator `1 / (1 - s / 100)` para que, após lavar, volte
- * à medida original.
+ * ao longo do fio de cada uma (urdume = direção do fio; trama = perpendicular).
+ * Se o tecido encolhe `s`% (0 < s <= 50), o molde é ampliado pelo fator
+ * `1 / (1 - s / 100)` para que, após lavar, volte à medida original.
+ * Não grava nada no documento: o app usa `applyShrinkage` (`shrinkage.ts`),
+ * que vale para o molde inteiro, grava o registro e sabe desfazer.
  */
 export function applyShrinkageCompensation(
   doc: PatternDocument,
@@ -587,73 +590,81 @@ export function applyShrinkageCompensation(
   if (warpPct === 0 && weftPct === 0) return doc;
   const kWarp = 1 / (1 - warpPct / 100);
   const kWeft = 1 / (1 - weftPct / 100);
+  const scale = (p: Piece) => scalePieceByGrain(p, kWarp, kWeft);
+  if (pieceId) return updatePiece(doc, pieceId, scale);
+  return { ...doc, pieces: doc.pieces.map(scale) };
+}
 
-  const scalePiece = (p: Piece): Piece => {
-    const pts = Object.values(p.points);
-    if (pts.length === 0) return p;
-    let minX = Infinity;
-    let minY = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
-    for (const q of pts) {
-      if (q.x < minX) minX = q.x;
-      if (q.y < minY) minY = q.y;
-      if (q.x > maxX) maxX = q.x;
-      if (q.y > maxY) maxY = q.y;
+/**
+ * Escala a parte por `kWarp` no fio e `kWeft` na trama, em volta da **média
+ * dos pontos** (sem fio desenhado, o fio é o eixo Y). A média não sai do lugar
+ * numa escala em volta dela, então escalar pelos fatores inversos devolve a
+ * parte (a menos do arredondamento ao décimo de mm); o centro da caixa não tem
+ * essa propriedade quando o fio é girado. Pontos, alças, fio, gradação (como
+ * vetor), linhas, furos e o deslocamento dos acabamentos presos a um ponto
+ * acompanham; o tamanho dos acabamentos e as distâncias de pesponto não.
+ */
+export function scalePieceByGrain(p: Piece, kWarp: number, kWeft: number): Piece {
+  const pts = Object.values(p.points);
+  if (pts.length === 0) return p;
+  let sx = 0;
+  let sy = 0;
+  for (const q of pts) {
+    sx += q.x;
+    sy += q.y;
+  }
+  const center = { x: sx / pts.length, y: sy / pts.length };
+
+  // Direção unitária do urdume (fio) na parte; padrão (0, 1).
+  let gx = 0;
+  let gy = 1;
+  if (p.grainline) {
+    const vx = p.grainline.to.x - p.grainline.from.x;
+    const vy = p.grainline.to.y - p.grainline.from.y;
+    const len = Math.hypot(vx, vy);
+    if (len > 1e-6) {
+      gx = vx / len;
+      gy = vy / len;
     }
-    const cx = (minX + maxX) / 2;
-    const cy = (minY + maxY) / 2;
+  }
+  // Direção perpendicular (trama).
+  const wx = -gy;
+  const wy = gx;
 
-    // Direção unitária do urdume (fio) na parte; padrão (0, 1).
-    let gx = 0;
-    let gy = 1;
-    if (p.grainline) {
-      const vx = p.grainline.to.x - p.grainline.from.x;
-      const vy = p.grainline.to.y - p.grainline.from.y;
-      const len = Math.hypot(vx, vy);
-      if (len > 1e-6) {
-        gx = vx / len;
-        gy = vy / len;
-      }
-    }
-    // Direção perpendicular (trama).
-    const wx = -gy;
-    const wy = gx;
-
-    const xform = (q: Point, center: Point): Point => {
-      const rx = q.x - center.x;
-      const ry = q.y - center.y;
-      const u = (rx * gx + ry * gy) * kWarp;
-      const v = (rx * wx + ry * wy) * kWeft;
-      return {
-        x: round(center.x + u * gx + v * wx),
-        y: round(center.y + u * gy + v * wy),
-      };
+  const xform = (q: Point, c: Point): Point => {
+    const rx = q.x - c.x;
+    const ry = q.y - c.y;
+    const u = (rx * gx + ry * gy) * kWarp;
+    const v = (rx * wx + ry * wy) * kWeft;
+    return {
+      x: round(c.x + u * gx + v * wx),
+      y: round(c.y + u * gy + v * wy),
     };
-
-    const center = { x: cx, y: cy };
-    const points: Record<string, Point> = {};
-    for (const [id, q] of Object.entries(p.points)) points[id] = xform(q, center);
-    const outline = p.outline.map((s): Segment =>
-      s.kind === "cubic" ? { ...s, c1: xform(s.c1, center), c2: xform(s.c2, center) } : s,
-    );
-    const next: Piece = { ...p, points, outline };
-    if (p.grainline) {
-      next.grainline = { from: xform(p.grainline.from, center), to: xform(p.grainline.to, center) };
-    }
-    if (p.grading) {
-      const grading: Record<string, Record<string, Point>> = {};
-      const zero = { x: 0, y: 0 };
-      for (const [ptId, bySize] of Object.entries(p.grading)) {
-        const g: Record<string, Point> = {};
-        for (const [sz, d] of Object.entries(bySize)) g[sz] = xform(d, zero);
-        grading[ptId] = g;
-      }
-      next.grading = grading;
-    }
-    return next;
   };
+  const zero = { x: 0, y: 0 };
+  const vec = (v: Point) => xform(v, zero);
 
-  if (pieceId) return updatePiece(doc, pieceId, scalePiece);
-  return { ...doc, pieces: doc.pieces.map(scalePiece) };
+  const points: Record<string, Point> = {};
+  for (const [id, q] of Object.entries(p.points)) points[id] = xform(q, center);
+  const outline = p.outline.map((s): Segment =>
+    s.kind === "cubic" ? { ...s, c1: xform(s.c1, center), c2: xform(s.c2, center) } : s,
+  );
+  // Linhas internas e furos: o deslocamento a partir do ponto escala como vetor.
+  const next: Piece = { ...transformInternals(p, vec), points, outline };
+  if (p.grainline) {
+    next.grainline = { from: xform(p.grainline.from, center), to: xform(p.grainline.to, center) };
+  }
+  if (p.finishes?.some((f) => "anchor" in f)) {
+    next.finishes = p.finishes.map((f) => ("anchor" in f ? { ...f, offset: vec(f.offset) } : f));
+  }
+  if (p.grading) {
+    const grading: Record<string, Record<string, Point>> = {};
+    for (const [ptId, bySize] of Object.entries(p.grading)) {
+      const g: Record<string, Point> = {};
+      for (const [sz, d] of Object.entries(bySize)) g[sz] = vec(d);
+      grading[ptId] = g;
+    }
+    next.grading = grading;
+  }
+  return next;
 }

@@ -1,4 +1,4 @@
-import { nest, nestSearch, patternNestPieces } from "@alinhavo/nesting";
+import { buildMarkerLayout, nest, nestSearch, patternNestPieces } from "@alinhavo/nesting";
 import { describe, expect, it } from "vitest";
 import { exampleDocument } from "../examples";
 
@@ -30,5 +30,18 @@ describe("qualidade do encaixe nos exemplos", { timeout: 60_000 }, () => {
   it("calça P1 M2 G1: ganha pelo menos 6 pontos sobre a passada", () => {
     const { once, best } = run("calca", { P: 1, M: 2, G: 1 });
     expect(best.efficiency - once.efficiency).toBeGreaterThan(0.06);
+  });
+});
+
+/**
+ * Regressão da Fase 12.16: a triangulação do Clipper devolvia só parte da blusa e da camiseta, e o motor
+ * sobrepunha a frente e as costas em ~12 mm com o 90° liberado. O risco do motor passa na conferência do servidor.
+ */
+describe("o risco do motor nunca sobrepõe", { timeout: 60_000 }, () => {
+  it.each(["blusa", "camiseta"] as const)("%s na contrafita, P1 M2 G1", (id) => {
+    const demand = { P: 1, M: 2, G: 1 };
+    const pieces = patternNestPieces(exampleDocument(id), demand);
+    const settings = { widthMm: 1500, gapMm: 0, oneWay: false, rotationMode: "cross_grain" as const, demand };
+    expect(() => buildMarkerLayout(pieces, nest(pieces, settings).placements, settings)).not.toThrow();
   });
 });

@@ -3,7 +3,7 @@
 import type { PatternDocument } from "@alinhavo/geometry";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { EASE_REGION_PT, FABRIC_PRESETS, LIMB_WHOLE, type BodyConditions, type BodyKind, type BodyOverrides, type BodySex, type EaseReading, type EaseRegion, type MapSummary } from "@alinhavo/cloth";
+import { EASE_REGION_PT, FABRIC_PRESETS, LIMB_WHOLE, type BodyConditions, type BodyKind, type BodyMiss, type BodyOverrides, type BodySex, type CrotchReading, type EaseReading, type EaseRegion, type MapSummary, type SitReading } from "@alinhavo/cloth";
 import { EASE_TOLERANCE_MM, easeChanges, readTargets, targetsStorageKey, type EaseSuggestion, type EaseTargets } from "@/lib/prova/ease";
 import { addPreview, pendingMessage as joinPending, type PendingAdjustment } from "@/lib/prova/pending";
 import { heat, LOOSE_MM } from "@/lib/prova/colors";
@@ -11,6 +11,7 @@ import type { ProvaEdges } from "@/lib/prova/edges";
 import type { FabricId, FromWorker, PoseId, ProvaMaps, ProvaPart, ToWorker } from "@/lib/prova/protocol";
 import { lookSetup, lookStart, type LookItem, type LookOption } from "@/lib/prova/look";
 import { optionChoice, presetChoice, resolveFabric, type FabricPhoto, type ProvaFabricOption } from "@/lib/prova/fabric-options";
+import { bodyMissText, estimatedBody, estimatedLines, type BodyTypeId } from "@/lib/prova/body";
 import type { SavedBodyLibrary } from "@/lib/prova/saved-bodies";
 import { HEEL_OPTIONS, heelName, nearestHeel, POSE_OPTIONS } from "@/lib/prova/poses";
 import { BODY_KIND_OPTIONS, BODY_SEX_OPTIONS } from "@/lib/prova/body-kind";
@@ -23,6 +24,8 @@ import { ui } from "../ui";
 import { addCaptures, type Capture } from "@/lib/prova/captures";
 import { AdjustPanel, type AdjustPreset, type ProvaSaveMode } from "./adjust-panel";
 import { EasePanel } from "./ease-panel";
+import { SitPanel } from "./sit-panel";
+import { percent, sitNoteFrom } from "@/lib/prova/sit";
 import { ApprovalRequest, type ApprovalRequester } from "./approval-request";
 import { BodyPanel } from "./body-panel";
 import { CapturesPanel } from "./captures-panel";
@@ -60,24 +63,8 @@ const useDeviceQuality = () =>
   );
 
 
-/** Nome legível das medidas que o corpo pode estimar. */
-const MEASUREMENT_NAME: Record<string, string> = {
-  altura: "altura",
-  busto: "busto",
-  cintura: "cintura",
-  quadril: "quadril",
-  alturaDoQuadril: "altura do quadril",
-  entrepernas: "entrepernas",
-  comprimentoDoBraco: "comprimento do braço",
-  punho: "punho",
-  ombro: "ombro",
-  larguraDasCostas: "largura das costas",
-  pescoco: "pescoço",
-  coxa: "coxa",
-  joelho: "joelho",
-  tornozelo: "tornozelo",
-  braco: "braço",
-};
+/** O corpo trocado na tela, que vale para um tamanho: medidas, as que são estimativa e o tipo escolhido. */
+type BodyBySize = { size: string; overrides: BodyOverrides; approx: BodyOverrides; type: BodyTypeId | "" };
 
 /** "fio": grade de 5 cm desenhada no tecido plano (UV do molde), só em "Um tamanho". */
 type View = "tecido" | "pressao" | "folga" | "fio";
@@ -93,11 +80,6 @@ const VIEWS: { id: View; name: string }[] = [
   { id: "folga", name: "Folga" },
   { id: "fio", name: "Fio" },
 ];
-
-/** Porcentagem em português (0,05 → "5%"). */
-function percent(fraction: number, digits = 1) {
-  return `${(fraction * 100).toLocaleString("pt-BR", { maximumFractionDigits: digits })}%`;
-}
 
 /** Barra com a escala de cores e o que cada ponta significa. */
 function Legend({ view, fabricLimit }: { view: "pressao" | "folga"; fabricLimit: number }) {
@@ -133,6 +115,8 @@ type Props = {
   doc: PatternDocument;
   /** Medidas por tamanho (nome da medida → mm). */
   measurementsBySize: Record<string, Record<string, number>>;
+  /** Nomes das medidas que a tabela estendida estimou, por tamanho (Fase 12.15). */
+  estimatedBySize?: Record<string, string[]>;
   /** O que fazer com um ajuste feito na Prova (salvar versão, só na tela ou só ver). */
   saveMode: ProvaSaveMode;
   /** Pedir aprovação por link (só no painel, para quem edita moldes). */
@@ -192,7 +176,7 @@ function writeStoredTargets(key: string, targets: EaseTargets): boolean {
   }
 }
 
-export function ProvaStudio({ doc: sourceDoc, measurementsBySize, saveMode, approval, catalogPhoto, virtualFitting, lookOptions = NO_LOOK, controlsTarget, fabricOptions = NO_FABRICS, defaultFabricId = null, loadFabricPhoto, bodyLibrary, easeKey }: Props) {
+export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySize, saveMode, approval, catalogPhoto, virtualFitting, lookOptions = NO_LOOK, controlsTarget, fabricOptions = NO_FABRICS, defaultFabricId = null, loadFabricPhoto, bodyLibrary, easeKey }: Props) {
   const split = controlsTarget !== undefined;
   // Molde em prova: começa no que veio da página e muda a cada ajuste aplicado.
   // Se a página mandar outro molde (versão nova salva), recomeça dele.
@@ -266,17 +250,30 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, saveMode, appr
   const openKey = openZippersIn(doc, openChosen).join(",");
   const openZippers = useMemo(() => (openKey ? openKey.split(",") : []), [openKey]);
   // Medidas do corpo trocadas na tela: valem para um tamanho; trocar o tamanho volta à tabela.
-  const [bodyBy, setBodyBy] = useState<{ size: string; overrides: BodyOverrides }>({ size: doc.baseSize, overrides: NO_BODY });
-  const body = bodyBy.size === size ? bodyBy.overrides : NO_BODY;
-  const setBody = useCallback((overrides: BodyOverrides) => setBodyBy({ size, overrides }), [size]);
+  // `approx`: as que vieram de um tipo de corpo ou de um manequim salvo com estimativa (`estimatedBody`).
+  const [bodyBy, setBodyBy] = useState<BodyBySize>({ size: doc.baseSize, overrides: NO_BODY, approx: NO_BODY, type: "" });
+  const bodyHere = bodyBy.size === size ? bodyBy : null;
+  const body = bodyHere?.overrides ?? NO_BODY;
+  const approx = bodyHere?.approx ?? NO_BODY;
+  const setBody = useCallback(
+    (overrides: BodyOverrides) => setBodyBy((b) => (b.size === size ? { ...b, overrides } : { size, overrides, approx: NO_BODY, type: "" })),
+    [size],
+  );
+  const setBodyType = useCallback(
+    (type: BodyTypeId | "", next: BodyOverrides) => setBodyBy((b) => ({ size, overrides: b.size === size ? b.overrides : NO_BODY, approx: next, type })),
+    [size],
+  );
   const table = measurementsBySize[size] ?? NO_BODY;
+  // Corpo estimado (Fase 12.15): toda medida que ninguém tirou de um corpo, com a origem.
+  const bodyEstimate = useMemo(() => estimatedBody(table, estimatedBySize?.[size], body, approx), [table, estimatedBySize, size, body, approx]);
+  const estimateLines = estimatedLines(bodyEstimate);
   // Condições (membro cortado, gestante) são da pessoa, não do tamanho: ficam ao trocar o tamanho.
   const [conditions, setConditions] = useState<BodyConditions>(NO_CONDITIONS);
   const bodyConditions = useMemo<BodyConditions>(() => (heel > 0 ? { ...conditions, heel } : conditions), [conditions, heel]);
   // Manequim salvo: medidas (neste tamanho), condições e salto mudam juntos, uma remontagem só.
   const loadSavedBody = useCallback(
-    (loaded: { overrides: BodyOverrides; conditions: BodyConditions; heel: number }) => {
-      setBodyBy({ size, overrides: loaded.overrides });
+    (loaded: { overrides: BodyOverrides; approx: BodyOverrides; conditions: BodyConditions; heel: number }) => {
+      setBodyBy({ size, overrides: loaded.overrides, approx: loaded.approx, type: "" });
       setConditions(loaded.conditions);
       setHeel(nearestHeel(loaded.heel));
     },
@@ -292,9 +289,11 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, saveMode, appr
   const [motionState, setMotionState] = useState<MotionState>({ kind: "idle" });
   /** O último movimento pronto (tocar de novo não prepara de novo); some quando a Prova remonta. */
   const motionCacheRef = useRef<Extract<FromWorker, { type: "motion-ready" }> | null>(null);
-  const [notes, setNotes] = useState<{ skipped: string[]; estimated: string[] }>({ skipped: [], estimated: [] });
+  const [notes, setNotes] = useState<{ skipped: string[]; misses: BodyMiss[] }>({ skipped: [], misses: [] });
   const [view, setView] = useState<View>("tecido");
-  const [maps, setMaps] = useState<{ summary: MapSummary; fabricLimit: number; ease: EaseReading[] } | null>(null);
+  const [maps, setMaps] = useState<{ summary: MapSummary; fabricLimit: number; ease: EaseReading[]; crotch: CrotchReading | null } | null>(null);
+  /** Folga sentada, pelo molde (só na pose sentada). */
+  const [sit, setSit] = useState<SitReading | null>(null);
   const [fabricLimit, setFabricLimit] = useState(0.05);
   const [mode, setMode] = useState<Mode>("um");
   const modeRef = useRef<Mode>("um");
@@ -354,11 +353,12 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, saveMode, appr
         setFabricLimit(msg.fabricLimit);
         setLookNotes(msg.lookNotes);
         setEdges(msg.edges);
+        setSit(msg.sit);
         setSelected(null);
         setPreset(null);
         setRunCount((n) => n + 1);
         if (scene) show(scene, msg);
-        setNotes({ skipped: msg.skipped, estimated: msg.estimated });
+        setNotes({ skipped: msg.skipped, misses: msg.misses });
         // Com a grade aberta, a Prova de um tamanho fica montada e parada (a CPU é da grade).
         if (modeRef.current === "grade") {
           resumeRef.current = true;
@@ -371,7 +371,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, saveMode, appr
         scene?.updateGarment(msg.positions);
         if (msg.maps) {
           lastMapsRef.current = { ...lastMapsRef.current, maps: msg.maps };
-          setMaps({ summary: msg.maps.summary, fabricLimit: lastMapsRef.current.fabricLimit, ease: msg.maps.ease });
+          setMaps({ summary: msg.maps.summary, fabricLimit: lastMapsRef.current.fabricLimit, ease: msg.maps.ease, crotch: msg.maps.crotch });
           // O desbotado da lavagem segue o esticamento: repinta como os mapas.
           if (viewModeRef.current === "pressao" || viewModeRef.current === "folga" || (viewModeRef.current === "tecido" && washRef.current)) paint(scene);
         }
@@ -638,6 +638,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, saveMode, appr
     fabric: resolved.name,
     heel,
     changed: Object.keys(body).length,
+    ...(estimateLines.length > 0 ? { estimated: true } : {}),
     ...(conditions.belly ? { belly: conditions.belly } : {}),
     ...(limbsCut ? { limbsCut } : {}),
     ...(look.length > 1 ? { look: look.length - 1 } : {}),
@@ -658,7 +659,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, saveMode, appr
 
   const stage = (
     <>
-      {mode === "grade" && <GradeView doc={doc} measurementsBySize={measurementsBySize} fabric={fabric} pose={pose} bodyKind={bodyKind} sex={sex} color={color} view={view === "fio" ? "tecido" : view} layer={layer} extras={extras} quality={quality} />}
+      {mode === "grade" && <GradeView doc={doc} measurementsBySize={measurementsBySize} estimatedBySize={estimatedBySize} fabric={fabric} pose={pose} bodyKind={bodyKind} sex={sex} color={color} view={view === "fio" ? "tecido" : view} layer={layer} extras={extras} quality={quality} />}
       <div
         ref={viewRef}
         className={`${mode === "grade" ? "hidden" : "relative"} h-[60vh] min-h-[22rem] overflow-hidden rounded-lg border border-tinta/15 bg-papel ${split ? "lg:h-[calc(100vh-15rem)]" : "lg:h-[calc(100vh-10rem)]"}`}
@@ -726,6 +727,24 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, saveMode, appr
               ))}
             </select>
           </label>
+          {mode === "um" && estimateLines.length > 0 && (
+            <details className="rounded-md border border-dashed border-tinta/30 bg-papel px-3 py-2 text-xs" data-body-estimated>
+              <summary className="cursor-pointer">
+                <strong className="font-medium">Corpo estimado</strong>: nem todas as medidas foram tiradas de um corpo
+              </summary>
+              <ul className="mt-1.5 space-y-1 text-tinta-suave">
+                {estimateLines.map((l) => (
+                  <li key={l}>{l}</li>
+                ))}
+              </ul>
+            </details>
+          )}
+          {mode === "um" && notes.misses.length > 0 && (
+            <p className="rounded-md border border-linha/30 bg-linha/5 px-3 py-2 text-xs" role="alert" data-body-misses>
+              O corpo realista não chegou a estas medidas: {bodyMissText(notes.misses)}. A folga mostrada é contra o corpo que
+              saiu, não contra a medida pedida. Para conferir a medida, use o corpo Manequim.
+            </p>
+          )}
           <label className="block text-xs">
             <span className="font-medium">Tecido</span>
             <select className={`${ui.input} text-sm`} value={fabricChoice} onChange={(e) => setFabricChoice(e.target.value)} data-fabric-select>
@@ -888,6 +907,10 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, saveMode, appr
             overrides={body}
             conditions={conditions}
             onChange={setBody}
+            bodyType={bodyHere?.type ?? ""}
+            onBodyType={setBodyType}
+            tableEstimated={estimatedBySize?.[size]}
+            approx={approx}
             onConditions={setConditions}
             heel={heel}
             library={bodyLibrary}
@@ -939,17 +962,27 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, saveMode, appr
                   <p data-near-limit={maps.summary.areaNearLimit.toFixed(4)}>
                     Área perto do limite (acima de 80%): {percent(maps.summary.areaNearLimit, 0)} da roupa.
                   </p>
+                  {pose === "sentada" && (
+                    <p className="text-tinta-suave" data-sit-pressure-note>
+                      Sentada, estes números exageram na virilha, porque o corpo da Prova não cede. Para saber se a roupa senta, veja Folga.
+                    </p>
+                  )}
                 </>
               ) : (
                 <>
-                  <EasePanel
-                    readings={maps.ease}
-                    targets={targets}
-                    onTarget={setTarget}
-                    onAdjust={adjustFromEase}
-                    settling={!easeSettled}
-                    standing={pose === "em-pe"}
-                  />
+                  {pose === "sentada" ? (
+                    <SitPanel reading={sit} />
+                  ) : (
+                    <EasePanel
+                      readings={maps.ease}
+                      crotch={maps.crotch}
+                      targets={targets}
+                      onTarget={setTarget}
+                      onAdjust={adjustFromEase}
+                      settling={!easeSettled}
+                      standing={pose === "em-pe"}
+                    />
+                  )}
                   <p data-clearance={`${maps.summary.minClearance.toFixed(1)}-${maps.summary.maxClearance.toFixed(1)}`}>
                     Distância até o corpo: de {formatCm(maps.summary.minClearance)} a {formatCm(maps.summary.maxClearance)} cm.
                   </p>
@@ -998,7 +1031,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, saveMode, appr
               captures={captures}
               size={size}
               setup={virtualSetup}
-              easeNote={pose === "em-pe" && easeSettled && maps ? easeNoteFrom(maps.ease) : ""}
+              easeNote={pose === "sentada" ? sitNoteFrom(sit) : pose === "em-pe" && easeSettled && maps ? easeNoteFrom(maps.ease, maps.crotch) : ""}
               blocked={pendingNow ? "Salve ou desfaça o ajuste em prova antes de registrar: o diário guarda uma versão salva do molde." : null}
             />
           )}
@@ -1095,11 +1128,6 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, saveMode, appr
           ))}
           {notes.skipped.length > 0 && (
             <p className="text-tinta-suave">Fora da Prova (sem posição no corpo): {notes.skipped.join(", ")}.</p>
-          )}
-          {notes.estimated.length > 0 && (
-            <p className="text-tinta-suave">
-              Medidas estimadas pela altura: {notes.estimated.map((k) => MEASUREMENT_NAME[k] ?? k).join(", ")}.
-            </p>
           )}
         </div>
           </>

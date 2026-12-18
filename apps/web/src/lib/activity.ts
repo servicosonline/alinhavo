@@ -28,7 +28,15 @@ export function activityText(action: string, meta: Record<string, unknown>): str
     case "molde_criado":
       return `criou o molde ${str(meta.nome)}`.trim();
     case "versao_salva":
-      return `salvou a versão ${String(meta.versao ?? "")} de um molde${meta.origem === "prova" ? " (ajuste da Prova)" : meta.origem === "scan" ? " (Scan)" : ""}`;
+      return `salvou a versão ${String(meta.versao ?? "")} de um molde${meta.origem === "prova" ? " (ajuste da Prova)" : meta.origem === "scan" ? " (Scan)" : meta.origem === "importacao" ? " (importado de DXF)" : ""}`;
+    case "molde_blocos":
+      return "separou um molde em dois blocos (regular e plus)";
+    case "molde_base":
+      return `marcou o molde ${str(meta.nome)} como base`;
+    case "molde_base_desfeita":
+      return `tirou o molde ${str(meta.nome)} das bases`;
+    case "tabela_estendida":
+      return `estendeu a tabela de medidas ${str(meta.nome)} com tamanhos estimados`;
     case "colecao_criada":
       return `criou a coleção ${str(meta.nome)}`.trim();
     case "produto_criado":
@@ -77,6 +85,13 @@ export function activityText(action: string, meta: Record<string, unknown>): str
     }
     case "op_apagada":
       return `apagou a OP nº ${String(meta.numero ?? "")}`.trim();
+    // Estoque de rolos (Fase 11.11): só números (a partida fica fora do registro).
+    case "rolo_cadastrado":
+      return `cadastrou um rolo de ${String(meta.metros ?? "").replace(".", ",")} m`.replace("de  m", "de tecido");
+    case "rolo_reservado":
+      return `reservou um rolo na OP nº ${String(meta.numero ?? "")}`.trim();
+    case "rolo_baixa":
+      return `confirmou ${String(meta.metros ?? "").replace(".", ",")} m usados de um rolo na OP nº ${String(meta.numero ?? "")}`.trim();
     // Facções (Fase 11.7): sem o nome da facção no registro (muitas são pessoa física).
     case "faccao_cadastrada":
       return "cadastrou uma facção";

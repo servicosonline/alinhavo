@@ -1,11 +1,13 @@
 "use server";
 
 import { migratePattern, validatePattern, type PatternDocument } from "@alinhavo/geometry";
-import { buildMarkerLayout, MarkerLayoutError, patternNestPieces, type SizeDemand } from "@alinhavo/nesting";
+import { buildMarkerLayout, MarkerLayoutError } from "@alinhavo/nesting";
 import { revalidatePath } from "next/cache";
 import { getCurrentUser } from "@/lib/auth";
 import { dbErrorMessage } from "@/lib/db-error";
-import { checkMarkerInput, PIECES_MAX, garmentCount, type MarkerInput } from "@/lib/encaixe/marker";
+import { checkMarkerInput, PIECES_MAX, garmentCount, piecesPerGarment, queueRefusal, type MarkerInput } from "@/lib/encaixe/marker";
+import { jobArgs, jobInput } from "@/lib/encaixe/queue";
+import { nestSetup } from "@/lib/encaixe/setup";
 import { isUuid } from "@/lib/ids";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import type { Json } from "@/lib/supabase/database.types";
@@ -53,15 +55,15 @@ export async function enqueueNestJob(orgId: string, productId: string, input: un
   if (!doc) return { error: "A versão atual do molde não pôde ser lida." };
   const settings = checkMarkerInput(doc.sizes, input);
   if (!settings) return { error: "Demanda ou medidas do tecido inválidas." };
-  const perGarment = doc.pieces.reduce((s, p) => s + (p.cutPair ? 2 : 1), 0);
+  const refusal = queueRefusal(settings);
+  if (refusal) return { error: refusal };
+  const perGarment = piecesPerGarment(doc.pieces, settings.fabricRole);
+  if (perGarment === 0) return { error: "O molde não tem nenhuma parte dessa matéria-prima." };
   if (garmentCount(settings.demand) * perGarment > PIECES_MAX) return { error: `Risco grande demais (até ${PIECES_MAX} peças cortadas).` };
 
   const { error } = await c.supabase.rpc("enqueue_nest_job", {
     p_product_id: productId,
-    p_width_mm: settings.widthMm,
-    p_demand: settings.demand as unknown as Json,
-    p_gap_mm: settings.gapMm,
-    p_one_way: settings.oneWay,
+    ...jobArgs(settings),
   });
   if (error) return { error: message(error, "Não foi possível pôr na fila.") };
   revalidate(orgId, productId);
@@ -91,13 +93,8 @@ export async function claimNextNestJob(orgId: string): Promise<{ job: ClaimedJob
     if (!job?.id) return { job: null };
     const doc = await loadDoc(c.supabase, job.pattern_id, job.pattern_version);
     const { data: product } = await c.supabase.from("products").select("name").eq("id", job.product_id).eq("org_id", orgId).maybeSingle();
-    const input: MarkerInput = {
-      demand: job.demand as unknown as SizeDemand,
-      widthMm: job.width_mm,
-      gapMm: Number(job.gap_mm),
-      oneWay: job.one_way,
-    };
-    if (!doc || !product || !checkMarkerInput(doc.sizes, input)) {
+    const input = doc && jobInput(doc.sizes, job);
+    if (!doc || !product || !input) {
       await c.supabase.rpc("fail_nest_job", { p_job_id: job.id, p_error: "A versão do molde deste pedido não pôde ser lida ou não tem esses tamanhos." });
       continue;
     }
@@ -125,18 +122,19 @@ export async function finishNestJob(orgId: string, jobId: string, placements: un
   if (!c || !isUuid(jobId)) return { error: SESSION };
   const { data: job } = await c.supabase
     .from("nest_jobs")
-    .select("product_id, pattern_id, pattern_version, width_mm, gap_mm, one_way, demand")
+    .select("product_id, pattern_id, pattern_version, width_mm, gap_mm, one_way, rotation_mode, fabric_role, demand")
     .eq("id", jobId)
     .eq("org_id", orgId)
     .maybeSingle();
   if (!job) return { error: "Pedido não encontrado." };
   const doc = await loadDoc(c.supabase, job.pattern_id, job.pattern_version);
-  const settings = doc ? checkMarkerInput(doc.sizes, { demand: job.demand, widthMm: job.width_mm, gapMm: Number(job.gap_mm), oneWay: job.one_way }) : null;
+  const settings = doc && jobInput(doc.sizes, job);
   if (!doc || !settings) return failNestJob(orgId, jobId, "A versão do molde deste pedido não pôde ser lida.");
 
   let layout;
   try {
-    layout = buildMarkerLayout(patternNestPieces(doc, settings.demand), placements, settings);
+    const { pieces, links } = nestSetup(doc, null, settings);
+    layout = buildMarkerLayout(pieces, placements, settings, { links });
   } catch (err) {
     const why = err instanceof MarkerLayoutError ? err.message : "erro ao conferir";
     return failNestJob(orgId, jobId, `O risco não confere com o molde: ${why}`);

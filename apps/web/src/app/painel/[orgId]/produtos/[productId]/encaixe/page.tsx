@@ -1,18 +1,20 @@
-import { migratePattern, validatePattern } from "@alinhavo/geometry";
+import { sortSizes } from "@alinhavo/export/sizes";
+import { migratePattern, sizeRange, validatePattern } from "@alinhavo/geometry";
 import { readMarkerLayout } from "@alinhavo/nesting";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { EncaixeStudio } from "@/components/encaixe/encaixe-studio";
+import { otherBlockDocument } from "@/lib/pattern-blocks";
+import { freeRolls } from "@/lib/fabric-rolls";
 import { MarkerDownloads } from "@/components/encaixe/marker-downloads";
-import { MarkerEconomics } from "@/components/encaixe/marker-economics";
-import { MarkerView } from "@/components/encaixe/marker-view";
+import { SavedMarker } from "@/components/encaixe/saved-marker";
 import { fileSlug } from "@/lib/file-slug";
 import { Loading, NotConfigured, PageHeader } from "@/components/page-shell";
 import { SubmitButton } from "@/components/submit-button";
 import { ui } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
-import { DEFAULT_WIDTH_MM, formatDemand, formatEfficiency, formatMeters, formatPerGarment, markerReference } from "@/lib/encaixe/marker";
+import { clothNotes, DEFAULT_WIDTH_MM, formatDemand, formatEfficiency, formatMeters, formatPerGarment, markerReference } from "@/lib/encaixe/marker";
 import { isUuid } from "@/lib/ids";
 import { PlanLock } from "@/components/plan-lock";
 import { canNest, getMyRole, getOrgPlan } from "@/lib/org-access";
@@ -54,23 +56,32 @@ async function Encaixe({ params, searchParams }: Pick<Props, "params" | "searchP
   if (!p) notFound();
   const canEdit = canNest(role, plan);
 
-  const [patRes, fabRes, markersRes, roiRes] = await Promise.all([
+  const [patRes, fabRes, markersRes, roiRes, rollsRes] = await Promise.all([
     p.pattern_id
       ? supabase.from("patterns").select("id, name, current_version").eq("id", p.pattern_id).eq("org_id", orgId).maybeSingle()
       : Promise.resolve({ data: null }),
     p.fabric_id
-      ? supabase.from("fabrics").select("name, width_mm, price_cents, weight_gsm").eq("id", p.fabric_id).eq("org_id", orgId).maybeSingle()
+      ? supabase.from("fabrics").select("name, width_mm, price_cents, weight_gsm, rapport_warp_mm, rapport_weft_mm, selvage_mm, tubular").eq("id", p.fabric_id).eq("org_id", orgId).maybeSingle()
       : Promise.resolve({ data: null }),
     supabase
       .from("markers")
-      .select("id, number, pattern_version, width_mm, demand, length_mm, efficiency, created_at")
+      .select("id, number, pattern_version, block_version, width_mm, demand, length_mm, efficiency, created_at")
       .eq("product_id", p.id)
       .eq("org_id", orgId)
       .order("number", { ascending: false })
       .limit(20),
     // O aproveitamento de antes (Resultados): a referência da comparação; sem ele, 80%.
     supabase.from("roi_settings").select("efficiency_pct").eq("org_id", orgId).maybeSingle(),
+    // Rolos do tecido (Fase 11.11): a largura pelo rolo e o alerta de largura.
+    p.fabric_id
+      ? supabase.from("fabric_rolls").select("id, lot_code, width_mm, meters, color").eq("org_id", orgId).eq("fabric_id", p.fabric_id).gt("meters", 0)
+      : Promise.resolve({ data: [] }),
   ]);
+  const stockRolls = rollsRes.data ?? [];
+  const { data: openRes } = stockRolls.length
+    ? await supabase.from("fabric_roll_reservations").select("roll_id").eq("org_id", orgId).is("confirmed_at", null).in("roll_id", stockRolls.map((r) => r.id))
+    : { data: [] };
+  const rolls = freeRolls(stockRolls, new Set((openRes ?? []).map((r) => r.roll_id)));
   const reference = markerReference(roiRes.data?.efficiency_pct == null ? null : Number(roiRes.data.efficiency_pct));
   const pattern = patRes.data;
   const fabric = fabRes.data;
@@ -89,12 +100,22 @@ async function Encaixe({ params, searchParams }: Pick<Props, "params" | "searchP
     }
   }
 
+  // Fase 12.10: o outro bloco do modelo entra na mesma demanda.
+  const block = doc && pattern ? await otherBlockDocument(supabase, orgId, pattern.id) : null;
+
   const chosen = selected !== null ? markers.find((m) => m.number === selected) : undefined;
   const { data: chosenRow } = chosen ? await supabase.from("markers").select("layout").eq("id", chosen.id).maybeSingle() : { data: null };
   const chosenLayout = readMarkerLayout(chosenRow?.layout);
+  // Mexer à mão só vale na versão atual: o servidor confere as peças contra ela.
+  const outdated =
+    !!chosen &&
+    (!doc ||
+      chosen.pattern_version !== pattern?.current_version ||
+      (chosen.block_version !== null && chosen.block_version !== block?.current_version));
+  const lockedReason = outdated ? "O molde mudou desde este risco, então ele não pode mais ser mexido à mão. Encaixe de novo na versão atual." : null;
   // Ordem da grade atual; tamanhos de versões antigas que saíram da grade vão no fim.
-  const gradeSizes = doc?.sizes ?? [];
-  const sizesFor = (demand: Record<string, number>) => [...gradeSizes, ...Object.keys(demand).filter((s) => !gradeSizes.includes(s))];
+  const gradeSizes = !doc ? [] : !block ? doc.sizes : block.block_label === "plus" ? [...doc.sizes, ...block.doc.sizes] : [...block.doc.sizes, ...doc.sizes];
+  const sizesFor = (demand: Record<string, number>) => [...gradeSizes, ...sortSizes(Object.keys(demand).filter((s) => !gradeSizes.includes(s)))];
 
   return (
     <div className="space-y-6" data-largura="tela">
@@ -112,6 +133,11 @@ async function Encaixe({ params, searchParams }: Pick<Props, "params" | "searchP
           {pattern ? (
             <>
               Molde {pattern.name}, versão {pattern.current_version}.{" "}
+              {block && (
+                <span data-encaixe-bloco>
+                  Junto com o bloco {block.block_label} {block.name}, versão {block.current_version} ({sizeRange(block.doc.sizes)}).{" "}
+                </span>
+              )}
             </>
           ) : null}
           {fabric ? (
@@ -139,10 +165,22 @@ async function Encaixe({ params, searchParams }: Pick<Props, "params" | "searchP
           doc={doc}
           defaultWidthMm={fabric?.width_mm ?? DEFAULT_WIDTH_MM}
           fabricWidthMm={fabric?.width_mm ?? null}
+          fabricCloth={
+            fabric
+              ? {
+                  tubular: fabric.tubular,
+                  rapportWarpMm: fabric.rapport_warp_mm == null ? null : Number(fabric.rapport_warp_mm),
+                  rapportWeftMm: fabric.rapport_weft_mm == null ? null : Number(fabric.rapport_weft_mm),
+                  selvageMm: fabric.selvage_mm == null ? null : Number(fabric.selvage_mm),
+                }
+              : null
+          }
           fabricPriceCents={fabric?.price_cents ?? null}
           fabricWeightGsm={fabric?.weight_gsm ?? null}
+          rolls={rolls}
           reference={reference}
           canSave={canEdit}
+          block={block ? { doc: block.doc, version: block.current_version, label: block.block_label } : null}
         />
       )}
 
@@ -155,16 +193,23 @@ async function Encaixe({ params, searchParams }: Pick<Props, "params" | "searchP
             Molde versão {chosen.pattern_version} · {formatCm(chosen.width_mm)} cm de largura · {formatMeters(Number(chosen.length_mm))} ·{" "}
             {formatEfficiency(Number(chosen.efficiency))} de aproveitamento
             {chosenLayout.oneWay && " · tecido com sentido"}
+            {clothNotes(chosenLayout).map((t) => ` · ${t}`)}
           </p>
-          <MarkerEconomics
+          <SavedMarker
+            key={chosen.id}
             orgId={orgId}
+            productId={p.id}
+            number={chosen.number}
+            version={chosen.pattern_version}
+            blockVersion={chosen.block_version}
             layout={chosenLayout}
             sizes={sizesFor(chosenLayout.demand)}
+            canEdit={canEdit}
+            lockedReason={lockedReason}
             priceCentsPerMeter={fabric?.price_cents ?? null}
             weightGsm={fabric?.weight_gsm ?? null}
             reference={reference}
           />
-          <MarkerView layout={chosenLayout} sizes={sizesFor(chosenLayout.demand)} />
           <MarkerDownloads
             layout={chosenLayout}
             fileBase={`risco-${fileSlug(p.reference ?? p.name)}-${chosen.number}`}

@@ -102,6 +102,30 @@ describe("fila de encaixes", () => {
     await expect(enfileirar(c.dono, c.productId)).rejects.toThrow(/Ligue um molde/);
   });
 
+  it("guarda o giro e a matéria-prima, e devolve a quem pega", async () => {
+    const c = await cenario();
+    const por = (mode: string | null, role: string | null, oneWay = false) =>
+      as(db, c.modelista, (q) => q.query("select public.enqueue_nest_job($1, 1500, '{\"P\":1}', 0, $2, $3, $4)", [c.productId, oneWay, mode, role]));
+    const pegarCampos = () =>
+      as(db, c.modelista, async (q) =>
+        (await q.query("select one_way, rotation_mode, fabric_role from public.claim_nest_job($1)", [c.orgId])).rows[0],
+      );
+    await por("cross_grain", "principal");
+    await por("two_way", "forro");
+    await por("one_way", "all");
+    // Chamada de antes (sem os dois campos): o sentido do tecido diz o giro.
+    await as(db, c.modelista, (q) => q.query("select public.enqueue_nest_job($1, 1500, '{\"P\":1}', 0, true)", [c.productId]));
+    expect(await pegarCampos()).toEqual({ one_way: false, rotation_mode: "cross_grain", fabric_role: "principal" });
+    expect(await pegarCampos()).toEqual({ one_way: false, rotation_mode: "two_way", fabric_role: "forro" });
+    expect(await pegarCampos()).toEqual({ one_way: true, rotation_mode: "one_way", fabric_role: "all" });
+    expect(await pegarCampos()).toEqual({ one_way: true, rotation_mode: "one_way", fabric_role: "principal" });
+    await expect(por("45", "principal")).rejects.toThrow(/Giro das peças inválido/);
+    await expect(por("two_way", "couro")).rejects.toThrow(/Matéria-prima inválida/);
+    await expect(
+      as(db, c.fora, (q) => q.query("select public.enqueue_nest_job($1, 1500, '{\"P\":1}', 0, false, 'cross_grain', 'forro')", [c.productId])),
+    ).rejects.toThrow(/sem permissão/);
+  });
+
   it("pega o mais antigo primeiro; o pedido pego não é pego de novo; fila vazia devolve nada", async () => {
     const c = await cenario();
     const a = await enfileirar(c.dono, c.productId);

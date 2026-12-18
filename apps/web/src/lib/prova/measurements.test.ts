@@ -34,6 +34,15 @@ describe("measurementsBySize", () => {
   });
 
   it("sem tabela ligada, todos os tamanhos ficam para o corpo estimar", () => {
-    expect(measurementsBySize(["P", "M"], [], [])).toEqual({ bySize: { P: {}, M: {} }, missing: ["P", "M"] });
+    expect(measurementsBySize(["P", "M"], [], [])).toEqual({ bySize: { P: {}, M: {} }, missing: ["P", "M"], estimated: {} });
+  });
+
+  it("leva a marca de estimado da tabela estendida, por tamanho", () => {
+    const r = measurementsBySize(["P", "GG"], SIZES, [
+      { size_id: "s-p", name: "busto", value_mm: 880, estimated: false },
+      { size_id: "s-gg", name: "Busto", value_mm: 1000, estimated: true },
+      { size_id: "s-gg", name: "cintura", value_mm: 860 },
+    ]);
+    expect(r.estimated).toEqual({ GG: ["busto"] });
   });
 });

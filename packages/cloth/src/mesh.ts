@@ -270,9 +270,8 @@ function axisChain(axis: MirrorAxis, border: Point[], spacing: number): { points
  */
 /**
  * Deslocamento dos pontos da borda (mm) na segunda tentativa da triangulação.
- * O Constrainautor recusa ("Constraining edge intersects point") quando um
- * ponto fica exatamente alinhado com uma aresta forçada, o que acontece em
- * lados retos e compridos (a manga longa). Um milionésimo de mm desfaz o
+ * O Constrainautor recusa quando um ponto fica alinhado com uma aresta forçada,
+ * o que acontece em lados retos e compridos (a manga longa, a perna da calça). Um milionésimo de mm desfaz o
  * alinhamento exato sem mudar a peça; só quem recusou passa por aqui, então
  * a malha das outras peças (e a simetria das peças na dobra) não muda.
  */
@@ -293,13 +292,19 @@ function triangulate(points: Point[], nb: number, extra: [number, number][] = []
     new Constrainautor(del, [...borderEdges, ...extra]);
     return del;
   };
-  let del: Delaunator<ArrayLike<number>>;
-  try {
-    del = build(0);
-  } catch (e) {
-    if (!(e instanceof Error) || !/intersects point/.test(e.message)) throw e;
-    del = build(COLLINEAR_NUDGE);
+  // A recusa vem com mensagens diferentes ("intersects point", "Infinite loop", "exited the hull"…),
+  // todas do mesmo quase alinhamento: qualquer uma refaz com a borda deslocada, cada vez um pouco mais.
+  let del: Delaunator<ArrayLike<number>> | null = null;
+  let failure: unknown;
+  for (const nudge of [0, COLLINEAR_NUDGE, COLLINEAR_NUDGE * 100]) {
+    try {
+      del = build(nudge);
+      break;
+    } catch (e) {
+      failure = e;
+    }
   }
+  if (!del) throw failure;
 
   const border = points.slice(0, nb);
   const tris: number[] = [];

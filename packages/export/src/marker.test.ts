@@ -25,6 +25,39 @@ describe("risco em DXF", () => {
     expect(dxf.trimEnd().endsWith("EOF")).toBe(true);
   });
 
+  it("com ourela, ganha o retângulo dela por fora do tecido", () => {
+    const p = new DxfParser().parseSync(exportMarkerDxf({ ...layout, selvageMm: 15 }, { title: "x" })) as unknown as { entities: Entity[] };
+    const ys = p.entities.find((e) => e.layer === "OURELA")!.vertices!.map((v) => v.y);
+    expect([Math.max(...ys), Math.min(...ys)]).toEqual([15, -1515]);
+    expect(p.entities.filter((e) => e.layer === "TECIDO")).toHaveLength(1);
+  });
+
+  it("malha em tubo: a peça na dobra sai aberta, sem corte na borda do tubo (DXF e PLT)", () => {
+    const settings = { widthMm: 1500, gapMm: 0, oneWay: false, lay: "tube" as const, demand: { P: 1, M: 2 } };
+    const doc = saia();
+    doc.pieces[0]!.fold = 3;
+    const pieces = patternNestPieces(doc, settings.demand, { lay: "tube" });
+    const tube = buildMarkerLayout(pieces, nest(pieces, { ...settings, widthMm: 750 }).placements, settings);
+    const p = new DxfParser().parseSync(exportMarkerDxf(tube, { title: "x" })) as unknown as { entities: Entity[] };
+    const cuts = p.entities.filter((e) => e.type === "POLYLINE" && e.layer === "1");
+    expect(cuts).toHaveLength(tube.placements.length);
+    let open = 0;
+    const strokes = exportMarkerPlt(tube, { labels: false }).split(";").filter((c) => c.startsWith("PD"));
+    cuts.forEach((e, i) => {
+      const folded = tube.pieces.find((x) => x.id === tube.placements[i]!.pieceId)!.fold !== undefined;
+      expect(!!e.shape).toBe(!folded);
+      if (!folded) return;
+      open++;
+      const edge = (v: Vertex) => Math.abs(v.y) < 0.05 || Math.abs(v.y + 750) < 0.05;
+      // Começa e termina na dobra, e nenhum corte corre por cima dela.
+      expect(edge(e.vertices![0]!) && edge(e.vertices!.at(-1)!)).toBe(true);
+      e.vertices!.slice(1).forEach((v, k) => expect(edge(v) && edge(e.vertices![k]!)).toBe(false));
+      const start = exportMarkerPlt(tube, { labels: false }).split(";").filter((c) => /^PU\d/.test(c))[i]!.slice(2);
+      expect(strokes[i]!.endsWith(start)).toBe(false);
+    });
+    expect(open).toBeGreaterThan(0);
+  });
+
   it("uma polilinha fechada por peça cortada, no lugar do risco (Y invertido)", () => {
     const cuts = parsed.entities.filter((e) => e.type === "POLYLINE" && e.layer === "1");
     expect(cuts).toHaveLength(layout.placements.length);

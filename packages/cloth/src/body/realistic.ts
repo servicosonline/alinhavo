@@ -621,7 +621,9 @@ export type RealisticOptions = { mesh?: boolean; shift?: number };
 
 /** Monta o corpo realista numa pose (com nome ou por ângulos). Devolve também quanto ele desceu. */
 export function buildRealistic(model: RealisticModel, pose: BodyPose | PoseAngles = "em-pe", options: RealisticOptions = {}): { body: Body; shift: number } {
-  const angles = typeof pose === "string" ? poseAngles(pose) : pose;
+  const asked = typeof pose === "string" ? poseAngles(pose) : pose;
+  const out = armsOut(model);
+  const angles: PoseAngles = out === 0 ? asked : { ...asked, arms: [openArm(asked.arms[0], out), openArm(asked.arms[1], out)] };
   const J = model.joints;
   const { transforms, posed } = poseTransforms(J, angles);
   const restAnkle = Math.min(J.tornozeloE.y, J.tornozeloD.y);
@@ -715,7 +717,7 @@ export function buildRealistic(model: RealisticModel, pose: BodyPose | PoseAngle
           positions: skin(model, transforms, shift),
           indices: Uint32Array.from(cutIndices),
           cover: realisticCover(model),
-          display: skin({ ...model, rest: dressedRest(model) }, transforms, shift),
+          display: legsInsideCollider(model, skin({ ...model, rest: dressedRest(model) }, transforms, shift), collider),
         };
   const sec = (s: TorsoSection): TorsoSection => ({ ...s, y: s.y - shift });
   const axis = (ids: JointId[], radii: readonly number[]): LegSample[] => ids.map((id, i) => ({ ...down(posed[id]!), r: radii[i]! }));
@@ -912,6 +914,79 @@ function poseTransforms(J: Record<JointId, Vec3>, angles: PoseAngles): { transfo
     posed[`tornozelo${s}`] = anP;
   });
   return { transforms, posed };
+}
+
+/** Quanto a pele desenhada da perna pode ficar fora do colisor (mm); a roupa é desenhada uns 4 mm para fora. */
+const LEG_DISPLAY_OUT = 1;
+
+/**
+ * Só o desenho: recolhe até o colisor a pele das coxas e canelas que passa
+ * dele (o cone é reto e a perna é curva: sobravam até ~20 mm num plus, e a
+ * coxa aparecia através da saia justa). A simulação não muda.
+ */
+function legsInsideCollider(model: RealisticModel, display: Float32Array, collider: Collider): Float32Array {
+  const legs = new Set((["coxaE", "canelaE", "coxaD", "canelaD"] as const).map((g) => SKIN_GROUPS.indexOf(g)));
+  const kept = new Set(model.cones.map((c) => SKIN_GROUPS.indexOf(c.group)));
+  for (let v = 0; v < display.length / 3; v++) {
+    let best = 0;
+    for (let k = 1; k < 4; k++) if (model.skinWeights[v * 4 + k]! > model.skinWeights[v * 4 + best]!) best = k;
+    const g = model.skinGroups[v * 4 + best]!;
+    if (!legs.has(g) || !kept.has(g)) continue;
+    // Duas vezes: longe da superfície a distância é uma estimativa.
+    for (let pass = 0; pass < 2; pass++) {
+      const { distance, normal } = collider.query(display[v * 3]!, display[v * 3 + 1]!, display[v * 3 + 2]!);
+      const back = Math.min(30, distance - LEG_DISPLAY_OUT);
+      if (back <= 0) break;
+      display[v * 3] = display[v * 3]! - normal.x * back;
+      display[v * 3 + 1] = display[v * 3 + 1]! - normal.y * back;
+      display[v * 3 + 2] = display[v * 3 + 2]! - normal.z * back;
+    }
+  }
+  return display;
+}
+
+const openArm = (arm: PoseAngles["arms"][number], deg: number) => ({ ...arm, abduction: arm.abduction + deg });
+
+/** Espaço mínimo entre a mão ou o antebraço e o quadril em pé, para o tecido passar (mm). Corpo com mais que isso não muda. */
+const ARM_ROOM = 12;
+const ARMS_OUT_MAX = 30;
+const armsOuts = new WeakMap<RealisticModel, number>();
+
+/**
+ * Quantos graus os braços abrem a mais neste corpo, em toda pose e no
+ * movimento. Num quadril largo a mão da pose em pé entra na carne, e a saia ou
+ * a calça ficava presa entre os dois (o tecido até 20 mm dentro do corpo e a
+ * costura aberta). Medido em pé, grau a grau, contra o tronco e as coxas.
+ */
+export function armsOut(model: RealisticModel): number {
+  const hit = armsOuts.get(model);
+  if (hit !== undefined) return hit;
+  let deg = 0;
+  while (deg < ARMS_OUT_MAX && armRoom(model, deg) < ARM_ROOM) deg++;
+  armsOuts.set(model, deg);
+  return deg;
+}
+
+/** Folga (mm) entre os antebraços e as mãos e o tronco e as coxas, em pé com os braços `deg` graus mais abertos. */
+export function armRoom(model: RealisticModel, deg: number): number {
+  const stand = poseAngles("em-pe");
+  const { transforms } = poseTransforms(model.joints, { ...stand, arms: [openArm(stand.arms[0], deg), openArm(stand.arms[1], deg)] });
+  const torso = torsoDistance(model.torso, 0);
+  const cones = model.cones.map((c) => {
+    const t = transforms[SKIN_GROUPS.indexOf(c.group)]!;
+    return { ...c, a: add(apply(t.r, c.a), t.t), b: add(apply(t.r, c.b), t.t) };
+  });
+  const thighs = cones.filter((c) => c.group === "coxaE" || c.group === "coxaD");
+  let room = Infinity;
+  for (const c of cones) {
+    if (!/^(antebraco|mao)/.test(c.group)) continue;
+    for (let k = 0; k <= 8; k++) {
+      const p = add(c.a, scale(sub(c.b, c.a), k / 8));
+      const r = c.r1 + (c.r2 - c.r1) * (k / 8);
+      room = Math.min(room, torso(p).d - r, ...thighs.map((h) => sdRoundCone(p, h.a, h.b, h.r1, h.r2) - r));
+    }
+  }
+  return room;
 }
 
 /** O corpo realista como montador de corpo do movimento (`createMotionRun`, `posedWith`). */

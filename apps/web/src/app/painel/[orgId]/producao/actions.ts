@@ -6,6 +6,7 @@ import type { FormState } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
 import { readDay } from "@/lib/collection";
 import { dbErrorMessage } from "@/lib/db-error";
+import { parseRollMeters } from "@/lib/fabric-rolls";
 import { isUuid } from "@/lib/ids";
 import { isProductionStage, readGradeForm } from "@/lib/production";
 import { getSupabaseConfig } from "@/lib/supabase/config";
@@ -118,4 +119,76 @@ export async function deleteOrder(formData: FormData) {
   const { data } = await c.supabase.from("production_orders").delete().eq("id", orderId).eq("org_id", orgId).select("product_id");
   revalidate(orgId, data?.[0]?.product_id);
   redirect(`/painel/${orgId}/producao`);
+}
+
+// ---------------------------------------------------------------------------
+// Rolos da OP (Fase 11.11): reservar, soltar e confirmar os metros usados
+// ---------------------------------------------------------------------------
+
+/** Rolos mudaram: a OP e as páginas dos tecidos. */
+function revalidateRolls(orgId: string, orderId: string) {
+  revalidate(orgId, null, orderId);
+  revalidatePath(`/painel/${orgId}/tecidos`, "layout");
+}
+
+const NO_STOCK = "Só donos, admins, modelistas e estilistas mexem nos rolos da OP, no plano Confecção.";
+
+/** Reserva um rolo livre na OP. */
+export async function reserveRoll(orgId: string, orderId: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  const c = await ctx(orgId);
+  const rollId = String(formData.get("rollId") ?? "");
+  if (!c || !isUuid(orderId)) return { error: EXPIRED };
+  if (!isUuid(rollId)) return { error: "Escolha o rolo." };
+  const { error } = await c.supabase.from("fabric_roll_reservations").insert({ org_id: orgId, roll_id: rollId, order_id: orderId });
+  if (error) return { error: dbErrorMessage(error, { noPermission: NO_STOCK, fallback: "Não foi possível reservar o rolo." }) };
+  revalidateRolls(orgId, orderId);
+  return { ok: "Rolo reservado na OP." };
+}
+
+/** Solta a reserva aberta (o rolo volta a ficar livre, sem mexer nos metros). */
+export async function releaseRoll(formData: FormData) {
+  const orgId = String(formData.get("orgId") ?? "");
+  const orderId = String(formData.get("orderId") ?? "");
+  const reservationId = String(formData.get("reservationId") ?? "");
+  const c = await ctx(orgId);
+  if (!c || !isUuid(orderId) || !isUuid(reservationId)) return;
+  await c.supabase.from("fabric_roll_reservations").delete().eq("id", reservationId).eq("org_id", orgId).is("confirmed_at", null);
+  revalidateRolls(orgId, orderId);
+}
+
+/**
+ * A baixa: os metros usados de cada rolo reservado, informados pela pessoa (`used-<reserva>`), cada um
+ * pela `confirm_roll_usage`. Com `nextStage` (o botão de sair do corte), a OP só muda de etapa depois de
+ * todos confirmados.
+ */
+export async function confirmRollUsage(orgId: string, orderId: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  const c = await ctx(orgId);
+  if (!c || !isUuid(orderId)) return { error: EXPIRED };
+  const entries = [...formData.entries()]
+    .filter(([k]) => k.startsWith("used-"))
+    .map(([k, v]) => ({ id: k.slice(5), raw: String(v).trim() }))
+    .filter((e) => isUuid(e.id));
+  if (entries.length === 0) return { error: "Nenhum rolo reservado para confirmar." };
+  const parsed = entries.map((e) => ({ id: e.id, meters: parseRollMeters(e.raw) }));
+  if (parsed.some((e) => e.meters == null)) {
+    return { error: "Informe os metros usados de cada rolo (mais que zero, até 2 casas). Rolo que não foi usado: solte a reserva." };
+  }
+  let done = 0;
+  for (const e of parsed) {
+    const { error } = await c.supabase.rpc("confirm_roll_usage", { p_reservation_id: e.id, p_used_m: e.meters! });
+    if (error) {
+      revalidateRolls(orgId, orderId);
+      const msg = dbErrorMessage(error, { noPermission: NO_STOCK, fallback: "Não foi possível confirmar os metros." });
+      return { error: done > 0 ? `${done} rolo${done === 1 ? "" : "s"} confirmado${done === 1 ? "" : "s"}; no seguinte: ${msg}` : msg };
+    }
+    done += 1;
+  }
+  const next = String(formData.get("nextStage") ?? "");
+  if (next && isProductionStage(next)) {
+    const moved = await moveOrderStage(orgId, orderId, next);
+    if (moved.error) return { error: `Metros confirmados, mas a etapa não mudou: ${moved.error}` };
+  }
+  revalidateRolls(orgId, orderId);
+  const total = Math.round(parsed.reduce((s, e) => s + e.meters!, 0) * 100) / 100;
+  return { ok: `Baixa de ${String(total).replace(".", ",")} m no estoque.` };
 }

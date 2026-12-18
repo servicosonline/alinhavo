@@ -56,6 +56,11 @@ const NAMES: Record<string, MeasurementKey> = {
   braco: "braco",
 };
 
+/** A medida do corpo com este nome na tabela ("Tórax" → busto), ou null se o corpo não usa. */
+export function measurementKey(name: string): MeasurementKey | null {
+  return NAMES[name.trim().toLowerCase()] ?? null;
+}
+
 /** Limites de plausibilidade, em mm. Fora deles, a medida é ignorada (e avisada). */
 export const MEASUREMENT_RANGE: Readonly<Record<MeasurementKey, readonly [number, number]>> = {
   altura: [900, 2300],
@@ -104,6 +109,23 @@ export const MEASUREMENT_KEYS: readonly MeasurementKey[] = [
   "tornozelo",
 ];
 
+/** Diferença (fração) entre a volta pedida e a do corpo montado que já conta como "não chegou". */
+export const FIT_TOLERANCE = 0.02;
+
+/** Uma volta em que o corpo montado não chegou à medida pedida, em mm. */
+export type BodyMiss = { key: "busto" | "cintura" | "quadril"; asked: number; got: number };
+
+/**
+ * Busto, cintura e quadril em que o corpo ficou longe do pedido. O manequim
+ * acerta por construção; o corpo realista tem limite e, num plus grande, sai
+ * menor que a medida: a roupa pareceria mais folgada do que é.
+ */
+export function bodyMisses(asked: BodyMeasurements, got: { busto: number; cintura: number; quadril: number }): BodyMiss[] {
+  return (["busto", "cintura", "quadril"] as const)
+    .filter((key) => Math.abs(got[key] - asked[key]) / asked[key] > FIT_TOLERANCE)
+    .map((key) => ({ key, asked: asked[key], got: got[key] }));
+}
+
 /**
  * Lê as medidas da tabela (nome → mm) e completa o que faltar.
  *
@@ -120,7 +142,7 @@ export function readMeasurements(
   const ignored: string[] = [];
   const rejected: string[] = [];
   for (const [rawName, value] of Object.entries(table)) {
-    const key = NAMES[rawName.trim().toLowerCase()];
+    const key = measurementKey(rawName);
     if (!key) {
       ignored.push(rawName);
       continue;

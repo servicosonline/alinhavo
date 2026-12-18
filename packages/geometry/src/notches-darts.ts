@@ -26,7 +26,17 @@ export type Notch = {
   count?: 1 | 2;
   /** Rótulo opcional (ex.: "joelho", "quadril"). */
   label?: string;
+  /**
+   * O pique correspondente do outro lado da costura (schema 8). Os dois são
+   * gravados e cada um aponta para o outro; a modelista pode mover qualquer
+   * um, e o editor avisa quando se desencontram. Um vínculo cujo pique sumiu
+   * não invalida o molde (vira aviso), para apagar um pique nunca travar o salvar.
+   */
+  pairOf?: NotchRef;
 };
+
+/** Referência a um pique de uma parte do molde. */
+export type NotchRef = { piece: string; notch: string };
 
 export type Dart = {
   id: string;
@@ -125,6 +135,14 @@ export function validateNotchesAndDarts(piece: Piece): string[] {
         if (n.label !== undefined && (typeof n.label !== "string" || n.label.length > 24)) {
           erros.push(`${qual}: rótulo de pique inválido.`);
         }
+        if (n.pairOf !== undefined) {
+          const r = n.pairOf;
+          if (!r || typeof r !== "object" || typeof r.piece !== "string" || !r.piece || typeof r.notch !== "string" || !r.notch) {
+            erros.push(`${qual}: vínculo com o outro lado da costura inválido.`);
+          } else if (r.piece === piece.id && r.notch === n.id) {
+            erros.push(`${qual}: o pique não pode ser o par dele mesmo.`);
+          }
+        }
       });
     }
   }
@@ -219,6 +237,8 @@ export function updateNotch(
         : cur.label
           ? { label: cur.label }
           : {}),
+      // Mover ou renomear não desfaz o vínculo com o outro lado: o editor avisa se desencontrar.
+      ...(cur.pairOf ? { pairOf: cur.pairOf } : {}),
     };
     const candidate = setNotches(
       p,
@@ -228,42 +248,26 @@ export function updateNotch(
   });
 }
 
-/** Remove um pique da parte. */
+/**
+ * Remove um pique da parte. O pique do outro lado da costura fica, sem o
+ * vínculo (o par apagado não vira aviso de "sumiu").
+ */
 export function removeNotch(doc: PatternDocument, pieceId: string, notchId: string): PatternDocument {
-  return withPiece(doc, pieceId, (p) => {
+  const removed = doc.pieces.find((p) => p.id === pieceId)?.notches?.find((n) => n.id === notchId);
+  const next = withPiece(doc, pieceId, (p) => {
     const list = p.notches ?? [];
     const kept = list.filter((n) => n.id !== notchId);
     return kept.length === list.length ? null : setNotches(p, kept);
   });
-}
-
-/**
- * Atalho de modelagem jeans/calça: adiciona piques de equilíbrio antitorção
- * distribuídos ao longo do segmento (ex.: quadril 20%, gancho/coxa 38%, joelho 58%,
- * panturrilha 76%, barra 90% — os 5 piques clássicos de controle de torção).
- */
-export function addJeansBalanceNotches(
-  doc: PatternDocument,
-  pieceId: string,
-  segment: number,
-): PatternDocument {
-  const presets: { t: number; label: string }[] = [
-    { t: 0.2, label: "quadril" },
-    { t: 0.38, label: "coxa" },
-    { t: 0.58, label: "joelho" },
-    { t: 0.76, label: "panturrilha" },
-    { t: 0.9, label: "tornozelo" },
-  ];
-  let current = doc;
-  for (const preset of presets) {
-    const piece = current.pieces.find((p) => p.id === pieceId);
-    const already = piece?.notches?.some(
-      (n) => n.segment === segment && Math.abs(n.t - preset.t) < 0.03,
-    );
-    if (already) continue;
-    current = addNotch(current, pieceId, { segment, t: preset.t, label: preset.label }).doc;
-  }
-  return current;
+  const pair = removed?.pairOf;
+  if (next === doc || !pair) return next;
+  return withPiece(next, pair.piece, (p) => {
+    const list = p.notches ?? [];
+    const i = list.findIndex((n) => n.id === pair.notch && n.pairOf?.piece === pieceId && n.pairOf.notch === notchId);
+    if (i < 0) return null;
+    const { pairOf: _gone, ...rest } = list[i]!;
+    return setNotches(p, list.map((n, k) => (k === i ? rest : n)));
+  });
 }
 
 /** Adiciona uma pence num segmento da parte. Recusa se não validar. */
@@ -434,7 +438,8 @@ export function dartShapes(piece: Piece): DartShape[] {
   for (const d of piece.darts) {
     const frame = pointAndFrameOnSegment(piece, d.segment, d.t, side);
     if (!frame || frame.totalLength < 4) continue;
-    const halfDt = Math.min(0.45, (d.width / 2) / frame.totalLength);
+    // Até meia boca = meio segmento: a pence transferida ocupa o segmento inteiro (boca = segmento).
+    const halfDt = Math.min(0.5, (d.width / 2) / frame.totalLength);
     const leftFrame = pointAndFrameOnSegment(piece, d.segment, Math.max(0, d.t - halfDt), side);
     const rightFrame = pointAndFrameOnSegment(piece, d.segment, Math.min(1, d.t + halfDt), side);
     if (!leftFrame || !rightFrame) continue;

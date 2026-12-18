@@ -94,6 +94,7 @@ export function NewOrderForm({
             {product.markers.map((m) => (
               <option key={m.id} value={m.id}>
                 Risco nº {m.number}
+                {m.role ? ` · ${m.role}` : ""}
               </option>
             ))}
             <option value="">Sem risco</option>

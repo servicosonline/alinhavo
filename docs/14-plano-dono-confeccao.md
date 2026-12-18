@@ -32,6 +32,7 @@ Toda etapa termina com `npm run check` passando.
 
 ### 11.1 Ficha "Definitiva" só quando é definitiva (Sonnet, pequeno)
 Branch: `fase-11-1-estagio-ficha`.
+**Situação:** Feito, no PR #33 (junto à `main` em 16/12/2026).
 
 Hoje `techPackStage` (`packages/export/src/tech-pack.ts`) dá `definitiva` a qualquer produto aprovado ou em produção. Por isso a Saia midi base sai "Estágio 3 · Definitiva" sem risco e com o consumo estimado.
 
@@ -51,6 +52,7 @@ As fichas já geradas são imutáveis e continuam como foram gravadas. A regra n
 
 ### 11.2 A curva nunca corta tamanho em silêncio (Sonnet, pequeno)
 Branch: `fase-11-2-curva-encaixe`.
+**Situação:** Feito, no PR #34 (junto à `main` em 16/12/2026).
 
 Hoje `COMMON_GRADE_RATIOS` (`lib/encaixe/marker.ts`) são listas fixas de 6 números, e a tela as aplica pela posição. Por isso a "Curva 1-2-2-1" numa grade P/M/G vira 1-2-2 sem aviso.
 
@@ -60,6 +62,7 @@ A curva passa a ser definida pelo formato (pontas 1, meio 2; ou pontas 2, meio 4
 
 ### 11.3 Resultados não abrem o mês com prejuízo (Sonnet, pequeno)
 Branch: `fase-11-3-resultados-mes-vazio`.
+**Situação:** Feito, no PR #35 (junto à `main` em 16/12/2026).
 
 Hoje, sem pilotos informados e sem risco no mês, `roiMonth` (`lib/roi.ts`) dá economia zero menos a mensalidade, e aparece "−R$ 594". Por isso:
 
@@ -71,6 +74,7 @@ Hoje, sem pilotos informados e sem risco no mês, `roiMonth` (`lib/roi.ts`) dá 
 
 ### 11.4 Custo-minuto no primeiro acesso (Sonnet, pequeno)
 Branch: `fase-11-4-custo-minuto-inicio`.
+**Situação:** Feito, no PR #36 (junto à `main` em 16/12/2026).
 
 Sem `orgs.minute_cost_cents`, nenhum alerta de "facção abaixo do custo" aparece. A mudança:
 
@@ -82,6 +86,7 @@ Sem `orgs.minute_cost_cents`, nenhum alerta de "facção abaixo do custo" aparec
 
 ### 11.5 O encaixe em R$ e metros, com o enfesto junto (Sonnet, médio)
 Branch: `fase-11-5-encaixe-reais`.
+**Situação:** Feito, no PR #37 (junto à `main` em 16/12/2026).
 
 `computeMarkerSavings` e `computeSpreadPlan` já existem. Falta levá-los para a tela do encaixe (`encaixe-studio.tsx`), sem exigir uma variante de cor. As mudanças:
 
@@ -93,6 +98,7 @@ Branch: `fase-11-5-encaixe-reais`.
 
 ### 11.6 Um encaixe que bata a mesa manual (Opus, `packages/nesting`, grande)
 Branch: `fase-11-6-motor-encaixe`.
+**Situação:** Feito, no PR #38 (junto à `main` em 16/12/2026).
 
 Hoje `nest()` faz uma passada gulosa, das peças maiores para as menores, e cada peça vai para o lugar que menos alonga o risco. Na saia midi, curva 1-2-2-1, 150 cm, o resultado foi 79,2%. O trabalho segue em passos:
 
@@ -107,6 +113,7 @@ O alvo em % só entra depois do passo 1. Sai da medida, não de um chute.
 
 ### 11.7 Facções cadastradas, painel e saldo (Opus no banco, Sonnet nas telas; grande)
 Branch: `fase-11-7-painel-faccoes`.
+**Situação:** Feito, no PR #39 (junto à `main` em 16/12/2026).
 
 Hoje o romaneio guarda a facção como texto livre (`contractor_name`), dentro de cada produto. As mudanças:
 
@@ -123,6 +130,7 @@ Hoje o romaneio guarda a facção como texto livre (`contractor_name`), dentro d
 
 ### 11.8 Ordem de Produção e o quadro de OPs (Opus no banco, Sonnet nas telas; grande)
 Branch: `fase-11-8-ordem-de-producao`.
+**Situação:** Feito, no PR #40 (junto à `main` em 16/12/2026).
 
 Para o dono, produção é OP: referência, cor, grade, quantidade e data. As mudanças:
 
@@ -142,6 +150,7 @@ Para o dono, produção é OP: referência, cor, grade, quantidade e data. As mu
 
 ### 11.9 O link da facção no celular (Opus no banco, Sonnet na tela; grande)
 Branch: `fase-11-9-link-faccao`.
+**Situação:** Feito, no PR #41 (junto à `main` em 16/12/2026).
 
 Segue o mesmo jeito do `/aprovar/[token]` e do `/acompanhar/[token]`: sem conta e sem acesso entre organizações.
 
@@ -160,6 +169,7 @@ Segue o mesmo jeito do `/aprovar/[token]` e do `/acompanhar/[token]`: sem conta 
 
 ### 11.10 Materiais: o básico para custear e o avançado (Sonnet, médio)
 Branch: `fase-11-10-materiais-basico`.
+**Situação:** Feito, em revisão no PR #42 (ainda não está na `main`).
 
 A aba Materiais tem dez blocos. Ela passa a ter dois grupos:
 
@@ -172,6 +182,7 @@ As variantes de cor saem de Materiais e ficam só em Produção, perto da OP.
 
 ### 11.11 Estoque de rolos (Opus no banco, Sonnet nas telas; médio)
 Branch: `fase-11-11-rolos`.
+**Situação:** Feito, em revisão no PR #43 (ainda não está na `main`).
 
 - **Banco:** tabela `fabric_rolls`: tecido, partida, largura útil real, metros, cor e situação (disponível, reservado, usado).
 - **Telas:**
@@ -183,6 +194,13 @@ Branch: `fase-11-11-rolos`.
 **Pronto quando:** o dono cadastra três rolos da mesma partida com larguras diferentes, roda o encaixe na largura do rolo mais estreito, reserva os rolos na OP, e o estoque cai pelos metros confirmados.
 
 ---
+
+## Fechamentos da Fase 11
+
+- **A conta das folhas num lugar só:** feito. `packages/export/src/spread.ts` (`@alinhavo/export/spread`, sem dependências) tem a ponta de enfesto, `pliesForTargets`, `pliesByColor`, `spreadMeters` e `spreadKg`; o encaixe (`spreadSummary` em `lib/encaixe/marker.ts`) e a Ordem de Corte (`computeSpreadPlan`) usam os dois a mesma conta, e um teste confere que dão as mesmas folhas, metros e peso para o mesmo risco e pedido.
+- **Etapas marcadas como feitas neste documento:** feito.
+- **Revisar as telas novas no navegador com uma conta de teste:** 11.7 a 11.9 revisadas em produção em 16/12/2026, na organização "Ateliê Rosa Choque" (OP da saia, remessa pela OP, link da facção no celular, conferência, pagamento e link trocado: tudo funcionou e o saldo bateu com a conta à mão). Corrigido depois: a grade saía em ordem alfabética ("G · M · P", ordem do jsonb; agora `sortSizes`), a situação da remessa sem acento ("Enviado para faccao"), o quadro de OPs no celular abria na coluna vazia (agora rola até a primeira com cartão) e o WhatsApp da facção abria sem o número cadastrado. Falta: 11.10 e 11.11, depois que os PRs #42 e #43 entrarem na `main` (a prévia pede o login da Vercel, e os rolos precisam da migração em produção).
+- **Limitações conhecidas que ficaram:** o quadro de OPs não avisa quando faltam os metros dos rolos (só a página da OP); risco salvo na largura de um rolo mais estreito não conta para a ficha técnica (`usableMarker` exige a largura cadastrada no tecido).
 
 **O pacote mínimo do relatório (seção 4), sem o pagamento:** OP (11.8), painel e link da facção (11.7, 11.9), encaixe que bate a mesa e mostra R$ e metros (11.5, 11.6) e Resultados sem prejuízo (11.3). As outras etapas (11.1, 11.2, 11.4, 11.10, 11.11) são as do "logo depois" da seção 2.
 

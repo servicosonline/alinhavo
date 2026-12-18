@@ -1,4 +1,13 @@
-import { pieceAtSize, segmentLengths, type PatternDocument, type Seam, type SeamEdge } from "./pattern";
+import {
+  pieceAtSize,
+  SEAM_EASE_MAX,
+  SEAM_TOLERANCE_DEFAULT,
+  SEAM_TOLERANCE_MAX,
+  segmentLengths,
+  type PatternDocument,
+  type Seam,
+  type SeamEdge,
+} from "./pattern";
 
 /**
  * Costuras do molde: pares de segmentos que se unem na Prova. Operações
@@ -138,11 +147,24 @@ export function continuationSegments(doc: PatternDocument, edge: SeamEdge): Seam
   return out;
 }
 
-export type SeamLength ={ a: number; b: number; /** a − b, em mm. */ diff: number };
+export type SeamLength = {
+  a: number;
+  b: number;
+  /** a − b, em mm. */
+  diff: number;
+  /** Embebimento combinado da costura (mm, positivo = o lado `a` maior); 0 sem embebimento. */
+  ease: number;
+  /** O que sobra além do embebimento: `diff − ease`, em mm. É isto que a tolerância confere. */
+  off: number;
+};
+
+/** Diferença aceita além do embebimento, em mm. */
+export const seamTolerance = (seam: Seam): number => seam.tolerance ?? SEAM_TOLERANCE_DEFAULT;
 
 /**
  * Comprimento dos dois lados de cada costura, em mm, no tamanho pedido (ou
- * no base). Para avisar quando um lado é maior que o outro (franzido ou erro).
+ * no base). Para avisar quando um lado é maior que o outro além do
+ * embebimento combinado (erro de desenho ou de gradação).
  */
 export function seamLengths(doc: PatternDocument, size = doc.baseSize): Map<string, SeamLength> {
   const lengths = new Map<string, number[]>();
@@ -152,39 +174,82 @@ export function seamLengths(doc: PatternDocument, size = doc.baseSize): Map<stri
     const a = lengths.get(seam.a.piece)?.[seam.a.segment];
     const b = lengths.get(seam.b.piece)?.[seam.b.segment];
     if (a === undefined || b === undefined) continue;
-    out.set(seam.id, { a, b, diff: a - b });
+    const ease = seam.ease ?? 0;
+    out.set(seam.id, { a, b, diff: a - b, ease, off: a - b - ease });
   }
   return out;
 }
 
 export type SeamGradeIssue = {
   seamId: string;
-  /** Tamanhos onde |a - b| passa da tolerância (por padrão 0,5 mm). */
+  /** Tamanhos onde |diff − embebimento| passa da tolerância da costura. */
   bySize: Record<string, SeamLength>;
 };
 
 /**
- * Confere o casamento de todas as costuras em todos os tamanhos da grade.
- * Devolve apenas as costuras que abrem mais que `toleranceMm` em pelo menos um tamanho.
+ * Confere o casamento de todas as costuras em todos os tamanhos da grade: a
+ * diferença entre os lados, descontado o embebimento combinado (`ease`),
+ * contra a tolerância de cada costura (`tolerance`, padrão
+ * `SEAM_TOLERANCE_DEFAULT`). Devolve só as costuras que passam dela em pelo
+ * menos um tamanho.
  */
-export function seamIssuesAcrossSizes(doc: PatternDocument, toleranceMm = 0.5): SeamGradeIssue[] {
+export function seamIssuesAcrossSizes(doc: PatternDocument): SeamGradeIssue[] {
   if (doc.seams.length === 0 || doc.sizes.length === 0) return [];
   const bySizeMap = new Map<string, Map<string, SeamLength>>();
-  for (const size of doc.sizes) {
-    bySizeMap.set(size, seamLengths(doc, size));
-  }
+  for (const size of doc.sizes) bySizeMap.set(size, seamLengths(doc, size));
   const issues: SeamGradeIssue[] = [];
   for (const seam of doc.seams) {
+    const limit = seamTolerance(seam) + 1e-9;
     const bySize: Record<string, SeamLength> = {};
     for (const size of doc.sizes) {
       const len = bySizeMap.get(size)?.get(seam.id);
-      if (len && Math.abs(len.diff) > toleranceMm) {
-        bySize[size] = len;
-      }
+      if (len && Math.abs(len.off) > limit) bySize[size] = len;
     }
-    if (Object.keys(bySize).length > 0) {
-      issues.push({ seamId: seam.id, bySize });
-    }
+    if (Object.keys(bySize).length > 0) issues.push({ seamId: seam.id, bySize });
   }
   return issues;
+}
+
+const round01 = (v: number) => Math.round(v * 10) / 10 + 0;
+
+function mapSeam(doc: PatternDocument, seamId: string, fn: (s: Seam) => Seam): PatternDocument {
+  let changed = false;
+  const seams = doc.seams.map((s) => {
+    if (s.id !== seamId) return s;
+    const next = fn(s);
+    if (next !== s) changed = true;
+    return next;
+  });
+  return changed ? { ...doc, seams } : doc;
+}
+
+/**
+ * Embebimento combinado da costura, em mm: positivo quando o lado `a` é o
+ * maior (é ele que embebe), negativo quando é o `b`; 0 tira. Recusa além de
+ * ±`SEAM_EASE_MAX`. Vale para todos os tamanhos: a gradação mantém a mesma
+ * folga.
+ */
+export function setSeamEase(doc: PatternDocument, seamId: string, easeMm: number): PatternDocument {
+  if (!Number.isFinite(easeMm) || Math.abs(easeMm) > SEAM_EASE_MAX) return doc;
+  const ease = round01(easeMm);
+  return mapSeam(doc, seamId, (s) => {
+    if ((s.ease ?? 0) === ease) return s;
+    const next = { ...s };
+    if (ease === 0) delete next.ease;
+    else next.ease = ease;
+    return next;
+  });
+}
+
+/** Tolerância da costura, em mm (0 a `SEAM_TOLERANCE_MAX`); `null` volta ao padrão. */
+export function setSeamTolerance(doc: PatternDocument, seamId: string, toleranceMm: number | null): PatternDocument {
+  if (toleranceMm !== null && (!Number.isFinite(toleranceMm) || toleranceMm < 0 || toleranceMm > SEAM_TOLERANCE_MAX)) return doc;
+  const tol = toleranceMm === null || round01(toleranceMm) === SEAM_TOLERANCE_DEFAULT ? undefined : round01(toleranceMm);
+  return mapSeam(doc, seamId, (s) => {
+    if (s.tolerance === tol) return s;
+    const next = { ...s };
+    if (tol === undefined) delete next.tolerance;
+    else next.tolerance = tol;
+    return next;
+  });
 }

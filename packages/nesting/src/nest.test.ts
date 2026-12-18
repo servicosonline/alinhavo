@@ -192,7 +192,7 @@ describe("convexParts", () => {
     const rand = rng(11);
     for (let t = 0; t < 5; t++) {
       const poly = toInt(star(rand, 300, 12 + t * 5));
-      const parts = convexParts(poly);
+      const parts = convexParts(poly)!;
       expect(parts.length).toBeGreaterThan(1);
       expect(parts.length).toBeLessThan(poly.length);
       for (const p of parts) {

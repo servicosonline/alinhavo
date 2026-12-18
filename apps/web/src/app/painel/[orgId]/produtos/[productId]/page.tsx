@@ -29,6 +29,7 @@ import {
   getOrgPlan,
 } from "@/lib/org-access";
 import { PLAN_LOCK_TEXT, planAllows } from "@/lib/plans";
+import { sortSizeCounts } from "@alinhavo/export/sizes";
 import { orderProductOptions, productionReadiness, readSizeCounts } from "@/lib/production";
 import { PlanLock } from "@/components/plan-lock";
 import { getSupabaseConfig } from "@/lib/supabase/config";
@@ -40,6 +41,8 @@ import {
 } from "../../colecoes/actions";
 import { DueChip } from "../../colecoes/[collectionId]/products-view";
 import { deleteTrim, setProductFabric } from "../actions";
+import { liveGarmentChart } from "@/lib/garment-chart-server";
+import { GarmentChartView } from "./garment-chart-view";
 import {
   BriefingAndBancaForm,
   DownloadTechPack,
@@ -47,6 +50,7 @@ import {
   MixPricingForm,
   OperationalSequenceForm,
   OperationsForm,
+  PilotMeasurementsForm,
   ReissueAndPilotForm,
   TrimForm,
 } from "./tech-pack-parts";
@@ -58,6 +62,7 @@ import { ProductPhoto } from "./product-photo";
 import { readFlatSketch } from "@alinhavo/export/flat-sketch";
 import {
   consumptionSource,
+  otherRolesNote,
   meters,
   money,
   readOperationalSequence,
@@ -65,6 +70,8 @@ import {
   TECH_PACK_STAGE_PT,
   hasCutGrade,
   stageMissingText,
+  patternShrinkageText,
+  pilotFields,
   techPackStageInfo,
   wasteAlertText,
   type TechPackData,
@@ -75,6 +82,7 @@ import {
   formatMeters,
   formatPerGarment,
 } from "@/lib/encaixe/marker";
+import { isMainFabricMarker, lastMainFabricMarker, MARKER_ROLE_COLUMN, markerRoleLabel } from "@/lib/encaixe/marker-role";
 import { formatCm } from "@/lib/units";
 import { formatDate } from "@/lib/prova/approval";
 import { ApprovalsList } from "../../moldes/[patternId]/approvals-list";
@@ -86,6 +94,9 @@ import { ColorwaysSection } from "./colorways-view";
 import { MinuteCostForm } from "@/app/painel/[orgId]/configuracoes/settings-forms";
 import { SubcontractLotsSection } from "./subcontract-view";
 import { ProductionOrdersSection } from "./production-orders-section";
+import { PieceCostCard } from "./piece-cost-card";
+import { RememberedDetails } from "@/components/remembered-details";
+import { pieceCost } from "@/lib/piece-cost";
 
 type Props = PageProps<"/painel/[orgId]/produtos/[productId]">;
 
@@ -110,8 +121,10 @@ export default function ProdutoPage({ params, searchParams }: Props) {
 }
 
 /**
- * Produto em abas: Resumo (foto, estágio, prazo, molde, textos e fotos de catálogo), Materiais (tecido e
- * aviamentos), Produção (encaixe e ficha técnica), Aprovações do molde e Comentários.
+ * Produto em abas: Resumo (foto, estágio, prazo, molde, textos e fotos de catálogo), Materiais (custo da peça
+ * no topo; o básico para custear: tecido, aviamentos, custos e sequência operacional; o avançado recolhido:
+ * mix e preço-alvo, reedição, banca e briefings), Produção (variantes de cor, OPs, facção, encaixe e ficha
+ * técnica), Aprovações do molde e Comentários.
  */
 async function Produto({
   params,
@@ -129,7 +142,7 @@ async function Produto({
     supabase
       .from("products")
       .select(
-        "id, reference, name, status, pattern_id, fabric_id, collection_id, sales_description, technical_description, due_on, photo_path, sewing_cents, laundry_cents, waste_pct, sealed_at, mix_tier, target_price_cents, cost_ceiling_cents, reissued_from_product_id, pilot_consumption_m, sourcing_mode, sketch_board_decision, surface_briefing, laundry_briefing, operational_sequence, updated_at, collections(name, cost_ceiling_cents)",
+        "id, reference, name, status, pattern_id, fabric_id, collection_id, sales_description, technical_description, due_on, photo_path, sewing_cents, laundry_cents, waste_pct, sealed_at, mix_tier, target_price_cents, cost_ceiling_cents, reissued_from_product_id, pilot_consumption_m, pilot_measurements, sourcing_mode, sketch_board_decision, surface_briefing, laundry_briefing, operational_sequence, updated_at, collections(name, cost_ceiling_cents)",
       )
       .eq("id", productId)
       .eq("org_id", orgId)
@@ -192,7 +205,6 @@ async function Produto({
     packRes,
     commentRes,
     teamRes,
-    markerRes,
     aiRes,
     photoUseRes,
     textLimitRes,
@@ -208,7 +220,7 @@ async function Produto({
   ] = await Promise.all([
     supabase
       .from("fabrics")
-      .select("id, name, composition, width_mm, weight_gsm, price_cents, shrinkage_warp_pct, shrinkage_weft_pct")
+      .select("id, name, composition, width_mm, weight_gsm, price_cents, shrinkage_warp_pct, shrinkage_weft_pct, selvage_mm, tubular")
       .eq("org_id", orgId)
       .order("name"),
     supabase
@@ -233,15 +245,6 @@ async function Produto({
       .order("created_at")
       .limit(200),
     supabase.rpc("org_team", { p_org_id: orgId }),
-    supabase
-      .from("markers")
-      .select(
-        "number, pattern_version, width_mm, length_mm, efficiency, demand",
-      )
-      .eq("product_id", p.id)
-      .eq("org_id", orgId)
-      .order("number", { ascending: false })
-      .limit(1),
     supabase.rpc("ai_generations_this_month", { p_org_id: orgId }),
     supabase.rpc("ai_generations_this_month", {
       p_org_id: orgId,
@@ -285,15 +288,25 @@ async function Produto({
       .eq("org_id", orgId)
       .eq("product_id", p.id)
       .order("number", { ascending: false }),
-    supabase.from("markers").select("id, product_id, number, demand").eq("org_id", orgId).eq("product_id", p.id),
+    supabase
+      .from("markers")
+      .select(`id, product_id, number, pattern_version, width_mm, length_mm, efficiency, demand, ${MARKER_ROLE_COLUMN}`)
+      .eq("org_id", orgId)
+      .eq("product_id", p.id)
+      .order("number", { ascending: false }),
   ]);
+  // Medidas da peça pronta (Fase 12.11): a tabela ao vivo, pela versão atual do molde.
+  const chartFabric = (fabRes.data ?? []).find((f) => f.id === p.fabric_id) ?? null;
+  const garmentChart = tab === "materiais" && pattern ? await liveGarmentChart(supabase, orgId, pattern, chartFabric, p.pilot_measurements) : null;
   const productOrders = ordersRes.data ?? [];
   const markerList = markerListRes.data ?? [];
   const contractorOptions = contractorsRes.data ?? [];
   // Só a informação de que há chave (nunca a chave) vai para a tela.
   const route = aiTextRoute();
   const aiReady = route.claude !== null || route.openai;
-  const lastMarker = markerRes.data?.[0] ?? null;
+  // O cartão do Encaixe mostra o último de qualquer matéria-prima; a Ordem de Corte usa o do tecido principal.
+  const lastMarker = markerList[0] ?? null;
+  const cutMarker = lastMainFabricMarker(markerList);
   const names = Object.fromEntries(
     (teamRes.data ?? []).map((m) => [
       m.user_id,
@@ -321,7 +334,7 @@ async function Produto({
     rateCents: lot.rate_cents,
     sentQuantities:
       typeof lot.sent_quantities === "object" && lot.sent_quantities && !Array.isArray(lot.sent_quantities)
-        ? Object.fromEntries(Object.entries(lot.sent_quantities as Record<string, unknown>).map(([k, v]) => [k, Math.max(0, Math.trunc(Number(v) || 0))]))
+        ? sortSizeCounts(Object.fromEntries(Object.entries(lot.sent_quantities as Record<string, unknown>).map(([k, v]) => [k, Math.max(0, Math.trunc(Number(v) || 0))])))
         : {},
     returnedFirstQty: lot.returned_first_qty,
     returnedSecondQty: lot.returned_second_qty,
@@ -344,29 +357,37 @@ async function Produto({
     homologationNotes: cw.homologation_notes,
     quantities:
       typeof cw.quantities === "object" && cw.quantities && !Array.isArray(cw.quantities)
-        ? Object.fromEntries(Object.entries(cw.quantities as Record<string, unknown>).map(([k, v]) => [k, Math.max(0, Math.trunc(Number(v) || 0))]))
+        ? sortSizeCounts(Object.fromEntries(Object.entries(cw.quantities as Record<string, unknown>).map(([k, v]) => [k, Math.max(0, Math.trunc(Number(v) || 0))])))
         : {},
   }));
   const fabric = fabrics.find((x) => x.id === p.fabric_id) ?? null;
+  // Custo da peça no topo de Materiais (Fase 11.10): consumo da piloto ou da última ficha.
+  const latestPackData = packs[0]?.data as unknown as TechPackData | undefined;
+  const latestBase = latestPackData?.pattern?.baseSize;
+  const latestPackMeters = latestBase ? latestPackData?.consumption?.bySize?.[latestBase]?.meters ?? null : null;
+  const cost = pieceCost({
+    fabricPriceCents: fabric?.price_cents ?? null,
+    hasFabric: fabric !== null,
+    pilotMeters: p.pilot_consumption_m != null ? Number(p.pilot_consumption_m) : null,
+    techPackMeters:
+      latestPackMeters != null && latestBase ? { meters: latestPackMeters, packNumber: packs[0]!.number, size: latestBase } : null,
+    trims: trims.map((t) => ({ quantity: Number(t.quantity), unitPriceCents: t.unit_price_cents })),
+    sewingCents: p.sewing_cents,
+    sequenceSewingCents: opSummary.calculatedSewingCents,
+    laundryCents: p.laundry_cents,
+    wastePct: p.waste_pct != null ? Number(p.waste_pct) : null,
+  });
   const shrinkWarn = shrinkageWarning(fabric);
   const sealed = Boolean(p.sealed_at);
-  // O mesmo risco que a ficha usaria (generateTechPack): versão atual do molde e largura do tecido.
-  const usableMarkerCount =
+  // O mesmo risco que a ficha usaria (generateTechPack): tecido principal, versão atual do molde e largura do tecido.
+  const packMarker =
     pattern && pattern.current_version > 0 && fabric?.width_mm
-      ? ((
-          await supabase
-            .from("markers")
-            .select("number", { count: "exact", head: true })
-            .eq("product_id", p.id)
-            .eq("org_id", orgId)
-            .eq("pattern_version", pattern.current_version)
-            .eq("width_mm", fabric.width_mm)
-        ).count ?? 0)
-      : 0;
+      ? lastMainFabricMarker(markerList, { version: pattern.current_version, widthMm: fabric.width_mm })
+      : null;
   const stageInfo = techPackStageInfo({
     status: p.status,
     sealedAt: p.sealed_at,
-    markerUsable: usableMarkerCount > 0,
+    markerUsable: packMarker !== null,
     cutGrade: hasCutGrade(colorways),
   });
   const lastSealPack = seals.filter((s) => s.action === "lacre").slice(-1)[0]?.tech_pack_id ?? null;
@@ -408,7 +429,8 @@ async function Produto({
       .replace(/^-|-$/g, "")
       .toLowerCase() || "produto";
   const packSizes = (packs[0]?.data as unknown as TechPackData | undefined)?.pattern?.sizes;
-  const markerDemandSizes = lastMarker ? Object.keys((lastMarker.demand as Record<string, number>) ?? {}) : [];
+  const sizesMarker = cutMarker ?? lastMarker;
+  const markerDemandSizes = sizesMarker ? Object.keys(sortSizeCounts((sizesMarker.demand as Record<string, number>) ?? {})) : [];
   const variantSizes = packSizes && packSizes.length > 0 ? packSizes : markerDemandSizes.length > 0 ? markerDemandSizes : ["PP", "P", "M", "G", "GG"];
   const orderOption = orderProductOptions(
     [{ id: p.id, name: p.name, reference: p.reference }],
@@ -417,7 +439,7 @@ async function Produto({
     () => variantSizes,
   )[0]!;
   // Decisão 1 do plano 11: ir para produção sem OP, cor ou risco só avisa.
-  const readiness = productionReadiness({ orders: productOrders.length, colorways: colorways.length, markers: markerList.length });
+  const readiness = productionReadiness({ orders: productOrders.length, colorways: colorways.length, markers: markerList.filter(isMainFabricMarker).length });
   const colorwaySharedProps = {
     orgId,
     productId: p.id,
@@ -439,19 +461,20 @@ async function Produto({
           composition: fabric.composition ?? null,
           widthMm: fabric.width_mm,
           weightGsm: fabric.weight_gsm ?? null,
+          selvageMm: fabric.selvage_mm != null && !fabric.tubular ? Number(fabric.selvage_mm) : null,
           shrinkageWarpPct: fabric.shrinkage_warp_pct != null ? Number(fabric.shrinkage_warp_pct) : null,
           shrinkageWeftPct: fabric.shrinkage_weft_pct != null ? Number(fabric.shrinkage_weft_pct) : null,
         }
       : null,
-    markerMeta: lastMarker
+    markerMeta: cutMarker
       ? {
-          number: lastMarker.number,
-          widthMm: lastMarker.width_mm,
-          lengthMm: Number(lastMarker.length_mm),
-          efficiency: Number(lastMarker.efficiency),
+          number: cutMarker.number,
+          widthMm: cutMarker.width_mm,
+          lengthMm: Number(cutMarker.length_mm),
+          efficiency: Number(cutMarker.efficiency),
         }
       : null,
-    markerDemand: lastMarker ? readSizeCounts(lastMarker.demand) : null,
+    markerDemand: cutMarker ? readSizeCounts(cutMarker.demand) : null,
   };
 
   return (
@@ -762,6 +785,12 @@ async function Produto({
               {shrinkWarn}
             </p>
           )}
+          <PieceCostCard
+            cost={cost}
+            targetPriceCents={p.target_price_cents}
+            productCeilingCents={p.cost_ceiling_cents}
+            collectionCeilingCents={collectionCeilingCents}
+          />
           <section
             className={`${ui.card} space-y-3`}
             aria-labelledby="tecido"
@@ -945,6 +974,16 @@ async function Produto({
             )}
           </section>
 
+          {reissuedFabricChanged && fittingsRaw.length === 0 && !sealed && (
+            <p className={`${ui.error} text-xs`} role="status">
+              Reedição com troca de tecido: registre ao menos 1 prova de caimento na aba Provas antes de lacrar a piloto
+              (detalhes no grupo Avançado).
+            </p>
+          )}
+          <RememberedDetails
+            storageKey="produto-materiais-avancado"
+            summary="Avançado: mix e preço-alvo, reedição e consumo da piloto, banca e briefings"
+          >
           <section
             className={`${ui.card} space-y-3`}
             aria-labelledby="mix-preco-alvo"
@@ -1030,6 +1069,36 @@ async function Produto({
             )}
           </section>
 
+          <section className={`${ui.card} space-y-3`} aria-labelledby="peca-pronta" data-section="peca-pronta">
+            <h2 id="peca-pronta" className={ui.h2}>
+              Medidas da peça pronta
+            </h2>
+            <p className="text-xs text-tinta-suave">
+              Saem do molde, na linha de costura e com as pences fechadas. São as medidas que a facção e o controle de qualidade
+              conferem, e entram na próxima ficha técnica.
+            </p>
+            {garmentChart ? (
+              <>
+                <GarmentChartView chart={garmentChart} />
+                {canEdit && !sealed && (
+                  <PilotMeasurementsForm
+                    orgId={orgId}
+                    productId={p.id}
+                    sizes={garmentChart.sizes}
+                    rows={pilotFields(garmentChart)}
+                    pilot={garmentChart.pilot ?? null}
+                  />
+                )}
+              </>
+            ) : (
+              <p className={ui.muted}>
+                {pattern && pattern.current_version > 0
+                  ? "Nenhuma medida saiu deste molde: confira a posição das partes no corpo e as costuras no editor."
+                  : "Ligue um molde com versão salva ao produto para ver a tabela."}
+              </p>
+            )}
+          </section>
+
           <section
             className={`${ui.card} space-y-3`}
             aria-labelledby="briefing-banca"
@@ -1075,7 +1144,14 @@ async function Produto({
               </div>
             )}
           </section>
-          <ColorwaysSection {...colorwaySharedProps} />
+          </RememberedDetails>
+          <p className="text-xs text-tinta-suave" data-colorways-moved>
+            As variantes de cor ficam na{" "}
+            <Link href={`${back}?aba=producao`} className={ui.link}>
+              aba Produção
+            </Link>
+            , junto das ordens de produção.
+          </p>
         </>
       )}
 
@@ -1146,7 +1222,8 @@ async function Produto({
             </div>
             {lastMarker ? (
               <p className="text-sm" data-last-marker={lastMarker.number}>
-                Último risco: <strong>nº {lastMarker.number}</strong> ·{" "}
+                Último risco: <strong>nº {lastMarker.number}</strong>
+                {markerRoleLabel(lastMarker) ? ` (${markerRoleLabel(lastMarker)})` : ""} ·{" "}
                 {formatMeters(Number(lastMarker.length_mm))} em{" "}
                 {formatCm(lastMarker.width_mm)} cm ·{" "}
                 {formatEfficiency(Number(lastMarker.efficiency))} de
@@ -1306,12 +1383,31 @@ async function Produto({
                             )}
                           </span>
                         )}
+                        {d.consumption && otherRolesNote(d.consumption) && (
+                          <span className="block text-xs text-tinta-suave">{otherRolesNote(d.consumption)}</span>
+                        )}
+                        {patternShrinkageText(d) && (
+                          <span
+                            className={`block text-xs ${d.patternShrinkage?.matchesFabric === false ? "text-linha" : "text-tinta-suave"}`}
+                            data-pack-shrinkage={d.patternShrinkage?.applied ? "compensado" : "sem"}
+                          >
+                            {patternShrinkageText(d)}
+                          </span>
+                        )}
                       </span>
                       <DownloadTechPack
                         data={d}
                         number={pk.number}
                         fileName={`ficha-${fileBase}-${pk.number}.pdf`}
                       />
+                      {d.garmentChart && (
+                        <details className="w-full" data-pack-peca-pronta>
+                          <summary className="cursor-pointer text-xs text-costura">Medidas da peça pronta</summary>
+                          <div className="pt-2">
+                            <GarmentChartView chart={d.garmentChart} />
+                          </div>
+                        </details>
+                      )}
                     </li>
                   );
                 })}

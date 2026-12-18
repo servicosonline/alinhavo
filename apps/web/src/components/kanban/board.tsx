@@ -11,7 +11,7 @@ import {
   useSensors,
   type DragEndEvent,
 } from "@dnd-kit/core";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 export interface BoardColumn {
   id: string;
@@ -50,6 +50,16 @@ export function KanbanBoard<T extends BoardItem>({
     useSensor(KeyboardSensor),
   );
   const columnOf = (item: T) => moved[item.id] ?? item.column;
+  const scroller = useRef<HTMLDivElement>(null);
+
+  // Tela estreita (celular): o quadro não cabe e abriria na primeira coluna, mesmo vazia.
+  // Ao abrir, rola até a primeira coluna com cartão. Só uma vez, para não pular ao mover.
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el || el.scrollWidth <= el.clientWidth) return;
+    const first = el.querySelector<HTMLElement>("[data-coluna][data-cartoes]:not([data-cartoes='0'])");
+    if (first) el.scrollLeft += first.getBoundingClientRect().left - el.getBoundingClientRect().left - 4;
+  }, []);
 
   async function move(id: string, column: string) {
     if (!onMove) return;
@@ -73,7 +83,7 @@ export function KanbanBoard<T extends BoardItem>({
   }
 
   const board = (
-    <div className="-mx-1 overflow-x-auto pb-2" role="region" aria-label={label}>
+    <div ref={scroller} className="-mx-1 overflow-x-auto pb-2" role="region" aria-label={label}>
       <div className="grid min-w-max auto-cols-[minmax(15rem,1fr)] grid-flow-col gap-3 px-1">
         {columns.map((c) => (
           <Column key={c.id} column={c} count={items.filter((i) => columnOf(i) === c.id).length} droppable={Boolean(onMove)}>
@@ -116,6 +126,7 @@ function Column({ column, count, droppable, children }: { column: BoardColumn; c
       ref={setNodeRef}
       aria-label={`${column.label}, ${count}`}
       data-coluna={column.id}
+      data-cartoes={count}
       className={`flex min-h-48 flex-col gap-2 rounded-2xl border p-2.5 transition ${isOver ? "border-linha/60 bg-linha/5" : "border-tinta/10 bg-papel-escuro/50"}`}
     >
       <h3 className="flex items-center justify-between px-1.5 pt-0.5 font-mono text-[11px] tracking-[0.12em] text-tinta-suave uppercase">

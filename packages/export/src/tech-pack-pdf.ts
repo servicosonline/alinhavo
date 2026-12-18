@@ -1,6 +1,6 @@
 import { PDFDocument, type PDFFont, type PDFPage, rgb, StandardFonts } from "pdf-lib";
 import { readFlatSketch, sketchPath, type SketchView } from "./flat-sketch";
-import { cm, consumptionNote, consumptionSource, defaultMeasurementToleranceMm, grams, meters, money, PRODUCT_STATUS_PT, squareMeters, stageMissingText, toleranceCm, type TechPackData, wasteAlertText } from "./tech-pack";
+import { cm, consumptionNote, consumptionSource, defaultMeasurementToleranceMm, grams, meters, money, patternShrinkageText, pilotComparison, pilotTitle, PRODUCT_STATUS_PT, techPackBlocksText, sizeChartEstimateNote, squareMeters, stageMissingText, toleranceCm, type GarmentChart, type TechPackData, washedNote, wasteAlertText } from "./tech-pack";
 
 /**
  * PDF da ficha técnica (A4 retrato). Fontes padrão do PDF (WinAnsi): o que
@@ -128,6 +128,46 @@ function sketch(ctx: Ctx, views: SketchView[]) {
 }
 
 /** Tabela simples: larguras em fração da área útil. */
+/** Tabela da peça pronta (Fase 12.11): antes e depois da lavanderia, e a piloto ao lado do molde. */
+function garmentSection(ctx: Ctx, chart: GarmentChart) {
+  const sizes = chart.sizes;
+  const tolWidth = 0.14;
+  const sizeWidth = Math.min(0.12, (0.62 - tolWidth) / sizes.length);
+  const cols = [
+    { title: "Medida", width: 1 - tolWidth - sizeWidth * sizes.length },
+    { title: "Tolerância (±)", width: tolWidth, align: "right" as const },
+    ...sizes.map((s) => ({ title: s, width: sizeWidth, align: "right" as const })),
+  ];
+  const value = (mm: number | null | undefined) => (mm == null ? "—" : cm(Math.round(mm)));
+  heading(ctx, "Medidas da peça pronta, antes da lavanderia");
+  table(ctx, cols, chart.rows.map((r) => [r.name, toleranceCm(r.toleranceMm), ...sizes.map((s) => value(r.bySizeMm[s]))]));
+  if (chart.washedBy) {
+    heading(ctx, "Medidas da peça pronta, depois da lavanderia");
+    table(ctx, cols, chart.rows.map((r) => [r.name, toleranceCm(r.toleranceMm), ...sizes.map((s) => value(r.washedBySizeMm?.[s]))]));
+  }
+  paragraph(ctx, washedNote(chart), 8.5);
+  const pilot = pilotComparison(chart);
+  if (chart.pilot && pilot.length > 0) {
+    heading(ctx, pilotTitle(chart.pilot));
+    table(
+      ctx,
+      [
+        { title: "Medida", width: 0.34 },
+        { title: "Molde", width: 0.16, align: "right" as const },
+        { title: "Piloto", width: 0.16, align: "right" as const },
+        { title: "Diferença", width: 0.34, align: "right" as const },
+      ],
+      pilot.map((c) => [
+        c.name,
+        value(c.patternMm),
+        value(c.pilotMm),
+        c.diffMm === null ? "—" : `${c.diffMm > 0 ? "+" : ""}${value(c.diffMm)}${c.out ? " (fora da tolerância)" : ""}`,
+      ]),
+    );
+  }
+  for (const w of chart.warnings) paragraph(ctx, w, 8.5);
+}
+
 function table(ctx: Ctx, cols: { title: string; width: number; align?: "right" }[], rows: string[][]) {
   const total = PAGE.w - 2 * MARGIN;
   const draw = (cells: string[], bold: boolean) => {
@@ -186,6 +226,8 @@ export async function exportTechPackPdf(data: TechPackData, opts: { number?: num
   text(ctx, `Grade: ${data.pattern.sizes.join(", ")} (base ${data.pattern.baseSize})   ·   Gerada em ${new Date(data.generatedAt).toLocaleDateString("pt-BR")}`, {
     color: SOFT,
   });
+  const blocksText = techPackBlocksText(data.pattern.blocks);
+  if (blocksText) text(ctx, blocksText, { size: 9, color: SOFT });
   const stageMissing = data.stage === "piloto" ? stageMissingText(data.stageMissing ?? []) : null;
   if (stageMissing) text(ctx, stageMissing, { size: 9, bold: true });
 
@@ -403,9 +445,19 @@ export async function exportTechPackPdf(data: TechPackData, opts: { number?: num
       data.sizeChart.rows.map((r) => [
         r.name,
         toleranceCm(defaultMeasurementToleranceMm(r.name, r.toleranceMm)),
-        ...sizes.map((s) => (r.bySizeMm[s] != null ? cm(r.bySizeMm[s]!) : "—")),
+        ...sizes.map((s) => (r.bySizeMm[s] != null ? `${cm(r.bySizeMm[s]!)}${r.estimatedSizes?.includes(s) ? " *" : ""}` : "—")),
       ]),
     );
+    const guessed = sizeChartEstimateNote(data.sizeChart);
+    if (guessed) text(ctx, `* ${guessed}`, { size: 9, color: INK });
+  }
+
+  if (data.garmentChart) garmentSection(ctx, data.garmentChart);
+
+  const shrinkText = patternShrinkageText(data);
+  if (shrinkText) {
+    heading(ctx, "Encolhimento do molde");
+    text(ctx, shrinkText, { size: 9, color: data.patternShrinkage?.matchesFabric === false ? INK : SOFT });
   }
 
   if (f && (f.shrinkageWarpPct == null || f.shrinkageWeftPct == null)) {

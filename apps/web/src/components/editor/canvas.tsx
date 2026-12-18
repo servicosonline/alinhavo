@@ -6,6 +6,7 @@ import {
   seamAllowanceOutline,
   segmentLengths,
   segmentStart,
+  type LabelInfo,
   type PatternDocument,
   type Point,
 } from "@alinhavo/geometry";
@@ -13,6 +14,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatCm } from "@/lib/units";
 import { piecePath, polygonPath, segmentPath } from "./svg-path";
 import { FinishesLayer } from "./finishes-layer";
+import { InternalsLayer } from "./internals-layer";
+import { LabelLayer } from "./label-layer";
 import { NotchesAndDartsLayer } from "./notches-darts-layer";
 
 export type Selection =
@@ -28,6 +31,16 @@ export type DragTarget =
 
 type Viewport = { cx: number; cy: number; scale: number }; // centro em mm, px por mm
 
+/**
+ * Ferramenta do editor. Fora de "select", o clique não seleciona nem arrasta:
+ * vai para `onToolClick` com o alvo (ponto, segmento, parte ou nada) e a
+ * posição em mm; arrastar o fundo continua movendo a vista.
+ */
+export type EditorTool = "select" | "measure" | "line" | "hole" | "transfer";
+
+/** Alvo de um clique no quadro. */
+export type CanvasHit = DragTarget | { kind: "segment"; pieceId: string; index: number };
+
 const MIN_SCALE = 0.05;
 const MAX_SCALE = 40;
 
@@ -35,6 +48,8 @@ type Props = {
   doc: PatternDocument;
   /** Tamanho desenhado. Fora do base, o desenho é só para consulta. */
   viewSize: string;
+  /** Referência e tecido do produto, para a etiqueta de cada parte. */
+  labelInfo?: LabelInfo;
   /** Sobrepõe o contorno de todos os outros tamanhos. */
   showGrade: boolean;
   selection: Selection;
@@ -43,6 +58,10 @@ type Props = {
   fitKey: number;
   /** Esperando o clique no segmento que completa uma costura. */
   sewing?: boolean;
+  tool?: EditorTool;
+  onToolClick?: (click: { hit: CanvasHit | null; at: Point }) => void;
+  /** Desenho da ferramenta por cima de tudo (`px` converte pixels de tela em mm). */
+  overlay?: (px: (n: number) => number) => React.ReactNode;
   onSelect: (s: Selection) => void;
   onDragStart: (t: DragTarget) => void;
   /** `delta` em mm desde o início do arrasto. */
@@ -53,11 +72,15 @@ type Props = {
 export function PatternCanvas({
   doc: source,
   viewSize,
+  labelInfo,
   showGrade,
   selection,
   readOnly: readOnlyProp,
   fitKey,
   sewing = false,
+  tool = "select",
+  onToolClick,
+  overlay,
   onSelect,
   onDragStart,
   onDragMove,
@@ -171,6 +194,15 @@ export function PatternCanvas({
   function onPointerDown(e: React.PointerEvent) {
     const hit = parseHit((e.target as Element).closest("[data-hit]"));
 
+    if (tool !== "select") {
+      onToolClick?.({ hit, at: toMm(e.clientX, e.clientY) });
+      if (!hit) {
+        drag.current = { mode: "pan", startClient: { x: e.clientX, y: e.clientY }, startVp: vp };
+        capture(e.pointerId);
+      }
+      return;
+    }
+
     if (!hit) {
       // fundo: limpa a seleção e começa a mover a vista
       onSelect(null);
@@ -228,8 +260,9 @@ export function PatternCanvas({
         ref={svgRef}
         role="img"
         aria-label="Área de desenho do molde"
-        className={`block h-full w-full touch-none select-none ${sewing ? "cursor-crosshair" : ""}`}
+        className={`block h-full w-full touch-none select-none ${sewing || tool !== "select" ? "cursor-crosshair" : ""}`}
         data-sewing={sewing ? "" : undefined}
+        data-tool={tool}
         viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -266,7 +299,7 @@ export function PatternCanvas({
                 stroke="var(--tinta)"
                 strokeWidth={selectedPiece ? 2 : 1.5}
                 vectorEffect="non-scaling-stroke"
-                className={readOnly ? "cursor-pointer" : "cursor-move"}
+                className={tool !== "select" ? "cursor-crosshair" : readOnly ? "cursor-pointer" : "cursor-move"}
                 data-hit="piece"
                 data-piece={piece.id}
               />
@@ -303,6 +336,7 @@ export function PatternCanvas({
                   }),
               )}
               <FinishesLayer piece={piece} px={px} />
+              <InternalsLayer piece={piece} px={px} />
               <NotchesAndDartsLayer piece={piece} px={px} />
               {/* Faixa larga e invisível em cada segmento, para clicar com folga */}
               {piece.outline.map((_, i) => (
@@ -319,21 +353,12 @@ export function PatternCanvas({
                   data-index={i}
                 />
               ))}
-              <text
-                x={centroid(piece.points).x}
-                y={centroid(piece.points).y}
-                textAnchor="middle"
-                fontSize={px(13)}
-                fill="var(--tinta-suave)"
-                className="pointer-events-none"
-              >
-                {piece.name}
-              </text>
+              <LabelLayer piece={piece} size={viewSize} info={labelInfo} scale={vp.scale} />
             </g>
           );
         })}
 
-        <SelectionOverlay doc={doc} selection={selection} px={px} readOnly={readOnly} />
+        {tool === "select" && <SelectionOverlay doc={doc} selection={selection} px={px} readOnly={readOnly} />}
 
         {doc.pieces.map((piece) =>
           Object.entries(piece.points).map(([id, p]) => {
@@ -348,7 +373,7 @@ export function PatternCanvas({
                 stroke="var(--tinta)"
                 strokeWidth={1.5}
                 vectorEffect="non-scaling-stroke"
-                className={readOnly ? "cursor-pointer" : "cursor-grab"}
+                className={tool !== "select" ? "cursor-crosshair" : readOnly ? "cursor-pointer" : "cursor-grab"}
                 data-hit="point"
                 data-piece={piece.id}
                 data-point={id}
@@ -356,6 +381,7 @@ export function PatternCanvas({
             );
           }),
         )}
+        {overlay && <g className="pointer-events-none">{overlay(px)}</g>}
       </svg>
 
       <div className="absolute right-3 bottom-3 flex items-center gap-1 rounded-md border border-tinta/15 bg-white/90 p-1 text-sm shadow-sm">
@@ -451,7 +477,7 @@ function segmentMid(piece: PatternDocument["pieces"][number], index: number): Po
   return seg.kind === "cubic" ? cubicPoint({ p0: a, c1: seg.c1, c2: seg.c2, p3: b }, 0.5) : { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
 }
 
-type Hit = DragTarget | { kind: "segment"; pieceId: string; index: number };
+type Hit = CanvasHit;
 
 /** Lê o alvo do clique a partir dos atributos data-* do elemento. */
 function parseHit(el: Element | null): Hit | null {

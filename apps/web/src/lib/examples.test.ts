@@ -1,4 +1,4 @@
-import { garmentAtSize, segmentLengths, validatePattern, type PatternDocument } from "@alinhavo/geometry";
+import { garmentAtSize, seamIssuesAcrossSizes, segmentLengths, validatePattern, type PatternDocument } from "@alinhavo/geometry";
 import { createMannequin, createSimulation, FABRICS, floorCollider, meshPiece, pieceHalf, placeGarment, type BodyPose } from "@alinhavo/cloth";
 import { describe, expect, it } from "vitest";
 import {
@@ -29,6 +29,15 @@ describe("moldes de exemplo", () => {
       }
     }
   });
+
+  // O aviso "A costura não fecha" do editor: um exemplo nunca abre com ele
+  // (a modelista viu a calça abrir com 1,7 mm na lateral do quadril).
+  it.each([...EXAMPLES.map((e) => [e.id, exampleDocument(e.id)] as const), ...lookExamples().map((e) => [e.id, e.doc] as const)])(
+    "%s abre sem aviso de costura em nenhum tamanho",
+    (_id, doc) => {
+      expect(seamIssuesAcrossSizes(doc)).toEqual([]);
+    },
+  );
 
   it.each(lookExamples().map((e) => [e.id, e.doc] as const))("roupa do look %s é válida e as costuras fecham sem sobra", (_id, doc) => {
     expect(validatePattern(doc)).toEqual([]);

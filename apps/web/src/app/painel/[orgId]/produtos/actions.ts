@@ -1,6 +1,8 @@
 "use server";
 
-import { buildTechPack, readOperationalSequence } from "@alinhavo/export/tech-pack";
+import { otherBlockDocument } from "@/lib/pattern-blocks";
+import { readPilotForm } from "@/lib/pilot-measurements";
+import { buildTechPack, readOperationalSequence, readPilotMeasurements } from "@alinhavo/export/tech-pack";
 import { revalidatePath } from "next/cache";
 import type { FormState } from "@/components/ui";
 import { generateProductTexts } from "@/lib/ai/generate-texts";
@@ -9,6 +11,7 @@ import { getOpenAiTextProvider } from "@/lib/ai/openai-client";
 import { productFacts, SALES_MAX, TECHNICAL_MAX } from "@/lib/ai/product-text";
 import { getCurrentUser } from "@/lib/auth";
 import { dbErrorMessage } from "@/lib/db-error";
+import { lastMainFabricMarker, MARKER_ROLE_COLUMN } from "@/lib/encaixe/marker-role";
 import { isHomologationStatus, isProductMixTier, isSketchBoardDecision, isSourcingMode, type ProductMixTier } from "@/lib/collection";
 import { loadProductSources } from "@/lib/product-sources";
 import { isUuid } from "@/lib/ids";
@@ -333,10 +336,28 @@ export async function deleteColorway(formData: FormData) {
   revalidatePath(c.path);
 }
 
+/** Guarda o que foi medido na piloto (Fase 12.11). Tudo em branco apaga. */
+export async function updatePilotMeasurements(orgId: string, productId: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  const c = await ctx(orgId, productId);
+  if (!c) return { error: "Sua sessão expirou ou o pedido é inválido." };
+  const read = readPilotForm((name) => formData.get(name));
+  if ("error" in read) return { error: read.error };
+  const { data, error } = await c.supabase
+    .from("products")
+    .update({ pilot_measurements: read.pilot as unknown as Json })
+    .eq("id", productId)
+    .eq("org_id", orgId)
+    .select("id");
+  if (error) return { error: dbErrorMessage(error, { noPermission: NO_PERMISSION, fallback: "Não foi possível salvar as medidas da piloto." }) };
+  if (!data?.length) return { error: NO_PERMISSION };
+  revalidatePath(c.path);
+  return { ok: read.pilot ? "Medidas da piloto salvas. Elas entram na próxima ficha." : "Medidas da piloto apagadas." };
+}
+
 /**
  * Gera a ficha técnica com a versão atual do molde ligado, o tecido, os
- * aviamentos e, se houver, o último risco do Encaixe nessa versão e na
- * largura do tecido (consumo medido; sem ele, estimado). A conta é a de
+ * aviamentos e, se houver, o último risco do tecido principal no Encaixe,
+ * nessa versão e na largura do tecido (consumo medido; sem ele, estimado). A conta é a de
  * buildTechPack; o banco numera e guarda (create_tech_pack).
  */
 export async function generateTechPack(orgId: string, productId: string): Promise<FormState> {
@@ -350,19 +371,21 @@ export async function generateTechPack(orgId: string, productId: string): Promis
   if (!doc) return { error: "A versão atual do molde não pôde ser lida." };
 
   const f = src.fabric;
-  // Consumo medido: o último risco desta versão do molde na largura do tecido.
-  const { data: markerRow } = f?.width_mm
+  // Consumo medido: o último risco do tecido principal desta versão do molde, na largura do tecido
+  // (risco de forro, contraste, entretela ou de tudo junto não conta: `lib/encaixe/marker-role.ts`).
+  const { data: markerRows, error: markerError } = f?.width_mm
     ? await c.supabase
         .from("markers")
-        .select("number, width_mm, length_mm, efficiency")
+        .select(`number, pattern_version, width_mm, length_mm, efficiency, ${MARKER_ROLE_COLUMN}`)
         .eq("product_id", productId)
         .eq("org_id", orgId)
         .eq("pattern_version", pattern.current_version)
         .eq("width_mm", f.width_mm)
-        .order("number", { ascending: false })
-        .limit(1)
-        .maybeSingle()
-    : { data: null };
+    : { data: null, error: null };
+  if (markerError) return { error: "Não foi possível ler os riscos do encaixe. Tente de novo." };
+  const markerRow = lastMainFabricMarker(markerRows ?? []);
+  // Fase 12.10: o molde separado em dois blocos entra com as duas grades.
+  const block = await otherBlockDocument(c.supabase, orgId, product.pattern_id);
   const data = buildTechPack({
     generatedAt: new Date().toISOString(),
     product: {
@@ -381,8 +404,10 @@ export async function generateTechPack(orgId: string, productId: string): Promis
       laundryBriefing: product.laundry_briefing,
     },
     pattern: { name: pattern.name, version: pattern.current_version, document: doc },
+    block: block ? { label: block.block_label, name: block.name, version: block.current_version, document: block.doc } : null,
     fabric: f
       ? {
+          id: product.fabric_id,
           name: f.name,
           composition: f.composition,
           widthMm: f.width_mm,
@@ -400,6 +425,7 @@ export async function generateTechPack(orgId: string, productId: string): Promis
       wastePct: product.waste_pct != null ? Number(product.waste_pct) : null,
     },
     sizeChart: src.sizeChart,
+    pilotMeasurements: readPilotMeasurements(product.pilot_measurements),
     marker: markerRow
       ? { number: markerRow.number, widthMm: markerRow.width_mm, lengthMm: Number(markerRow.length_mm), efficiency: Number(markerRow.efficiency) }
       : null,
