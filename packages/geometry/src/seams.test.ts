@@ -164,7 +164,7 @@ describe("costuras acompanham a edição", () => {
 describe("seamLengths", () => {
   it("mede os dois lados no tamanho pedido", () => {
     const doc = saiaCosturada();
-    expect(seamLengths(doc).get("costura1")).toEqual({ a: 600, b: 600, diff: 0 });
+    expect(seamLengths(doc).get("costura1")).toEqual({ a: 600, b: 600, diff: 0, ease: 0, off: 0 });
     // No G a lateral desce 15 mm nas duas partes.
     expect(seamLengths(doc, "G").get("costura1")?.a).toBeCloseTo(615, 9);
   });

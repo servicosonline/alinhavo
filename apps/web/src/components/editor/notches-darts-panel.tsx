@@ -1,6 +1,7 @@
 "use client";
 
 import { type Dart, type NewDart, type NewNotch, type Notch, type Piece } from "@alinhavo/geometry";
+import type { NotchPairState } from "@/lib/editor/seam-alerts";
 import { formatCm } from "@/lib/units";
 import { CmField } from "../fields";
 import { ui } from "../ui";
@@ -13,7 +14,15 @@ type Props = {
   onAddNotch: (notch: NewNotch) => void;
   onUpdateNotch: (id: string, patch: Partial<NewNotch>) => void;
   onRemoveNotch: (id: string) => void;
-  onAddJeansNotches: () => void;
+  /** Situação do par de cada pique da parte (pelo id). */
+  pairStates: Record<string, NotchPairState>;
+  /** "Repetir do outro lado": cria o pique na costura parceira e liga os dois. */
+  onPairNotch: (id: string) => void;
+  onUnlinkNotch: (id: string) => void;
+  /** Leva o par de volta ao lugar certo do outro lado. */
+  onRealignNotch: (id: string) => void;
+  /** Piques antitorção na lateral e na entreperna, com os pares (só na perna da calça). */
+  onAntiTwist?: () => void;
   onAddDart: (dart: NewDart) => void;
   onUpdateDart: (id: string, patch: Partial<NewDart>) => void;
   onRemoveDart: (id: string) => void;
@@ -23,7 +32,8 @@ type Props = {
 
 /**
  * Painel de piques (notches) e pences (darts) de um segmento selecionado.
- * Inclui atalho de 5 piques de equilíbrio antitorção para perna de jeans/calça.
+ * Cada pique mostra o par do outro lado da costura (Fase 12.8); na perna da
+ * calça, o atalho dos piques antitorção divide entre lateral e entreperna.
  */
 export function SegmentNotchesAndDartsPanel({
   piece,
@@ -33,7 +43,11 @@ export function SegmentNotchesAndDartsPanel({
   onAddNotch,
   onUpdateNotch,
   onRemoveNotch,
-  onAddJeansNotches,
+  pairStates,
+  onPairNotch,
+  onUnlinkNotch,
+  onRealignNotch,
+  onAntiTwist,
   onAddDart,
   onUpdateDart,
   onRemoveDart,
@@ -59,6 +73,10 @@ export function SegmentNotchesAndDartsPanel({
             readOnly={readOnly}
             onUpdate={(patch) => onUpdateNotch(n.id, patch)}
             onRemove={() => onRemoveNotch(n.id)}
+            pair={pairStates[n.id] ?? { kind: "sem-costura" }}
+            onPair={() => onPairNotch(n.id)}
+            onUnlink={() => onUnlinkNotch(n.id)}
+            onRealign={() => onRealignNotch(n.id)}
           />
         ))}
         {!readOnly && (
@@ -79,15 +97,17 @@ export function SegmentNotchesAndDartsPanel({
             >
               + Pique duplo
             </button>
-            <button
-              type="button"
-              className={`${ui.buttonGhost} col-span-2`}
-              onClick={onAddJeansNotches}
-              title="Adiciona 5 piques de equilíbrio (quadril, coxa, joelho, panturrilha, tornozelo) para alinhar a costura lateral/entrepernas e evitar torção de perna"
-              data-add-notch="jeans-balance"
-            >
-              + 5 piques antitorção (jeans)
-            </button>
+            {onAntiTwist && (
+              <button
+                type="button"
+                className={`${ui.buttonGhost} col-span-2`}
+                onClick={onAntiTwist}
+                title="Quadril, gancho e joelho na lateral; joelho e barra na entreperna. Cada pique já vai também para o outro lado da costura, no mesmo ponto"
+                data-add-notch="antitorcao"
+              >
+                + Piques antitorção (jeans)
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -131,6 +151,10 @@ function NotchRow({
   readOnly,
   onUpdate,
   onRemove,
+  pair,
+  onPair,
+  onUnlink,
+  onRealign,
 }: {
   notch: Notch;
   number: number;
@@ -138,6 +162,10 @@ function NotchRow({
   readOnly: boolean;
   onUpdate: (patch: Partial<NewNotch>) => void;
   onRemove: () => void;
+  pair: NotchPairState;
+  onPair: () => void;
+  onUnlink: () => void;
+  onRealign: () => void;
 }) {
   return (
     <div className="space-y-2 rounded-md border border-tinta/15 p-2 text-xs" data-notch-row={notch.id}>
@@ -173,6 +201,67 @@ function NotchRow({
           </select>
         </label>
       </div>
+      <NotchPairLine pair={pair} readOnly={readOnly} onPair={onPair} onUnlink={onUnlink} onRealign={onRealign} />
+    </div>
+  );
+}
+
+/** O par do pique do outro lado da costura: ligado, solto ou desencontrado. */
+function NotchPairLine({
+  pair,
+  readOnly,
+  onPair,
+  onUnlink,
+  onRealign,
+}: {
+  pair: NotchPairState;
+  readOnly: boolean;
+  onPair: () => void;
+  onUnlink: () => void;
+  onRealign: () => void;
+}) {
+  const link = "text-tinta underline-offset-2 hover:underline";
+  if (pair.kind === "sem-costura") return null;
+  if (pair.kind === "gancho") return <p className="text-tinta-suave">O par espelhado leva o mesmo pique.</p>;
+  if (pair.kind === "solto") {
+    return (
+      <div className="flex items-center justify-between gap-2" data-notch-pair="solto">
+        <span className="text-tinta-suave">Só deste lado da costura.</span>
+        {!readOnly && (
+          <button type="button" className={link} onClick={onPair} data-pair-notch title="Cria o mesmo pique na borda costurada com esta, no ponto que encontra este">
+            Repetir do outro lado
+          </button>
+        )}
+      </div>
+    );
+  }
+  if (pair.kind === "ligado") {
+    return (
+      <div className="flex items-center justify-between gap-2" data-notch-pair="ligado">
+        <span className="text-costura">Par em {pair.partner}.</span>
+        {!readOnly && (
+          <button type="button" className={link} onClick={onUnlink}>
+            Desligar
+          </button>
+        )}
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-1 rounded bg-linha/10 px-2 py-1.5 text-linha" data-notch-pair="problema">
+      <p>{pair.text}</p>
+      {!readOnly && (
+        <div className="flex gap-3">
+          {pair.canRealign && (
+            <button type="button" className="underline-offset-2 hover:underline" onClick={onRealign} data-realign-notch>
+              Pôr o par no lugar
+            </button>
+          )}
+          <button type="button" className="underline-offset-2 hover:underline" onClick={onUnlink}>
+            Desligar
+          </button>
+        </div>
+      )}
     </div>
   );
 }

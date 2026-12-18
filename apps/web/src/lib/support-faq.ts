@@ -88,8 +88,8 @@ export const SUPPORT_FAQ: FaqItem[] = [
   },
   {
     q: "Como adiciono piques, pences ou compenso o encolhimento no molde?",
-    a: "No editor 2D, selecione uma borda para inserir piques (ou os 5 piques do jeans) e pences. Com uma parte selecionada, use Compensar encolhimento (urdume e trama %) para ampliar o molde antes do corte.",
-    tags: "pique piques pence pences encolhimento lavanderia jeans molde editor",
+    a: "No editor 2D, selecione uma borda para inserir piques e pences. Numa borda costurada, Repetir do outro lado põe o mesmo pique na outra parte, no ponto que encontra este, e o editor avisa se os dois se desencontrarem; na perna da calça, Piques antitorção (jeans) divide os piques entre a lateral e a entreperna e já repete cada um do outro lado. Com uma parte selecionada, use Compensar encolhimento (urdume e trama %) para ampliar o molde antes do corte.",
+    tags: "pique piques pence pences encolhimento lavanderia jeans molde editor antitorcao par costura",
   },
   {
     q: "Como calculo o custo-minuto de costura e monto a sequência operacional?",

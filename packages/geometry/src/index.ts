@@ -10,6 +10,7 @@ export * from "./edit";
 export * from "./seams";
 export * from "./finishes";
 export * from "./notches-darts";
+export * from "./notch-pairs";
 export * from "./internal";
 export * from "./construct";
 export * from "./internal-edit";

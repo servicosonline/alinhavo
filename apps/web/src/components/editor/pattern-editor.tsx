@@ -3,7 +3,16 @@
 import {
   addDart,
   addFinish,
-  addJeansBalanceNotches,
+  addAntiTwistNotches,
+  edgeNames,
+  notchPairIssues,
+  pairNotchAcrossSeam,
+  realignNotchPair,
+  setSeamEase,
+  setSeamTolerance,
+  unlinkNotch,
+  SEAM_EASE_PRESETS,
+  SEAM_TOLERANCE_PRESETS,
   addNotch,
   addRectPiece,
   addSeam,
@@ -39,11 +48,9 @@ import {
   removeNotch,
   removeSeam,
   seamAt,
-  seamIssuesAcrossSizes,
   updateDart,
   updateFinish,
   updateNotch,
-  seamLengths,
   setCutPair,
   setFold,
   setGrainlineAngle,
@@ -87,6 +94,7 @@ import { ModuleIcon, type ModuleIconName } from "../icons";
 import { ui } from "../ui";
 import { PatternCanvas, type CanvasHit, type DragTarget, type EditorTool, type Selection } from "./canvas";
 import { measureReading, measureText, nextPicks, type MeasurePick } from "@/lib/editor/measure";
+import { formatSmall, notchPairAlerts, notchPairState, offWord, openSeamAlerts, seamFromHere, seamNumber } from "@/lib/editor/seam-alerts";
 import { InternalsPanel, ParallelLineControl } from "./internals-panel";
 import { SpreadControl } from "./spread-panel";
 import { ExportMenu } from "./export-menu";
@@ -135,31 +143,6 @@ type SideTab = "molde" | "prova";
 
 export type EditorRailItem = { icon: ModuleIconName; label: string; href?: string; active?: boolean };
 
-/** Costuras cujos dois lados não têm o mesmo comprimento (mais de 0,5 mm), no base ou nos tamanhos da grade. */
-function openSeams(doc: PatternDocument): string[] {
-  const out: string[] = [];
-  const issues = seamIssuesAcrossSizes(doc, 0.5);
-  for (const issue of issues) {
-    const seam = doc.seams.find((s) => s.id === issue.seamId);
-    if (!seam) continue;
-    const a = doc.pieces.find((p) => p.id === seam.a.piece)?.name ?? "";
-    const b = doc.pieces.find((p) => p.id === seam.b.piece)?.name ?? "";
-    const baseLen = issue.bySize[doc.baseSize];
-    const otherSizes = Object.keys(issue.bySize).filter((s) => s !== doc.baseSize);
-    if (baseLen) {
-      const gradeSuffix = otherSizes.length > 0 ? ` (e em ${otherSizes.join(", ")})` : "";
-      out.push(`A costura ${seamNumber(doc, seam)} não fecha: ${a} ${formatCm(baseLen.a)} cm, ${b} ${formatCm(baseLen.b)} cm${gradeSuffix}.`);
-    } else if (otherSizes.length > 0) {
-      const firstSize = otherSizes[0]!;
-      const l = issue.bySize[firstSize]!;
-      out.push(
-        `A costura ${seamNumber(doc, seam)} abre na grade (${otherSizes.join(", ")}): em ${firstSize}, ${a} ${formatCm(l.a)} cm e ${b} ${formatCm(l.b)} cm.`,
-      );
-    }
-  }
-  return out;
-}
-
 const snapMm = (v: number) => Math.round(v); // arrastar encaixa no mm inteiro
 
 export function PatternEditor({ initialDocument, title, subtitle, headerNote, readOnly = false, onSave, chartGrade = null, onTryOn, trail, rail, approvalHref, sideProva, fabricComposition = null, exportLocked = null }: Props) {
@@ -191,7 +174,7 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
 
   const dirty = doc !== saved;
   const errors = useMemo(() => validatePattern(doc), [doc]);
-  const seamAlerts = useMemo(() => openSeams(doc), [doc]);
+  const seamAlerts = useMemo(() => [...openSeamAlerts(doc), ...notchPairAlerts(doc)], [doc]);
   const tryOnBlocked =
     errors.length > 0
       ? "Corrija os erros do molde antes de provar."
@@ -824,6 +807,14 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
                   }}
                   onUnsew={(id) => apply(removeSeam(doc, id))}
                   onFlip={(id) => apply(flipSeam(doc, id))}
+                  onEase={(id, mm) => {
+                    const next = setSeamEase(doc, id, mm);
+                    if (next !== doc) apply(next);
+                  }}
+                  onTolerance={(id, mm) => {
+                    const next = setSeamTolerance(doc, id, mm);
+                    if (next !== doc) apply(next);
+                  }}
                   onJoin={(id) => {
                     const r = joinPieces(doc, id);
                     if (r.error || !r.pieceId) {
@@ -858,9 +849,28 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
                     if (next !== doc) apply(next);
                   }}
                   onRemoveNotch={(id) => apply(removeNotch(doc, piece.id, id))}
-                  onAddJeansNotches={() => {
-                    const next = addJeansBalanceNotches(doc, piece.id, sel.index);
+                  onPairNotch={(id) => {
+                    const r = pairNotchAcrossSeam(doc, piece.id, id);
+                    if (r.error) setStatus({ tone: "error", text: r.error });
+                    else apply(r.doc);
+                  }}
+                  onUnlinkNotch={(id) => apply(unlinkNotch(doc, piece.id, id))}
+                  onRealignNotch={(id) => {
+                    const next = realignNotchPair(doc, piece.id, id);
                     if (next !== doc) apply(next);
+                  }}
+                  onAntiTwist={() => {
+                    const r = addAntiTwistNotches(doc, piece.id);
+                    if (r.error) {
+                      setStatus({ tone: "error", text: r.error });
+                      return;
+                    }
+                    if (r.doc !== doc) apply(r.doc);
+                    const done =
+                      r.added === 0 && r.paired === 0
+                        ? "Os piques antitorção já estavam no lugar."
+                        : `${r.added} ${r.added === 1 ? "pique novo" : "piques novos"} na lateral e na entreperna, ${r.paired} repetido${r.paired === 1 ? "" : "s"} do outro lado da costura.`;
+                    setStatus({ tone: "ok", text: [done, ...r.warnings].join(" ") });
                   }}
                   onAddDart={(d) => {
                     const r = addDart(doc, piece.id, d);
@@ -1025,10 +1035,6 @@ function PiecesPanel({
 }
 
 /** Número da costura para mostrar (posição na lista, a partir de 1). */
-function seamNumber(doc: PatternDocument, seam: Seam): number {
-  return doc.seams.findIndex((s) => s.id === seam.id) + 1;
-}
-
 const SIDE_LABEL: Record<BodySide, string> = { frente: "Frente", costas: "Costas", esquerda: "Lado esquerdo", direita: "Lado direito" };
 const ANCHOR_LABEL: Record<BodyAnchor, string> = { ombro: "Ombro", busto: "Busto", cintura: "Cintura", quadril: "Quadril" };
 
@@ -1380,7 +1386,12 @@ function SegmentInspector({
   onAddNotch,
   onUpdateNotch,
   onRemoveNotch,
-  onAddJeansNotches,
+  onPairNotch,
+  onUnlinkNotch,
+  onRealignNotch,
+  onAntiTwist,
+  onEase,
+  onTolerance,
   onAddDart,
   onUpdateDart,
   onRemoveDart,
@@ -1407,7 +1418,12 @@ function SegmentInspector({
   onAddNotch: (n: NewNotch) => void;
   onUpdateNotch: (id: string, patch: Partial<NewNotch>) => void;
   onRemoveNotch: (id: string) => void;
-  onAddJeansNotches: () => void;
+  onPairNotch: (id: string) => void;
+  onUnlinkNotch: (id: string) => void;
+  onRealignNotch: (id: string) => void;
+  onAntiTwist: () => void;
+  onEase: (seamId: string, mm: number) => void;
+  onTolerance: (seamId: string, mm: number | null) => void;
   onAddDart: (d: NewDart) => void;
   onUpdateDart: (id: string, patch: Partial<NewDart>) => void;
   onRemoveDart: (id: string) => void;
@@ -1418,6 +1434,10 @@ function SegmentInspector({
   const own = piece.seamAllowanceByEdge?.[index] ?? null;
   const isFold = piece.fold === index;
   const seam = seamAt(doc, { piece: piece.id, segment: index });
+  const names = edgeNames(doc)[piece.id] ?? [];
+  const isLeg = names.some((n) => n?.startsWith("lateral")) && names.some((n) => n?.startsWith("entrepernas"));
+  const pairIssues = notchPairIssues(doc);
+  const pairStates = Object.fromEntries((piece.notches ?? []).map((n) => [n.id, notchPairState(doc, piece.id, n.id, pairIssues)]));
   return (
     <div className="space-y-4">
       <p className="text-sm">
@@ -1435,7 +1455,18 @@ function SegmentInspector({
       )}
       {seam ? (
         <>
-          <SeamInfo doc={doc} seam={seam} pieceId={piece.id} index={index} readOnly={readOnly} onUnsew={onUnsew} onFlip={onFlip} />
+          <SeamInfo
+            key={`${seam.id}:${piece.id}:${index}`}
+            doc={doc}
+            seam={seam}
+            pieceId={piece.id}
+            index={index}
+            readOnly={readOnly}
+            onUnsew={onUnsew}
+            onFlip={onFlip}
+            onEase={onEase}
+            onTolerance={onTolerance}
+          />
           {!readOnly && viewingBase && onJoin && seam.a.piece !== seam.b.piece && (
             <button
               type="button"
@@ -1509,7 +1540,11 @@ function SegmentInspector({
         onAddNotch={onAddNotch}
         onUpdateNotch={onUpdateNotch}
         onRemoveNotch={onRemoveNotch}
-        onAddJeansNotches={onAddJeansNotches}
+        pairStates={pairStates}
+        onPairNotch={onPairNotch}
+        onUnlinkNotch={onUnlinkNotch}
+        onRealignNotch={onRealignNotch}
+        onAntiTwist={isLeg ? onAntiTwist : undefined}
         onAddDart={onAddDart}
         onUpdateDart={onUpdateDart}
         onRemoveDart={onRemoveDart}
@@ -1520,7 +1555,10 @@ function SegmentInspector({
   );
 }
 
-/** Com quem o segmento está costurado, a diferença de comprimento e o sentido. */
+/**
+ * Com quem o segmento está costurado, a diferença de comprimento, o
+ * embebimento combinado, a tolerância e o sentido (Fase 12.8).
+ */
 function SeamInfo({
   doc,
   seam,
@@ -1529,6 +1567,8 @@ function SeamInfo({
   readOnly,
   onUnsew,
   onFlip,
+  onEase,
+  onTolerance,
 }: {
   doc: PatternDocument;
   seam: Seam;
@@ -1537,30 +1577,122 @@ function SeamInfo({
   readOnly: boolean;
   onUnsew: (seamId: string) => void;
   onFlip: (seamId: string) => void;
+  onEase: (seamId: string, mm: number) => void;
+  onTolerance: (seamId: string, mm: number | null) => void;
 }) {
-  const thisIsA = seam.a.piece === pieceId && seam.a.segment === index;
-  const other = thisIsA ? seam.b : seam.a;
+  const self = seam.a.piece === seam.b.piece && seam.a.segment === seam.b.segment;
+  const here = seamFromHere(doc, seam, pieceId, index);
+  const other = here.thisIsA ? seam.b : seam.a;
   const otherName = doc.pieces.find((p) => p.id === other.piece)?.name ?? other.piece;
-  const lengths = seamLengths(doc).get(seam.id);
-  const diff = lengths ? (thisIsA ? lengths.diff : -lengths.diff) : 0;
+  const { diff, ease, off, tolerance } = here;
+  const fits = Math.abs(off) <= tolerance + 1e-9;
+  // Quem embebe: o lado combinado, ou, sem embebimento, o lado que hoje é maior.
+  const [thisSide, setThisSide] = useState(ease !== 0 ? ease > 0 : diff >= 0);
+  const easeSide = ease !== 0 ? ease > 0 : thisSide;
+  const setEase = (mm: number, side = easeSide) => onEase(seam.id, here.easeFor(mm, side));
+  const tolPreset = SEAM_TOLERANCE_PRESETS.some((p) => p.mm === tolerance);
   return (
-    <div className="space-y-2 rounded-md border border-costura/30 bg-costura/5 p-3 text-xs">
+    <div className="space-y-2 rounded-md border border-costura/30 bg-costura/5 p-3 text-xs" data-seam-info={seam.id}>
       <p className="text-sm">
         <strong className="text-costura">Costura {seamNumber(doc, seam)}</strong>{" "}
-        {seam.a.piece === seam.b.piece && seam.a.segment === seam.b.segment
-          ? `com o mesmo segmento do par espelhado de ${otherName}.`
-          : `com o segmento ${other.segment + 1} de ${otherName}.`}
+        {self ? `com o mesmo segmento do par espelhado de ${otherName}.` : `com o segmento ${other.segment + 1} de ${otherName}.`}
       </p>
       <p>
-        {Math.abs(diff) < 0.5
+        {Math.abs(diff) < 0.05
           ? "Os dois lados têm o mesmo comprimento."
           : `Este lado tem ${formatCm(Math.abs(diff))} cm a ${diff > 0 ? "mais" : "menos"} que o outro.`}
+      </p>
+      {ease !== 0 && (
+        <p>
+          Embebimento combinado: <strong>{formatCm(Math.abs(ease))} cm</strong> {ease > 0 ? "neste lado" : `em ${otherName}`}.
+        </p>
+      )}
+      <p className={fits ? "text-tinta-suave" : "font-medium text-linha"} data-seam-fit={fits ? "ok" : "aberta"}>
+        {fits
+          ? `Fecha${ease !== 0 ? " com o embebimento" : ""} (tolerância ${formatSmall(tolerance)}).`
+          : offWord(ease, off) === "falta"
+            ? `${formatSmall(Math.abs(off)).startsWith("1 ") ? "Falta" : "Faltam"} ${formatSmall(Math.abs(off))} para o embebimento combinado: passa da tolerância de ${formatSmall(tolerance)}.`
+            : `Sobra ${formatSmall(Math.abs(off))}${ease !== 0 ? " além do embebimento" : ""}: passa da tolerância de ${formatSmall(tolerance)}.`}
       </p>
       <p className="text-tinta-suave">
         {seam.direction === "opposite"
           ? "Junta o começo deste segmento com o fim do outro."
           : "Junta o começo deste segmento com o começo do outro."}
       </p>
+      {!readOnly && !self && (
+        <div className="space-y-2 border-t border-costura/20 pt-2">
+          <div className="grid grid-cols-2 gap-2">
+            <CmField
+              key={`ease-${seam.id}-${ease}`}
+              label="Embebimento"
+              valueMm={Math.abs(ease)}
+              min={0}
+              max={100}
+              onCommit={(mm) => mm !== null && setEase(mm)}
+            />
+            <label className="block text-xs">
+              <span className="font-medium">Quem embebe</span>
+              <select
+                className={`${ui.input} mt-1 py-1.5 text-sm`}
+                value={easeSide ? "este" : "outro"}
+                data-ease-side
+                onChange={(e) => {
+                  const side = e.target.value === "este";
+                  setThisSide(side);
+                  if (ease !== 0) setEase(Math.abs(ease), side);
+                }}
+              >
+                <option value="este">Este lado</option>
+                <option value="outro">{otherName}</option>
+              </select>
+            </label>
+          </div>
+          <div className="flex flex-wrap gap-1.5" data-ease-presets>
+            {SEAM_EASE_PRESETS.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                title={p.hint}
+                className={`rounded-full border px-2 py-0.5 text-[11px] ${Math.abs(ease) === p.mm ? "border-costura bg-costura/10" : "border-tinta/20 hover:border-tinta/50"}`}
+                onClick={() => setEase(p.mm)}
+              >
+                {p.name}
+              </button>
+            ))}
+            {Math.abs(off) > 0.05 && Math.abs(diff) >= 0.5 && (
+              <button
+                type="button"
+                className="rounded-full border border-tinta/20 px-2 py-0.5 text-[11px] hover:border-tinta/50"
+                title="Grava a diferença de agora, no tamanho base, como embebimento combinado"
+                data-ease-from-diff
+                onClick={() => {
+                  setThisSide(diff >= 0);
+                  setEase(Math.abs(diff), diff >= 0);
+                }}
+              >
+                Usar a diferença ({formatCm(Math.abs(diff))} cm)
+              </button>
+            )}
+          </div>
+          <label className="block text-xs">
+            <span className="font-medium">Tolerância</span>
+            <select
+              className={`${ui.input} mt-1 py-1.5 text-sm`}
+              value={String(tolerance)}
+              data-seam-tolerance
+              onChange={(e) => onTolerance(seam.id, Number(e.target.value))}
+            >
+              {SEAM_TOLERANCE_PRESETS.map((p) => (
+                <option key={p.id} value={String(p.mm)} title={p.hint}>
+                  {p.name}
+                  {p.id === "justa" ? " (padrão)" : ""}
+                </option>
+              ))}
+              {!tolPreset && <option value={String(tolerance)}>{formatSmall(tolerance)}</option>}
+            </select>
+          </label>
+        </div>
+      )}
       {!readOnly && (
         <div className="grid grid-cols-2 gap-2">
           <button type="button" className={ui.buttonGhost} onClick={() => onFlip(seam.id)}>

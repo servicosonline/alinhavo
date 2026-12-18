@@ -237,6 +237,8 @@ export function updateNotch(
         : cur.label
           ? { label: cur.label }
           : {}),
+      // Mover ou renomear não desfaz o vínculo com o outro lado: o editor avisa se desencontrar.
+      ...(cur.pairOf ? { pairOf: cur.pairOf } : {}),
     };
     const candidate = setNotches(
       p,
@@ -246,42 +248,26 @@ export function updateNotch(
   });
 }
 
-/** Remove um pique da parte. */
+/**
+ * Remove um pique da parte. O pique do outro lado da costura fica, sem o
+ * vínculo (o par apagado não vira aviso de "sumiu").
+ */
 export function removeNotch(doc: PatternDocument, pieceId: string, notchId: string): PatternDocument {
-  return withPiece(doc, pieceId, (p) => {
+  const removed = doc.pieces.find((p) => p.id === pieceId)?.notches?.find((n) => n.id === notchId);
+  const next = withPiece(doc, pieceId, (p) => {
     const list = p.notches ?? [];
     const kept = list.filter((n) => n.id !== notchId);
     return kept.length === list.length ? null : setNotches(p, kept);
   });
-}
-
-/**
- * Atalho de modelagem jeans/calça: adiciona piques de equilíbrio antitorção
- * distribuídos ao longo do segmento (ex.: quadril 20%, gancho/coxa 38%, joelho 58%,
- * panturrilha 76%, barra 90% — os 5 piques clássicos de controle de torção).
- */
-export function addJeansBalanceNotches(
-  doc: PatternDocument,
-  pieceId: string,
-  segment: number,
-): PatternDocument {
-  const presets: { t: number; label: string }[] = [
-    { t: 0.2, label: "quadril" },
-    { t: 0.38, label: "coxa" },
-    { t: 0.58, label: "joelho" },
-    { t: 0.76, label: "panturrilha" },
-    { t: 0.9, label: "tornozelo" },
-  ];
-  let current = doc;
-  for (const preset of presets) {
-    const piece = current.pieces.find((p) => p.id === pieceId);
-    const already = piece?.notches?.some(
-      (n) => n.segment === segment && Math.abs(n.t - preset.t) < 0.03,
-    );
-    if (already) continue;
-    current = addNotch(current, pieceId, { segment, t: preset.t, label: preset.label }).doc;
-  }
-  return current;
+  const pair = removed?.pairOf;
+  if (next === doc || !pair) return next;
+  return withPiece(next, pair.piece, (p) => {
+    const list = p.notches ?? [];
+    const i = list.findIndex((n) => n.id === pair.notch && n.pairOf?.piece === pieceId && n.pairOf.notch === notchId);
+    if (i < 0) return null;
+    const { pairOf: _gone, ...rest } = list[i]!;
+    return setNotches(p, list.map((n, k) => (k === i ? rest : n)));
+  });
 }
 
 /** Adiciona uma pence num segmento da parte. Recusa se não validar. */

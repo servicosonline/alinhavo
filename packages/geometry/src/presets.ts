@@ -20,6 +20,24 @@ export const SEAM_PRESETS: readonly SeamPreset[] = [
   { id: "barra", name: "Barra", mm: 30, hint: "Barra dobrada duas vezes" },
 ];
 
+/**
+ * Embebimento combinado por costura (`Seam.ease`), em mm, sem sinal: a tela
+ * põe o sinal pelo lado que embebe. Valores de bancada, não norma.
+ */
+export const SEAM_EASE_PRESETS: readonly SeamPreset[] = [
+  { id: "manga-1", name: "Manga 1 cm", mm: 10, hint: "Cava × cabeça de manga em tecido plano leve ou malha" },
+  { id: "manga-15", name: "Manga 1,5 cm", mm: 15, hint: "Cava × cabeça de manga em tecido plano médio" },
+  { id: "manga-2", name: "Manga 2 cm", mm: 20, hint: "Cava × cabeça de manga de alfaiataria" },
+  { id: "costas-ombro", name: "Ombro ½ cm", mm: 5, hint: "Ombro das costas embebido no da frente" },
+];
+
+/** Tolerância por costura (`Seam.tolerance`), em mm: o quanto a diferença pode passar do embebimento sem aviso. */
+export const SEAM_TOLERANCE_PRESETS: readonly SeamPreset[] = [
+  { id: "justa", name: "0,5 mm", mm: 0.5, hint: "O padrão: costura que tem de fechar igual" },
+  { id: "1mm", name: "1 mm", mm: 1, hint: "Curvas longas e tecido que cede" },
+  { id: "2mm", name: "2 mm", mm: 2, hint: "Malha e costuras que a facção acerta na máquina" },
+];
+
 export type GradeStepPreset = { id: string; name: string; hint: string; axis: "x" | "y"; mm: number };
 
 export const GRADE_STEP_PRESETS: readonly GradeStepPreset[] = [
