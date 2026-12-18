@@ -691,6 +691,9 @@ type MarkerRow = {
 
 export type NestJobStatus = "fila" | "rodando" | "pronto" | "erro";
 
+export type NestJobRotationMode = "two_way" | "one_way" | "cross_grain";
+export type NestJobFabricRole = "principal" | "forro" | "contraste" | "entretela" | "all";
+
 export type NestJobRow = {
   id: string;
   org_id: string;
@@ -699,7 +702,10 @@ export type NestJobRow = {
   pattern_version: number;
   width_mm: number;
   gap_mm: number;
+  /** Igual a `rotation_mode = 'one_way'`. */
   one_way: boolean;
+  rotation_mode: NestJobRotationMode;
+  fabric_role: NestJobFabricRole;
   /** Tamanho → peças prontas. */
   demand: Json;
   status: NestJobStatus;
@@ -1665,7 +1671,15 @@ export type Database = {
         Returns: MarkerRow;
       };
       enqueue_nest_job: {
-        Args: { p_product_id: string; p_width_mm: number; p_demand: Json; p_gap_mm: number; p_one_way: boolean };
+        Args: {
+          p_product_id: string;
+          p_width_mm: number;
+          p_demand: Json;
+          p_gap_mm: number;
+          p_one_way: boolean;
+          p_rotation_mode?: NestJobRotationMode | null;
+          p_fabric_role?: NestJobFabricRole;
+        };
         Returns: NestJobRow;
       };
       /** Nada para pegar: null (ou a linha com id nulo). */
