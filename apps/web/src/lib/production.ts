@@ -3,7 +3,7 @@
  * tempo por etapa e o aviso "para produzir falta". Puro (sem banco nem React).
  */
 import { sortSizes } from "@alinhavo/export/sizes";
-import { daysLate } from "./collection";
+import { daysLate, type ProductSourcingMode } from "./collection";
 import { isMainFabricMarker, markerRoleLabel } from "./encaixe/marker-role";
 
 export const PRODUCTION_STAGES = ["corte", "costura", "faccao", "acabamento", "pronto", "cancelada"] as const;
@@ -131,15 +131,63 @@ export function daysInStage(enteredAt: string | null, now: Date = new Date()): n
 }
 
 /**
- * Decisão 1 do plano: ir para "produção" sem nada pronto só avisa. O que falta para produzir.
- * `markers` = riscos do tecido principal (só o do forro não basta para cortar).
+ * Trava da piloto (Fase 13.4): produto de produção própria sem a piloto lacrada. O comprado pronto
+ * (private label) é isento. A mesma regra dos gatilhos `*_trava_piloto` do banco.
  */
-export function productionReadiness(p: { orders: number; colorways: number; markers: number }): string[] {
-  const missing: string[] = [];
-  if (p.colorways === 0) missing.push("a variante de cor (com a grade)");
-  if (p.markers === 0) missing.push("o risco do encaixe");
-  if (p.orders === 0) missing.push("a Ordem de Produção");
-  return missing;
+export function isPilotMissing(p: { sealed_at: string | null; sourcing_mode: ProductSourcingMode }): boolean {
+  return p.sealed_at === null && p.sourcing_mode === "propria";
+}
+
+type MissingKey = "piloto" | "cor" | "risco" | "op";
+
+const MISSING_LABEL: Record<MissingKey, string> = {
+  piloto: "a piloto lacrada",
+  cor: "a variante de cor (com a grade)",
+  risco: "o risco do encaixe",
+  op: "a Ordem de Produção",
+};
+
+export type ReadinessFacts = {
+  sealed_at: string | null;
+  sourcing_mode: ProductSourcingMode;
+  orders: number;
+  colorways: number;
+  /** Riscos do tecido principal (só o do forro não basta para cortar). */
+  markers: number;
+};
+
+/** O que falta para produzir, com a piloto em primeiro. O comprado pronto não passa por nada disso. */
+export function productionReadiness(p: ReadinessFacts): string[] {
+  if (p.sourcing_mode === "private_label") return [];
+  const missing: MissingKey[] = [];
+  if (isPilotMissing(p)) missing.push("piloto");
+  if (p.colorways === 0) missing.push("cor");
+  if (p.markers === 0) missing.push("risco");
+  if (p.orders === 0) missing.push("op");
+  return missing.map((k) => MISSING_LABEL[k]);
+}
+
+/** O que a confirmação mostra antes de produzir. O motivo é obrigatório só quando falta a piloto. */
+export type ProductionGate = { missing: string[]; needsReason: boolean };
+
+/** Mandar o produto para Produção: confirma quando falta qualquer coisa. */
+export function statusGate(p: ReadinessFacts): ProductionGate {
+  return { missing: productionReadiness(p), needsReason: isPilotMissing(p) };
+}
+
+/** Criar OP: confirma só quando falta a piloto (cor e risco a pessoa escolhe no próprio formulário). */
+export function orderGate(p: Omit<ReadinessFacts, "orders">): ProductionGate {
+  return isPilotMissing(p) ? { missing: productionReadiness({ ...p, orders: 1 }), needsReason: true } : { missing: [], needsReason: false };
+}
+
+/** Lê os detalhes de uma exceção da trava da piloto: o número da OP e o que mais faltava na hora. */
+export function readPilotOverride(details: unknown): { orderNumber: number | null; alsoMissing: string[] } {
+  const d = details && typeof details === "object" && !Array.isArray(details) ? (details as Record<string, unknown>) : {};
+  const list: unknown[] = Array.isArray(d.falta) ? d.falta : [];
+  return {
+    orderNumber: typeof d.numero === "number" ? d.numero : null,
+    alsoMissing: list.flatMap((k) => (k !== "piloto" && typeof k === "string" && Object.hasOwn(MISSING_LABEL, k) ? [MISSING_LABEL[k as MissingKey]] : [])),
+  };
 }
 
 /** Lê a grade do formulário (`qty_P`, `qty_M`…). Devolve o erro em português ou a grade. */
@@ -181,11 +229,13 @@ export type OrderProductOption = {
   colorways: { id: string; name: string; quantities: Record<string, number> }[];
   /** Riscos salvos: os do tecido principal primeiro (a Ordem de Corte conta as folhas por ele), o mais novo antes. */
   markers: { id: string; number: number; role: string | null }[];
+  /** O que a pessoa confirma antes de criar a OP (Fase 13.4). */
+  gate: ProductionGate;
 };
 
 /** As opções do formulário de OP, a partir das linhas do banco. */
 export function orderProductOptions(
-  products: { id: string; name: string; reference: string | null }[],
+  products: { id: string; name: string; reference: string | null; sealed_at: string | null; sourcing_mode: ProductSourcingMode }[],
   colorways: { id: string; product_id: string; name: string; quantities: unknown }[],
   markers: { id: string; product_id: string; number: number; demand: unknown; fabric_role: string | null }[],
   sizesFor: (productId: string) => string[] | null = () => null,
@@ -204,6 +254,7 @@ export function orderProductOptions(
       ),
       colorways: cws,
       markers: mks.map((m) => ({ id: m.id, number: m.number, role: markerRoleLabel(m) })),
+      gate: orderGate({ ...p, colorways: cws.length, markers: mks.filter(isMainFabricMarker).length }),
     };
   });
 }

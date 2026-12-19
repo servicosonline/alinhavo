@@ -22,23 +22,23 @@ import {
   productDueState,
   readProductFilter,
   SKETCH_BOARD_DECISION_LABEL,
-  SKETCH_BOARD_DECISIONS,
-  SOURCING_MODE_LABEL,
-  SOURCING_MODES,
-  suggestApproved,
+  suggestedStatus,
   todayInBrazil,
   normalizeColorPalette,
   type MilestoneState,
   type ProductFilter,
 } from "@/lib/collection";
+import { isMainFabricMarker, MARKER_ROLE_COLUMN } from "@/lib/encaixe/marker-role";
 import { isUuid } from "@/lib/ids";
 import { formatMoney } from "@/lib/money";
 import { canEditProducts, getMyRole, getOrgPlan } from "@/lib/org-access";
+import { isPilotMissing, statusGate } from "@/lib/production";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import { activeTrackingLinks } from "../../tracking-links";
-import { deleteMilestone, linkProductPattern, setCollectionArchived, setProductDue, setProductSketchBoard, setProductStatus, toggleMilestone } from "../actions";
+import { acceptSuggestedStatus, deleteMilestone, linkProductPattern, setCollectionArchived, setProductDue, toggleMilestone } from "../actions";
 import { CreateMilestoneForm, CreateProductForm, EditCollectionForm } from "../forms";
+import { ProductStatusForm, SketchBoardForm } from "../product-forms";
 import { CollectionMixBar, CollectionProgress } from "../progress";
 import { CollectionDossierView } from "./dossier-view";
 import { MoodboardPaletteView } from "./moodboard-palette-view";
@@ -143,14 +143,23 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
   // Última aprovação de cada molde ligado e última ficha técnica de cada produto (para comparar com o teto de custo).
   const linked = products.map((p) => p.pattern_id).filter((id): id is string => !!id);
   const productIds = products.map((p) => p.id);
-  const [{ data: approvals }, { data: techPacks }] = await Promise.all([
+  const nothing = Promise.resolve({ data: [] });
+  const [{ data: approvals }, { data: techPacks }, colorwayRes, markerRes, orderRes] = await Promise.all([
     linked.length
       ? supabase.from("approvals").select("pattern_id, status, created_at").in("pattern_id", linked).eq("org_id", orgId).order("created_at", { ascending: false })
       : Promise.resolve({ data: [] as { pattern_id: string; status: "pendente" | "aprovado" | "ajustes"; created_at: string }[] }),
     productIds.length
       ? supabase.from("tech_packs").select("product_id, number, data").in("product_id", productIds).eq("org_id", orgId).order("number", { ascending: false })
       : Promise.resolve({ data: [] as { product_id: string; number: number; data: unknown }[] }),
+    // O que falta para produzir (Fase 13.4), para a confirmação de quem edita.
+    canEdit && productIds.length ? supabase.from("product_colorways").select("product_id").eq("org_id", orgId).in("product_id", productIds) : nothing,
+    canEdit && productIds.length ? supabase.from("markers").select(`product_id, ${MARKER_ROLE_COLUMN}`).eq("org_id", orgId).in("product_id", productIds) : nothing,
+    canEdit && productIds.length ? supabase.from("production_orders").select("product_id").eq("org_id", orgId).in("product_id", productIds) : nothing,
   ]);
+  const countOf = (rows: { product_id: string }[] | null, productId: string) => (rows ?? []).filter((r) => r.product_id === productId).length;
+  const mainMarkers = (markerRes.data ?? []).filter(isMainFabricMarker);
+  const gateOf = (p: (typeof products)[number]) =>
+    statusGate({ ...p, colorways: countOf(colorwayRes.data, p.id), markers: countOf(mainMarkers, p.id), orders: countOf(orderRes.data, p.id) });
   const latestApproval = (patternId: string | null) => (patternId ? ((approvals ?? []).find((a) => a.pattern_id === patternId)?.status ?? null) : null);
   const latestCostCents = (productId: string): number | null => {
     const pack = (techPacks ?? []).find((t) => t.product_id === productId);
@@ -202,6 +211,7 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
       mixLabel: p.mix_tier ? PRODUCT_MIX_LABEL[p.mix_tier] : null,
       targetPriceLabel: p.target_price_cents != null ? formatMoney(p.target_price_cents) : null,
       overCeilingLabel: ex ? `custo +${formatMoney(ex.excessCents)} acima do teto` : null,
+      gate: gateOf(p),
     };
   });
 
@@ -210,6 +220,7 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
       {shown.map((p) => {
         const pattern = patterns.find((m) => m.id === p.pattern_id);
         const approval = latestApproval(p.pattern_id);
+        const suggested = canEdit ? suggestedStatus(p.status, approval, isPilotMissing(p)) : null;
         const href = `/painel/${orgId}/produtos/${p.id}`;
         return (
           <li key={p.id} className="space-y-3 px-4 py-3 sm:px-5" data-product={p.status}>
@@ -251,22 +262,16 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
                     </Link>
                     <div className="space-y-3 border-t border-tinta/10 px-3 pt-3 pb-2">
                       {/* A chave recria o formulário quando o valor salvo muda (o select guarda o valor antigo). */}
-                      <form key={`status-${p.status}`} action={setProductStatus} className="flex items-end gap-2">
-                        {hidden({ productId: p.id })}
-                        <label className="block min-w-0 flex-1">
-                          <span className={ui.label}>Estágio</span>
-                          <select name="status" defaultValue={p.status} className={`${ui.select} w-full`}>
-                            {PRODUCT_STATUSES.map((s) => (
-                              <option key={s} value={s}>
-                                {PRODUCT_STATUS_LABEL[s]}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                        <SubmitButton variant="ghost" pendingText="…">
-                          Mudar
-                        </SubmitButton>
-                      </form>
+                      <ProductStatusForm
+                        key={`status-${p.status}`}
+                        orgId={orgId}
+                        productId={p.id}
+                        back={base}
+                        status={p.status}
+                        gate={gateOf(p)}
+                        label="Estágio"
+                        compact
+                      />
                       <form key={`molde-${p.pattern_id ?? ""}`} action={linkProductPattern} className="flex items-end gap-2">
                         {hidden({ productId: p.id })}
                         <label className="block min-w-0 flex-1">
@@ -296,43 +301,29 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
                           Salvar
                         </SubmitButton>
                       </form>
-                      <form key={`banca-${p.sketch_board_decision}-${p.sourcing_mode}`} action={setProductSketchBoard} className="space-y-2 border-t border-tinta/10 pt-2">
-                        {hidden({ productId: p.id })}
-                        <label className="block">
-                          <span className={ui.label}>Banca de croquis (Gate 3)</span>
-                          <select name="sketch_board_decision" defaultValue={p.sketch_board_decision} className={`${ui.select} w-full`}>
-                            {SKETCH_BOARD_DECISIONS.map((d) => (
-                              <option key={d} value={d}>
-                                {SKETCH_BOARD_DECISION_LABEL[d]}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                        <label className="block">
-                          <span className={ui.label}>Origem</span>
-                          <select name="sourcing_mode" defaultValue={p.sourcing_mode} className={`${ui.select} w-full`}>
-                            {SOURCING_MODES.map((m) => (
-                              <option key={m} value={m}>
-                                {SOURCING_MODE_LABEL[m]}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                        <SubmitButton variant="ghost" pendingText="…">
-                          Salvar banca
-                        </SubmitButton>
-                      </form>
+                      <SketchBoardForm
+                        key={`banca-${p.sketch_board_decision}-${p.sourcing_mode}`}
+                        orgId={orgId}
+                        productId={p.id}
+                        back={base}
+                        decision={p.sketch_board_decision}
+                        sourcing={p.sourcing_mode}
+                      />
                     </div>
                   </MoreMenu>
                 )}
               </div>
             </div>
-            {canEdit && suggestApproved(p.status, approval) && (
-              <form action={setProductStatus} className={`${ui.success} flex flex-wrap items-center justify-between gap-2 text-sm`} data-suggest>
-                {hidden({ productId: p.id, status: "aprovado" })}
-                <span>A cliente aprovou o molde. Marcar o produto como aprovado?</span>
-                <SubmitButton variant="ghost" pendingText="Marcando…">
-                  Marcar como aprovado
+            {suggested && (
+              <form action={acceptSuggestedStatus} className={`${ui.success} flex flex-wrap items-center justify-between gap-2 text-sm`} data-suggest={suggested}>
+                {hidden({ productId: p.id, status: suggested })}
+                <span>
+                  {suggested === "prova"
+                    ? "A cliente aprovou o molde no 3D. Falta provar e lacrar a piloto."
+                    : "A cliente aprovou o molde. Marcar o produto como aprovado?"}
+                </span>
+                <SubmitButton variant="ghost" pendingText={suggested === "prova" ? "Mandando…" : "Marcando…"}>
+                  {suggested === "prova" ? "Mandar para a prova" : "Marcar como aprovado"}
                 </SubmitButton>
               </form>
             )}

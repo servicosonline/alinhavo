@@ -66,11 +66,18 @@ export function todayInBrazil(now: Date = new Date()): string {
 }
 
 /**
- * Sugerir "aprovado": o cliente aprovou o molde do produto, mas o produto
- * ainda está antes dessa etapa. A mudança é da equipe, nunca automática.
+ * O próximo estágio a sugerir quando a cliente aprovou o molde no 3D. Sem a piloto lacrada, o passo é a
+ * prova (Fase 13.4): a aprovação no 3D não aprova a peça. Com a piloto lacrada, ou no produto comprado
+ * pronto, é "aprovado". A mudança é da equipe, nunca automática.
  */
-export function suggestApproved(status: ProductStatus, latestApproval: "pendente" | "aprovado" | "ajustes" | null): boolean {
-  return latestApproval === "aprovado" && PRODUCT_STATUSES.indexOf(status) < PRODUCT_STATUSES.indexOf("aprovado");
+export function suggestedStatus(
+  status: ProductStatus,
+  latestApproval: "pendente" | "aprovado" | "ajustes" | null,
+  pilotMissing: boolean,
+): "prova" | "aprovado" | null {
+  if (latestApproval !== "aprovado") return null;
+  const next = pilotMissing ? "prova" : "aprovado";
+  return PRODUCT_STATUSES.indexOf(status) < PRODUCT_STATUSES.indexOf(next) ? next : null;
 }
 
 /** "2026-12-01" → "01/12/2026" (sem fuso: é só a data). */

@@ -9,7 +9,8 @@ import { FITTING_CRITERIA, FITTING_MAX_PHOTOS, FITTING_MAX_ROUNDS, isFittingPhot
 import { readGarmentChart } from "@/lib/garment-chart-server";
 import { isUuid } from "@/lib/ids";
 import { isVirtualFittingPhotoPath, isVirtualFittingVideoPath } from "@/lib/prova/virtual-fitting";
-import { deviationText, OVERRIDE_REASON_MAX, OVERRIDE_REASON_MIN, sealCheck, sealDeviations } from "@/lib/seal-check";
+import { OVERRIDE_REASON_MAX, OVERRIDE_REASON_MIN } from "@/lib/override-reason";
+import { deviationText, sealCheck, sealDeviations } from "@/lib/seal-check";
 import type { FittingResult } from "@/lib/supabase/database.types";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";

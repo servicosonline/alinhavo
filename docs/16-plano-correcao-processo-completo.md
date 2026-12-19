@@ -1,6 +1,6 @@
 # 16 · Plano: correções do processo completo (Fase 13, proposta em 19/12/2026)
 
-**Situação:** em execução. A 13.1, a 13.2 e a 13.3 estão feitas (19/12/2026), a 13.3 seguindo a proposta da decisão 3; as outras decisões abaixo esperam o Paulo.
+**Situação:** em execução. As etapas 13.1 a 13.4 estão feitas (19/12/2026). A 13.3 segue a proposta da decisão 3, e a 13.4, as das decisões 2 e 8; as outras decisões abaixo esperam o Paulo.
 
 Origem: `docs/relatorio-processo-completo-2026-12-18.md`, uma coleção levada do início à produção no app publicado. A função já existe. O que falta é **trava** (o app deixa cortar errado) e **confiança** (números que se contradizem).
 
@@ -115,6 +115,16 @@ Branch: `fase-13-4-trava-piloto`.
 - Produtos que já estão em produção não mudam.
 
 **Pronto quando:** o caminho da blusa do relatório para na confirmação, por qualquer uma das portas, e o motivo aparece no histórico.
+
+**Feito (branch `fase-13-4-trava-piloto`, a partir da `fase-13-3-lacre`, porque usa o registro de motivos dela; 19/12/2026):**
+- **Banco:** dois gatilhos (produto que entra em Produção e OP nova) recusam sem o motivo. O motivo chega por `set_product_status` e `create_production_order` e é gravado em `process_overrides` na mesma transação, com o que mais faltava na hora.
+- **Telas:** status na página e no menu ⋯, quadro (arrastar e "Mover para…") e nova OP (no módulo e no produto) mostram o que falta antes de mudar. O motivo é obrigatório só sem a piloto; faltando só cor, risco ou OP, ir para Produção pede confirmação, sem motivo.
+- **Selo:** "Sem piloto lacrada" no quadro, na página da OP e na Ordem de Corte (tela e PDF). Vale pelo estado de agora: some quando a piloto é lacrada, volta se for destravada e aparece também nas OPs antigas ainda abertas.
+- **Histórico:** "Produção sem a piloto lacrada", na aba Produção e na OP, com motivo, nome e data. Em Atividade, sem o texto do motivo.
+- **Decisão 8:** sem a piloto lacrada, a aprovação no 3D sugere "Mandar para a prova".
+- **Isentos:** comprado pronto, o que já estava em produção e gravação sem pessoa logada. O comprado pronto que já está em Produção não vira produção própria sem a piloto.
+- **Limites:** a remessa para facção **sem OP** não passa pela trava, e reabrir uma OP cancelada não pede motivo de novo (o selo aparece).
+- Falta conferir o caminho com login, no app publicado.
 
 ### 13.5 Rolo estreito não passa (Opus no banco, Sonnet na tela; médio, decisão 4)
 Branch: `fase-13-5-rolo-estreito`.

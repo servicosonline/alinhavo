@@ -33,3 +33,8 @@ export async function entrarComo(db: PGlite, dono: User, orgId: string, user: Us
 export async function contar(db: PGlite, user: User | null, sql: string, params: unknown[] = []): Promise<number> {
   return as(db, user, async (q) => (await q.query(sql, params)).rows.length);
 }
+
+/** Deixa a piloto lacrada direto no banco (sem prova nem histórico), para os testes em que o lacre não é o assunto. */
+export async function lacrarPiloto(db: PGlite, productId: string) {
+  await db.query("update public.products set sealed_at = now() where id = $1", [productId]);
+}

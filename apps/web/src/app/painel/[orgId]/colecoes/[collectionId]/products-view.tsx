@@ -1,10 +1,13 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import { KanbanBoard } from "@/components/kanban/board";
 import { ViewToggle, useView } from "@/components/kanban/view-toggle";
 import { ProductThumb } from "@/components/product-thumb";
+import { ProductionGateDialog } from "@/components/production-gate";
 import { PRODUCT_STATUS_LABEL, PRODUCT_STATUSES, type MilestoneState } from "@/lib/collection";
+import type { ProductionGate } from "@/lib/production";
 import { moveProduct } from "../actions";
 
 export interface ProductCard {
@@ -19,7 +22,11 @@ export interface ProductCard {
   mixLabel?: string | null;
   targetPriceLabel?: string | null;
   overCeilingLabel?: string | null;
+  /** O que a pessoa confirma ao levar para Produção (Fase 13.4). */
+  gate: ProductionGate;
 }
+
+type MoveResult = { error?: string; cancelled?: boolean };
 
 const DUE_STYLE: Record<MilestoneState, string> = {
   concluida: "bg-papel-escuro text-tinta-suave",
@@ -41,6 +48,7 @@ export function DueChip({ due }: { due: ProductCard["due"] }) {
 /**
  * Produtos da coleção em Lista (a de sempre, com os formulários; vem pronta do servidor em `list`) ou
  * Quadro (uma coluna por status; quem edita arrasta para mudar). A escolha fica guardada no navegador.
+ * Levar para Produção com algo faltando abre a confirmação antes; desistir devolve o cartão.
  */
 export function ProductsView({
   orgId,
@@ -56,6 +64,22 @@ export function ProductsView({
   canEdit: boolean;
 }) {
   const [view, setView] = useView("produtos");
+  const [asking, setAsking] = useState<{ card: ProductCard; finish: (r: MoveResult) => void } | null>(null);
+
+  function move(id: string, status: string): Promise<MoveResult> {
+    const card = cards.find((c) => c.id === id);
+    if (status !== "producao" || !card || card.gate.missing.length === 0) return moveProduct(orgId, collectionId, id, status);
+    return new Promise((resolve) => {
+      setAsking({
+        card,
+        finish: (r) => {
+          setAsking(null);
+          resolve(r);
+        },
+      });
+    });
+  }
+
   return (
     <div className="space-y-4">
       <div className="flex justify-end">
@@ -68,7 +92,7 @@ export function ProductsView({
           label="Produtos por status"
           columns={PRODUCT_STATUSES.map((s) => ({ id: s, label: PRODUCT_STATUS_LABEL[s] }))}
           items={cards}
-          onMove={canEdit ? (id, status) => moveProduct(orgId, collectionId, id, status) : undefined}
+          onMove={canEdit ? move : undefined}
           renderCard={(p) => (
             <div className="flex gap-2.5">
               <ProductThumb orgId={orgId} productId={p.id} version={p.thumbVersion} size={48} />
@@ -91,6 +115,19 @@ export function ProductsView({
               </div>
             </div>
           )}
+        />
+      )}
+      {asking && (
+        <ProductionGateDialog
+          key={asking.card.id}
+          name={asking.card.name}
+          gate={asking.card.gate}
+          onCancel={() => asking.finish({ cancelled: true })}
+          onConfirm={async (reason) => {
+            const r = await moveProduct(orgId, collectionId, asking.card.id, "producao", reason);
+            if (!r.error) asking.finish({});
+            return r;
+          }}
         />
       )}
     </div>

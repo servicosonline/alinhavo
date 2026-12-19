@@ -8,7 +8,7 @@ import { generateCollectionMoodboard, type CollectionMoodboardSuggestion } from 
 import { getOpenAiTextProvider } from "@/lib/ai/openai-client";
 import { getCurrentUser } from "@/lib/auth";
 import { dbErrorMessage } from "@/lib/db-error";
-import { isProductMixTier, isProductStatus, isSketchBoardDecision, isSourcingMode, normalizeColorPalette, parseMixTarget, readDay } from "@/lib/collection";
+import { isProductMixTier, isProductStatus, isSketchBoardDecision, isSourcingMode, normalizeColorPalette, parseMixTarget, readDay, type ProductStatus } from "@/lib/collection";
 import { isUuid } from "@/lib/ids";
 import { parseMoneyToCents } from "@/lib/money";
 import { getSupabaseConfig } from "@/lib/supabase/config";
@@ -134,25 +134,51 @@ async function simple(formData: FormData) {
   return supabase ? { supabase, orgId, back } : null;
 }
 
-export async function setProductStatus(formData: FormData) {
+/** O estágio sugerido depois da aprovação no 3D (prova ou aprovado). Para Produção, só `changeProductStatus` e `moveProduct`. */
+export async function acceptSuggestedStatus(formData: FormData) {
   const ctx = await simple(formData);
   const productId = formData.get("productId");
   const status = formData.get("status");
-  if (!ctx || !isUuid(productId) || !isProductStatus(status)) return;
+  if (!ctx || !isUuid(productId) || (status !== "prova" && status !== "aprovado")) return;
   await ctx.supabase.from("products").update({ status }).eq("id", productId).eq("org_id", ctx.orgId);
   revalidatePath(ctx.back);
 }
 
+/**
+ * Muda o status pelo banco. Entrar em produção sem a piloto lacrada exige o motivo (Fase 13.4): quem
+ * confere e registra é `set_product_status` com o gatilho; a mensagem dele vai para a tela.
+ */
+async function applyStatus(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  productId: string,
+  status: ProductStatus,
+  reason: string,
+): Promise<{ error?: string }> {
+  const { error } = await supabase.rpc("set_product_status", { p_product_id: productId, p_status: status, p_reason: reason || null });
+  return error ? { error: dbErrorMessage(error, { noPermission: NO_PERMISSION, fallback: "Não foi possível mudar o status." }) } : {};
+}
+
+/** Status na página do produto e no menu ⋯ da coleção, com o motivo quando a tela o pede. */
+export async function changeProductStatus(orgId: string, productId: string, back: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  const status = formData.get("status");
+  if (!isUuid(orgId) || !isUuid(productId) || !back.startsWith(`/painel/${orgId}/`) || !isProductStatus(status)) return { error: "Pedido inválido." };
+  const supabase = await ready(back);
+  if (!supabase) return { error: NO_CONFIG };
+  const r = await applyStatus(supabase, productId, status, String(formData.get("reason") ?? "").trim());
+  if (r.error) return { error: r.error };
+  revalidatePath(back);
+  return { ok: "Status salvo." };
+}
+
 /** Arrastar no quadro (ou "Mover para…"): muda o status e devolve o erro em texto, se houver. */
-export async function moveProduct(orgId: string, collectionId: string, productId: string, status: string): Promise<{ error?: string }> {
+export async function moveProduct(orgId: string, collectionId: string, productId: string, status: string, reason = ""): Promise<{ error?: string }> {
   if (!isUuid(orgId) || !isUuid(collectionId) || !isUuid(productId) || !isProductStatus(status)) return { error: "Pedido inválido." };
   const path = `/painel/${orgId}/colecoes/${collectionId}`;
   const supabase = await ready(path);
   if (!supabase) return { error: NO_CONFIG };
-  const { data, error } = await supabase.from("products").update({ status }).eq("id", productId).eq("org_id", orgId).select("id");
-  if (error || !data?.length) return { error: error?.code === "42501" || !data?.length ? NO_PERMISSION : "Não foi possível mudar o status." };
-  revalidatePath(path);
-  return {};
+  const r = await applyStatus(supabase, productId, status, String(reason).trim());
+  if (!r.error) revalidatePath(path);
+  return r;
 }
 
 /** Data de entrega do produto (vazio tira o prazo). */
@@ -301,18 +327,22 @@ export async function updateCollectionMoodboardAndPalette(
 }
 
 /** Atualiza a decisão da banca de croquis (Gate 3) e a origem (produção própria vs. private label) direto da coleção. */
-export async function setProductSketchBoard(formData: FormData) {
-  const ctx = await simple(formData);
-  const productId = formData.get("productId");
+export async function setProductSketchBoard(orgId: string, productId: string, back: string, _prev: FormState, formData: FormData): Promise<FormState> {
   const decision = formData.get("sketch_board_decision");
   const sourcing = formData.get("sourcing_mode");
-  if (!ctx || !isUuid(productId) || !isSketchBoardDecision(decision) || !isSourcingMode(sourcing)) return;
-  await ctx.supabase
+  if (!isUuid(orgId) || !isUuid(productId) || !back.startsWith(`/painel/${orgId}/`) || !isSketchBoardDecision(decision) || !isSourcingMode(sourcing)) {
+    return { error: "Pedido inválido." };
+  }
+  const supabase = await ready(back);
+  if (!supabase) return { error: NO_CONFIG };
+  const { error } = await supabase
     .from("products")
     .update({ sketch_board_decision: decision, sourcing_mode: sourcing })
     .eq("id", productId)
-    .eq("org_id", ctx.orgId);
-  revalidatePath(ctx.back);
+    .eq("org_id", orgId);
+  if (error) return { error: dbErrorMessage(error, { noPermission: NO_PERMISSION, fallback: "Não foi possível salvar a banca." }) };
+  revalidatePath(back);
+  return { ok: "Banca salva." };
 }
 
 export type SuggestMoodboardResult =

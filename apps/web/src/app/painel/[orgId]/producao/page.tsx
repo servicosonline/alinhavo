@@ -13,6 +13,8 @@ import { planAllows } from "@/lib/plans";
 import {
   daysInStage,
   gradeText,
+  isOpenStage,
+  isPilotMissing,
   orderDaysLate,
   orderProductOptions,
   PRODUCTION_STAGE_LABEL,
@@ -51,7 +53,7 @@ async function Producao({ params }: { params: PageProps<"/painel/[orgId]/produca
       .order("number", { ascending: false }),
     supabase.from("production_order_events").select("order_id, stage, entered_at").eq("org_id", orgId),
     supabase.from("product_subcontract_lots").select(`${CONTRACTOR_LOT_COLUMNS}, order_id`).eq("org_id", orgId).not("order_id", "is", null),
-    supabase.from("products").select("id, name, reference").eq("org_id", orgId).order("name"),
+    supabase.from("products").select("id, name, reference, sealed_at, sourcing_mode").eq("org_id", orgId).order("name"),
     supabase.from("product_colorways").select("id, product_id, name, quantities").eq("org_id", orgId).order("position").order("created_at"),
     supabase.from("markers").select(`id, product_id, number, demand, ${MARKER_ROLE_COLUMN}`).eq("org_id", orgId),
   ]);
@@ -59,6 +61,7 @@ async function Producao({ params }: { params: PageProps<"/painel/[orgId]/produca
   const today = todayInBrazil();
   const products = productRes.data ?? [];
   const productLabel = new Map(products.map((p) => [p.id, p.reference ? `${p.reference} · ${p.name}` : p.name]));
+  const noPilot = new Set(products.filter(isPilotMissing).map((p) => p.id));
   const events = (eventRes.data ?? []).map((e) => ({ orderId: e.order_id, stage: e.stage as ProductionStage, enteredAt: e.entered_at }));
   const lastEntry = new Map<string, string>();
   for (const e of events) if (!lastEntry.has(e.orderId) || lastEntry.get(e.orderId)! < e.enteredAt) lastEntry.set(e.orderId, e.enteredAt);
@@ -82,6 +85,7 @@ async function Producao({ params }: { params: PageProps<"/painel/[orgId]/produca
       daysLate: orderDaysLate({ stage: o.stage, dueOn: o.due_on }, today),
       withContractors: heldByOrder.get(o.id) ?? 0,
       daysInStage: daysInStage(lastEntry.get(o.id) ?? null),
+      noPilot: isOpenStage(o.stage) && noPilot.has(o.product_id),
     };
   });
   const canEdit = canManageProduction(role, plan);

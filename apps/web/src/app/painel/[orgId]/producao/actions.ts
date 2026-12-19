@@ -45,19 +45,17 @@ export async function createOrder(orgId: string, _prev: FormState, formData: For
   const dueOn = readDay(formData.get("dueOn"));
   if (dueOn === undefined) return { error: "Data de entrega inválida." };
   const notes = String(formData.get("notes") ?? "").trim().slice(0, 600) || null;
-  const { data, error } = await c.supabase
-    .from("production_orders")
-    .insert({
-      org_id: orgId,
-      product_id: productId,
-      colorway_id: isUuid(colorwayRaw) ? colorwayRaw : null,
-      marker_id: isUuid(markerRaw) ? markerRaw : null,
-      quantities: grade.quantities,
-      due_on: dueOn,
-      notes,
-    })
-    .select("id, number")
-    .maybeSingle();
+  // Sem a piloto lacrada, o banco exige o motivo e o registra junto com a OP (Fase 13.4).
+  const { data, error } = await c.supabase.rpc("create_production_order", {
+    p_org_id: orgId,
+    p_product_id: productId,
+    p_quantities: grade.quantities,
+    p_colorway_id: isUuid(colorwayRaw) ? colorwayRaw : null,
+    p_marker_id: isUuid(markerRaw) ? markerRaw : null,
+    p_due_on: dueOn,
+    p_notes: notes,
+    p_reason: String(formData.get("reason") ?? "").trim() || null,
+  });
   if (error || !data) {
     return { error: dbErrorMessage(error, { noPermission: NO_PERMISSION, fallback: "Não foi possível criar a OP." }) };
   }

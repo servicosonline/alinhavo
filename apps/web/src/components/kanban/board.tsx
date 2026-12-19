@@ -26,7 +26,8 @@ export interface BoardItem {
 /**
  * Quadro kanban: colunas e cartões. Com `onMove`, os cartões são arrastados (mouse, toque ou teclado:
  * espaço pega, setas levam, espaço solta) e cada um tem também o "Mover para…", que funciona sem arrastar.
- * Sem `onMove`, só mostra. A mudança aparece na hora e volta se o servidor recusar.
+ * Sem `onMove`, só mostra. A mudança aparece na hora e volta se o servidor recusar, ou se quem chama
+ * pedir uma confirmação e a pessoa desistir (`cancelled`: volta sem mensagem de erro).
  */
 export function KanbanBoard<T extends BoardItem>({
   columns,
@@ -38,7 +39,7 @@ export function KanbanBoard<T extends BoardItem>({
   columns: BoardColumn[];
   items: T[];
   renderCard: (item: T) => React.ReactNode;
-  onMove?: (id: string, column: string) => Promise<{ error?: string }>;
+  onMove?: (id: string, column: string) => Promise<{ error?: string; cancelled?: boolean }>;
   label: string;
 }) {
   const dndId = useId(); // id estável: sem ele o dnd-kit gera ids diferentes no servidor e no navegador
@@ -68,8 +69,8 @@ export function KanbanBoard<T extends BoardItem>({
     setError(null);
     setMoved((m) => ({ ...m, [id]: column }));
     const r = await onMove(id, column);
-    if (r.error) {
-      setError(r.error);
+    if (r.error || r.cancelled) {
+      setError(r.error ?? null);
       setMoved((m) => {
         const rest = { ...m };
         delete rest[id];

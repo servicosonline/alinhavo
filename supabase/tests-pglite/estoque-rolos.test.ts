@@ -1,7 +1,7 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { as, createDb, createUser, type User } from "./db";
-import { entrarComo, novaOrg } from "./helpers";
+import { entrarComo, lacrarPiloto, novaOrg } from "./helpers";
 
 // Fase 11.11 · Estoque de rolos (migração 20261216130000_estoque_de_rolos.sql).
 
@@ -46,8 +46,10 @@ const novoRolo = (c: Ctx, fields: { lot?: string; width?: number; meters?: numbe
     ).rows[0]!,
   );
 
-const novaOp = (c: Ctx) =>
-  as(db, c.estilista, async (q) =>
+/** OP de produto com a piloto lacrada (a trava da Fase 13.4 tem testes próprios). */
+const novaOp = async (c: Ctx) => {
+  await lacrarPiloto(db, c.produto);
+  return as(db, c.estilista, async (q) =>
     (
       await q.query<{ id: string; number: number }>(
         `insert into public.production_orders (org_id, product_id, quantities) values ($1, $2, '{"P": 10, "M": 20, "G": 10}') returning id, number`,
@@ -55,6 +57,7 @@ const novaOp = (c: Ctx) =>
       )
     ).rows[0]!,
   );
+};
 
 const reservar = (c: Ctx, rollId: string, orderId: string, who?: User, orgId?: string) =>
   as(db, who ?? c.estilista, async (q) =>
@@ -183,6 +186,8 @@ describe("Fase 11.11 · Estoque de rolos", () => {
     const livre = await novoRolo(c);
     await as(db, c.estilista, (q) => q.query("delete from public.fabric_rolls where id = $1", [livre.id]));
     expect((await db.query("select id from public.fabric_rolls where id = $1", [livre.id])).rows.length).toBe(0);
+    // O lacre segura o tecido do produto: destrava antes.
+    await db.query("update public.products set sealed_at = null where id = $1", [c.produto]);
     await db.query("delete from public.fabrics where id = $1", [c.tecido]);
     expect((await db.query("select id from public.fabric_rolls where org_id = $1", [c.orgId])).rows.length).toBe(0);
   });
