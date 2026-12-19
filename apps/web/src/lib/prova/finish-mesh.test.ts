@@ -10,7 +10,8 @@ import { FINISH_MESH_SPACING, PROVA_MESH_SPACING } from "./protocol";
  * `docs/13-medida-do-solver.md`). Todo molde de exemplo, em todo tamanho,
  * precisa virar malha no espaçamento do Acabamento, como o Worker faz.
  */
-describe("malha do Acabamento", () => {
+// Conta pura, mas pesada: com os outros testes em paralelo, passa dos 5 s do padrão.
+describe("malha do Acabamento", { timeout: 60_000 }, () => {
   const docs = [...EXAMPLES.map((e) => [e.id, exampleDocument(e.id)] as const), ...lookExamples().map((e) => [`look ${e.id}`, e.doc] as const)];
 
   it.each(docs)("%s vira malha em todos os tamanhos", (_id, doc) => {

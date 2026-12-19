@@ -1,6 +1,7 @@
 import Constrainautor from "@kninnug/constrainautor";
 import Delaunator from "delaunator";
 import { distance, flattenOutline, pieceAtSize, signedArea, type Piece, type Point } from "@alinhavo/geometry";
+import { OutlineError, triangulateExact } from "./triangulate-exact";
 
 /**
  * Malha triangular de uma parte do molde, para a simulação do tecido (Prova).
@@ -58,7 +59,10 @@ const MAX_SPACING = 100;
 /** Pontos internos mais perto da borda que isso (× espaçamento) são descartados. */
 const BORDER_CLEARANCE = 0.55;
 
-/** Gera a malha triangular de uma parte do molde. */
+/**
+ * Gera a malha triangular de uma parte do molde. Quando não dá, o erro vem em
+ * português, com o nome da parte e o que fazer (a Prova o mostra como está).
+ */
 export function meshPiece(source: Piece, options: MeshOptions = {}): PieceMesh {
   const spacing = options.spacing ?? 10;
   if (!(spacing >= MIN_SPACING && spacing <= MAX_SPACING)) {
@@ -81,14 +85,21 @@ export function meshPiece(source: Piece, options: MeshOptions = {}): PieceMesh {
   const fixed = nb + chain.points.length;
   const points = [...border.points, ...chain.points, ...latticeInside(border.points, grain, spacing, axis)];
   const edges = chain.edges.map(([a, b]) => [a < 0 ? -a - 1 : nb + a, b < 0 ? -b - 1 : nb + b] as [number, number]);
-  smoothBand(points, fixed, triangulate(points, nb, edges), border.points, spacing);
+  const cover = () => {
+    try {
+      return triangulate(points, nb, edges);
+    } catch (e) {
+      throw new Error(meshFailure(piece.name, e));
+    }
+  };
+  smoothBand(points, fixed, cover(), border.points, spacing);
 
   const coords = new Float64Array(points.length * 2);
   points.forEach((p, i) => {
     coords[i * 2] = p.x;
     coords[i * 2 + 1] = p.y;
   });
-  const triangles = Uint32Array.from(triangulate(points, nb, edges));
+  const triangles = Uint32Array.from(cover());
   const restArea = new Float64Array(triangles.length / 3);
   for (let k = 0; k < restArea.length; k++) {
     // cross() dá o dobro da área do triângulo.
@@ -113,6 +124,13 @@ export function meshPiece(source: Piece, options: MeshOptions = {}): PieceMesh {
     grain,
     edges: uniqueEdges(triangles),
   };
+}
+
+/** O que dizer quando nem a triangulação exata cobre a parte. */
+function meshFailure(name: string, cause: unknown): string {
+  return cause instanceof OutlineError
+    ? `A parte "${name}" não pôde ser vestida: o contorno dela cruza ou encosta em si mesmo. Abra o molde no editor, confira as curvas e os pontos dessa parte e prove de novo.`
+    : `A parte "${name}" não pôde ser vestida. Abra o molde no editor, mova um pouco um ponto do contorno dessa parte e prove de novo.`;
 }
 
 type Border = { points: Point[]; segment: number[]; t: number[] };
@@ -264,23 +282,60 @@ function axisChain(axis: MirrorAxis, border: Point[], spacing: number): { points
 }
 
 /**
- * Triangulação de Delaunay com a borda (vértices 0..nb-1, em ordem) e as
- * arestas `extra` forçadas. Devolve só os triângulos de dentro da peça, todos
- * com área positiva.
- */
-/**
- * Deslocamentos dos pontos da borda (mm) nas novas tentativas da
- * triangulação. O Constrainautor recusa quando um ponto fica alinhado (ou
- * quase) com uma aresta forçada: "intersects point" em lados retos e
- * compridos (a manga longa, a perna da calça), e, em malha fina (≤ 12 mm, Onda 0 da Prova),
- * "intersects already constrained edge", "exited the hull" e "Infinite loop"
- * nas curvas do gancho. Um milionésimo de mm desfaz o alinhamento exato; se
- * não bastar, até um milésimo, que continua sem mudar a peça. Só quem recusou
- * passa por aqui, então a malha das outras peças (e a simetria das peças na
- * dobra) não muda.
+ * Deslocamentos dos pontos da borda (mm) nas novas tentativas com o
+ * Constrainautor, que recusa quando um ponto fica alinhado (ou quase) com uma
+ * aresta forçada: lados retos e compridos (a manga longa, a perna da calça) e,
+ * em malha fina, as curvas do gancho. Um milionésimo de mm costuma bastar; até
+ * um milésimo não muda a peça. O que ainda recusar vai para `triangulateExact`.
  */
 const TRIANGULATION_NUDGES = [1e-6, 1e-5, 1e-4, 1e-3];
 
+/**
+ * Limite de trabalho do Constrainautor, em perguntas geométricas por ponto da
+ * malha. Ele tem laços sem saída quando a triangulação recebida vem com um
+ * triângulo virado (a calça com encolhimento de 3%/1% e 1 mm a menos, a 30 mm,
+ * nunca terminava). Uma malha boa usa menos de uma pergunta por ponto. É
+ * contagem, não relógio: o mesmo molde dá a mesma malha em qualquer máquina.
+ */
+const WORK_PER_POINT = 50;
+
+/** Internos do Constrainautor por onde passa todo laço dele (versão fixa no package.json). */
+type ConstrainautorInternals = {
+  intersectSegments(p1: number, p2: number, p3: number, p4: number): boolean;
+  isDelaunay(edge: number): boolean;
+};
+
+/** Força as arestas na triangulação, no lugar; lança se a biblioteca recusar ou passar do limite de trabalho. */
+function constrain(del: Delaunator<ArrayLike<number>>, edges: readonly [number, number][]): void {
+  const con = new Constrainautor(del);
+  const internals = con as unknown as ConstrainautorInternals;
+  const limit = WORK_PER_POINT * (del.coords.length / 2);
+  let work = 0;
+  const spend = () => {
+    if (++work > limit) throw new Error("A triangulação passou do limite de trabalho.");
+  };
+  const intersectSegments = internals.intersectSegments.bind(con);
+  const isDelaunay = internals.isDelaunay.bind(con);
+  internals.intersectSegments = (p1, p2, p3, p4) => {
+    spend();
+    return intersectSegments(p1, p2, p3, p4);
+  };
+  internals.isDelaunay = (edge) => {
+    spend();
+    return isDelaunay(edge);
+  };
+  con.constrainAll(edges);
+}
+
+/**
+ * Triangulação de Delaunay com a borda (vértices 0..nb-1, em ordem) e as
+ * arestas `extra` forçadas. Devolve só os triângulos de dentro da peça, todos
+ * com área positiva.
+ *
+ * Primeiro o Delaunator com o Constrainautor (rápidos; a malha das peças que
+ * eles aceitam é a de sempre); se recusarem em todas as tentativas, a
+ * triangulação exata, com os mesmos pontos.
+ */
 function triangulate(points: Point[], nb: number, extra: [number, number][] = []): number[] {
   const borderEdges: [number, number][] = [];
   for (let i = 0; i < nb; i++) borderEdges.push([i, (i + 1) % nb]);
@@ -293,26 +348,23 @@ function triangulate(points: Point[], nb: number, extra: [number, number][] = []
       coords[i * 2 + 1] = p.y + (k === 1 ? nudge : 0);
     });
     const del = new Delaunator(coords);
-    new Constrainautor(del, [...borderEdges, ...extra]);
-    return del;
+    constrain(del, [...borderEdges, ...extra]);
+    return del.triangles;
   };
-  // A recusa vem com mensagens diferentes ("intersects point", "Infinite loop", "exited the hull"…),
-  // todas do mesmo quase alinhamento: qualquer uma refaz com a borda deslocada, cada vez um pouco mais.
-  let del: Delaunator<ArrayLike<number>> | null = null;
-  let failure: unknown = null;
+  let t: ArrayLike<number> | null = null;
   for (const nudge of [0, ...TRIANGULATION_NUDGES]) {
     try {
-      del = build(nudge);
+      t = build(nudge);
       break;
-    } catch (e) {
-      failure = e;
+    } catch {
+      // A recusa vem com várias mensagens ("intersects point", "Infinite loop", "exited the hull"…),
+      // todas do mesmo quase alinhamento: tenta de novo, com a borda deslocada um pouco mais.
     }
   }
-  if (!del) throw failure;
+  t ??= triangulateExact(points, nb, extra);
 
   const border = points.slice(0, nb);
   const tris: number[] = [];
-  const t = del.triangles;
   for (let k = 0; k < t.length; k += 3) {
     let a = t[k]!;
     const b = t[k + 1]!;

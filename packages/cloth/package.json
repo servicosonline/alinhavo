@@ -15,8 +15,9 @@
   },
   "dependencies": {
     "@alinhavo/geometry": "*",
-    "@kninnug/constrainautor": "^4.1.0",
-    "delaunator": "^5.1.0"
+    "@kninnug/constrainautor": "4.1.0",
+    "delaunator": "^5.1.0",
+    "robust-predicates": "^3.0.2"
   },
   "devDependencies": {
     "typescript": "^5",

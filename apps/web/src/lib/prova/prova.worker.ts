@@ -68,6 +68,7 @@ import {
 import { buildProvaEdges } from "./edges";
 import { lookSize, prefixPieces } from "./look";
 import { MOTION_FPS, packFrames } from "./motion";
+import { workerFailure } from "./worker-watch";
 
 /**
  * Worker da Prova: monta corpo, malhas e simulação fora da tela e manda as
@@ -469,7 +470,7 @@ let initSeq = 0;
 
 const fail = (err: unknown) => {
   running = false;
-  post({ type: "error", message: err instanceof Error ? err.message : "Erro inesperado na simulação." });
+  post({ type: "error", ...workerFailure(err) });
 };
 
 scope.onmessage = (e: MessageEvent<ToWorker>) => {

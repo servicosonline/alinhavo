@@ -1,0 +1,275 @@
+# 16 · Plano: correções do processo completo (Fase 13, proposta em 19/12/2026)
+
+**Situação:** em execução. A 13.1 e a 13.2 estão feitas (19/12/2026); as decisões abaixo esperam o Paulo.
+
+Origem: `docs/relatorio-processo-completo-2026-12-18.md`, uma coleção levada do início à produção no app publicado. A função já existe. O que falta é **trava** (o app deixa cortar errado) e **confiança** (números que se contradizem).
+
+**Ordem:** primeiro o que dá prejuízo ou trava o trabalho, depois os números que se contradizem, por fim o acabamento. Cada etapa tem a sua branch, **a partir de `origin/main`**, e o seu PR. O modelo de cada uma segue a tabela do `CLAUDE.md`.
+
+**Regras:** as mesmas do `docs/14` e do `docs/15`. Mudança de banco é migração nova, com teste no PGlite, RLS, `database.types.ts` e os dois lados do bloqueio por plano. Toda etapa termina com `npm run check` passando.
+
+## O que conferi no código
+
+Conferi em `origin/main` (47f7711), que é a versão que o relatório testou.
+
+| Achado | Causa | Certeza |
+|---|---|---|
+| Produzir sem piloto | `productionReadiness` (`lib/production.ts`) não recebe o lacre. `createOrder`, `setProductStatus` e `moveProduct` gravam sem conferir nada. O aviso só aparece **depois** que o produto já está em Aprovado ou Produção; o botão "Mandar mesmo assim", aprovado em 16/12, não foi encontrado. | Confirmada |
+| Ficha do lacre errada | `sealProduct` (`provas-actions.ts`) gera a ficha antes de lacrar e ignora o erro se ela falhar. | Confirmada |
+| Lacre com medida fora | `seal_product` só olha o resultado da última prova. A comparação existe (`pilotComparison`), mas só na tela de Materiais. | Confirmada |
+| Rolo estreito passa | `confirm_roll_usage` confere metros, não largura. O aviso é só texto na página da OP. | Confirmada |
+| "Provar" trava a aprovação | `editor-client.tsx` sempre guarda a cópia, e `prova-painel.tsx` trata qualquer cópia como não salva. | Confirmada |
+| "Acabar" falha na calça | A biblioteca que força a borda na malha (Constrainautor) recusa a peça. **Reproduzi a mesma mensagem** com a calça de exemplo ajustada e com encolhimento, na malha de 15 mm (detalhes na 13.2). | Reproduzida |
+| Prova ignora o encolhimento | Nem a Prova nem o Worker leem `doc.shrinkage`. | Confirmada |
+| Provas em 17/12 | `fitted_on` é só data, e a tela usa o `formatDate` de `lib/prova/approval.ts`, que a lê em UTC e mostra no fuso de Brasília. | Confirmada |
+| Provas de "Equipe" | `registerFitting` não grava `fitted_by`, e a tabela não preenche sozinha (a das provas virtuais preenche). | Confirmada |
+| Ficha em "Desenvolvimento" | `techPackStageInfo` olha o status, e não sabe das provas registradas. | Confirmada |
+| Mix 33/33/33 e 50/50/0 | O Dossiê tira os descartados; `CollectionMixBar` recebe todos. | Confirmada |
+| Economia de R$ 0 | `resultados/page.tsx` faz a média simples dos riscos salvos no mês. | Confirmada |
+| Dois custos | O cartão prefere o consumo da piloto; a ficha usa o do risco. O cartão também não lê o risco salvo, só a última ficha. | Confirmada |
+| Peça que nunca chegou "com ela" | `lotState` conta pelo enviado, e não por `received_quantities`. | Confirmada |
+| OP pronta oferece "Corte" | É o botão de reabrir, sem nome próprio. Não há conferência de remessa em aberto. | Confirmada |
+| Jeans de linho no look | `addToLook` recebe o tecido da peça em prova, e não o do produto da peça acrescentada. | Confirmada |
+| IA em ~22 s, pressão 122% × 325%, vídeo preto, seletor em "Nenhuma", pesponto em zigue-zague | Ainda sem causa. A etapa começa reproduzindo. | **Hipótese** |
+
+**Achado novo, fora do relatório:** com encolhimento de 3%/1% e ajuste de −1 mm, a malha **comum** da Prova (30 mm) não terminou em 25 s; o normal são milissegundos. Não há erro nem tempo-limite, então a Prova provavelmente fica carregando para sempre nesse molde. Por isso a 13.2 vem no começo.
+
+## Decisões do Paulo
+
+1. **Pagamento entra nesta fase?** O relatório o põe em primeiro lugar, e os planos 14 e 15 o deixaram de fora a seu pedido. **Proposta:** plano próprio, começado em paralelo, porque depende de escolher o provedor, da nota fiscal por venda (Contábil) e dos termos de uso e cancelamento (Jurídico). As etapas 13.1 a 13.5 não esperam por ele.
+2. **Produzir sem piloto lacrada: avisar ou bloquear?** Muda a sua decisão de 16/12 ("só avisa"). **Proposta:** pedir confirmação com **motivo escrito**, que fica no histórico com nome e data. Vale ao criar a OP e ao ir para Produção. Produto comprado pronto (private label) fica isento.
+3. **Lacrar com medida fora da tolerância.** **Proposta:** a mesma confirmação com motivo, listando as medidas fora. Sem medida da piloto, só um aviso.
+4. **Rolo mais estreito que o risco.** **Proposta:** travar **antes da tesoura**, na reserva: o rolo que não comporta o risco não pode ser reservado, e a tela oferece "Rodar o encaixe em 147 cm". A baixa nunca é recusada, porque registra um corte que já aconteceu: se o rolo for estreito, ela pede o motivo e grava os metros. A conta usa a largura que as peças ocupam, não a nominal.
+5. **Prova de molde com encolhimento.** **Proposta:** vestir por padrão a peça **como fica depois de lavada**, com a chave "Antes de lavar | Depois de lavar" e o aviso na tela.
+6. **Custo da peça: qual consumo vale?** **Proposta:** o do risco salvo; sem risco, o da piloto; sem piloto, o da ficha. Materiais e ficha usam a mesma regra, e o outro número aparece como conferência.
+7. **Economia do encaixe em Resultados.** **Proposta:** contar só o que foi **cortado**: o risco de cada OP, pesado pelos metros confirmados nos rolos (sem rolos, pelos metros do enfesto). Risco salvo sem OP não entra. **Consequência:** quem está no teste grátis, com riscos salvos e nenhuma OP, veria R$ 0; por isso a tela mostra à parte "economia prevista, ainda não cortada", fora do total.
+8. **Aprovação da cliente no 3D.** **Proposta:** antes do lacre, o botão passa a sugerir "Mandar para a prova"; "Marcar como aprovado" só aparece com a piloto lacrada.
+
+---
+
+## Onda 1 · Não deixar cortar errado, nem travar
+
+### 13.1 "Provar" sem falso "não salvo" (Sonnet, pequeno)
+Branch: `fase-13-1-provar-salvo`.
+
+- A Prova compara a cópia guardada com a versão salva. Iguais, vale a salva. Isso também conserta as cópias antigas que já estão na aba.
+- O editor só guarda a cópia quando há alteração, e a apaga ao salvar.
+
+**Pronto quando:** salvar, clicar em "Provar" e pedir a aprovação funciona de primeira; com uma alteração real por salvar, o bloqueio continua. Teste em `handoff`.
+
+**Feito (branch `fase-13-1-provar-salvo`):** a Prova compara o conteúdo da cópia com a versão salva sem depender da ordem dos campos, porque o banco devolve o documento com as chaves em outra ordem (`unsavedForProva` e `sameDocument`, em `lib/prova/handoff.ts`). O editor guarda a cópia só quando há alteração e a apaga ao salvar. Testes em `handoff.test.ts`. Falta conferir o caminho com login, no app publicado.
+
+**Ficou de fora:** editar, clicar em "Provar" e voltar ao editor sem salvar. O editor reabre na versão salva, mas a cópia com a alteração continua na aba, e a Prova segue pedindo para salvar.
+
+### 13.2 A malha nunca trava nem falha em inglês (Opus, `packages/cloth`; grande)
+Branch: `fase-13-2-malha`.
+
+O que o teste mostrou, com a calça de exemplo, ajustes de 0 a −21 mm e vários encolhimentos:
+- a 15 mm aparecem recusas esparsas, nas costas e na frente, com duas mensagens diferentes da biblioteca;
+- o laço sem fim acontece dentro da biblioteca, já na primeira tentativa, então as novas tentativas de hoje (deslocar a borda) nem chegam a rodar;
+- deslocar a borda até 0,03 mm **não** resolve todos os casos.
+
+O trabalho:
+1. Teste de regressão com os casos que falharam, entre eles `ajuste de −1 mm, depois encolhimento 3%/1%, M, frente, 30 mm` (laço) e `encolhimento 3%/1%, depois ajuste de −10 mm, M, costas, 15 mm` (a mensagem do relatório). Ajuste = `moveSegment` nas laterais e entrepernas da calça de exemplo (segmentos 2 e 4 das duas partes).
+2. Corrigir a causa. Caminho sugerido: quando a borda não puder ser forçada, dividir a aresta que falhou. Se não bastar, trocar a biblioteca por outra de licença compatível. Antes, conferir o efeito de um ponto novo na borda sobre as costuras, que casam os dois lados pela posição no segmento.
+3. Limite de trabalho na triangulação, para nunca haver laço sem fim.
+4. Mensagem em português com o nome da parte e o que fazer, e um vigia na tela: Worker sem resposta é encerrado e oferece tentar de novo.
+
+**Pronto quando:** a varredura de ajustes × encolhimentos × tamanhos passa sem recusa e sem laço nas duas malhas, para todos os exemplos, e as malhas que já funcionavam ficam iguais.
+
+**Feito (branch `fase-13-2-malha`):**
+- **Causa:** nos lados retos e compridos, o Delaunator às vezes devolve um triângulo nulo ou virado, e o Constrainautor se perde nele. Todas as falhas medidas partiram de uma triangulação assim, e nenhuma de uma limpa; nem toda triangulação assim falha (cerca de metade). A origem provável é o teste de círculo do Delaunator, feito em ponto flutuante comum.
+- **Correção:** o caminho de sempre continua primeiro, agora com limite de trabalho (fim do laço). O que ele recusa vai para uma triangulação nossa, em contas exatas (`triangulate-exact.ts`). Ela usa os mesmos pontos, então a borda **não** foi dividida e as costuras não mudam.
+- **Medido:** 15.336 malhas (todos os exemplos, ajustes de +4 a −21 mm na calça, 5 encolhimentos, todos os tamanhos, 30 e 15 mm), nenhuma recusa nem laço. As 15.276 que já funcionavam saíram iguais, número a número. As outras 60 falhavam, entre elas as costas da blusa só com encolhimento de 1%/3%.
+- **Testes:** os casos acima e uma amostra da varredura no `check`; a inteira com `VARREDURA=1`.
+- **Tela:** Worker calado por 60 s é encerrado e oferece "Tentar de novo" (Prova, Acabar e grade), e erro do navegador não aparece mais em inglês.
+
+### 13.3 O lacre vale de verdade (Opus no banco, Sonnet na tela; médio, decisão 3)
+Branch: `fase-13-3-lacre`.
+
+- **Ordem:** lacrar, gerar a ficha e então ligá-la ao lacre por uma função nova do banco. Gerar antes "como se lacrada" não serve: a ficha é imutável, e um lacre recusado deixaria uma definitiva falsa.
+- **Falha no meio:** a tela diz "Piloto lacrada, mas a ficha não saiu" e oferece gerar de novo.
+- **O botão diz o que vai sair:** pela regra da 11.1, sem risco ou sem grade a ficha é "Piloto", mesmo lacrada. O texto passa a ser "Lacrar piloto", com "falta o risco" ao lado, quando for o caso.
+- **Tolerância:** o lacre lista as medidas fora e pede o motivo. O servidor refaz a comparação.
+- **Registro de motivos:** nasce aqui a tabela única de exceções (`process_overrides`: tipo, produto, OP, motivo, quem, quando), usada também pela 13.4 e pela 13.5. Aparece no histórico do produto e em Atividade.
+
+**Pronto quando:** com lacre, risco e grade, o primeiro PDF já sai "Definitiva"; quadril +1,6 cm não lacra sem motivo.
+
+### 13.4 Trava da piloto (Opus no banco, Sonnet nas telas; médio, decisões 2 e 8)
+Branch: `fase-13-4-trava-piloto`.
+
+- A piloto lacrada entra na lista de `productionReadiness`, em primeiro.
+- **Todas as portas:** criar OP (módulo e produto), status na página, arrastar no quadro, "Mover para…" e o menu ⋯. A regra fica num gatilho do banco, que recusa sem motivo. Só conferir na tela deixaria uma porta aberta.
+- A confirmação mostra tudo o que falta **antes** de mudar, com "Mandar mesmo assim" e o motivo.
+- A OP aberta sem lacre leva o selo "Sem piloto lacrada" no quadro, na página e na Ordem de Corte.
+- Produtos que já estão em produção não mudam.
+
+**Pronto quando:** o caminho da blusa do relatório para na confirmação, por qualquer uma das portas, e o motivo aparece no histórico.
+
+### 13.5 Rolo estreito não passa (Opus no banco, Sonnet na tela; médio, decisão 4)
+Branch: `fase-13-5-rolo-estreito`.
+
+- **Na reserva:** o banco recusa o rolo mais estreito que a largura ocupada pelo risco, e a tela o mostra desligado, com o porquê. A largura ocupada sai das posições e é gravada no risco ao salvar; riscos antigos usam a nominal.
+- **Ao trocar o risco da OP:** a mesma conferência contra os rolos já reservados.
+- **Na baixa:** rolo estreito (reserva antiga) pede o motivo, em `process_overrides` (13.3), e grava os metros.
+- Trocar o risco da OP por um da largura do rolo, pela página da OP.
+- Vale para malha em tubo e ourela (`openWidthMm` e `clothWidthMm`).
+- Junto: `usableMarker` exige hoje a largura cadastrada do tecido, então o risco refeito em 147 cm não serviria para a ficha definitiva. Passa a aceitar o risco ligado à OP. É a limitação que o `docs/14` deixou aberta.
+
+**Pronto quando:** reservar o rolo de 147 cm numa OP com risco de 150 cm é recusado; o risco refeito em 147 cm libera a reserva e serve para a ficha; a baixa de uma reserva antiga pede o motivo, grava os metros e libera a OP.
+
+---
+
+## Onda 2 · Os números param de se contradizer
+
+### 13.6 Diário de provas e estágio da ficha (Opus no banco, Sonnet na tela; pequeno)
+Branch: `fase-13-6-diario-estagio`.
+
+- Data com `formatDay` (`lib/collection.ts`), sem fuso. Procurar outras datas sem hora que passem pelo `formatDate`.
+- Migração: `fitted_by` preenchido pelo banco, como na prova virtual. As provas antigas continuam "Equipe", porque o autor não foi gravado.
+- Prova física registrada leva a ficha a "Piloto", mesmo com o status atrasado, e a página sugere mudar o status.
+
+**Pronto quando:** a prova de 18/12 aparece em 18/12 com o nome de quem registrou, e a ficha com prova registrada sai "Piloto".
+
+### 13.7 A Prova sabe da lavanderia (Opus, médio, decisão 5)
+Branch: `fase-13-7-prova-lavada`.
+
+- Vestir o molde com o encolhimento desfeito (`undoShrinkage`, conta que já existe) e dizer qual dos dois está na tela.
+- **Cuidado:** ajuste e folga passam a ser da peça lavada, mas o molde salvo é o ampliado. O valor precisa ser convertido antes de gravar, com teste de ida e volta.
+- A prova virtual, a grade e o kit de aprovação registram qual estado mostraram.
+
+**Pronto quando:** a folga da coxa na Prova bate com a da tabela da peça pronta "depois de lavar".
+
+### 13.8 Facção e fim da OP (Opus no banco, Sonnet nas telas; médio)
+Branch: `fase-13-8-retorno-por-tamanho`.
+
+- **Retorno por tamanho:** 1ª, 2ª e extravio por tamanho, no link da facção e na conferência. Os totais continuam valendo para os romaneios antigos e para o saldo.
+- **Peça que nunca chegou:** com recebimento confirmado, "com ela" conta pelo recebido, e a diferença vira "não chegou", por tamanho.
+- **OP para "Pronto" com peça pendente:** confirmação com o que falta.
+- **OP pronta:** "Passar para Corte" vira "Reabrir a OP", discreto.
+- **Custo-minuto:** o alerta aparece ao digitar o valor, antes de registrar a remessa.
+
+**Pronto quando:** refazendo o lote de 120, o app diz qual tamanho não chegou e mostra zero peças com a facção.
+
+### 13.9 Etapa de lavanderia na OP (Opus no banco, Sonnet nas telas; médio)
+Branch: `fase-13-9-lavanderia`.
+
+- Etapa opcional entre Facção e Acabamento: quadro, lista, tempo por etapa e atraso. Aparece quando o produto tem briefing ou custo de lavanderia.
+- Guarda o nome da lavanderia, a saída e o retorno previsto. O romaneio próprio fica para depois, se fizer falta.
+
+**Pronto quando:** a OP do jeans passa pela lavanderia e o tempo parado lá aparece; a da blusa não mostra a etapa.
+
+### 13.10 Descartado sai da conta (Sonnet, pequeno)
+Branch: `fase-13-10-descartado`.
+
+- Mix, andamento, atrasos, teto de custo e fase da coleção ignoram o descartado, na lista e na página, por uma função só, que o Dossiê também usa.
+- A peça continua visível num filtro "Descartados".
+
+**Pronto quando:** o alto da página e o Dossiê da Raiz Outono 2027 dizem 50/50/0.
+
+### 13.11 Um custo só, e a economia do que foi cortado (Sonnet, médio, decisões 6 e 7)
+Branch: `fase-13-11-custo-resultados`.
+
+- Regra única de consumo para o cartão de Materiais e a ficha, lendo também o risco salvo.
+- Resultados pesa os riscos pelos metros cortados nas OPs do mês e mostra de quais OPs veio a conta. OP cancelada não entra.
+
+**Pronto quando:** Materiais e ficha dão o mesmo custo, e dezembro mostra a economia da calça mesmo com o risco de teste da blusa salvo.
+
+### 13.12 Pressão: em qual corpo acreditar (Opus, `packages/cloth`; grande)
+Branch: `fase-13-12-pressao-corpos`.
+
+1. Reproduzir com a calça do relatório: jeans, tamanho, encolhimento e as duas malhas. A 10.1 corrigiu esse desvio numa calça de linho solta; aqui o tecido e o molde são outros.
+2. Separar o que é corpo diferente (medidas reais de cada um) do que é erro do simulador.
+3. Corrigir, com teste do jeans nos dois corpos. Se a causa não aparecer, a Prova mostra a faixa ("justa", "no limite") e o aviso, em vez de um número em que não se pode confiar.
+
+**Pronto quando:** os dois corpos dão o mesmo veredito para a mesma calça, dentro de um limite que a engenharia propõe, e ele vira teste.
+
+---
+
+## Onda 3 · Acabamento
+
+### 13.13 IA do moodboard (Sonnet; Opus se o erro ganhar coluna em `ai_generations`; pequeno)
+Branch: `fase-13-13-ia-moodboard`.
+
+- Achar a causa no registro de gerações e nos logs da Vercel. Suspeitas: chave ou cota do provedor, ou o tempo-limite da página.
+- Registrar o tipo do erro do provedor. Hoje o `catch` o descarta, por isso ninguém sabe o motivo.
+- O erro some ao salvar ou editar à mão, e a tela oferece "Tentar de novo".
+
+**Pronto quando:** uma sugestão real sai em produção, e um erro forçado deixa o motivo no registro.
+
+### 13.14 Calça completa (Opus em `geometry`, Sonnet na tela; médio)
+Branch: `fase-13-14-calca-completa`.
+
+- Exemplo de calça com cós, vista e bolsos já costurados, revisado pela skill da modelista.
+- Parte nova sem costura ou sem posição avisa no editor: "Esta parte não aparece na Prova, no desenho técnico nem na tabela de medidas", com o atalho para resolver.
+
+**Pronto quando:** o exemplo abre sem aviso de costura, veste na Prova e entra na ficha.
+
+### 13.15 Textos e telas (Sonnet, médio)
+Branch: `fase-13-15-acabamento`.
+
+- "Montar kit de aprovação" num lugar só.
+- Datas em dd/mm/aaaa na Ordem de Corte, na ficha e no romaneio (`cut-order-pdf.ts`, `subcontract-pdf.ts` e planilha).
+- "Poka-Yoke", "Gate 2/3/4" e "Insourcing × Outsourcing" saem das telas, dos PDFs e da ajuda: "Atenção", "Banca de croquis", "Produção própria × Compra pronta".
+- Botão "Ajuda" deixa de cobrir botões, no computador e no celular.
+- No look, cada peça entra com o tecido do próprio produto.
+- **Reproduzir antes de corrigir:** o vídeo preto para a cliente (pode ser só falta de capa, ou o formato WebM num iPhone, que a capa não resolve), o seletor de tabela que volta para "Nenhuma" e o pesponto em zigue-zague.
+
+**Pronto quando:** a revisão com `web-design-guidelines` passa nos dois tamanhos de tela.
+
+### 13.16 Conferências sem código
+Dependem do Paulo e somam-se à 12.18:
+- abrir um DXF real do Audaces ou do Lectra, e o DXF e o PLT do app em outro CAD e num plotter;
+- Scan com foto de molde de papel;
+- "Separar em dois blocos", listra, xadrez e malha em tubo;
+- traçar uma base do zero com as ferramentas de construção;
+- entrar como modelista e como estilista;
+- o link da facção num celular de verdade;
+- a ficha e a Ordem de Corte impressas;
+- textos e foto por IA (a foto é cobrada e vai para a OpenAI).
+
+**Limpeza da Ponto Firme, se você não quiser guardar o teste:**
+- revogar os dois links públicos: aprovação da calça (até 01/01/2027) e facção (até 17/01/2027);
+- conferir ou apagar o custo-minuto de R$ 0,41;
+- lembrar que dezembro em Resultados inclui o teste.
+
+Vale fazer isso **depois** da Onda 2: os mesmos dados servem para conferir as correções.
+
+### 13.17 Fechamento
+Refazer em produção o caminho do relatório, da coleção ao pagamento da facção, e responder de novo à tabela de vereditos.
+
+---
+
+## Dependências
+
+- 13.4 e 13.5 usam a tabela de motivos criada na 13.3.
+- 13.7 e 13.12 vêm depois da 13.2, porque simulam moldes com encolhimento. A 13.12 vem depois da 13.7, já que o encolhimento muda a folga e a pressão.
+- 13.9 vem depois da 13.8: as duas mexem nas etapas da OP.
+- 13.11 vem depois da 13.5, que define qual risco vale para a OP.
+- 13.1, 13.2, 13.6, 13.10 e 13.13 são independentes.
+
+## Cobertura do relatório
+
+| Relatório | Onde |
+|---|---|
+| Grave 1 · produzir sem piloto | 13.4, decisão 2 |
+| Grave 2 · ficha do lacre | 13.3 |
+| Grave 3 · medida fora da tolerância | 13.3, decisão 3 |
+| Grave 4 · rolo estreito | 13.5, decisão 4 |
+| Grave 5 · "Provar" | 13.1 |
+| Grave 6 · "Acabar" | 13.2 |
+| Grave 7 · encolhimento na Prova | 13.7, decisão 5 |
+| Pressão 122% × 325% | 13.12 |
+| IA do moodboard | 13.13 |
+| Descartada no mix | 13.10 |
+| Data e autor das provas; ficha em Desenvolvimento | 13.6 |
+| Dois custos; "a definir" com risco salvo; Resultados em R$ 0 | 13.11, decisões 6 e 7 |
+| Aprovação 3D sugere "aprovado" | 13.4, decisão 8 |
+| OP pronta com pendência; "Passar para Corte"; peça que não chegou; retorno por tamanho; alerta de custo-minuto tardio | 13.8 |
+| Lavanderia | 13.9 |
+| Cós solto; exemplo sem cós, vista e bolsos | 13.14 |
+| Acabamento (os 8 itens) | 13.15 |
+| Meio de pagamento (seção 6, item 1) | Decisão 1 |
+| O que não foi testado (seção 7) | 13.16 |
+| O que ficou salvo (seção 8) | 13.16 |
+| Encaixe da blusa, 68,2% (seção 4) | Sem etapa: o app avisou. Rever se a 13.17 repetir o número |

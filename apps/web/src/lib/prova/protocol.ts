@@ -179,7 +179,8 @@ export type FromWorker =
   | MotionReadyMessage
   | FinishProgressMessage
   | FinishReadyMessage
-  | { type: "error"; message: string };
+  /** `retry`: a falha foi do navegador, não do molde; tentar de novo pode resolver. */
+  | { type: "error"; message: string; retry?: boolean };
 
 /** Parâmetros da simulação da Prova (ver testes de place.test.ts no cloth). */
 export const PROVA_MESH_SPACING = 30;
