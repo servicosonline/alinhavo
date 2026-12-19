@@ -120,6 +120,11 @@ export function activityText(action: string, meta: Record<string, unknown>): str
       return `lacrou a peça-piloto (revisão ${String(meta.revisao ?? "")})`.trim();
     case "piloto_destravada":
       return `destravou a peça-piloto (revisão ${String(meta.revisao ?? "")})`.trim();
+    // Registro de exceções (Fase 13.3): o motivo fica só no histórico do produto.
+    case "excecao_registrada":
+      return meta.tipo === "lacre_fora_tolerancia"
+        ? `lacrou a peça-piloto com ${String(meta.medidas ?? "")} ${meta.medidas === 1 ? "medida" : "medidas"} fora da tolerância, com o motivo`.replace("  ", " ")
+        : "seguiu fora da regra, com o motivo";
     default:
       return action.replace(/_/g, " ");
   }
