@@ -4,7 +4,7 @@ import type { LabelInfo, PatternDocument } from "@alinhavo/geometry";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import type { SideProva } from "@/components/editor/prova-side";
-import { saveForProva } from "@/lib/prova/handoff";
+import { clearForProva, sameDocument, saveForProva } from "@/lib/prova/handoff";
 import { measurementsBySize, type ChartSizeRow, type MeasurementRow } from "@/lib/prova/measurements";
 import { PatternEditor, type ChartGrade, type EditorRailItem } from "@/components/editor/pattern-editor";
 import { loadGradingSource, savePatternVersion, splitPatternBlocks } from "../actions";
@@ -65,6 +65,7 @@ export function EditorClient({
   gradingPatterns?: GradingSources["list"];
 }) {
   const [version, setVersion] = useState(initialVersion);
+  const [savedDoc, setSavedDoc] = useState(initialDocument);
   const [note, setNote] = useState(initialNote);
   // Prova ao lado: as medidas casam com a grade do molde como está na tela.
   const sideProva = useMemo<SideProva>(
@@ -109,8 +110,9 @@ export function EditorClient({
         version === 0
           ? undefined // a Prova do painel parte de uma versão salva
           : (doc) => {
-              // O que está na tela, mesmo sem salvar; vale só para esta versão.
-              saveForProva(doc, patternId, version);
+              // O que está na tela, mesmo sem salvar; vale só para esta versão. Sem alteração, vale a salva.
+              if (sameDocument(doc, savedDoc)) clearForProva(patternId);
+              else saveForProva(doc, patternId, version);
               router.push(`/painel/${orgId}/moldes/${patternId}/prova`);
             }
       }
@@ -118,6 +120,8 @@ export function EditorClient({
         const result = await savePatternVersion(orgId, patternId, version, doc, message);
         if (result.ok) {
           setVersion(result.version);
+          setSavedDoc(doc);
+          clearForProva(patternId);
           setNote(savedVersionNote(message));
         }
         return result;
