@@ -10,6 +10,7 @@ import { requireUser } from "@/lib/auth";
 import {
   costCeilingExcessCents,
   formatDay,
+  isStatusBehindFitting,
   PRODUCT_MIX_LABEL,
   PRODUCT_STATUS_LABEL,
   productDueState,
@@ -399,7 +400,7 @@ async function Produto({
       ? techPackMarker(markerList, productOrders, { version: pattern.current_version, widthMm: fabric.width_mm })
       : null;
   const cutGrade = hasCutGrade(colorways);
-  const stageFacts = { status: p.status, markerUsable: packMarker !== null, cutGrade };
+  const stageFacts = { status: p.status, markerUsable: packMarker !== null, cutGrade, fitted: fittingsRaw.length > 0 };
   const stageInfo = techPackStageInfo({ ...stageFacts, sealedAt: p.sealed_at });
   const lastSeal = seals.filter((s) => s.action === "lacre").at(-1);
   // Lacres de antes da Fase 13.3 não guardam a versão do molde: vale a da ficha.
@@ -465,7 +466,9 @@ async function Produto({
   const pilotMissing = isPilotMissing(p);
   const gate = statusGate({ ...p, orders: productOrders.length, colorways: colorways.length, markers: markerList.filter(isMainFabricMarker).length });
   const readiness = gate.missing;
-  const suggested = canEdit ? suggestedStatus(p.status, latest, pilotMissing) : null;
+  // Com prova física registrada, o status atrasado tem o seu próprio aviso (Fase 13.6).
+  const behindFitting = isStatusBehindFitting(p.status, fittingsRaw.length);
+  const suggested = canEdit ? (suggestedStatus(p.status, latest, pilotMissing) ?? (behindFitting ? "prova" : null)) : null;
   const overrides = overridesRes.data ?? [];
   const colorwaySharedProps = {
     orgId,
@@ -584,11 +587,13 @@ async function Produto({
           <input type="hidden" name="status" value={suggested} />
           <span>
             {suggested === "prova"
-              ? "A cliente aprovou o molde no 3D. Falta provar e lacrar a piloto."
+              ? behindFitting
+                ? `Já há prova registrada no diário, mas o produto ainda está em ${PRODUCT_STATUS_LABEL[p.status]}.`
+                : "A cliente aprovou o molde no 3D. Falta provar e lacrar a piloto."
               : "A cliente aprovou o molde. Marcar o produto como aprovado?"}
           </span>
           <SubmitButton variant="ghost" pendingText={suggested === "prova" ? "Mandando…" : "Marcando…"}>
-            {suggested === "prova" ? "Mandar para a prova" : "Marcar como aprovado"}
+            {suggested === "prova" ? (behindFitting ? "Mudar para Prova" : "Mandar para a prova") : "Marcar como aprovado"}
           </SubmitButton>
         </form>
       )}

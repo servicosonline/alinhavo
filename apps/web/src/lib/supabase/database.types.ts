@@ -1389,7 +1389,6 @@ export type Database = {
           number: number;
           result: FittingResult;
           fitted_on?: string;
-          fitted_by?: string | null;
           size?: string | null;
           grain_note?: string | null;
           hang_note?: string | null;

@@ -1,6 +1,6 @@
 # 16 · Plano: correções do processo completo (Fase 13, proposta em 19/12/2026)
 
-**Situação:** em execução. As etapas 13.1 a 13.5 estão feitas (19/12/2026). A 13.3 segue a proposta da decisão 3, a 13.4, as das decisões 2 e 8, e a 13.5, a da decisão 4; as outras decisões abaixo esperam o Paulo.
+**Situação:** em execução. As etapas 13.1 a 13.6 estão feitas (19/12/2026). A 13.3 segue a proposta da decisão 3, a 13.4, as das decisões 2 e 8, e a 13.5, a da decisão 4; as outras decisões abaixo esperam o Paulo.
 
 Origem: `docs/relatorio-processo-completo-2026-12-18.md`, uma coleção levada do início à produção no app publicado. A função já existe. O que falta é **trava** (o app deixa cortar errado) e **confiança** (números que se contradizem).
 
@@ -162,6 +162,16 @@ Branch: `fase-13-6-diario-estagio`.
 
 **Pronto quando:** a prova de 18/12 aparece em 18/12 com o nome de quem registrou, e a ficha com prova registrada sai "Piloto".
 
+**Feito (branch `fase-13-6-diario-estagio`, a partir da `fase-13-5-rolo-estreito`, porque mexe na sugestão de status da 13.4 e no estágio da ficha da 13.5; 19/12/2026):**
+- **Data:** o diário usa `formatDay`. `fitted_on` era a única data sem hora que passava pelo `formatDate`.
+- **Dia gravado:** `current_date` no Supabase é o dia em UTC, então a prova registrada depois das 21 h caía no dia seguinte. O padrão passou a ser o dia de Brasília, e a migração acerta as provas já gravadas à noite.
+- **Ordem do diário:** a prova virtual também entra pelo dia de Brasília.
+- **Autor:** gravado pelo banco; o que vier da tela é ignorado, e depois não muda. O autor das provas antigas foi recuperado da Atividade, que o gravou na mesma hora (ao contrário do que este plano supunha).
+- **Ficha:** uma prova física registrada leva a "Piloto", na página e na ficha gerada. A virtual não conta, como no lacre.
+- **Status:** com prova registrada e o produto em Ideia ou Modelagem, a página do produto oferece "Mudar para Prova". Quem muda é a equipe.
+- **Fica para a 13.15:** o contrário também existe. Algumas telas cortam a hora de um registro e mostram o dia em UTC (baixa do rolo e etapas da OP, link da facção, recebimento, coleção arquivada), e `sent_on` e `paid_on` ainda têm `current_date` como padrão. Depois das 21 h, mostram o dia seguinte.
+- Falta conferir o caminho com login, no app publicado.
+
 ### 13.7 A Prova sabe da lavanderia (Opus, médio, decisão 5)
 Branch: `fase-13-7-prova-lavada`.
 
@@ -239,6 +249,7 @@ Branch: `fase-13-14-calca-completa`.
 ### 13.15 Textos e telas (Sonnet, médio)
 Branch: `fase-13-15-acabamento`.
 
+- Datas depois das 21 h: telas que mostram o dia em UTC e os padrões de `sent_on` e `paid_on` (lista na 13.6).
 - "Montar kit de aprovação" num lugar só.
 - Datas em dd/mm/aaaa na Ordem de Corte, na ficha e no romaneio (`cut-order-pdf.ts`, `subcontract-pdf.ts` e planilha).
 - "Poka-Yoke", "Gate 2/3/4" e "Insourcing × Outsourcing" saem das telas, dos PDFs e da ajuda: "Atenção", "Banca de croquis", "Produção própria × Compra pronta".

@@ -39,4 +39,9 @@ describe("diário com provas virtuais", () => {
     expect(fittingDiary(fis, vir).map((e) => `${e.kind}${e.f.number}`)).toEqual(["virtual1", "fisica1", "fisica2", "virtual2"]);
     expect(fittingDiary(fis, [])).toHaveLength(2);
   });
+
+  it("a virtual registrada à noite fica no dia de Brasília, não no de UTC", () => {
+    const entries = fittingDiary([{ number: 1, fitted_on: "2026-12-19" }], [{ number: 1, created_at: "2026-12-19T01:00:00Z" }]);
+    expect(entries.map((e) => `${e.kind} ${e.at}`)).toEqual(["virtual 2026-12-18", "fisica 2026-12-19"]);
+  });
 });

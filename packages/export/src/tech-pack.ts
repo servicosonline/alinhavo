@@ -427,6 +427,8 @@ export type TechPackStageFacts = {
   markerUsable?: boolean;
   /** Há grade de corte: uma variante de cor com quantidade. */
   cutGrade?: boolean;
+  /** Há prova física no diário. A prova virtual não conta, como no lacre. */
+  fitted?: boolean;
 };
 
 export type TechPackStageInfo = {
@@ -449,7 +451,7 @@ export function hasCutGrade(colorways: readonly Pick<TechPackColorway, "quantiti
 /**
  * Estágio da ficha pelos fatos, não só pelo status:
  * - Definitiva: piloto lacrada, risco do encaixe e grade de corte, os três;
- * - Piloto: o produto chegou à prova (ou depois, ou foi lacrado), mas falta algo da definitiva;
+ * - Piloto: o produto chegou à prova (pelo status, por uma prova física registrada ou pelo lacre), mas falta algo da definitiva;
  * - Desenvolvimento: antes da prova.
  */
 export function techPackStageInfo(f: TechPackStageFacts): TechPackStageInfo {
@@ -459,7 +461,7 @@ export function techPackStageInfo(f: TechPackStageFacts): TechPackStageInfo {
   if (!f.markerUsable) missing.push(STAGE_REQUIREMENTS.marker);
   if (!f.cutGrade) missing.push(STAGE_REQUIREMENTS.grade);
   if (missing.length === 0) return { stage: "definitiva", missing: [] };
-  if (sealed || f.status === "prova" || f.status === "aprovado" || f.status === "producao") return { stage: "piloto", missing };
+  if (sealed || f.fitted || f.status === "prova" || f.status === "aprovado" || f.status === "producao") return { stage: "piloto", missing };
   return { stage: "desenvolvimento", missing: [] };
 }
 
@@ -599,6 +601,7 @@ export function buildTechPack(input: TechPackInput): TechPackData {
     sealedAt: input.product.sealedAt,
     markerUsable: marker !== null,
     cutGrade: hasCutGrade(input.colorways),
+    fitted: (input.fittings?.length ?? 0) > 0,
   });
   const opSeq = input.operationalSequence ? readOperationalSequence(input.operationalSequence) : [];
   const minSummary =
