@@ -10,8 +10,9 @@ import { ui } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { formatDay, todayInBrazil } from "@/lib/collection";
 import { CONTRACTOR_LOT_COLUMNS, lotFromRow, lotState } from "@/lib/contractors";
+import { isMainFabricMarker, MARKER_ROLE_COLUMN, markerRoleLabel } from "@/lib/encaixe/marker-role";
 import { isUuid } from "@/lib/ids";
-import { canManageProduction, getMyRole, getOrgPlan } from "@/lib/org-access";
+import { canManageProduction, canNest, getMyRole, getOrgPlan } from "@/lib/org-access";
 import { planAllows } from "@/lib/plans";
 import {
   BOARD_STAGES,
@@ -32,10 +33,10 @@ import { DownloadCutOrderButton, SpreadPlanBox } from "../../produtos/[productId
 import { NewSubcontractLotForm } from "../../produtos/[productId]/subcontract-view";
 import { deleteOrder, releaseRoll, setOrderStage } from "../actions";
 import { ConfirmRollUsageForm, ReserveRollForm } from "../order-rolls";
-import { formatRollMeters, freeRolls, rollLabel, ROLL_COLUMNS } from "@/lib/fabric-rolls";
+import { formatRollMeters, freeRolls, renestWidths, requiredWidthMm, rollFits, rollLabel, ROLL_COLUMNS } from "@/lib/fabric-rolls";
 import { formatCm } from "@/lib/units";
-import { OrderEditForm } from "../order-forms";
-import { PilotOverrides } from "../pilot-overrides";
+import { OrderEditForm, OrderMarkerForm } from "../order-forms";
+import { NarrowRollOverrides, PilotOverrides } from "../pilot-overrides";
 
 export default function OrdemPage({ params }: PageProps<"/painel/[orgId]/producao/[orderId]">) {
   if (!getSupabaseConfig()) return <NotConfigured />;
@@ -58,7 +59,7 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
   ]);
   const o = orderRes.data;
   if (!o) notFound();
-  const [productRes, colorwayRes, markerRes, eventRes, lotRes, contractorRes, overrideRes] = await Promise.all([
+  const [productRes, colorwayRes, markersRes, eventRes, lotRes, contractorRes, overrideRes] = await Promise.all([
     supabase
       .from("products")
       .select("id, reference, name, pattern_id, fabric_id, sealed_at, sourcing_mode, sewing_cents, collections(name)")
@@ -73,9 +74,13 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
           .eq("id", o.colorway_id)
           .maybeSingle()
       : Promise.resolve({ data: null }),
-    o.marker_id
-      ? supabase.from("markers").select("number, width_mm, length_mm, efficiency, demand").eq("org_id", orgId).eq("id", o.marker_id).maybeSingle()
-      : Promise.resolve({ data: null }),
+    // Os riscos do produto: o da OP e os que podem entrar no lugar dele (Fase 13.5).
+    supabase
+      .from("markers")
+      .select(`id, number, pattern_version, width_mm, used_width_mm, length_mm, efficiency, demand, ${MARKER_ROLE_COLUMN}`)
+      .eq("org_id", orgId)
+      .eq("product_id", o.product_id)
+      .order("number", { ascending: false }),
     supabase.from("production_order_events").select("stage, entered_at").eq("org_id", orgId).eq("order_id", o.id).order("entered_at"),
     supabase
       .from("product_subcontract_lots")
@@ -84,13 +89,13 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
       .eq("order_id", o.id)
       .order("number"),
     supabase.from("contractors").select("id, name").eq("org_id", orgId).eq("active", true).order("name"),
-    // Criada sem a piloto lacrada: o motivo, com quem e quando (Fase 13.4).
+    // As exceções da OP, com o motivo, quem e quando: sem a piloto lacrada (13.4) e rolo estreito (13.5).
     supabase
       .from("process_overrides")
       .select("id, kind, reason, details, created_by, created_at")
       .eq("org_id", orgId)
       .eq("order_id", o.id)
-      .eq("kind", "op_sem_piloto"),
+      .order("created_at"),
   ]);
   const p = productRes.data;
   if (!p) notFound();
@@ -139,7 +144,9 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
 
   const today = todayInBrazil();
   const quantities = readSizeCounts(o.quantities);
-  const marker = markerRes.data;
+  const markers = markersRes.data ?? [];
+  const marker = markers.find((m) => m.id === o.marker_id) ?? null;
+  const requiredMm = requiredWidthMm(marker);
   const markerDemand = marker ? readSizeCounts(marker.demand) : null;
   const sizes = orderSizes(Object.keys(quantities));
   const cw = colorwayRes.data;
@@ -161,7 +168,7 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
           shrinkageWeftPct: fabric.shrinkage_weft_pct != null ? Number(fabric.shrinkage_weft_pct) : null,
         }
       : null,
-    marker: marker ? { number: marker.number, widthMm: marker.width_mm, lengthMm: Number(marker.length_mm), efficiency: Number(marker.efficiency) } : null,
+    marker: marker ? { number: marker.number, widthMm: marker.width_mm, usedWidthMm: marker.used_width_mm, lengthMm: Number(marker.length_mm), efficiency: Number(marker.efficiency) } : null,
     markerDemand,
     orderNumber: o.number,
     colorways: [
@@ -220,7 +227,29 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
   const leavingCutNeedsUsage = o.stage === "corte" && openReservations.length > 0;
   const usagePastCut = openReservations.length > 0 && o.stage !== "corte" && o.stage !== "cancelada";
   const available = freeRolls(fabricRolls, reservedRollIds);
-  const narrowRolls = marker ? openReservations.filter((r) => r.roll.width_mm + 5 < marker.width_mm) : [];
+  const narrowRolls = openReservations.filter((r) => !rollFits(r.roll, requiredMm));
+  // Refazer o encaixe na largura do rolo que não comporta o risco (reservado ou livre).
+  const renest = isOpenStage(o.stage) ? renestWidths([...openReservations.map((r) => r.roll), ...available], requiredMm).slice(0, 3) : [];
+  const narrowestReserved = tableWidthMm != null ? { width_mm: tableWidthMm } : null;
+  const markerOptions = [...markers]
+    .sort((a, b) => Number(isMainFabricMarker(b)) - Number(isMainFabricMarker(a)) || b.number - a.number)
+    .map((m) => {
+      const fits = !narrowestReserved || rollFits(narrowestReserved, requiredWidthMm(m));
+      const occupies = m.used_width_mm != null && m.used_width_mm < m.width_mm ? ` (ocupa ${formatCm(m.used_width_mm)} cm)` : "";
+      return {
+        id: m.id,
+        label: [
+          `Risco nº ${m.number}`,
+          markerRoleLabel(m),
+          `${formatCm(m.width_mm)} cm${occupies}`,
+          pattern && m.pattern_version !== pattern.current_version && `molde versão ${m.pattern_version}, antiga`,
+          !fits && "não cabe no rolo reservado",
+        ]
+          .filter(Boolean)
+          .join(" · "),
+        disabled: !fits && m.id !== o.marker_id,
+      };
+    });
 
   return (
     <div className="space-y-8">
@@ -285,6 +314,9 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
           {fabric && ` · ${fabric.name}`}
         </p>
         {spread && <SpreadPlanBox plan={spread} />}
+        {canEdit && isOpenStage(o.stage) && markers.length > 0 && (
+          <OrderMarkerForm orgId={orgId} orderId={o.id} markerId={o.marker_id} options={markerOptions} />
+        )}
       </section>
 
       <section className={`${ui.card} space-y-4`} aria-labelledby="rolos-op" data-section="rolos-op">
@@ -315,7 +347,8 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
             </p>
             {narrowRolls.map((r) => (
               <p key={r.id} className={`${ui.error} text-xs`} role="status">
-                O rolo {r.roll.lot_code} tem {formatCm(r.roll.width_mm)} cm úteis, menos que o risco ({formatCm(marker!.width_mm)} cm).
+                O rolo {r.roll.lot_code} tem {formatCm(r.roll.width_mm)} cm úteis, e o risco ocupa {formatCm(requiredMm!)} cm. Antes de cortar, solte o
+                rolo ou troque o risco. Se já cortou, a baixa pede o motivo.
               </p>
             ))}
             {canEdit && (
@@ -342,6 +375,7 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
                   orgId={orgId}
                   orderId={o.id}
                   reservations={openReservations}
+                  requiredMm={requiredMm}
                   nextStage={leavingCutNeedsUsage && nextStage ? { id: nextStage, label: PRODUCTION_STAGE_LABEL[nextStage] } : null}
                 />
               </div>
@@ -371,7 +405,7 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
           <p className={ui.muted}>Ligue o tecido ao produto, na aba Materiais, para reservar rolos.</p>
         ) : canEdit && isOpenStage(o.stage) ? (
           available.length > 0 ? (
-            <ReserveRollForm orgId={orgId} orderId={o.id} rolls={available} />
+            <ReserveRollForm orgId={orgId} orderId={o.id} rolls={available} requiredMm={requiredMm} />
           ) : (
             <p className={ui.muted}>
               Nenhum rolo livre de {fabric?.name ?? "deste tecido"}.{" "}
@@ -381,6 +415,25 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
             </p>
           )
         ) : null}
+        {canEdit && renest.length > 0 && (
+          <div className="space-y-1 text-sm" data-renest>
+            <p>
+              O risco nº {marker!.number} ocupa {formatCm(requiredMm!)} cm e não cabe nos rolos mais estreitos. Para usá-los, encaixe de novo na
+              largura do rolo e troque o risco desta OP, em Ordem de Corte.
+            </p>
+            {canNest(role, plan) ? (
+              <p className="flex flex-wrap gap-3">
+                {renest.map((w) => (
+                  <Link key={w} href={`/painel/${orgId}/produtos/${p.id}/encaixe?largura=${w}`} className={ui.link}>
+                    Rodar o encaixe em {formatCm(w)} cm
+                  </Link>
+                ))}
+              </p>
+            ) : (
+              <p className="text-tinta-suave">Quem roda o encaixe é dono, admin ou modelista.</p>
+            )}
+          </div>
+        )}
       </section>
 
       <section className="space-y-3" aria-labelledby="remessas-op">
@@ -452,6 +505,7 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
       </section>
 
       <PilotOverrides overrides={overrides} names={names} />
+      <NarrowRollOverrides overrides={overrides} names={names} />
 
       {events.length > 0 && (
         <section className="space-y-2" aria-labelledby="historico-op">

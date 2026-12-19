@@ -6,7 +6,7 @@ import { ProductionGateFields } from "@/components/production-gate";
 import { SubmitButton } from "@/components/submit-button";
 import { ui } from "@/components/ui";
 import type { OrderProductOption } from "@/lib/production";
-import { createOrder, updateOrder } from "./actions";
+import { createOrder, updateOrder, updateOrderMarker } from "./actions";
 
 function Feedback({ state }: { state: { error?: string; ok?: string } | undefined }) {
   if (state?.error)
@@ -131,6 +131,44 @@ export function NewOrderForm({
         <Feedback state={state} />
         <SubmitButton pendingText="Criando…">{product.gate.needsReason ? "Criar mesmo assim" : "Criar OP"}</SubmitButton>
       </div>
+    </ActionForm>
+  );
+}
+
+export type OrderMarkerOption = { id: string; label: string; disabled: boolean };
+
+/** Trocar o risco da OP (Fase 13.5). O que não cabe nos rolos já reservados vem desligado. */
+export function OrderMarkerForm({
+  orgId,
+  orderId,
+  markerId,
+  options,
+}: {
+  orgId: string;
+  orderId: string;
+  markerId: string | null;
+  options: OrderMarkerOption[];
+}) {
+  const [state, action, pending] = useActionState(updateOrderMarker.bind(null, orgId, orderId), undefined);
+  return (
+    <ActionForm action={action} state={state} pending={pending} resetOnOk={false} className="space-y-2" data-form="risco-da-op">
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="block min-w-60 flex-1">
+          <span className={ui.label}>Risco da OP</span>
+          <select name="markerId" defaultValue={markerId ?? ""} key={markerId ?? ""} className={ui.input}>
+            {options.map((o) => (
+              <option key={o.id} value={o.id} disabled={o.disabled}>
+                {o.label}
+              </option>
+            ))}
+            <option value="">Sem risco</option>
+          </select>
+        </label>
+        <SubmitButton variant="ghost" pendingText="Trocando…">
+          Trocar o risco
+        </SubmitButton>
+      </div>
+      <Feedback state={state} />
     </ActionForm>
   );
 }

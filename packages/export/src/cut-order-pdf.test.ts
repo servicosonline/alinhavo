@@ -121,6 +121,25 @@ describe("exportCutOrderPdf", () => {
     expect(plan?.totalKg).toBeCloseTo(13.63, 2);
     expect(plan?.relaxationNotice).toContain("24h a 48h");
     expect(plan?.widthMismatchWarning).toContain("POKA-YOKE DE LARGURA DO ROLO");
+
+    // Fase 13.5: no rolo mais estreito, o aviso segue a largura que as peças ocupam.
+    const warning = (rollMm: number, usedWidthMm?: number) =>
+      computeSpreadPlan(
+        {
+          generatedAt: "",
+          product: { reference: null, name: "Saia", collection: null, sealedAt: null },
+          pattern: null,
+          fabric: { name: "Linho", composition: null, widthMm: rollMm, weightGsm: null },
+          marker: { number: 1, widthMm: 1500, lengthMm: 2970, efficiency: 0.8, usedWidthMm },
+          colorways: [],
+        },
+        40,
+      )?.widthMismatchWarning;
+    expect(warning(1470, 1468)).toBeNull();
+    expect(warning(1467, 1468)).toContain("146,7 cm");
+    expect(warning(1499)).not.toBeNull();
+    expect(warning(1505)).toBeNull();
+    expect(warning(1520)).not.toBeNull();
   });
 
   it("folhas pela grade e pelas peças por folha do risco (P10 M20 G10 num risco P1 M2 G2 = 10 folhas, G sobra 10)", () => {

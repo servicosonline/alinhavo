@@ -6,7 +6,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { EncaixeStudio } from "@/components/encaixe/encaixe-studio";
 import { otherBlockDocument } from "@/lib/pattern-blocks";
-import { freeRolls } from "@/lib/fabric-rolls";
+import { freeRolls, widthParam } from "@/lib/fabric-rolls";
 import { MarkerDownloads } from "@/components/encaixe/marker-downloads";
 import { SavedMarker } from "@/components/encaixe/saved-marker";
 import { fileSlug } from "@/lib/file-slug";
@@ -40,7 +40,9 @@ export default function EncaixePage({ params, searchParams }: Props) {
 async function Encaixe({ params, searchParams }: Pick<Props, "params" | "searchParams">) {
   const { orgId, productId } = await params;
   if (!isUuid(orgId) || !isUuid(productId)) notFound();
-  const { risco } = await searchParams;
+  const { risco, largura } = await searchParams;
+  // Vindo da OP: "Rodar o encaixe em 147 cm" (Fase 13.5).
+  const askedWidthMm = widthParam(largura);
   const selected = typeof risco === "string" && /^\d{1,6}$/.test(risco) ? Number(risco) : null;
   const productHref = `/painel/${orgId}/produtos/${productId}`;
   const user = await requireUser(`${productHref}/encaixe`);
@@ -163,7 +165,7 @@ async function Encaixe({ params, searchParams }: Pick<Props, "params" | "searchP
           productId={p.id}
           version={pattern.current_version}
           doc={doc}
-          defaultWidthMm={fabric?.width_mm ?? DEFAULT_WIDTH_MM}
+          defaultWidthMm={askedWidthMm ?? fabric?.width_mm ?? DEFAULT_WIDTH_MM}
           fabricWidthMm={fabric?.width_mm ?? null}
           fabricCloth={
             fabric

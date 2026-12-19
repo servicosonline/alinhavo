@@ -103,7 +103,7 @@ export const SUPPORT_FAQ: FaqItem[] = [
   },
   {
     q: "Como controlo os rolos de tecido e dou baixa no que foi cortado?",
-    a: "Na página do tecido, em Rolos em estoque, cadastre cada rolo com a partida, a largura útil medida no rolo e os metros. No encaixe, escolha a largura pelo rolo. Na OP, reserve os rolos que vão para a mesa; ao sair do corte, informe os metros usados de cada um e o estoque cai por eles. Sem a sua confirmação, nada sai do estoque.",
+    a: "Na página do tecido, em Rolos em estoque, cadastre cada rolo com a partida, a largura útil medida no rolo e os metros. No encaixe, escolha a largura pelo rolo. Na OP, reserve os rolos que vão para a mesa; ao sair do corte, informe os metros usados de cada um e o estoque cai por eles. Sem a sua confirmação, nada sai do estoque. Rolo mais estreito que o risco não pode ser reservado: na OP, clique em Rodar o encaixe na largura do rolo, salve o risco novo e troque o Risco da OP.",
     tags: "rolo rolos estoque partida lote largura baixa metros tecido op corte reserva",
   },
   {

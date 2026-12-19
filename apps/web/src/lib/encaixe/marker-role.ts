@@ -26,6 +26,28 @@ export function lastMainFabricMarker<T extends MarkerRoleRow & { number: number;
     .reduce<T | null>((best, m) => (!best || m.number > best.number ? m : best), null);
 }
 
+/** A OP e o risco dela; o da OP cancelada não vai ser cortado. */
+export type OrderMarkerLink = { number: number; stage: string; marker_id: string | null };
+
+/**
+ * O risco da ficha técnica, o mesmo em `generateTechPack` e no selo do estágio:
+ * o mais novo do tecido principal, na versão atual do molde, que esteja na
+ * largura do cadastro do tecido **ou** ligado a uma OP (Fase 13.5: o rolo real
+ * costuma ser mais estreito que o cadastro). `orderNumber` diz de qual OP ele
+ * veio, só quando é por ela que ele vale.
+ */
+export function techPackMarker<T extends MarkerRoleRow & { id: string; number: number; pattern_version: number; width_mm: number }>(
+  markers: readonly T[],
+  orders: readonly OrderMarkerLink[],
+  at: { version: number; widthMm: number },
+): { marker: T; orderNumber?: number } | null {
+  const orderOf = new Map<string, number>();
+  for (const o of orders) if (o.marker_id && o.stage !== "cancelada") orderOf.set(o.marker_id, Math.max(o.number, orderOf.get(o.marker_id) ?? 0));
+  const marker = lastMainFabricMarker(markers.filter((m) => m.pattern_version === at.version && (m.width_mm === at.widthMm || orderOf.has(m.id))));
+  if (!marker) return null;
+  return marker.width_mm === at.widthMm ? { marker } : { marker, orderNumber: orderOf.get(marker.id)! };
+}
+
 const ROLE_LABEL: Record<string, string> = {
   forro: "forro",
   contraste: "contraste",

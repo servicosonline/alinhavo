@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { exampleDocument } from "../examples";
 import { orderProductOptions } from "../production";
 import { checkMarkerInput } from "./marker";
-import { isMainFabricMarker, lastMainFabricMarker, markerRoleLabel } from "./marker-role";
+import { isMainFabricMarker, lastMainFabricMarker, markerRoleLabel, techPackMarker } from "./marker-role";
 import { nestSetup } from "./setup";
 
 const row = (number: number, fabric_role: string | null, efficiency: number, extra = {}) => ({
@@ -35,6 +35,20 @@ describe("risco do tecido principal", () => {
     const list = [principal, row(7, null, 0.9, { pattern_version: 1 }), row(8, null, 0.9, { width_mm: 1400 })];
     expect(lastMainFabricMarker(list, at)).toBe(principal);
     expect(lastMainFabricMarker(list)?.number).toBe(8);
+  });
+
+  it("na ficha, o risco de outra largura só serve ligado a uma OP que não foi cancelada (Fase 13.5)", () => {
+    const de147 = row(2, null, 0.9, { width_mm: 1470 });
+    const op = (marker_id: string | null, stage = "corte", number = 4) => ({ marker_id, stage, number });
+    expect(techPackMarker([de147, principal], [], at)).toEqual({ marker: principal });
+    expect(techPackMarker([de147, principal], [op("m2")], at)).toEqual({ marker: de147, orderNumber: 4 });
+    expect(techPackMarker([de147, principal], [op("m2", "cancelada"), op(null)], at)).toEqual({ marker: principal });
+    expect(techPackMarker([de147], [op("m2", "pronto", 9), op("m2", "corte", 3)], at)).toEqual({ marker: de147, orderNumber: 9 });
+    // Nem pela OP entra o risco de versão antiga do molde ou de forro.
+    expect(techPackMarker([row(2, null, 0.9, { width_mm: 1470, pattern_version: 1 }), row(3, "forro", 0.9, { width_mm: 1470 })], [op("m2"), op("m3")], at)).toBeNull();
+    // Um risco mais novo na largura do cadastro vale, e não é por causa da OP.
+    const novo = row(6, null, 0.9);
+    expect(techPackMarker([de147, novo], [op("m2"), op("m6")], at)).toEqual({ marker: novo });
   });
 
   it("um risco de forro mais novo não muda o consumo da ficha", () => {
