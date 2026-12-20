@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { cutPiece } from "./cut-join";
 import { emptyDocument } from "./edit";
 import { garmentMeasurements, washedPattern } from "./garment-measurements";
 import { stepGrading, type PatternDocument, type Piece } from "./pattern";
+import { addSeam, seamAt } from "./seams";
 import { applyShrinkage } from "./shrinkage";
 
 const SIZES = ["P", "M", "G"];
@@ -55,6 +57,24 @@ function saia(): PatternDocument {
   };
 }
 
+/** Refaz a lateral e o gancho das partes cortadas em dois: cada pedaço com o do outro lado que está na mesma altura. */
+function resew(doc: PatternDocument): PatternDocument {
+  let next = doc;
+  const steep = (p: Piece, i: number) => {
+    const ids = [p.start, ...p.outline.map((x) => x.to)];
+    const [a, b] = [p.points[ids[i]!]!, p.points[ids[i + 1]!]!];
+    return { x: (a.x + b.x) / 2, tall: Math.abs(b.y - a.y) > Math.abs(b.x - a.x) };
+  };
+  const open = (p: Piece, right: boolean) => p.outline.findIndex((_, i) => !seamAt(next, { piece: p.id, segment: i }) && steep(p, i).tall && steep(p, i).x > 100 === right);
+  const find = (id: string) => next.pieces.find((p) => p.id === id)!;
+  for (const tail of ["", "-2"]) {
+    const [f, c] = [find(`frente${tail}`), find(`costas${tail}`)];
+    next = addSeam(next, { piece: f.id, segment: open(f, true) }, { piece: c.id, segment: open(c, true) }).doc;
+    for (const p of [f, c]) next = addSeam(next, { piece: p.id, segment: open(p, false) }, { piece: p.id, segment: open(p, false) }, "same").doc;
+  }
+  return next;
+}
+
 describe("medidas da peça pronta (12.11)", () => {
   it("calça: volta do corpo nas quatro partes, volta da perna numa só", () => {
     const { values, warnings } = garmentMeasurements(calca());
@@ -70,6 +90,30 @@ describe("medidas da peça pronta (12.11)", () => {
     expect(values.entrepernas).toBeCloseTo(720, 1);
     expect(values.lateral).toBeCloseTo(1000, 1);
     expect(values.barra).toBeUndefined();
+  });
+
+  it("cós em parte separada (13.14): a altura conta do alto do cós e as medidas são as da calça inteira", () => {
+    const whole = calca();
+    let cut = whole;
+    for (const id of ["frente", "costas"]) {
+      // A 40 mm do alto, na lateral (segmento 1, reta) e no gancho (segmento 4, de baixo para cima).
+      const r = cutPiece(cut, id, { segment: 1, t: 0.04 }, { segment: 4, t: 1 - 40 / 280 });
+      expect(r.error).toBeUndefined();
+      cut = r.doc;
+    }
+    cut = resew(cut);
+    const a = garmentMeasurements(whole);
+    const b = garmentMeasurements(cut);
+    expect(b.warnings).toEqual([]);
+    for (const k of ["cintura", "quadril", "coxa", "joelho", "boca", "lateral", "gancho_frente"] as const) expect(Math.abs(b.values[k]! - a.values[k]!), k).toBeLessThan(0.5);
+  });
+
+  it("cós costurado mas ainda sem posição: a altura fica sem começo, com o aviso", () => {
+    const base = calca();
+    const cos: Piece = { id: "cos", name: "Cós", points: { A: { x: 0, y: -60 }, B: { x: 200, y: -60 }, C: { x: 200, y: -20 }, D: { x: 0, y: -20 } }, start: "A", outline: [line("B"), line("C"), line("D"), line("A")], seamAllowance: 10 };
+    const r = garmentMeasurements({ ...base, pieces: [...base.pieces, cos], seams: [...base.seams, { id: "c", a: { piece: "cos", segment: 2 }, b: { piece: "frente", segment: 0 }, direction: "opposite" }] });
+    expect(r.values.quadril).toBeUndefined();
+    expect(r.warnings.join()).toContain("a cintura no molde");
   });
 
   it("cada tamanho cresce o passo da gradação: 4 partes no corpo, 2 na perna", () => {

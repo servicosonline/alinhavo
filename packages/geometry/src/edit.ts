@@ -207,7 +207,24 @@ export function setCutPair(doc: PatternDocument, pieceId: string, on: boolean): 
   return seams.length === next.seams.length ? next : { ...next, seams };
 }
 
-/** Posição da parte na Prova; null tira. */
+/**
+ * Marca (ou desmarca) a parte como peça interna: ela sai da Prova, do desenho
+ * técnico e da tabela de medidas de propósito, sem aviso (`loosePieces`).
+ */
+export function setInternal(doc: PatternDocument, pieceId: string, on: boolean): PatternDocument {
+  return updatePiece(doc, pieceId, (p) => {
+    if (!!p.internal === on) return null;
+    const next = { ...p };
+    delete next.internal;
+    if (on) {
+      delete next.placement;
+      next.internal = true;
+    }
+    return next;
+  });
+}
+
+/** Posição da parte na Prova; null tira. Com posição, a parte deixa de ser peça interna. */
 export function setPlacement(doc: PatternDocument, pieceId: string, placement: PiecePlacement | null): PatternDocument {
   return updatePiece(doc, pieceId, (p) => {
     if (placement === null) {
@@ -217,7 +234,9 @@ export function setPlacement(doc: PatternDocument, pieceId: string, placement: P
       return next;
     }
     if (!Number.isFinite(placement.offset) || Math.abs(placement.offset) > 1000) return null;
-    return { ...p, placement: { ...placement, offset: round(placement.offset) } };
+    const next: Piece = { ...p, placement: { ...placement, offset: round(placement.offset) } };
+    delete next.internal;
+    return next;
   });
 }
 

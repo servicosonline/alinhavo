@@ -163,7 +163,7 @@ export function garmentMeasurements(doc: PatternDocument, size: string = doc.bas
   }
   const warnings = [...new Set(each.flatMap((g) => g.warnings))];
   if (repeated.length > 0) warnings.push(`O molde tem mais de uma roupa, e estas medidas aparecem em mais de uma: ${repeated.join(", ")}. Para tê-las na tabela, separe as roupas em moldes.`);
-  const loose = doc.pieces.filter((p) => !list.some((ps) => ps.includes(p)));
+  const loose = doc.pieces.filter((p) => !p.internal && !list.some((ps) => ps.includes(p)));
   if (loose.length > 0) warnings.push(`Fora da conta, por não estar costurada a nenhuma das roupas: ${loose.map((p) => p.name).join(", ")}.`);
   return { values, warnings };
 }
@@ -177,6 +177,7 @@ function measureGarment(doc: PatternDocument, pieces: readonly Piece[], size: st
   const out: string[] = [];
   const parts: Part[] = [];
   for (const p of pieces) {
+    if (p.internal) continue; // por dentro de propósito: não é medida nem avisada
     if (!p.placement || (p.fabricRole ?? "principal") !== "principal") {
       out.push(p.name);
       continue;
@@ -248,30 +249,48 @@ function measureGarment(doc: PatternDocument, pieces: readonly Piece[], size: st
     set("entrepernas", oneLeg(inseamSide, (p) => sum(p, "entrepernas")));
     boca();
 
-    // Alturas: uma parte só de cada lado, com a cintura, o gancho e a entreperna.
-    const whole = [front, back].every(
-      (l) => l.length === 1 && ["cintura", "lateral", "gancho", "entrepernas"].every((n) => has(l[0]!, n)) && !l[0]!.names.some((n, i) => n === "cintura" && l[0]!.sewn[i]),
-    );
-    if (whole) {
-      const ref = front[0]!;
-      const depth = downward(ref, "entrepernas")[0]!.y - downward(ref, "lateral")[0]!.y;
-      const level = (key: GarmentMeasureKey, edge: string, at: number): boolean => {
-        const widths = legs.map((p) => {
-          const q = pointAlong(downward(p, edge), at);
-          return q ? sewnWidthAt(p.piece, q.y) : null;
+    // Alturas: a perna inteira numa parte só de cada lado (gancho, entreperna e lateral). Acima dela podem vir o cós,
+    // a pala e o espelho do bolso, que contam para andar a lateral a partir do alto da roupa.
+    const isWholeLeg = (p: Part) => ["lateral", "gancho", "entrepernas"].every((n) => has(p, n));
+    const sideOf = (list: Part[]) => {
+      const leg = list.filter(isWholeLeg);
+      const upper = list.filter((p) => !isWholeLeg(p));
+      // Outra parte da perna (recorte em pé) ou peça em cima que não é em par como a perna: sem regra segura.
+      if (leg.length !== 1 || upper.some((p) => has(p, "entrepernas") || has(p, "barra"))) return null;
+      const lines = upper.map((p) => downward(p, "lateral")).filter((l) => l.length > 0);
+      return {
+        leg: leg[0]!,
+        /** Quanto da lateral fica nas partes de cima: pelo comprimento e na vertical. */
+        along: total(upper, (p) => sum(p, "lateral") / sides(p.piece)),
+        rise: lines.reduce((s, l) => s + l.at(-1)!.y - l[0]!.y, 0),
+      };
+    };
+    const f = sideOf(front);
+    const b = sideOf(back);
+    // Sem a cintura no molde (o cós ainda sem posição, com a perna já costurada nele), a altura não tem começo.
+    const topOpen = [front, back].every((l) => l.some((p) => p.names.some((n, i) => n === "cintura" && !p.sewn[i])));
+    if (f && b && topOpen) {
+      const whole = [f, b];
+      const depth = downward(f.leg, "entrepernas")[0]!.y - downward(f.leg, "lateral")[0]!.y + f.rise;
+      const level = (key: GarmentMeasureKey, edge: "lateral" | "entrepernas", at: number): boolean => {
+        const widths = whole.map(({ leg, along }) => {
+          const from = edge === "lateral" ? at - along : at;
+          const q = from >= 0 ? pointAlong(downward(leg, edge), from) : null;
+          return q ? sewnWidthAt(leg.piece, q.y) : null;
         });
         if (widths.some((w) => w === null)) return false;
-        const w = new Map(legs.map((p, i) => [p, widths[i]!]));
-        set(key, key === "quadril" ? total(legs, (p) => w.get(p)! * around(p.piece)) : oneLeg(legs, (p) => w.get(p)!));
+        const w = new Map(whole.map(({ leg }, i) => [leg, widths[i]!]));
+        const list = whole.map(({ leg }) => leg);
+        set(key, key === "quadril" ? total(list, (p) => w.get(p)! * around(p.piece)) : oneLeg(list, (p) => w.get(p)!));
         return true;
       };
       if (depth > 10) {
-        level("quadril", "lateral", ANTITWIST_HIP_FRACTION * depth);
+        if (!level("quadril", "lateral", ANTITWIST_HIP_FRACTION * depth)) warnings.push("Quadril: fica na altura de uma parte de cima (pala, bolso), e a perna não tem a volta toda ali.");
         level("coxa", "entrepernas", THIGH_BELOW_CROTCH_MM);
         if (!level("joelho", "entrepernas", ANTITWIST_KNEE_FROM_CROTCH * depth)) warnings.push("Joelho: a barra fica acima dele.");
       }
     } else {
-      warnings.push("Quadril, coxa e joelho: só são medidos com a perna inteira numa parte da frente e numa das costas (sem cós, pala nem recorte em parte separada).");
+      warnings.push("Quadril, coxa e joelho: só são medidos com a perna inteira numa parte da frente e numa das costas (sem recorte no meio da perna) e a cintura no molde.");
     }
   } else if (body.some((p) => has(p, "cintura"))) {
     warnings.push("Quadril: sem o gancho, o molde não diz em que altura medir.");

@@ -202,7 +202,7 @@ async function build(setup: ProvaSetup, fresh: () => boolean, grade: Grade): Pro
   let triangle = 0;
   for (const wear of wears) {
     const inProva = wear.pieces.filter((p) => p.placement);
-    for (const p of wear.pieces) if (!p.placement) skipped.push(wear.main ? p.name : `${p.name} (${wear.name})`);
+    for (const p of wear.pieces) if (!p.placement && !p.internal) skipped.push(wear.main ? p.name : `${p.name} (${wear.name})`);
     if (inProva.length === 0) {
       if (wear.main) throw new Error("Nenhuma parte tem posição na Prova. Escolha o lado do corpo em cada parte, no editor.");
       lookNotes.push(`${wear.name} ficou de fora: nenhuma parte tem posição na Prova.`);

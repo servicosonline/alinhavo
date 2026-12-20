@@ -76,6 +76,12 @@ export type Piece = {
   cutPair?: true;
   /** Matéria-prima da parte no corte (padrão: "principal"). */
   fabricRole?: FabricRole;
+  /**
+   * Peça interna (Fase 13.14): fica por dentro da roupa (vista, pertingal, saco do bolso, cós de dentro). É cortada e
+   * entra na ficha e no encaixe, mas não vai para a Prova, o desenho técnico nem a tabela de medidas, e não gera o
+   * aviso de parte solta. Não combina com `placement`. Opcional no formato 8: ausente = como sempre foi.
+   */
+  internal?: true;
   /** Acabamentos desenhados na parte (pesponto, zíper, etiqueta, estampa). */
   finishes?: Finish[];
   /** Piques (notches) ao longo dos segmentos do contorno (simples ou duplo). */
@@ -358,6 +364,10 @@ export function validatePattern(doc: PatternDocument): string[] {
     }
     if (piece.fabricRole !== undefined && !isFabricRole(piece.fabricRole)) {
       erros.push(`${nome}: matéria-prima inválida (${String(piece.fabricRole)}).`);
+    }
+    if (piece.internal !== undefined) {
+      if (piece.internal !== true) erros.push(`${nome}: peça interna inválida.`);
+      else if (piece.placement !== undefined) erros.push(`${nome}: peça interna não tem posição na Prova.`);
     }
     if (piece.placement !== undefined) {
       const { side, anchor, offset, leg, arm } = piece.placement;

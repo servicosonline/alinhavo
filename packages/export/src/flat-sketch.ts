@@ -88,6 +88,38 @@ function pairCenterX(doc: PatternDocument, piece: Piece, side: SketchSide): numb
   return side === "frente" ? Math.min(...xs) : Math.max(...xs);
 }
 
+/** Meio de um segmento da parte, nas coordenadas do molde. */
+function segmentMiddle(piece: Piece, segment: number): Point {
+  const from = piece.points[segment === 0 ? piece.start : piece.outline[segment - 1]!.to]!;
+  const to = piece.points[piece.outline[segment]!.to]!;
+  return { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
+}
+
+/**
+ * Linha do centro de cada parte de cortar par. A parte sem o segmento do
+ * centro (o espelho do bolso, uma ilharga) fica onde a costura com a vizinha
+ * do mesmo lado a põe, e não encostada no centro.
+ */
+function pairCenters(doc: PatternDocument): Map<string, number> {
+  const pairs = new Map(doc.pieces.filter((p) => p.cutPair && p.placement && p.fold === undefined).map((p) => [p.id, p]));
+  const hasCenter = (id: string) => doc.seams.some((s) => s.a.piece === id && s.b.piece === id && s.a.segment === s.b.segment);
+  const out = new Map<string, number>();
+  for (const [id, p] of pairs) if (hasCenter(id)) out.set(id, pairCenterX(doc, p, p.placement!.side as SketchSide));
+  for (let grew = out.size > 0; grew; ) {
+    grew = false;
+    for (const s of doc.seams) {
+      for (const [near, far] of [[s.a, s.b], [s.b, s.a]] as const) {
+        const a = pairs.get(near.piece);
+        const b = pairs.get(far.piece);
+        if (!a || !b || !out.has(a.id) || out.has(b.id) || a.placement!.side !== b.placement!.side) continue;
+        out.set(b.id, segmentMiddle(b, far.segment).x - (segmentMiddle(a, near.segment).x - out.get(a.id)!));
+        grew = true;
+      }
+    }
+  }
+  return out;
+}
+
 /** Distância da entreperna até o centro, na barra, no desenho (cada perna), em mm. */
 export const SKETCH_LEG_GAP = 15;
 
@@ -157,7 +189,9 @@ export function flatSketch(doc: PatternDocument): FlatSketch {
     lateral: { outlines: [], marks: [] },
   };
 
+  const centers = pairCenters(doc);
   for (const piece of doc.pieces) {
+    if (piece.internal) continue; // por dentro de propósito: não é falta do desenho
     const rawSide = piece.placement?.side;
     if (!rawSide) {
       skipped.push(piece.name || piece.id);
@@ -195,7 +229,7 @@ export function flatSketch(doc: PatternDocument): FlatSketch {
       // centro (a ponta do gancho) fica escondido na vista plana: a parte é
       // cortada pela linha do centro e, na perna, abaixo do gancho, pela
       // entreperna do desenho (ver pairHalf).
-      const cx = pairCenterX(doc, piece, side);
+      const cx = centers.get(piece.id) ?? pairCenterX(doc, piece, side);
       const at = (p: Point): Point => ({ x: p.x - cx, y: p.y - top + drop });
       const mirror = (p: Point): Point => ({ x: cx - p.x, y: p.y - top + drop });
       const halves = pairHalf(

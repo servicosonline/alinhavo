@@ -546,7 +546,8 @@ export function bodyCrotchLength(body: Body, front: { y: number }, back: { y: nu
  * cintura). Então gancho curto sai negativo, e a roupa de cós baixo também (é a
  * falta até a cintura). `crossings`: as bordas de cima (a cintura da frente e a
  * das costas), uma vez cada: subir cada uma `d` mm alonga o gancho em `d` na
- * frente e `d` nas costas.
+ * frente e `d` nas costas. O cós e a pala em parte separada não vestem a perna,
+ * mas o centro deles continua o gancho e entra na conta (Fase 13.14).
  */
 export function waistCrotchReading(
   body: Body,
@@ -556,11 +557,18 @@ export function waistCrotchReading(
   edges: EaseEdges,
 ): EaseReading | null {
   if (!edges.gancho?.length) return null;
+  const set = new Set(edges.gancho);
+  const onLeg = (i: number) => (mask[i]! & (LEG_LEFT | LEG_RIGHT)) !== 0;
+  // O centro do cós ou da pala: costurado com o próprio par, então cada trecho aparece duas vezes.
+  const above: number[] = [];
+  for (let k = 0; k * 2 + 1 < edges.lines.length; k++) {
+    if (set.has(edges.owner[k]!) && !onLeg(edges.lines[k * 2]!) && !onLeg(edges.lines[k * 2 + 1]!)) above.push(k);
+  }
   for (const bit of [LEG_LEFT, LEG_RIGHT]) {
     const ks = ownedLines(edges, edges.gancho, mask, bit);
     if (ks.length === 0) continue;
     const verts = new Set<number>();
-    for (const k of ks) verts.add(edges.lines[k * 2]!).add(edges.lines[k * 2 + 1]!);
+    for (const k of [...ks, ...above]) verts.add(edges.lines[k * 2]!).add(edges.lines[k * 2 + 1]!);
     const cz = body.landmarks.hip.centerZ;
     let front = -1;
     let back = -1;
@@ -577,14 +585,14 @@ export function waistCrotchReading(
     const waistY = body.landmarks.waist.y;
     const bodyLength = bodyCrotchLength(body, { y: waistY }, { y: waistY });
     if (!(bodyLength > 0)) return null;
-    const garment = restLength(edges, ks, rest);
+    const garment = restLength(edges, ks, rest) + restLength(edges, above, rest) / 2;
     // As bordas de cima: a linha que sai de cada ponta e não é do gancho.
-    const set = new Set(edges.gancho);
+    const ours = (i: number) => (mask[i]! & bit) !== 0 || !onLeg(i);
     const tops = new Set<number>();
     for (let k = 0; k * 2 + 1 < edges.lines.length; k++) {
       const i = edges.lines[k * 2]!;
       const j = edges.lines[k * 2 + 1]!;
-      if (set.has(edges.owner[k]!) || !(mask[i]! & bit) || !(mask[j]! & bit)) continue;
+      if (set.has(edges.owner[k]!) || !ours(i) || !ours(j)) continue;
       if (i === front || j === front || i === back || j === back) tops.add(edges.owner[k]!);
     }
     return {

@@ -58,6 +58,7 @@ import {
   setFold,
   setGrainlineAngle,
   setPieceFabricRole,
+  setInternal,
   setPlacement,
   setSegmentLength,
   type BodyAnchor,
@@ -98,6 +99,7 @@ import { ModuleIcon, type ModuleIconName } from "../icons";
 import { ui } from "../ui";
 import { PatternCanvas, type CanvasHit, type DragTarget, type EditorTool, type Selection } from "./canvas";
 import { measureReading, measureText, nextPicks, type MeasurePick } from "@/lib/editor/measure";
+import { looseAlerts } from "@/lib/editor/loose-alerts";
 import { formatSmall, notchPairAlerts, notchPairState, offWord, openSeamAlerts, seamFromHere, seamNumber } from "@/lib/editor/seam-alerts";
 import { fabricHasShrinkage, fieldsMatchFabric, parseShrinkageFields, shrinkageAppliedText, shrinkageDefaults, shrinkageWarnings, type EditorFabric } from "@/lib/editor/shrinkage";
 import { InternalsPanel, ParallelLineControl } from "./internals-panel";
@@ -193,6 +195,16 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
   const dirty = doc !== saved;
   const errors = useMemo(() => validatePattern(doc), [doc]);
   const seamAlerts = useMemo(() => [...openSeamAlerts(doc), ...notchPairAlerts(doc)], [doc]);
+  const loose = useMemo(() => looseAlerts(doc), [doc]);
+  /** Atalho do aviso de parte solta: abre a parte e leva o foco ao que falta (o lado do corpo ou as bordas para costurar). */
+  const fixLoose = (pieceId: string, kind: "sem-posicao" | "sem-costura") => {
+    setSelection({ kind: "piece", pieceId });
+    requestAnimationFrame(() => {
+      const el = document.querySelector<HTMLElement>(kind === "sem-posicao" ? "[data-body-side]" : "[data-segments] button");
+      el?.focus({ preventScroll: true });
+      el?.scrollIntoView({ block: "center" });
+    });
+  };
   const tryOnBlocked =
     errors.length > 0
       ? "Corrija os erros do molde antes de provar."
@@ -750,6 +762,7 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
                   onSeam={(mm) => apply(setSeamAllowance(doc, piece.id, mm))}
                   onFabricRole={(role) => apply(setPieceFabricRole(doc, piece.id, role))}
                   onPlacement={(p) => apply(setPlacement(doc, piece.id, p))}
+                  onInternal={(on) => apply(setInternal(doc, piece.id, on))}
                   onCutPair={(on) => apply(setCutPair(doc, piece.id, on))}
                   onGrainAngle={(deg) => apply(setGrainlineAngle(doc, piece.id, deg))}
                   onSelectSegment={(i) => setSelection({ kind: "segment", pieceId: piece.id, index: i })}
@@ -975,6 +988,35 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
             </div>
           )}
 
+          {loose.map((a) => (
+            <div key={a.kind} className="space-y-2 rounded-xl bg-linha/10 px-3.5 py-3 text-sm text-linha" role="status" data-parte-solta={a.kind}>
+              <p>{a.text}</p>
+              <ul className="space-y-1.5">
+                {a.pieces.slice(0, 4).map((p) => (
+                  <li key={p.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span className="font-medium">{p.name}</span>
+                    {!readOnly && (
+                      <button type="button" className="text-xs underline underline-offset-2 hover:text-tinta" onClick={() => fixLoose(p.id, a.kind)} data-resolver={p.id}>
+                        {a.kind === "sem-posicao" ? "Escolher o lado do corpo" : "Escolher a borda para costurar"}
+                      </button>
+                    )}
+                    {!readOnly && a.kind === "sem-posicao" && (
+                      <button
+                        type="button"
+                        className="text-xs underline underline-offset-2 hover:text-tinta"
+                        title="Vista, pertingal, saco do bolso: é cortada e entra na ficha, mas fica por dentro da roupa"
+                        onClick={() => apply(setInternal(doc, p.id, true))}
+                      >
+                        É peça interna
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              {a.pieces.length > 4 && <p className="text-xs">E mais {a.pieces.length - 4}.</p>}
+            </div>
+          ))}
+
           {errors.length > 0 && (
             <div className={ui.error} role="alert">
               <p className="font-medium">Corrija antes de salvar:</p>
@@ -1095,6 +1137,7 @@ function PieceInspector({
   onSeam,
   onFabricRole,
   onPlacement,
+  onInternal,
   onCutPair,
   onGrainAngle,
   onSelectSegment,
@@ -1109,6 +1152,8 @@ function PieceInspector({
   onSeam: (mm: number) => void;
   onFabricRole: (role: FabricRole) => void;
   onPlacement: (p: PiecePlacement | null) => void;
+  /** Peça interna: cortada e na ficha, mas fora da Prova, do desenho técnico e das medidas. */
+  onInternal: (on: boolean) => void;
   onCutPair: (on: boolean) => void;
   /** Fio em graus a partir do urdume (0° urdume, 90° trama, 45° viés); null tira o fio. */
   onGrainAngle: (deg: number | null) => void;
@@ -1178,6 +1223,7 @@ function PieceInspector({
               className={`${ui.input} text-sm`}
               value={placement?.side ?? ""}
               disabled={readOnly}
+              data-body-side
               onChange={(e) => {
                 const side = e.target.value as BodySide | "";
                 onPlacement(side ? { side, anchor: placement?.anchor ?? "cintura", offset: placement?.offset ?? 0 } : null);
@@ -1207,6 +1253,17 @@ function PieceInspector({
             </select>
           </label>
         </div>
+        {!placement && (
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" className="mt-1" checked={!!piece.internal} disabled={readOnly} onChange={(e) => onInternal(e.target.checked)} data-internal />
+            <span>
+              Peça interna
+              <span className="block text-xs text-tinta-suave">
+                Vista, pertingal, saco do bolso: é cortada e entra na ficha, mas não aparece na Prova, no desenho técnico nem na tabela de medidas.
+              </span>
+            </span>
+          </label>
+        )}
         {placement && (
           <label className="block text-xs">
             <span>Veste um membro</span>
@@ -1272,7 +1329,7 @@ function PieceInspector({
           </div>
         )}
       </fieldset>
-      <div>
+      <div data-segments>
         <h3 className={ui.eyebrow}>Segmentos</h3>
         <ul className="mt-1 divide-y divide-tinta/10 text-sm">
           {piece.outline.map((seg, i) => {
