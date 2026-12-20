@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  activeProducts,
   buildCollectionDossier,
   collectionPhase,
   daysLate,
@@ -94,13 +95,29 @@ describe("abas e filtros das coleções", () => {
 
   it("filtro dos produtos: estágio, atrasados (entregue não atrasa) e valor estranho vira todos", () => {
     const today = "2026-11-17";
-    expect(matchesProductFilter({ status: "prova", due_on: null }, "prova", today)).toBe(true);
-    expect(matchesProductFilter({ status: "prova", due_on: null }, "ideia", today)).toBe(false);
-    expect(matchesProductFilter({ status: "modelagem", due_on: "2026-11-10" }, "atrasados", today)).toBe(true);
-    expect(matchesProductFilter({ status: "producao", due_on: "2026-11-10" }, "atrasados", today)).toBe(false);
+    const onBoard = { sketch_board_decision: "pendente" } as const;
+    expect(matchesProductFilter({ status: "prova", due_on: null, ...onBoard }, "prova", today)).toBe(true);
+    expect(matchesProductFilter({ status: "prova", due_on: null, ...onBoard }, "ideia", today)).toBe(false);
+    expect(matchesProductFilter({ status: "modelagem", due_on: "2026-11-10", ...onBoard }, "atrasados", today)).toBe(true);
+    expect(matchesProductFilter({ status: "producao", due_on: "2026-11-10", ...onBoard }, "atrasados", today)).toBe(false);
+    expect(matchesProductFilter({ status: "prova", due_on: null, ...onBoard }, "descartados", today)).toBe(false);
     expect(readProductFilter("atrasados")).toBe("atrasados");
     expect(readProductFilter("aprovado")).toBe("aprovado");
+    expect(readProductFilter("descartados")).toBe("descartados");
     expect(readProductFilter("nada")).toBe("todos");
+  });
+
+  it("o descartado na banca só aparece no filtro dele (Fase 13.10)", () => {
+    const p = { status: "modelagem", due_on: "2026-11-10", sketch_board_decision: "descartado" } as const;
+    for (const f of ["todos", "modelagem", "atrasados"] as const) expect(matchesProductFilter(p, f, "2026-11-17")).toBe(false);
+    expect(matchesProductFilter(p, "descartados", "2026-11-17")).toBe(true);
+  });
+
+  it("o descartado não segura a coleção em andamento, e só descartados não a entregam", () => {
+    const phase = (products: { status: "ideia" | "producao"; sketch_board_decision: "aprovado" | "descartado" }[]) =>
+      collectionPhase(null, activeProducts(products).map((p) => p.status));
+    expect(phase([{ status: "producao", sketch_board_decision: "aprovado" }, { status: "ideia", sketch_board_decision: "descartado" }])).toBe("entregues");
+    expect(phase([{ status: "producao", sketch_board_decision: "descartado" }])).toBe("andamento");
   });
 });
 
@@ -187,12 +204,56 @@ describe("pirâmide de mix, preço-alvo e teto de custo", () => {
     expect(dossier.totalProducts).toBe(3);
     expect(dossier.activeProducts).toBe(2);
     expect(dossier.sketchBoard).toEqual({ pendente: 0, aprovado: 2, descartado: 1 });
-    expect(dossier.sourcing).toEqual({ propria: 2, private_label: 1 });
+    expect(dossier.sourcing).toEqual({ propria: 1, private_label: 1 });
+    expect(dossier.statusCounts).toEqual({ ideia: 0, modelagem: 0, prova: 1, aprovado: 0, producao: 1 });
     expect(dossier.sealedCount).toBe(1);
     expect(dossier.carryoverCount).toBe(1);
     expect(dossier.overCeilingCount).toBe(1);
     expect(dossier.avgTargetPriceCents).toBe(29900);
     expect(dossier.avgIndustrialCostCents).toBe(4700);
     expect(dossier.mix.totalClassified).toBe(2);
+  });
+
+  it("o alto da página e o Dossiê dão o mesmo mix, e o descartado sai de toda a conta (Fase 13.10)", () => {
+    const base = {
+      reference: null,
+      status: "producao",
+      sourcing_mode: "propria",
+      sealed_at: null,
+      reissued_from_product_id: null,
+      target_price_cents: 10000,
+      cost_ceiling_cents: null,
+      industrial_cost_cents: 4000,
+    } as const;
+    // Como a Raiz Outono 2027: a calça, a blusa e o vestido descartado, que tinha tudo para pesar na conta.
+    const products = [
+      { ...base, id: "1", name: "Calça", mix_tier: "basico", sketch_board_decision: "aprovado" },
+      { ...base, id: "2", name: "Blusa", mix_tier: "elaborado", sketch_board_decision: "aprovado" },
+      {
+        ...base,
+        id: "3",
+        name: "Vestido",
+        mix_tier: "fashion",
+        sketch_board_decision: "descartado",
+        sealed_at: "2026-12-01T10:00:00Z",
+        reissued_from_product_id: "0",
+        target_price_cents: 90000,
+        industrial_cost_cents: 9000,
+      },
+    ] as const;
+    const target = { basicPct: 50, elaboratePct: 30, fashionPct: 20 };
+    const top = summarizeCollectionMix(activeProducts(products).map((p) => p.mix_tier), target);
+    const dossier = buildCollectionDossier(products, target, 4500);
+    expect([top.byTier.basico.actualPct, top.byTier.elaborado.actualPct, top.byTier.fashion.actualPct]).toEqual([50, 50, 0]);
+    expect(dossier.mix).toEqual(top);
+    expect(dossier).toMatchObject({
+      totalProducts: 3,
+      activeProducts: 2,
+      sealedCount: 0,
+      carryoverCount: 0,
+      overCeilingCount: 0,
+      avgTargetPriceCents: 10000,
+      avgIndustrialCostCents: 4000,
+    });
   });
 });

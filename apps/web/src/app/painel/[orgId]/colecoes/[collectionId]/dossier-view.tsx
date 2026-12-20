@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ui } from "@/components/ui";
 import {
+  activeProducts,
   buildCollectionDossier,
   PRODUCT_MIX_LABEL,
   PRODUCT_MIX_TIERS,
@@ -35,7 +36,7 @@ export function CollectionDossierView({
   costCeilingCents: number | null;
 }) {
   const d = buildCollectionDossier(products, mixTarget, costCeilingCents);
-  const carryovers = products.filter((p) => p.reissued_from_product_id !== null);
+  const carryovers = activeProducts(products).filter((p) => p.reissued_from_product_id !== null);
 
   return (
     <div className="space-y-6" data-section="dossie-colecao">
