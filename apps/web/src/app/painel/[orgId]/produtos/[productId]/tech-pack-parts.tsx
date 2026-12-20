@@ -182,7 +182,7 @@ export function OperationalSequenceForm({
 
       {summary.belowMinuteCostAlert && (
         <p className={`${ui.error} text-xs`} role="alert" data-minute-cost-alert>
-          Atenção (Poka-Yoke de Custo-Minuto): o valor de costura/facção cadastrado ({formatMoney(sewingCents ?? 0)}/peça) está{" "}
+          Atenção: o valor de costura/facção cadastrado ({formatMoney(sewingCents ?? 0)}/peça) está{" "}
           <strong>{formatMoney(summary.deficitPerPieceCents)} abaixo</strong> do seu custo-minuto para {String(summary.totalMinutes).replace(".", ",")} min de costura ({formatMoney(summary.calculatedSewingCents!)}/peça).
         </p>
       )}
@@ -467,7 +467,7 @@ export function BriefingAndBancaForm({
     <ActionForm action={action} state={state} pending={pending} resetOnOk={false} className="space-y-3" data-form="briefing-banca">
       <div className="grid gap-2 sm:grid-cols-2">
         <label className="block">
-          <span className={ui.label}>Decisão na banca de croquis (Gate 3)</span>
+          <span className={ui.label}>Decisão na banca de croquis</span>
           <select name="sketch_board_decision" defaultValue={sketchBoardDecision} className={ui.input}>
             {SKETCH_BOARD_DECISIONS.map((d) => (
               <option key={d} value={d}>
@@ -477,7 +477,7 @@ export function BriefingAndBancaForm({
           </select>
         </label>
         <label className="block">
-          <span className={ui.label}>Origem de produção (insourcing vs. outsourcing)</span>
+          <span className={ui.label}>Origem de produção</span>
           <select name="sourcing_mode" defaultValue={sourcingMode} className={ui.input}>
             {SOURCING_MODES.map((m) => (
               <option key={m} value={m}>

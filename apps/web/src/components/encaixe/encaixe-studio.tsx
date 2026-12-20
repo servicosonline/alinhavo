@@ -279,7 +279,7 @@ export function EncaixeStudio({
       </h2>
       {unpairedSymmetricNames.length > 0 && (
         <p className="rounded border border-erro/40 bg-erro/10 px-3 py-2 text-xs text-erro" role="alert" data-unpaired-pieces-warning>
-          <strong>Atenção (Poka-Yoke de Sala de Corte):</strong> {unpairedSymmetricNames.join(", ")} está(ão) marcada(s) como 1x sem dobra e sem par espelhado (`cutPair`). Se for par esquerdo/direito, ative o corte em par no molde para não faltar metade das peças na mesa.
+          <strong>Atenção:</strong> {unpairedSymmetricNames.join(", ")} {unpairedSymmetricNames.length === 1 ? "sai" : "saem"} uma vez, sem dobra e sem par. Se for par (esquerda e direita), marque &ldquo;Cortar par (espelhado)&rdquo; no molde, para não faltar metade das peças na mesa.
         </p>
       )}
       {rollWidthWarning && (

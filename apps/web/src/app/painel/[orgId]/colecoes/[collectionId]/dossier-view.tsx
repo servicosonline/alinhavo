@@ -43,11 +43,11 @@ export function CollectionDossierView({
       <section className={`${ui.card} space-y-4`} aria-labelledby="dossie-heading">
         <div>
           <h2 id="dossie-heading" className={ui.h2}>
-            Etapa 10 · Dossiê Técnico e Comercial da Coleção
+            Dossiê técnico e comercial da coleção
           </h2>
           <p className="mt-1 text-xs text-tinta-suave">
             Fechamento executivo de {collectionName}
-            {season ? ` (${season})` : ""}: funil da banca de croquis (Gate 3), produção própria vs. private label, lacres da piloto (Gate 4), teto de custo e modelos reeditados.
+            {season ? ` (${season})` : ""}: banca de croquis, produção própria × compra pronta, pilotos lacradas, teto de custo e modelos reeditados.
           </p>
         </div>
 
@@ -63,18 +63,18 @@ export function CollectionDossierView({
           </div>
 
           <div className="rounded-lg border border-tinta/15 bg-papel/50 p-3">
-            <p className="text-xs text-tinta-suave">Origem (Insourcing × Outsourcing)</p>
+            <p className="text-xs text-tinta-suave">Produção própria × compra pronta</p>
             <p className="mt-1 font-display text-2xl font-semibold text-tinta">
               {d.sourcing.propria} <span className="text-sm font-normal text-tinta-suave">própria</span> · {d.sourcing.private_label}{" "}
-              <span className="text-sm font-normal text-tinta-suave">PL</span>
+              <span className="text-sm font-normal text-tinta-suave">compra pronta</span>
             </p>
             <p className="mt-0.5 text-[11px] text-tinta-suave">
-              {SOURCING_MODE_LABEL.propria}: {d.sourcing.propria} · Private label: {d.sourcing.private_label}
+              {SOURCING_MODE_LABEL.propria}: {d.sourcing.propria} · {SOURCING_MODE_LABEL.private_label}: {d.sourcing.private_label}
             </p>
           </div>
 
           <div className="rounded-lg border border-tinta/15 bg-papel/50 p-3">
-            <p className="text-xs text-tinta-suave">Pilotos lacradas (Gate 4)</p>
+            <p className="text-xs text-tinta-suave">Pilotos lacradas</p>
             <p className="mt-1 font-display text-2xl font-semibold text-tinta">
               {d.sealedCount} <span className="text-sm font-normal text-tinta-suave">/ {d.activeProducts}</span>
             </p>

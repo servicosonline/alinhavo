@@ -3,7 +3,7 @@ import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import { NotificationBellClient } from "./notification-bell-client";
 
-const quando = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+const quando = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
 
 /** O sino de notificações da barra (lê a sessão: use dentro de <Suspense>). */
 export async function NotificationBell() {

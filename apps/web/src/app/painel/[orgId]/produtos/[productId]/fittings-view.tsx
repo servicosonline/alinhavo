@@ -1,5 +1,6 @@
 "use client";
 
+import { RecordedVideo } from "@/components/prova/recorded-video";
 import { useActionState, useState, useTransition } from "react";
 import { ActionForm } from "@/components/action-form";
 import { SubmitButton } from "@/components/submit-button";
@@ -367,14 +368,13 @@ function VirtualEntry({
         </div>
       )}
       {f.videoUrl && (
-        <video
+        <RecordedVideo
           src={f.videoUrl}
-          controls
-          playsInline
+          poster={f.photoUrls.find((p) => p.url)?.url ?? undefined}
           preload="none"
-          aria-label={`Vídeo 360° da prova virtual ${f.number}`}
+          label={`Vídeo 360° da prova virtual ${f.number}`}
           className="h-56 w-42 rounded border border-tinta/15 bg-white object-contain"
-          data-fitting-virtual-video
+          dataAttr="data-fitting-virtual-video"
         />
       )}
     </li>

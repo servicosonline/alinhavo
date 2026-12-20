@@ -110,7 +110,7 @@ export function rollWidthWarning(input: {
       : null;
   }
   return fabricWidthMm != null && Math.abs(widthMm - fabricWidthMm) > ROLL_WIDTH_TOLERANCE_MM
-    ? `Atenção (Poka-Yoke de Largura do Rolo): o tecido da ficha técnica tem ${formatCm(fabricWidthMm)} cm úteis, mas o risco está sendo configurado em ${widthText} cm. Confira a largura ourela a ourela no rolo real antes de enfestar.`
+    ? `Atenção: o tecido da ficha técnica tem ${formatCm(fabricWidthMm)} cm úteis, mas o risco está sendo configurado em ${widthText} cm. Confira a largura ourela a ourela no rolo real antes de enfestar.`
     : null;
 }
 

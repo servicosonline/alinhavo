@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { RecordedVideo } from "@/components/prova/recorded-video";
 import Link from "next/link";
 import { Suspense } from "react";
 import { BrandSymbol } from "@/components/brand-mark";
@@ -70,6 +71,9 @@ async function Aprovacao({ params }: { params: PageProps<"/aprovar/[token]">["pa
   const config = getSupabaseConfig();
   const videoUrl = a.has_video && config ? await fetchApprovalVideoUrl(config, token) : null;
 
+  // Capa do vídeo: a captura de frente (sem ela, o player mostra preto até o play).
+  const front = a.images.find((img) => img.angle === "frente") ?? a.images[0];
+  const poster = front ? `data:${front.mime === "image/png" ? "image/png" : "image/jpeg"};base64,${front.data}` : undefined;
   const details = settingsLabel(readSettings(a.settings));
   const pending = a.status === "pendente";
   return (
@@ -93,15 +97,13 @@ async function Aprovacao({ params }: { params: PageProps<"/aprovar/[token]">["pa
             {videoUrl ? " Dê play para ver a volta inteira." : ""}
           </p>
           {videoUrl && (
-            <video
+            <RecordedVideo
               src={videoUrl}
-              controls
+              poster={poster}
               loop
-              playsInline
-              preload="metadata"
               className="mx-auto aspect-[3/4] w-full max-w-md rounded-2xl border border-tinta/10 bg-white"
-              aria-label="Vídeo 360° da prova virtual"
-              data-approval-video
+              label="Vídeo 360° da prova virtual"
+              dataAttr="data-approval-video"
             />
           )}
           <ul className="grid grid-cols-2 gap-3 sm:gap-4" aria-label="Imagens da prova virtual">

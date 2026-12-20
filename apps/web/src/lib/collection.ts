@@ -249,8 +249,8 @@ export const SOURCING_MODES = ["propria", "private_label"] as const;
 export type ProductSourcingMode = (typeof SOURCING_MODES)[number];
 
 export const SOURCING_MODE_LABEL: Record<ProductSourcingMode, string> = {
-  propria: "Produção própria (insourcing)",
-  private_label: "Compra pronta / Private label (outsourcing)",
+  propria: "Produção própria",
+  private_label: "Compra pronta (private label)",
 };
 
 export function isSourcingMode(v: unknown): v is ProductSourcingMode {

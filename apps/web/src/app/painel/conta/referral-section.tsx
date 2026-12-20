@@ -4,7 +4,7 @@ import { REFERRAL_DAYS, REFERRAL_STATUS_LABEL, referralRules, whatsappShareUrl }
 import { createClient } from "@/lib/supabase/server";
 import { CopyLink } from "../[orgId]/copy-link";
 
-const dia = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short", year: "numeric" });
+const dia = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "short", year: "numeric" });
 
 /**
  * "Indique e ganhe" em Minha conta: o link da pessoa, as regras do momento (configuradas pelo superadmin) e quem ela

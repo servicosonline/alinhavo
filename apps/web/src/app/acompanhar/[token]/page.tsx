@@ -48,7 +48,7 @@ function Invalido() {
   );
 }
 
-const dataLonga = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "long", year: "numeric" });
+const dataLonga = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "long", year: "numeric" });
 
 async function Acompanhamento({ params }: { params: PageProps<"/acompanhar/[token]">["params"] }) {
   const { token } = await params;

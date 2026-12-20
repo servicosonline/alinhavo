@@ -25,7 +25,7 @@ export default function NotificacoesPage() {
   );
 }
 
-const quando = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
+const quando = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
 /** A central de notificações: tudo o que a plataforma mandou para a pessoa, das mais recentes para trás. */
 async function Notificacoes() {

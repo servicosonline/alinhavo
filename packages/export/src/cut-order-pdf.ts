@@ -1,4 +1,5 @@
 import { PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib";
+import { brDayOf } from "./dates";
 import { winAnsiSafe } from "./tech-pack-pdf";
 import { sortSizes } from "./sizes";
 import { HOMOLOGATION_STATUS_PT, type TechPackColorway, type TechPackMarker } from "./tech-pack";
@@ -194,7 +195,7 @@ export function computeSpreadPlan(input: CutOrderInput, totalGarments: number): 
   if (clothMm != null && (clothMm < m.widthMm ? clothMm < (m.usedWidthMm ?? m.widthMm) : clothMm - m.widthMm > 5)) {
     const fabCm = (clothMm / 10).toFixed(1).replace(".", ",");
     const mrkCm = (m.widthMm / 10).toFixed(1).replace(".", ",");
-    widthMismatchWarning = `POKA-YOKE DE LARGURA DO ROLO: O tecido cadastrado tem ${fabCm} cm úteis, mas o risco nº ${m.number} foi encaixado em ${mrkCm} cm. Confira o rolo ourela a ourela antes de enfestar!`;
+    widthMismatchWarning = `ATENÇÃO À LARGURA DO ROLO: o tecido cadastrado tem ${fabCm} cm úteis, mas o risco nº ${m.number} foi encaixado em ${mrkCm} cm. Confira o rolo ourela a ourela antes de enfestar!`;
   }
 
   return {
@@ -240,8 +241,8 @@ export async function exportCutOrderPdf(input: CutOrderInput): Promise<Uint8Arra
     input.orderNumber != null && `OP nº ${input.orderNumber}`,
     input.product.collection && `Coleção: ${input.product.collection}`,
     input.pattern && `Molde: ${input.pattern.name} (v${input.pattern.version})`,
-    `Emitida em ${input.generatedAt.slice(0, 10)}`,
-    input.product.sealedAt && `Piloto lacrada em ${input.product.sealedAt.slice(0, 10)}`,
+    `Emitida em ${brDayOf(input.generatedAt)}`,
+    input.product.sealedAt && `Piloto lacrada em ${brDayOf(input.product.sealedAt)}`,
   ].filter(Boolean);
   drawLine(ctx, metaParts.join("   ·   "), { size: 9, color: SOFT });
   const noPilot = noPilotWarning(input.product);

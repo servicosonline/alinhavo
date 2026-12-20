@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import type { FormState } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
+import { todayInBrazil } from "@/lib/collection";
 import { dbErrorMessage } from "@/lib/db-error";
 import { isUuid } from "@/lib/ids";
 import { readReturnForm } from "@/lib/lot-return";
@@ -115,7 +116,7 @@ export async function updateSubcontractReturn(
   const returnedOn = /^\d{4}-\d{2}-\d{2}$/.test(returnedOnRaw)
     ? returnedOnRaw
     : statusRaw === "concluido" || statusRaw === "parcial"
-      ? new Date().toISOString().slice(0, 10)
+      ? todayInBrazil()
       : null;
   const returnNotes = String(formData.get("returnNotes") ?? "").trim().slice(0, 600) || null;
 

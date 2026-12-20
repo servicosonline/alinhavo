@@ -1303,8 +1303,10 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
           note={captureNote}
         >
           {approvalNow && !approvalNow.blocked && (
+            // Chaves distintas entre irmãos: com a mesma chave (a do vídeo) no kit e no registro da prova virtual,
+            // o React deixava cópias antigas ao trocar a roupa e o "Montar kit de aprovação" aparecia repetido.
             <ApprovalKit
-              key={capturedFor.video}
+              key={`kit-${capturedFor.video}`}
               build={buildKit}
               onReady={showApproval}
               disabled={status.kind !== "running" && status.kind !== "paused"}
@@ -1318,7 +1320,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
           {catalogPhoto && <CatalogPhotoRequest requester={catalogPhoto} captures={captures} />}
           {virtualFitting && (
             <VirtualFittingRequest
-              key={capturedFor.video}
+              key={`prova-virtual-${capturedFor.video}`}
               requester={virtualFitting}
               captures={captures}
               video={video}
