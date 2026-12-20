@@ -8,7 +8,7 @@ import type { CatalogPhotoRequester } from "@/components/prova/catalog-photo-req
 import type { VirtualFittingRequester } from "@/components/prova/virtual-fitting-request";
 import { ProvaStudio } from "@/components/prova/prova-studio";
 import type { ProvaFabricOption } from "@/lib/prova/fabric-options";
-import { loadForProva, storedForProva } from "@/lib/prova/handoff";
+import { storedForProva, unsavedForProva } from "@/lib/prova/handoff";
 import { APPROVAL_VIDEO_BUCKET, approvalVideoContentType, approvalVideoPath } from "@/lib/prova/approval-video";
 import { videoContentType } from "@/lib/prova/video";
 import { VIRTUAL_FITTING_VIDEO_BUCKET, virtualFittingVideoPath } from "@/lib/prova/virtual-fitting";
@@ -75,8 +75,8 @@ export function ProvaPainel({
     () => storedForProva(patternId),
     () => null,
   );
-  // A cópia do editor só vale para a versão de onde partiu: depois de salvar, some.
-  const unsaved = useMemo(() => (stored ? loadForProva(patternId, saved.version) : null), [stored, patternId, saved.version]);
+  // A cópia do editor só vale para a versão de onde partiu, e só se for diferente dela.
+  const unsaved = useMemo(() => unsavedForProva(stored, saved.version, saved.doc), [stored, saved.version, saved.doc]);
   const doc = unsaved ?? saved.doc;
   const loadFabricPhoto = useCallback((fabricId: string) => fabricPhoto(orgId, fabricId), [orgId]);
 
