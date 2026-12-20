@@ -92,6 +92,21 @@ describe("ficha técnica", () => {
     expect(pdf.getPageCount()).toBeGreaterThan(0);
   });
 
+  it("o risco de uma OP vale na largura do rolo, e os metros saem por ela (Fase 13.5)", () => {
+    const cadastro = buildTechPack(input({ marker: { number: 1, widthMm: 1500, lengthMm: 2400, efficiency: 0.8 } }));
+    const rolo = buildTechPack(input({ marker: { number: 2, widthMm: 1470, lengthMm: 2450, efficiency: 0.8, orderNumber: 7 } }));
+    expect(rolo.consumption.marker).toEqual({ number: 2, widthMm: 1470, lengthMm: 2450, efficiency: 0.8, orderNumber: 7 });
+    // Mesmo aproveitamento num tecido mais estreito: mais metros, o mesmo peso.
+    const [a, b] = [cadastro.consumption.bySize.M!, rolo.consumption.bySize.M!];
+    expect(b.meters! / a.meters!).toBeCloseTo(1500 / 1470, 2);
+    expect(Math.abs((b.weightG ?? 0) - (a.weightG ?? 0))).toBeLessThanOrEqual(1);
+    expect(rolo.consumptionStages!.nestingBaseMeters).toBe(rolo.consumption.bySize[rolo.pattern.baseSize]!.meters);
+    expect(consumptionNote(rolo.consumption)).toMatch(/risco nº 2.*147 cm de largura \(o da OP nº 7\)/);
+    // Na largura do cadastro, a origem não muda nada.
+    const igual = buildTechPack(input({ marker: { number: 1, widthMm: 1500, lengthMm: 2400, efficiency: 0.8, orderNumber: 7 } }));
+    expect(igual).toEqual(cadastro);
+  });
+
   it("risco em outra largura, impossível ou sem largura no tecido: volta à estimativa", () => {
     const outra = buildTechPack(input({ marker: { number: 1, widthMm: 1600, lengthMm: 2000, efficiency: 0.9 } }));
     expect(outra.consumption.method).toBe("area");
@@ -346,7 +361,7 @@ describe("ficha técnica", () => {
       expect(data.stage).toBe("piloto");
       expect(data.stageMissing).toEqual([
         "o lacre da piloto",
-        "o risco do encaixe na largura do tecido",
+        "o risco do encaixe na largura do tecido (ou o risco de uma OP)",
         "a grade de corte (uma variante de cor com quantidades)",
       ]);
     });
@@ -359,7 +374,7 @@ describe("ficha técnica", () => {
       // Risco noutra largura não vale.
       const otherWidth = buildTechPack(input({ product, marker: { ...risco, widthMm: 1400 }, colorways: [colorway({ M: 5 })] }));
       expect(otherWidth.stage).toBe("piloto");
-      expect(otherWidth.stageMissing).toEqual(["o risco do encaixe na largura do tecido"]);
+      expect(otherWidth.stageMissing).toEqual(["o risco do encaixe na largura do tecido (ou o risco de uma OP)"]);
       // Variante sem quantidade não é grade.
       const noGrade = buildTechPack(input({ product, marker: risco, colorways: [colorway({ P: 0 })] }));
       expect(noGrade.stage).toBe("piloto");

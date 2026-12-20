@@ -706,7 +706,7 @@ export type ProductSealRow = {
 };
 
 /** Registro único de exceções (Fase 13.3): quem seguiu mesmo assim, por que e quando. */
-export type ProcessOverrideKind = "lacre_fora_tolerancia" | "op_sem_piloto" | "producao_sem_piloto";
+export type ProcessOverrideKind = "lacre_fora_tolerancia" | "op_sem_piloto" | "producao_sem_piloto" | "rolo_estreito";
 export type ProcessOverrideRow = {
   id: string;
   org_id: string;
@@ -714,7 +714,7 @@ export type ProcessOverrideRow = {
   product_id: string;
   order_id: string | null;
   reason: string;
-  /** No lacre: { revisao, tamanho, lavada, medidas } (readSealOverride); sem a piloto: { numero?, falta } (readPilotOverride). */
+  /** No lacre: { revisao, tamanho, lavada, medidas } (readSealOverride); sem a piloto: { numero?, falta } (readPilotOverride); no rolo estreito: { numero, partida, rolo_mm, risco, risco_mm, metros } (readNarrowRollOverride). */
   details: Json;
   created_by: string | null;
   created_at: string;
@@ -729,6 +729,8 @@ type MarkerRow = {
   pattern_version: number;
   fabric_id: string | null;
   width_mm: number;
+  /** Largura que as peças ocupam no tecido aberto (Fase 13.5); nula nos riscos antigos (vale a nominal). */
+  used_width_mm: number | null;
   /** Tamanho → peças prontas. */
   demand: Json;
   length_mm: number;
@@ -1520,7 +1522,7 @@ export type Database = {
         Args: { p_token: string; p_lot_id: string; p_first: number; p_second: number; p_lost: number; p_notes?: string | null };
         Returns: undefined;
       };
-      confirm_roll_usage: { Args: { p_reservation_id: string; p_used_m: number }; Returns: number };
+      confirm_roll_usage: { Args: { p_reservation_id: string; p_used_m: number; p_reason?: string | null }; Returns: number };
       log_event: { Args: { p_org_id: string; p_action: string; p_entity_id?: string | null }; Returns: undefined };
       onboarding_progress: {
         Args: Record<string, never>;

@@ -58,7 +58,7 @@ type Props = {
     shrinkageWarpPct: number | null;
     shrinkageWeftPct: number | null;
   } | null;
-  markerMeta: TechPackMarker | null;
+  markerMeta: (TechPackMarker & { usedWidthMm?: number | null }) | null;
   /** Peças por tamanho numa folha do risco (`markers.demand`), para as folhas do enfesto. */
   markerDemand: Record<string, number> | null;
 };

@@ -1,6 +1,6 @@
 # 16 · Plano: correções do processo completo (Fase 13, proposta em 19/12/2026)
 
-**Situação:** em execução. As etapas 13.1 a 13.4 estão feitas (19/12/2026). A 13.3 segue a proposta da decisão 3, e a 13.4, as das decisões 2 e 8; as outras decisões abaixo esperam o Paulo.
+**Situação:** em execução. As etapas 13.1 a 13.5 estão feitas (19/12/2026). A 13.3 segue a proposta da decisão 3, a 13.4, as das decisões 2 e 8, e a 13.5, a da decisão 4; as outras decisões abaixo esperam o Paulo.
 
 Origem: `docs/relatorio-processo-completo-2026-12-18.md`, uma coleção levada do início à produção no app publicado. A função já existe. O que falta é **trava** (o app deixa cortar errado) e **confiança** (números que se contradizem).
 
@@ -137,6 +137,17 @@ Branch: `fase-13-5-rolo-estreito`.
 - Junto: `usableMarker` exige hoje a largura cadastrada do tecido, então o risco refeito em 147 cm não serviria para a ficha definitiva. Passa a aceitar o risco ligado à OP. É a limitação que o `docs/14` deixou aberta.
 
 **Pronto quando:** reservar o rolo de 147 cm numa OP com risco de 150 cm é recusado; o risco refeito em 147 cm libera a reserva e serve para a ficha; a baixa de uma reserva antiga pede o motivo, grava os metros e libera a OP.
+
+**Feito (branch `fase-13-5-rolo-estreito`, a partir da `fase-13-4-trava-piloto`, porque usa o registro de motivos; 19/12/2026):**
+- **Largura ocupada:** a faixa entre a primeira e a última borda das peças, no tecido aberto (no tubo, vezes dois), em mm inteiros para cima. Vai no risco ao salvar, na tela e na fila. Risco antigo usa a nominal: para ele contar a ocupada, é só encaixar e salvar de novo.
+- **Comparação:** largura útil do risco com largura útil do rolo, sem tolerância. A ourela não é somada, porque a do rolo já é medida sem ela; somar recusaria o risco feito na largura do próprio rolo.
+- **Na reserva e na troca do risco:** o banco recusa. A tela mostra desligado, com o porquê, o rolo que não comporta o risco e o risco que não cabe no rolo reservado.
+- **Página da OP:** formulário para trocar o risco, em Ordem de Corte, e "Rodar o encaixe em 147 cm", que abre o encaixe já nessa largura.
+- **Na baixa:** pede o motivo por rolo estreito, antes de confirmar qualquer um. Aparece na OP, na aba Produção do produto e em Atividade (lá sem o texto do motivo).
+- **Ficha:** entre os riscos na largura do cadastro e os ligados a uma OP não cancelada, vale o mais novo. Os metros e o peso saem pela largura do risco, e a nota diz de qual OP ele veio.
+- **Limites:** OP sem risco, ou com risco só de forro, contraste ou entretela, não confere a largura. A OP tem um risco só: rolos de larguras diferentes pedem um risco que caiba no mais estreito, ou duas OPs.
+- **Arquivos de corte:** o DXF e o PLT saem na largura nominal do risco. Se ele for usado num rolo mais estreito, porque as peças ocupam menos, acerte a origem no plotter ou na cortadora pela faixa ocupada. Encaixar de novo na largura do rolo evita isso.
+- Falta conferir o caminho com login, no app publicado.
 
 ---
 

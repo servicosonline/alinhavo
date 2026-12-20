@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { saia } from "./fixture";
-import { buildMarkerLayout, layoutOutline, readMarkerLayout, MarkerLayoutError, type MarkerSettings } from "./layout";
+import { buildMarkerLayout, layoutOutline, occupiedWidthMm, readMarkerLayout, MarkerLayoutError, type MarkerSettings } from "./layout";
 import { nest, placedOutline, type NestPlacement } from "./nest";
 import { patternNestPieces } from "./pattern";
 
@@ -84,5 +84,37 @@ describe("buildMarkerLayout", () => {
     expect(readMarkerLayout(null)).toBeNull();
     expect(readMarkerLayout({ schema: 2 })).toBeNull();
     expect(readMarkerLayout({ schema: 1, pieces: [], placements: [] })).toBeNull();
+  });
+});
+
+describe("largura ocupada (Fase 13.5)", () => {
+  const box = (y0: number, y1: number) => [
+    { x: 0, y: y0 },
+    { x: 500, y: y0 },
+    { x: 500, y: y1 },
+    { x: 0, y: y1 },
+  ];
+  it("é a faixa entre as bordas, em mm inteiros para cima, e nunca passa da largura do risco", () => {
+    expect(occupiedWidthMm([box(0, 700), box(700, 1467.3)], { widthMm: 1500 })).toBe(1468);
+    // O risco corre para o lado: conta a faixa, e não a borda mais longe.
+    expect(occupiedWidthMm([box(30, 1497)], { widthMm: 1500 })).toBe(1467);
+    // A folga numérica da borda não vira 1 mm a mais: o risco de 147 cm cabe no rolo de 147 cm.
+    expect(occupiedWidthMm([box(-0.01, 1470.01)], { widthMm: 1470 })).toBe(1470);
+    expect(occupiedWidthMm([box(0, 1470.02)], { widthMm: 1500 })).toBe(1470);
+    expect(occupiedWidthMm([], { widthMm: 1500 })).toBe(1500);
+  });
+  it("no tubo, é a do tecido aberto", () => {
+    expect(occupiedWidthMm([box(0, 580.2)], { widthMm: 600.5, lay: "tube" })).toBe(1161);
+    expect(occupiedWidthMm([box(0, 600.5)], { widthMm: 600.5, lay: "tube" })).toBe(1201);
+  });
+  it("sai no risco montado, e o mesmo risco confere num tecido com essa largura", () => {
+    const { pieces, result } = run();
+    const used = buildMarkerLayout(pieces, wire(result.placements), settings).usedWidthMm!;
+    expect(used).toBeGreaterThan(1000);
+    expect(used).toBeLessThanOrEqual(1500);
+    const ys = buildMarkerLayout(pieces, wire(result.placements), settings);
+    const min = Math.min(...ys.placements.flatMap((p) => layoutOutline(ys, p).map((q) => q.y)));
+    const slid = result.placements.map((p) => ({ ...p, transform: { ...p.transform, ty: p.transform.ty - min } }));
+    expect(buildMarkerLayout(pieces, wire(slid), { ...settings, widthMm: used + 1 }).usedWidthMm).toBe(used);
   });
 });

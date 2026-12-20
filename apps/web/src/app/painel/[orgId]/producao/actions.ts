@@ -8,6 +8,7 @@ import { readDay } from "@/lib/collection";
 import { dbErrorMessage } from "@/lib/db-error";
 import { parseRollMeters } from "@/lib/fabric-rolls";
 import { isUuid } from "@/lib/ids";
+import { OVERRIDE_REASON_MIN } from "@/lib/override-reason";
 import { isProductionStage, readGradeForm } from "@/lib/production";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
@@ -108,6 +109,24 @@ export async function updateOrder(orgId: string, orderId: string, _prev: FormSta
   return { ok: "OP salva." };
 }
 
+/** Troca o risco da OP. O banco confere os rolos já reservados (Fase 13.5). */
+export async function updateOrderMarker(orgId: string, orderId: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  const c = await ctx(orgId);
+  const raw = String(formData.get("markerId") ?? "");
+  if (!c || !isUuid(orderId) || (raw !== "" && !isUuid(raw))) return { error: EXPIRED };
+  const { data, error } = await c.supabase
+    .from("production_orders")
+    .update({ marker_id: raw || null })
+    .eq("id", orderId)
+    .eq("org_id", orgId)
+    .select("product_id");
+  if (error || !data?.length) {
+    return { error: error ? dbErrorMessage(error, { noPermission: NO_PERMISSION, fallback: "Não foi possível trocar o risco." }) : NO_PERMISSION };
+  }
+  revalidate(orgId, data[0]!.product_id, orderId);
+  return { ok: raw ? "Risco da OP trocado." : "OP sem risco." };
+}
+
 /** Apagar a OP (as remessas ficam, sem a OP). */
 export async function deleteOrder(formData: FormData) {
   const orgId = String(formData.get("orgId") ?? "");
@@ -157,7 +176,8 @@ export async function releaseRoll(formData: FormData) {
 /**
  * A baixa: os metros usados de cada rolo reservado, informados pela pessoa (`used-<reserva>`), cada um
  * pela `confirm_roll_usage`. Com `nextStage` (o botão de sair do corte), a OP só muda de etapa depois de
- * todos confirmados.
+ * todos confirmados. Rolo mais estreito que o risco pede o motivo (`reason-<reserva>`, Fase 13.5); quem
+ * exige de verdade é o banco.
  */
 export async function confirmRollUsage(orgId: string, orderId: string, _prev: FormState, formData: FormData): Promise<FormState> {
   const c = await ctx(orgId);
@@ -171,9 +191,14 @@ export async function confirmRollUsage(orgId: string, orderId: string, _prev: Fo
   if (parsed.some((e) => e.meters == null)) {
     return { error: "Informe os metros usados de cada rolo (mais que zero, até 2 casas). Rolo que não foi usado: solte a reserva." };
   }
+  const reasonOf = (id: string) => String(formData.get(`reason-${id}`) ?? "").trim();
+  // Antes de confirmar qualquer rolo, para a baixa não parar no meio por falta do motivo.
+  if (entries.some((e) => formData.has(`reason-${e.id}`) && reasonOf(e.id).length < OVERRIDE_REASON_MIN)) {
+    return { error: "Informe o motivo de cada rolo mais estreito que o risco." };
+  }
   let done = 0;
   for (const e of parsed) {
-    const { error } = await c.supabase.rpc("confirm_roll_usage", { p_reservation_id: e.id, p_used_m: e.meters! });
+    const { error } = await c.supabase.rpc("confirm_roll_usage", { p_reservation_id: e.id, p_used_m: e.meters!, p_reason: reasonOf(e.id) || null });
     if (error) {
       revalidateRolls(orgId, orderId);
       const msg = dbErrorMessage(error, { noPermission: NO_STOCK, fallback: "Não foi possível confirmar os metros." });

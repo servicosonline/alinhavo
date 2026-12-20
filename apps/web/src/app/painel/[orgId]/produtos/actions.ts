@@ -11,7 +11,7 @@ import { getOpenAiTextProvider } from "@/lib/ai/openai-client";
 import { productFacts, SALES_MAX, TECHNICAL_MAX } from "@/lib/ai/product-text";
 import { getCurrentUser } from "@/lib/auth";
 import { dbErrorMessage } from "@/lib/db-error";
-import { lastMainFabricMarker, MARKER_ROLE_COLUMN } from "@/lib/encaixe/marker-role";
+import { MARKER_ROLE_COLUMN, techPackMarker } from "@/lib/encaixe/marker-role";
 import { isHomologationStatus, isProductMixTier, isSketchBoardDecision, isSourcingMode, type ProductMixTier } from "@/lib/collection";
 import { loadProductSources } from "@/lib/product-sources";
 import { isUuid } from "@/lib/ids";
@@ -357,7 +357,7 @@ export async function updatePilotMeasurements(orgId: string, productId: string, 
 /**
  * Gera a ficha técnica com a versão atual do molde ligado, o tecido, os
  * aviamentos e, se houver, o último risco do tecido principal no Encaixe,
- * nessa versão e na largura do tecido (consumo medido; sem ele, estimado). A conta é a de
+ * nessa versão e na largura do tecido, ou o de uma OP (consumo medido; sem ele, estimado). A conta é a de
  * buildTechPack; o banco numera e guarda (create_tech_pack). Com a piloto
  * lacrada e o lacre ainda sem ficha, a ficha gerada é ligada a ele (Fase 13.3).
  */
@@ -372,19 +372,20 @@ export async function generateTechPack(orgId: string, productId: string): Promis
   if (!doc) return { error: "A versão atual do molde não pôde ser lida." };
 
   const f = src.fabric;
-  // Consumo medido: o último risco do tecido principal desta versão do molde, na largura do tecido
-  // (risco de forro, contraste, entretela ou de tudo junto não conta: `lib/encaixe/marker-role.ts`).
-  const { data: markerRows, error: markerError } = f?.width_mm
-    ? await c.supabase
-        .from("markers")
-        .select(`number, pattern_version, width_mm, length_mm, efficiency, ${MARKER_ROLE_COLUMN}`)
-        .eq("product_id", productId)
-        .eq("org_id", orgId)
-        .eq("pattern_version", pattern.current_version)
-        .eq("width_mm", f.width_mm)
-    : { data: null, error: null };
-  if (markerError) return { error: "Não foi possível ler os riscos do encaixe. Tente de novo." };
-  const markerRow = lastMainFabricMarker(markerRows ?? []);
+  // Consumo medido: o último risco do tecido principal desta versão do molde, na largura do tecido ou ligado a uma OP
+  // (`techPackMarker`; risco de forro, contraste, entretela ou de tudo junto não conta: `lib/encaixe/marker-role.ts`).
+  const [{ data: markerRows, error: markerError }, { data: orderRows, error: orderError }] = await Promise.all([
+    c.supabase
+      .from("markers")
+      .select(`id, number, pattern_version, width_mm, length_mm, efficiency, ${MARKER_ROLE_COLUMN}`)
+      .eq("product_id", productId)
+      .eq("org_id", orgId)
+      .eq("pattern_version", pattern.current_version),
+    c.supabase.from("production_orders").select("number, stage, marker_id").eq("product_id", productId).eq("org_id", orgId).not("marker_id", "is", null),
+  ]);
+  if (markerError || orderError) return { error: "Não foi possível ler os riscos do encaixe. Tente de novo." };
+  const chosen = f?.width_mm ? techPackMarker(markerRows ?? [], orderRows ?? [], { version: pattern.current_version, widthMm: f.width_mm }) : null;
+  const markerRow = chosen?.marker;
   // Fase 12.10: o molde separado em dois blocos entra com as duas grades.
   const block = await otherBlockDocument(c.supabase, orgId, product.pattern_id);
   const data = buildTechPack({
@@ -428,7 +429,13 @@ export async function generateTechPack(orgId: string, productId: string): Promis
     sizeChart: src.sizeChart,
     pilotMeasurements: readPilotMeasurements(product.pilot_measurements),
     marker: markerRow
-      ? { number: markerRow.number, widthMm: markerRow.width_mm, lengthMm: Number(markerRow.length_mm), efficiency: Number(markerRow.efficiency) }
+      ? {
+          number: markerRow.number,
+          widthMm: markerRow.width_mm,
+          lengthMm: Number(markerRow.length_mm),
+          efficiency: Number(markerRow.efficiency),
+          orderNumber: chosen?.orderNumber,
+        }
       : null,
     technicalDescription: product.technical_description,
     fittings: src.fittings.map((ft) => ({

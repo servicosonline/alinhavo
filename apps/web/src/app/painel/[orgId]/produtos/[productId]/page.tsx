@@ -39,7 +39,7 @@ import {
   setProductDue,
 } from "../../colecoes/actions";
 import { ProductStatusForm } from "../../colecoes/product-forms";
-import { PilotOverrides } from "../../producao/pilot-overrides";
+import { NarrowRollOverrides, PilotOverrides } from "../../producao/pilot-overrides";
 import { DueChip } from "../../colecoes/[collectionId]/products-view";
 import { deleteTrim, setProductFabric } from "../actions";
 import { liveGarmentChart } from "@/lib/garment-chart-server";
@@ -84,7 +84,7 @@ import {
   formatMeters,
   formatPerGarment,
 } from "@/lib/encaixe/marker";
-import { isMainFabricMarker, lastMainFabricMarker, MARKER_ROLE_COLUMN, markerRoleLabel } from "@/lib/encaixe/marker-role";
+import { isMainFabricMarker, lastMainFabricMarker, MARKER_ROLE_COLUMN, markerRoleLabel, techPackMarker } from "@/lib/encaixe/marker-role";
 import { formatCm } from "@/lib/units";
 import { formatDate } from "@/lib/prova/approval";
 import { ApprovalsList } from "../../moldes/[patternId]/approvals-list";
@@ -288,17 +288,17 @@ async function Produto({
     // Ordens de produção do produto (Fase 11.8).
     supabase
       .from("production_orders")
-      .select("id, number, stage, colorway_name, quantities, due_on")
+      .select("id, number, stage, colorway_name, quantities, due_on, marker_id")
       .eq("org_id", orgId)
       .eq("product_id", p.id)
       .order("number", { ascending: false }),
     supabase
       .from("markers")
-      .select(`id, product_id, number, pattern_version, width_mm, length_mm, efficiency, demand, ${MARKER_ROLE_COLUMN}`)
+      .select(`id, product_id, number, pattern_version, width_mm, used_width_mm, length_mm, efficiency, demand, ${MARKER_ROLE_COLUMN}`)
       .eq("org_id", orgId)
       .eq("product_id", p.id)
       .order("number", { ascending: false }),
-    // Exceções registradas: no lacre (Fase 13.3) e na produção sem a piloto (Fase 13.4).
+    // Exceções registradas: no lacre (Fase 13.3), na produção sem a piloto (Fase 13.4) e na baixa de rolo estreito (Fase 13.5).
     supabase
       .from("process_overrides")
       .select("*")
@@ -393,10 +393,10 @@ async function Produto({
   });
   const shrinkWarn = shrinkageWarning(fabric);
   const sealed = Boolean(p.sealed_at);
-  // O mesmo risco que a ficha usaria (generateTechPack): tecido principal, versão atual do molde e largura do tecido.
+  // O mesmo risco que a ficha usaria (generateTechPack): tecido principal, versão atual do molde, na largura do tecido ou de uma OP.
   const packMarker =
     pattern && pattern.current_version > 0 && fabric?.width_mm
-      ? lastMainFabricMarker(markerList, { version: pattern.current_version, widthMm: fabric.width_mm })
+      ? techPackMarker(markerList, productOrders, { version: pattern.current_version, widthMm: fabric.width_mm })
       : null;
   const cutGrade = hasCutGrade(colorways);
   const stageFacts = { status: p.status, markerUsable: packMarker !== null, cutGrade };
@@ -498,6 +498,7 @@ async function Produto({
       ? {
           number: cutMarker.number,
           widthMm: cutMarker.width_mm,
+          usedWidthMm: cutMarker.used_width_mm,
           lengthMm: Number(cutMarker.length_mm),
           efficiency: Number(cutMarker.efficiency),
         }
@@ -1194,7 +1195,8 @@ async function Produto({
             canCreate={canManageProduction(role, plan)}
             today={todayInBrazil()}
           />
-          <PilotOverrides overrides={overrides.filter((o) => o.kind !== "lacre_fora_tolerancia")} names={names} />
+          <PilotOverrides overrides={overrides} names={names} />
+          <NarrowRollOverrides overrides={overrides} names={names} />
           {minuteCostCents === null && (
             <section className={`${ui.card} space-y-3 border-linha/40`} aria-labelledby="falta-custo-minuto" data-missing-minute-cost>
               <h2 id="falta-custo-minuto" className={ui.h2}>

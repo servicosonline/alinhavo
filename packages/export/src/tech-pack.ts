@@ -254,7 +254,14 @@ export type TechPackColorway = {
   homologationNotes?: string | null;
 };
 
-export type TechPackMarker = { number: number; widthMm: number; lengthMm: number; efficiency: number };
+export type TechPackMarker = {
+  number: number;
+  widthMm: number;
+  lengthMm: number;
+  efficiency: number;
+  /** O risco de uma OP, feito noutra largura que a do cadastro do tecido (a do rolo): o número da OP (Fase 13.5). */
+  orderNumber?: number;
+};
 
 export type TechPackPiece = {
   name: string;
@@ -396,19 +403,27 @@ const round1 = (v: number) => Math.round(v * 10) / 10;
 
 /**
  * O risco só vale para a ficha se foi encaixado na largura do tecido do
- * produto (outra largura, outro aproveitamento) e tem números possíveis.
+ * produto (outra largura, outro aproveitamento) ou se é o de uma OP, que é o
+ * que vai ser cortado (Fase 13.5: o rolo real é mais estreito que o cadastro),
+ * e tem números possíveis. A conta usa a largura do risco.
  */
 export function usableMarker(marker: TechPackMarker | null | undefined, fabricWidthMm: number | null): TechPackMarker | null {
-  if (!marker || fabricWidthMm === null || marker.widthMm !== fabricWidthMm) return null;
+  if (!marker || fabricWidthMm === null || (marker.widthMm !== fabricWidthMm && marker.orderNumber == null)) return null;
   if (!(marker.efficiency > 0 && marker.efficiency <= 1) || !(marker.lengthMm > 0)) return null;
-  return { number: marker.number, widthMm: marker.widthMm, lengthMm: marker.lengthMm, efficiency: marker.efficiency };
+  return {
+    number: marker.number,
+    widthMm: marker.widthMm,
+    lengthMm: marker.lengthMm,
+    efficiency: marker.efficiency,
+    ...(marker.widthMm !== fabricWidthMm ? { orderNumber: marker.orderNumber } : {}),
+  };
 }
 
 /** O que se sabe do produto para decidir o estágio da ficha. */
 export type TechPackStageFacts = {
   status: string;
   sealedAt?: string | null;
-  /** Há risco do encaixe na largura do tecido do produto (`usableMarker`). */
+  /** Há risco do encaixe na largura do tecido do produto, ou o de uma OP (`usableMarker`). */
   markerUsable?: boolean;
   /** Há grade de corte: uma variante de cor com quantidade. */
   cutGrade?: boolean;
@@ -422,7 +437,7 @@ export type TechPackStageInfo = {
 
 const STAGE_REQUIREMENTS = {
   seal: "o lacre da piloto",
-  marker: "o risco do encaixe na largura do tecido",
+  marker: "o risco do encaixe na largura do tecido (ou o risco de uma OP)",
   grade: "a grade de corte (uma variante de cor com quantidades)",
 } as const;
 
@@ -494,6 +509,8 @@ export function buildTechPack(input: TechPackInput): TechPackData {
   const consumption: Record<string, TechPackConsumption> = {};
   const marker = usableMarker(input.marker, fabric?.widthMm ?? null);
   const efficiency = marker ? marker.efficiency : ESTIMATED_EFFICIENCY;
+  // O aproveitamento é o da largura em que o risco foi feito: os metros saem por ela.
+  const clothWidth = marker?.widthMm ?? fabric?.widthMm ?? null;
 
   for (const size of sizes) {
     const source = block && block.document.sizes.includes(size) ? block.document : doc;
@@ -503,7 +520,7 @@ export function buildTechPack(input: TechPackInput): TechPackData {
       pieces[i]!.bySize[size] = { widthMm: round1(c.width), lengthMm: round1(c.length), cutAreaMm2: Math.round(c.cutArea) };
     });
     const area = totalCutArea(cut.filter((c) => c.fabricRole === "principal"));
-    const width = fabric?.widthMm ?? null;
+    const width = clothWidth;
     const meters = width && area > 0 ? area / efficiency / width / 1000 : null;
     const weightG = meters !== null && width && fabric?.weightGsm ? meters * (width / 1000) * fabric.weightGsm : null;
     const fabricCents = meters !== null && fabric?.priceCents != null ? Math.round(meters * fabric.priceCents) : null;
@@ -560,7 +577,7 @@ export function buildTechPack(input: TechPackInput): TechPackData {
       ? Math.round(input.product.pilotConsumptionM * 1000) / 1000
       : null;
   const nestingBaseMeters =
-    marker && fWidth && baseArea > 0 ? Math.round((baseArea / marker.efficiency / fWidth / 1000) * 1000) / 1000 : null;
+    marker && baseArea > 0 ? Math.round((baseArea / marker.efficiency / marker.widthMm / 1000) * 1000) / 1000 : null;
   const nestingWastePct = marker ? Math.round((1 - marker.efficiency) * 1000) / 10 : null;
   const refPct = input.referenceEfficiencyPct;
   const referenceEfficiency = refPct != null && refPct > 0 && refPct <= 100 ? refPct / 100 : null;
@@ -688,7 +705,7 @@ export function consumptionNote(c: Pick<TechPackData["consumption"], "method" | 
 
 function methodNote(c: Pick<TechPackData["consumption"], "method" | "marker" | "efficiency">): string {
   if (c.method === "nesting" && c.marker)
-    return `Pelo risco nº ${c.marker.number} do Encaixe: aproveitamento medido de ${pct.format(c.efficiency * 100)}% em ${cm(c.marker.widthMm)} de largura, aplicado à área das peças com margem de cada tamanho.`;
+    return `Pelo risco nº ${c.marker.number} do Encaixe: aproveitamento medido de ${pct.format(c.efficiency * 100)}% em ${cm(c.marker.widthMm)} de largura${c.marker.orderNumber != null ? ` (o da OP nº ${c.marker.orderNumber})` : ""}, aplicado à área das peças com margem de cada tamanho.`;
   return `Estimativa pela área das peças com margem, com aproveitamento de ${Math.round(c.efficiency * 100)}%. O consumo real vem do Encaixe (encaixe o produto na largura do tecido e gere a ficha de novo).`;
 }
 

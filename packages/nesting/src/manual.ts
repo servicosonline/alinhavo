@@ -1,6 +1,6 @@
 import { polygonArea, type Point } from "@alinhavo/geometry";
 import { EndType, FillRule, JoinType, difference, inflatePaths, union, type Path64, type Paths64 } from "clipper2-ts";
-import { layoutEdges, layoutOutline, matchGaps, onFabric, type MarkerLayout, type MarkerPlacement } from "./layout";
+import { layoutEdges, layoutOutline, matchGaps, occupiedWidthMm, onFabric, type MarkerLayout, type MarkerPlacement } from "./layout";
 import { copyKey, hasRepeat } from "./match";
 import { SCALE, foldShift, inflation, noFitPolygon, rotationsForMode, variantOf, type Affine, type NestPlacement, type NestRotation, type Variant } from "./nest";
 import { overlappingPairs } from "./overlap";
@@ -40,15 +40,15 @@ function boxOf(points: readonly Point[]): Box {
 function withPlacement(layout: MarkerLayout, index: number, placement: MarkerPlacement): MarkerLayout {
   const placements = layout.placements.map((p, i) => (i === index ? placement : p));
   const areas = new Map(layout.pieces.map((p) => [p.id, polygonArea(p.outline.map(([x, y]) => ({ x, y })))]));
-  let length = 0;
+  const outlines = placements.map((pl) => layoutOutline(layout, pl));
+  const length = Math.max(0, ...outlines.map((o) => boxOf(o).maxX));
   let area = 0;
   for (const pl of placements) {
-    length = Math.max(length, boxOf(layoutOutline(layout, pl)).maxX);
     area += areas.get(pl.pieceId) ?? 0;
   }
   const efficiency = length > 0 ? area / (length * layout.widthMm) : 0;
   // Com peças sobrepostas a conta pode passar de 100%: fica em 1, e o conflito já impede de salvar.
-  return { ...layout, placements, lengthMm: round1(length), efficiency: Math.min(1, Math.round(efficiency * 1e5) / 1e5) };
+  return { ...layout, placements, lengthMm: round1(length), usedWidthMm: occupiedWidthMm(outlines, layout), efficiency: Math.min(1, Math.round(efficiency * 1e5) / 1e5) };
 }
 
 const moved = (pl: MarkerPlacement, dx: number, dy: number): MarkerPlacement => {
