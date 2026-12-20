@@ -538,7 +538,7 @@ export type ContractorLinkRow = {
 };
 
 /** Etapa da OP (Fase 11.8). */
-export type ProductionStage = "corte" | "costura" | "faccao" | "acabamento" | "pronto" | "cancelada";
+export type ProductionStage = "corte" | "costura" | "faccao" | "lavanderia" | "acabamento" | "pronto" | "cancelada";
 
 /** Ordem de Produção (Fase 11.8): o número é do banco, por organização. */
 export type ProductionOrderRow = {
@@ -554,6 +554,10 @@ export type ProductionOrderRow = {
   stage: ProductionStage;
   marker_id: string | null;
   notes: string | null;
+  /** Lavanderia (Fase 13.9): nome, saída (o banco preenche ao entrar na etapa) e retorno previsto. */
+  laundry_name: string | null;
+  laundry_sent_on: string | null;
+  laundry_due_on: string | null;
   created_by: string | null;
   created_at: string;
   updated_at: string;
@@ -1294,6 +1298,9 @@ export type Database = {
           stage?: ProductionStage;
           marker_id?: string | null;
           notes?: string | null;
+          laundry_name?: string | null;
+          laundry_sent_on?: string | null;
+          laundry_due_on?: string | null;
         };
         Relationships: [
           OrgFk<"production_orders_product_id_org_id_fkey", "product_id", "products">,

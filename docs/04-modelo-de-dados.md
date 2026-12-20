@@ -141,7 +141,7 @@ Tecido (`fabrics`): além de largura, gramatura e preço, o comportamento na Pro
 
 | Tabela | Campos principais |
 |---|---|
-| `production_orders` | **(feito)** org_id, number (do banco, por organização), product_id, colorway_id? + colorway_name (foto), quantities (jsonb, tamanho → peças, inteiros, pelo menos 1), due_on, stage (`corte`, `costura`, `faccao`, `acabamento`, `pronto`, `cancelada`), marker_id?, notes, created_by |
+| `production_orders` | **(feito)** org_id, number (do banco, por organização), product_id, colorway_id? + colorway_name (foto), quantities (jsonb, tamanho → peças, inteiros, pelo menos 1), due_on, stage (`corte`, `costura`, `faccao`, `lavanderia`, `acabamento`, `pronto`, `cancelada`), marker_id?, notes, laundry_name?, laundry_sent_on?, laundry_due_on? (Fase 13.9: a etapa `lavanderia` só para produto com briefing ou custo de lavanderia, conferido por gatilho), created_by |
 | `production_order_events` | **(feito)** org_id, order_id, stage, entered_at, changed_by. Só pelo gatilho: cada entrada numa etapa (o tempo por etapa) |
 | `product_subcontract_lots` | **(feito)** ganhou order_id (a remessa sai da OP) |
 

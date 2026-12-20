@@ -6,7 +6,7 @@ import { ProductionGateFields } from "@/components/production-gate";
 import { SubmitButton } from "@/components/submit-button";
 import { ui } from "@/components/ui";
 import type { OrderProductOption } from "@/lib/production";
-import { createOrder, updateOrder, updateOrderMarker } from "./actions";
+import { createOrder, updateOrder, updateOrderLaundry, updateOrderMarker } from "./actions";
 
 function Feedback({ state }: { state: { error?: string; ok?: string } | undefined }) {
   if (state?.error)
@@ -169,6 +169,46 @@ export function OrderMarkerForm({
         </SubmitButton>
       </div>
       <Feedback state={state} />
+    </ActionForm>
+  );
+}
+
+/** Lavanderia da OP (Fase 13.9). Dá para preencher antes de a peça sair. */
+export function OrderLaundryForm({
+  orgId,
+  orderId,
+  name,
+  sentOn,
+  dueOn,
+}: {
+  orgId: string;
+  orderId: string;
+  name: string | null;
+  sentOn: string | null;
+  dueOn: string | null;
+}) {
+  const [state, action, pending] = useActionState(updateOrderLaundry.bind(null, orgId, orderId), undefined);
+  return (
+    <ActionForm action={action} state={state} pending={pending} resetOnOk={false} className="grid gap-3 sm:grid-cols-4" data-form="lavanderia-op">
+      <label className="block sm:col-span-2">
+        <span className={ui.label}>Lavanderia</span>
+        <input name="laundryName" maxLength={120} defaultValue={name ?? ""} placeholder="Nome da lavanderia" className={ui.input} />
+      </label>
+      <label className="block">
+        <span className={ui.label}>Saída</span>
+        {/* A chave traz a data que o banco preenche (ou apaga) quando a etapa muda. */}
+        <input name="laundrySentOn" type="date" key={sentOn ?? ""} defaultValue={sentOn ?? ""} className={ui.input} />
+      </label>
+      <label className="block">
+        <span className={ui.label}>Retorno previsto</span>
+        <input name="laundryDueOn" type="date" defaultValue={dueOn ?? ""} className={ui.input} />
+      </label>
+      <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-4">
+        <Feedback state={state} />
+        <SubmitButton variant="ghost" pendingText="Salvando…">
+          Salvar a lavanderia
+        </SubmitButton>
+      </div>
     </ActionForm>
   );
 }

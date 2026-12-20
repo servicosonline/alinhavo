@@ -17,17 +17,22 @@ import { sizesText } from "@/lib/lot-return";
 import { canManageProduction, canNest, getMyRole, getOrgPlan } from "@/lib/org-access";
 import { planAllows } from "@/lib/plans";
 import {
-  BOARD_STAGES,
+  daysAtStage,
   daysInStage,
   gradeText,
   isOpenStage,
   isPilotMissing,
+  laundryDaysLate,
+  nextStageOf,
   orderDaysLate,
+  orderHasLaundry,
   orderSizes,
   PRODUCTION_STAGE_LABEL,
+  productHasLaundry,
   readSizeCounts,
   remainingToSend,
   reopenStage,
+  stagesFor,
   sumCounts,
 } from "@/lib/production";
 import { getSupabaseConfig } from "@/lib/supabase/config";
@@ -38,7 +43,7 @@ import { deleteOrder, releaseRoll } from "../actions";
 import { ConfirmRollUsageForm, ReserveRollForm } from "../order-rolls";
 import { formatRollMeters, freeRolls, renestWidths, requiredWidthMm, rollFits, rollLabel, ROLL_COLUMNS } from "@/lib/fabric-rolls";
 import { formatCm } from "@/lib/units";
-import { OrderEditForm, OrderMarkerForm } from "../order-forms";
+import { OrderEditForm, OrderLaundryForm, OrderMarkerForm } from "../order-forms";
 import { NarrowRollOverrides, PilotOverrides } from "../pilot-overrides";
 import { StageButtons } from "../stage-controls";
 
@@ -66,7 +71,7 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
   const [productRes, colorwayRes, markersRes, eventRes, lotRes, contractorRes, overrideRes, orgRes] = await Promise.all([
     supabase
       .from("products")
-      .select("id, reference, name, pattern_id, fabric_id, sealed_at, sourcing_mode, sewing_cents, operational_sequence, collections(name)")
+      .select("id, reference, name, pattern_id, fabric_id, sealed_at, sourcing_mode, sewing_cents, laundry_cents, laundry_briefing, operational_sequence, collections(name)")
       .eq("org_id", orgId)
       .eq("id", o.product_id)
       .maybeSingle(),
@@ -208,8 +213,13 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
   const inStage = daysInStage(events.at(-1)?.entered_at ?? null);
 
   const reopenTo = reopenStage(events);
-  const stageIndex = (BOARD_STAGES as readonly string[]).indexOf(o.stage);
-  const nextStage = stageIndex >= 0 && stageIndex < BOARD_STAGES.length - 1 ? BOARD_STAGES[stageIndex + 1]! : null;
+  // A lavanderia só aparece quando o produto passa por ela, ou a OP já passou (Fase 13.9).
+  const hasLaundry = orderHasLaundry(productHasLaundry(p), o.stage, events);
+  const stages = stagesFor(hasLaundry);
+  const stageIndex = stages.indexOf(o.stage);
+  const nextStage = nextStageOf(o.stage, hasLaundry);
+  const laundryDays = daysAtStage(events.map((e) => ({ stage: e.stage, enteredAt: e.entered_at })), "lavanderia");
+  const laundryLate = laundryDaysLate({ stage: o.stage, laundryDueOn: o.laundry_due_on }, today);
 
   // Rolos da OP: a reserva aberta espera os metros usados (a baixa nunca é sozinha).
   const rollById = new Map(fabricRolls.map((r) => [r.id, r]));
@@ -274,7 +284,7 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
           Etapa
         </h2>
         <ol className="flex flex-wrap gap-1.5 text-sm">
-          {BOARD_STAGES.map((s, i) => (
+          {stages.map((s, i) => (
             <li
               key={s}
               className={`rounded-full px-3 py-1 ${s === o.stage ? "bg-tinta text-white" : i < stageIndex ? "bg-papel-escuro text-tinta" : "border border-tinta/15 text-tinta-suave"}`}
@@ -525,6 +535,43 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
           />
         )}
       </section>
+
+      {hasLaundry && (
+        <section className={`${ui.card} space-y-3`} aria-labelledby="lavanderia-op" data-section="lavanderia-op">
+          <h2 id="lavanderia-op" className={ui.h2}>
+            Lavanderia
+          </h2>
+          {laundryDays != null && (
+            <p className="text-sm" data-laundry-days={laundryDays}>
+              {o.stage === "lavanderia" ? "Na lavanderia há" : "Ficou na lavanderia"}{" "}
+              <strong>{laundryDays === 0 ? "menos de 1 dia" : `${laundryDays} dia${laundryDays === 1 ? "" : "s"}`}</strong>.
+            </p>
+          )}
+          {laundryLate > 0 && (
+            <p className={`${ui.error} text-sm`} role="status" data-laundry-late={laundryLate}>
+              O retorno era para {formatDay(o.laundry_due_on!)}: {laundryLate} dia{laundryLate === 1 ? "" : "s"} de atraso.
+            </p>
+          )}
+          {canEdit && isOpenStage(o.stage) ? (
+            <>
+              <OrderLaundryForm orgId={orgId} orderId={o.id} name={o.laundry_name} sentOn={o.laundry_sent_on} dueOn={o.laundry_due_on} />
+              {!o.laundry_sent_on && o.stage !== "lavanderia" && laundryDays == null && (
+                <p className="text-xs text-tinta-suave">Sem a data, a saída fica com o dia em que a OP passar para Lavanderia.</p>
+              )}
+            </>
+          ) : (
+            <p className="text-sm text-tinta-suave">
+              {[
+                o.laundry_name,
+                o.laundry_sent_on && `saída ${formatDay(o.laundry_sent_on)}`,
+                o.laundry_due_on && `retorno previsto ${formatDay(o.laundry_due_on)}`,
+              ]
+                .filter(Boolean)
+                .join(" · ") || "Nada informado."}
+            </p>
+          )}
+        </section>
+      )}
 
       <PilotOverrides overrides={overrides} names={names} />
       <NarrowRollOverrides overrides={overrides} names={names} />

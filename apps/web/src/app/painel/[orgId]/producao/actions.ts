@@ -120,6 +120,32 @@ export async function updateOrder(orgId: string, orderId: string, _prev: FormSta
   return { ok: "OP salva." };
 }
 
+/**
+ * Lavanderia da OP (Fase 13.9): nome, saída e retorno previsto. Não muda a etapa (isso é do `moveOrderStage`);
+ * a saída vazia o banco preenche quando a OP entra na etapa.
+ */
+export async function updateOrderLaundry(orgId: string, orderId: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  const c = await ctx(orgId);
+  if (!c || !isUuid(orderId)) return { error: EXPIRED };
+  const name = String(formData.get("laundryName") ?? "").trim();
+  if (name.length > 120) return { error: "O nome da lavanderia pode ter até 120 caracteres." };
+  const sentOn = readDay(formData.get("laundrySentOn"));
+  const dueOn = readDay(formData.get("laundryDueOn"));
+  if (sentOn === undefined) return { error: "Data de saída inválida." };
+  if (dueOn === undefined) return { error: "Retorno previsto inválido." };
+  const { data, error } = await c.supabase
+    .from("production_orders")
+    .update({ laundry_name: name || null, laundry_sent_on: sentOn, laundry_due_on: dueOn })
+    .eq("id", orderId)
+    .eq("org_id", orgId)
+    .select("product_id");
+  if (error || !data?.length) {
+    return { error: error ? dbErrorMessage(error, { noPermission: NO_PERMISSION, fallback: "Não foi possível salvar a lavanderia." }) : NO_PERMISSION };
+  }
+  revalidate(orgId, data[0]!.product_id, orderId);
+  return { ok: "Lavanderia salva." };
+}
+
 /** Troca o risco da OP. O banco confere os rolos já reservados (Fase 13.5). */
 export async function updateOrderMarker(orgId: string, orderId: string, _prev: FormState, formData: FormData): Promise<FormState> {
   const c = await ctx(orgId);
