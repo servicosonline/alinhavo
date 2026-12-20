@@ -389,6 +389,16 @@ describe("ficha técnica", () => {
       expect(techPackStageInfo({ status: "modelagem", sealedAt: "2026-12-01" }).stage).toBe("piloto");
     });
 
+    it("prova física registrada leva a Piloto, mesmo com o status atrasado (Fase 13.6)", () => {
+      expect(techPackStageInfo({ status: "modelagem", fitted: true }).stage).toBe("piloto");
+      const product = { reference: null, name: "Saia", status: "modelagem", collection: null, sealedAt: null };
+      const fitting = { number: 1, fittedOn: "2026-12-18", size: "M", result: "ajustar" as const, notes: [], note: null };
+      const data = buildTechPack(input({ product, fittings: [fitting] }));
+      expect(data.stage).toBe("piloto");
+      expect(data.stageMissing).toContain("o lacre da piloto");
+      expect(buildTechPack(input({ product, fittings: [] })).stage).toBe("desenvolvimento");
+    });
+
     it("grade de corte e o texto do que falta", () => {
       expect(hasCutGrade(null)).toBe(false);
       expect(hasCutGrade([colorway({}), colorway({ G: 0 })])).toBe(false);

@@ -80,6 +80,14 @@ export function suggestedStatus(
   return PRODUCT_STATUSES.indexOf(status) < PRODUCT_STATUSES.indexOf(next) ? next : null;
 }
 
+/**
+ * A prova física já aconteceu, mas o produto ainda está antes da prova (Fase 13.6): sugere "prova".
+ * Como em `suggestedStatus`, quem muda é a equipe.
+ */
+export function isStatusBehindFitting(status: ProductStatus, physicalFittings: number): boolean {
+  return physicalFittings > 0 && PRODUCT_STATUSES.indexOf(status) < PRODUCT_STATUSES.indexOf("prova");
+}
+
 /** "2026-12-01" → "01/12/2026" (sem fuso: é só a data). */
 export function formatDay(isoDate: string | null): string {
   if (!isoDate) return "";

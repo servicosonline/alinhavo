@@ -12,6 +12,7 @@ import {
   FITTING_PHOTO_MAX_BYTES,
   FITTING_RESULT_LABEL,
 } from "@/lib/fittings";
+import { formatDay } from "@/lib/collection";
 import { formatDate } from "@/lib/prova/approval";
 import { getBrowserClient } from "@/lib/supabase/client";
 import { OVERRIDE_REASON_MAX, OVERRIDE_REASON_MIN } from "@/lib/override-reason";
@@ -259,7 +260,7 @@ function PhysicalEntry({ f, names }: { f: FittingWithUrls; names: Record<string,
           {f.size ? ` · tamanho ${f.size}` : ""} · <span className={ui.tag}>{FITTING_RESULT_LABEL[f.result]}</span>
         </span>
         <span className="text-xs text-tinta-suave">
-          {(f.fitted_by && names[f.fitted_by]) || "Equipe"} · {formatDate(f.fitted_on)}
+          {(f.fitted_by && names[f.fitted_by]) || "Equipe"} · {formatDay(f.fitted_on)}
         </span>
       </div>
       <dl className="grid gap-2 text-xs sm:grid-cols-2">

@@ -4,6 +4,7 @@ import {
   collectionPhase,
   daysLate,
   formatDay,
+  isStatusBehindFitting,
   isHomologationStatus,
   isProductStatus,
   matchesProductFilter,
@@ -55,6 +56,13 @@ describe("produto", () => {
     expect(suggestedStatus("modelagem", "aprovado", true)).toBe("prova");
     expect(suggestedStatus("prova", "aprovado", true)).toBeNull();
     expect(suggestedStatus("modelagem", "ajustes", true)).toBeNull();
+  });
+
+  it("prova física registrada com o status antes da prova", () => {
+    expect(isStatusBehindFitting("ideia", 1)).toBe(true);
+    expect(isStatusBehindFitting("modelagem", 2)).toBe(true);
+    expect(isStatusBehindFitting("modelagem", 0)).toBe(false);
+    for (const s of ["prova", "aprovado", "producao"] as const) expect(isStatusBehindFitting(s, 1)).toBe(false);
   });
 
   it("status conhecido", () => {
