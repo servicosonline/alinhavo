@@ -16,6 +16,8 @@ describe("perguntas frequentes", () => {
     expect(searchFaq("lavanderia op")[0]!.q).toMatch(/lavanderia/);
     expect(searchFaq("moodboard pantone dossie")[0]!.q).toMatch(/Cartela de Cores/);
     expect(searchFaq("piques pences encolhimento")[0]!.q).toMatch(/piques, pences/);
+    expect(searchFaq("economia resultados")[0]!.q).toMatch(/economia do encaixe/);
+    expect(searchFaq("custo peca consumo")[0]!.q).toMatch(/custo da peça/);
     expect(searchFaq("custo minuto sequencia operacional")[0]!.q).toMatch(/custo-minuto/);
   });
 

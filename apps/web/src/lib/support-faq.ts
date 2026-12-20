@@ -137,6 +137,16 @@ export const SUPPORT_FAQ: FaqItem[] = [
     tags: "custo minuto costurado sequencia operacional costura maquina overloque galoneira faccao poka yoke",
   },
   {
+    q: "De onde sai o custo da peça?",
+    a: "Na aba Materiais, o custo usa o consumo do risco do encaixe, na largura do tecido ou de uma OP. Sem risco, vale o medido na piloto; sem piloto, uma estimativa pela área das peças. A ficha técnica faz a mesma conta. Se algo mudou depois da última ficha, a tela avisa: gere outra para os dois ficarem iguais.",
+    tags: "custo peça preço consumo tecido risco encaixe piloto ficha diferente",
+  },
+  {
+    q: "Por que a economia do encaixe está em R$ 0 em Resultados?",
+    a: "Só conta o tecido cortado: a OP precisa ter o risco do encaixe e sair do corte, ou ter os metros dos rolos confirmados. Confira também se o aproveitamento do risco está preenchido em Como era antes. O que ainda não foi cortado aparece à parte, em Economia prevista.",
+    tags: "resultados economia zero roi encaixe op cortada prevista aproveitamento",
+  },
+  {
     q: "Esqueci a senha.",
     a: "Na tela de entrar, clique em Esqueci minha senha. Chega um link no e-mail para criar a nova.",
     tags: "senha esqueci entrar login",

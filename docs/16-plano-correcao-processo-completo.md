@@ -1,6 +1,6 @@
 # 16 · Plano: correções do processo completo (Fase 13, proposta em 19/12/2026)
 
-**Situação:** em execução. As etapas 13.1 a 13.6 estão feitas (19/12/2026), e a 13.8 e a 13.10 também (20/12/2026); a 13.7 está na branch dela. A 13.3 segue a proposta da decisão 3, a 13.4, as das decisões 2 e 8, e a 13.5, a da decisão 4; as outras decisões abaixo esperam o Paulo.
+**Situação:** em execução. As etapas 13.1 a 13.6 estão feitas (19/12/2026), e a 13.8 e a 13.11 também (20/12/2026); a 13.7 está na branch dela. A 13.3 segue a proposta da decisão 3, a 13.4, as das decisões 2 e 8, a 13.5, a da decisão 4, e a 13.11, as das decisões 6 e 7; as outras decisões abaixo esperam o Paulo.
 
 Origem: `docs/relatorio-processo-completo-2026-12-18.md`, uma coleção levada do início à produção no app publicado. A função já existe. O que falta é **trava** (o app deixa cortar errado) e **confiança** (números que se contradizem).
 
@@ -248,6 +248,16 @@ Branch: `fase-13-11-custo-resultados`.
 - Resultados pesa os riscos pelos metros cortados nas OPs do mês e mostra de quais OPs veio a conta. OP cancelada não entra.
 
 **Pronto quando:** Materiais e ficha dão o mesmo custo, e dezembro mostra a economia da calça mesmo com o risco de teste da blusa salvo.
+
+**Feito (branch `fase-13-11-custo-resultados`, a partir da `fase-13-8-retorno-por-tamanho`; 20/12/2026; sem migração):**
+- **Uma conta só** para o cartão de Materiais e a ficha: o risco; sem ele, a piloto; sem ela, a estimativa de 80%. A piloto vale no tamanho-base, e os outros tamanhos seguem a área das peças.
+- **No cartão:** de onde veio o consumo, o outro número para conferir e um aviso quando a última ficha tem outro custo. Fichas antigas não são reescritas: gere outra para igualar.
+- **Costura:** sem valor informado, a ficha também usa o custo pelo minuto costurado. Antes só o cartão usava, e o total saía diferente.
+- **Resultados:** conta os metros cortados nas OPs do mês (os confirmados nos rolos ou, sem baixa, os do enfesto) e lista cada OP, com os metros, o aproveitamento e o tecido poupado. O mês é o da saída do corte, ou o da baixa do rolo, se ela veio antes. OP pior que antes desconta das outras, e o mês não fica abaixo de zero.
+- **Mudança de escala:** a economia sai dos metros cortados, e não mais do "tecido da produção por mês" informado. Os meses passados são refeitos pela mesma regra e podem cair.
+- **Economia prevista**, à parte e fora do total: as OPs no corte. Para quem não tem OP com risco, os riscos do mês aplicados ao tecido mensal informado.
+- **Limites:** OP sem risco, ou com risco que não é só do tecido principal, aparece fora da conta, com o porquê. O preço do metro é o de "Como era antes", não o do tecido de cada OP.
+- Os dois casos do "pronto quando" estão nos testes da conta. Falta conferir com login, no app publicado.
 
 ### 13.12 Pressão: em qual corpo acreditar (Opus, `packages/cloth`; grande)
 Branch: `fase-13-12-pressao-corpos`.

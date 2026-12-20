@@ -6,6 +6,7 @@
 import { teamMonthlyCents, type TeamRole } from "./invite-price";
 import { pilotSavings } from "./landing/savings";
 import { effectivePlan, type PlanId } from "./plans";
+import { savedFabricMm } from "./roi-cuts";
 
 export interface RoiBaseline {
   /** Pilotos cortados por mês antes do Alinhavo. */
@@ -14,7 +15,7 @@ export interface RoiBaseline {
   pricePerMeterCents: number;
   hoursPerPilot: number;
   hourRateCents: number;
-  /** Tecido da produção por mês, em mm. */
+  /** Tecido da produção por mês, em mm. Só entra na economia prevista de quem ainda não usa OP (`roiForecast`). */
   monthlyFabricMm: number;
   /** Aproveitamento médio do risco antes (%). */
   efficiencyPct: number | null;
@@ -24,7 +25,9 @@ export interface RoiBaseline {
 export interface RoiMonthInput {
   /** Pilotos cortados neste mês (informado); null = ainda não informado. */
   pilotsCut: number | null;
-  /** Aproveitamento médio dos riscos salvos no mês (0..1); null = nenhum risco. */
+  /** Tecido cortado nas OPs do mês, em mm (`cutSummary`). */
+  cutFabricMm: number;
+  /** Aproveitamento dos riscos dessas OPs, pesado pelos metros (0..1); null = nada cortado com risco. */
   avgEfficiency: number | null;
   /** Mensalidade do Alinhavo no mês, em centavos; null = plano sem preço (a conta fica só bruta). */
   feeCents?: number | null;
@@ -36,7 +39,7 @@ export interface RoiMonthInput {
 }
 
 export interface RoiMonth {
-  /** Mês sem dado nenhum (pilotos não informados e nenhum risco): a tela pede os dados, sem economia. */
+  /** Mês sem dado nenhum (pilotos não informados e nenhuma OP cortada com risco): a tela pede os dados, sem economia. */
   empty: boolean;
   pilotsAvoided: number | null;
   fabricMm: number;
@@ -62,8 +65,8 @@ export interface RoiMonth {
  * Economia estimada do mês:
  * - pilotos: (pilotos de antes − pilotos cortados) × (tecido + horas de cada piloto);
  * - mensalidade: a líquida desconta o que a organização paga pelo Alinhavo no mês;
- * - encaixe: com aproveitamento melhor, a mesma área cabe em menos tecido:
- *   tecido economizado = tecido do mês × (1 − antes ÷ agora).
+ * - encaixe: só o tecido cortado nas OPs do mês (Fase 13.11). Com o aproveitamento de antes, as mesmas
+ *   peças gastariam mais: tecido economizado = cortado × (agora ÷ antes − 1). Pior que antes não vira prejuízo.
  */
 export function roiMonth(b: RoiBaseline, m: RoiMonthInput): RoiMonth {
   const avoided = m.pilotsCut === null ? null : Math.max(0, b.pilotsPerMonth - m.pilotsCut);
@@ -75,11 +78,7 @@ export function roiMonth(b: RoiBaseline, m: RoiMonthInput): RoiMonth {
     hoursPerPilot: b.hoursPerPilot,
     hourRateCents: b.hourRateCents,
   });
-  let nestingFabricMm = 0;
-  if (b.efficiencyPct && m.avgEfficiency && b.monthlyFabricMm > 0) {
-    const before = b.efficiencyPct / 100;
-    if (m.avgEfficiency > before) nestingFabricMm = b.monthlyFabricMm * (1 - before / m.avgEfficiency);
-  }
+  const nestingFabricMm = m.avgEfficiency ? Math.max(0, savedFabricMm(m.cutFabricMm, m.avgEfficiency, b.efficiencyPct)) : 0;
   const nestingCents = Math.round((nestingFabricMm / 1000) * b.pricePerMeterCents);
   const totalCents = p.monthlyCents + nestingCents;
   const feeCents = m.feeCents ?? null;

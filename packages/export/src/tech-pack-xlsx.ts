@@ -1,4 +1,4 @@
-import { defaultMeasurementToleranceMm, otherRolesNote, patternShrinkageText, pilotComparison, pilotTitle, sizeChartEstimateNote, stageMissingText, techPackBlocksText, TECH_PACK_STAGE_PT, type TechPackData, washedNote, wasteAlertText } from "./tech-pack";
+import { consumptionSource, defaultMeasurementToleranceMm, otherRolesNote, patternShrinkageText, pilotComparison, pilotTitle, sizeChartEstimateNote, stageMissingText, techPackBlocksText, TECH_PACK_STAGE_PT, type TechPackData, washedNote, wasteAlertText } from "./tech-pack";
 
 // ---------------------------------------------------------------------------
 // Exportação da Ficha Técnica em planilha Excel (.xlsx — OOXML SpreadsheetML)
@@ -190,6 +190,7 @@ export function techPackSheets(data: TechPackData, opts: { number?: number } = {
     ["Briefing de lavanderia", p.laundryBriefing?.trim() || "—"],
     ["Reedição de", p.reissuedFrom ? `${p.reissuedFrom.reference ? `${p.reissuedFrom.reference} · ` : ""}${p.reissuedFrom.name}` : "—"],
     ["Troca de tecido na reedição", p.reissuedFrom ? (p.reissuedFrom.fabricChanged ? "Sim" : "Não") : "—"],
+    ["Consumo que vale no custo", consumptionSource(data.consumption)],
     ["Consumo estimado base (m)", data.consumptionStages?.estimatedBaseMeters ?? null],
     ["Consumo medido na piloto (m)", data.consumptionStages?.pilotMeters ?? p.pilotConsumptionM ?? null],
     ["Consumo no encaixe base (m)", data.consumptionStages?.nestingBaseMeters ?? null],
@@ -213,7 +214,7 @@ export function techPackSheets(data: TechPackData, opts: { number?: number } = {
     ["Encolhimento urdume (%)", f?.shrinkageWarpPct ?? null],
     ["Encolhimento trama (%)", f?.shrinkageWeftPct ?? null],
     ["Encolhimento do molde", patternShrinkageText(data) ?? "—"],
-    ["Costura / facção (R$/peça)", centsToReais(op?.sewingCents)],
+    [op?.sewingFromMinutes ? "Costura / facção, pelo minuto costurado (R$/peça)" : "Costura / facção (R$/peça)", centsToReais(op?.sewingCents)],
     ["Tempo padrão de costura (min)", data.minuteCostSummary?.totalMinutes ?? null],
     ["Custo-minuto da fábrica (R$/min)", centsToReais(data.minuteCostSummary?.minuteCostCents)],
     ["Custo calculado pelo minuto costurado (R$/peça)", centsToReais(data.minuteCostSummary?.calculatedSewingCents)],
