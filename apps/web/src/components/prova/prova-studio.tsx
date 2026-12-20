@@ -9,6 +9,7 @@ import { addPreview, pendingMessage as joinPending, type PendingAdjustment } fro
 import { heat, LOOSE_MM } from "@/lib/prova/colors";
 import type { ProvaEdges } from "@/lib/prova/edges";
 import { FINISH_TIME, type FabricId, type FinishReadyMessage, type FromWorker, type PoseId, type ProvaMaps, type ProvaPart, type ProvaSetup, type ReadyMessage, type ToWorker } from "@/lib/prova/protocol";
+import { watchWorker, WORKER_CRASH_MESSAGE, WORKER_SILENT_MESSAGE, type WorkerWatch } from "@/lib/prova/worker-watch";
 import type { FinishPhase } from "@/lib/prova/finish";
 import { lookSetup, lookStart, type LookItem, type LookOption } from "@/lib/prova/look";
 import { optionChoice, presetChoice, resolveFabric, type FabricPhoto, type ProvaFabricOption } from "@/lib/prova/fabric-options";
@@ -111,7 +112,8 @@ type Status =
   | { kind: "loading" }
   | { kind: "running"; time: number; seamGap: number }
   | { kind: "paused"; time: number; seamGap: number }
-  | { kind: "error"; message: string };
+  /** `retry`: o Worker parou ou quebrou (não é erro do molde); a tela oferece tentar de novo. */
+  | { kind: "error"; message: string; retry?: boolean };
 
 type Props = {
   doc: PatternDocument;
@@ -216,6 +218,12 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
   const viewRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<ProvaScene | null>(null);
   const workerRef = useRef<Worker | null>(null);
+  /** Cria o Worker da Prévia (ao abrir e depois de ele ser encerrado pelo vigia); null fora da página. */
+  const spawnRef = useRef<(() => Worker) | null>(null);
+  /** Vigia do Worker da Prévia: sem resposta a um pedido, ele é encerrado. */
+  const watchRef = useRef<WorkerWatch | null>(null);
+  /** Vigia do Worker do Acabamento em andamento. */
+  const finishWatchRef = useRef<WorkerWatch | null>(null);
   /** O último "pronto" da Prévia e o último quadro e mapas dela (para voltar do Acabado). */
   const lastReadyRef = useRef<ReadyMessage | null>(null);
   const previewRef = useRef<{ positions: Float32Array | null; maps: ProvaMaps | null }>({ positions: null, maps: null });
@@ -355,6 +363,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
 
   /** Descarta o Acabamento (calculando ou pronto); quem chama devolve a Prévia à cena se preciso. */
   const dropFinish = useCallback(() => {
+    finishWatchRef.current?.settle();
     finishWorkerRef.current?.terminate();
     finishWorkerRef.current = null;
     finishReadyRef.current = null;
@@ -367,10 +376,23 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
   // Cena e Worker: criados uma vez, descartados ao sair da página.
   useEffect(() => {
     let disposed = false;
-    const worker = new Worker(new URL("../../lib/prova/prova.worker.ts", import.meta.url), { type: "module" });
-    workerRef.current = worker;
-    worker.onmessage = (e: MessageEvent<FromWorker>) => {
+    /** O Worker parou (calado ou quebrado): encerra e oferece tentar de novo. */
+    const lose = (worker: Worker, message: string) => {
+      if (workerRef.current !== worker) return;
+      watchRef.current?.settle();
+      worker.terminate();
+      workerRef.current = null;
+      preparingRef.current = null;
+      sceneRef.current?.stopMotion();
+      setMotionState({ kind: "idle" });
+      setStatus({ kind: "error", message, retry: true });
+    };
+    const onMessage = (worker: Worker) => (e: MessageEvent<FromWorker>) => {
+      // Mensagem que já estava a caminho de um Worker encerrado.
+      if (workerRef.current !== worker) return;
       const msg = e.data;
+      if (msg.type === "ready" || msg.type === "motion-ready" || msg.type === "error") watchRef.current?.settle();
+      else watchRef.current?.alive();
       const scene = sceneRef.current;
       if (msg.type === "ready") {
         // A cena carrega à parte: o último "pronto" fica guardado até ela existir.
@@ -427,9 +449,19 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
       } else if (msg.type === "error") {
         preparingRef.current = null;
         setMotionState({ kind: "idle" });
-        setStatus({ kind: "error", message: msg.message });
+        setStatus({ kind: "error", message: msg.message, retry: msg.retry });
       }
     };
+    const spawn = () => {
+      const worker = new Worker(new URL("../../lib/prova/prova.worker.ts", import.meta.url), { type: "module" });
+      workerRef.current = worker;
+      watchRef.current = watchWorker(() => lose(worker, WORKER_SILENT_MESSAGE));
+      worker.onmessage = onMessage(worker);
+      worker.onerror = () => lose(worker, WORKER_CRASH_MESSAGE);
+      return worker;
+    };
+    spawnRef.current = spawn;
+    spawn();
     import("./scene").then(({ ProvaScene }) => {
       if (disposed || !viewRef.current) return;
       const scene = new ProvaScene(viewRef.current);
@@ -441,8 +473,11 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
     });
     return () => {
       disposed = true;
-      worker.terminate();
+      spawnRef.current = null;
+      watchRef.current?.settle();
+      workerRef.current?.terminate();
       workerRef.current = null;
+      finishWatchRef.current?.settle();
       finishWorkerRef.current?.terminate();
       finishWorkerRef.current = null;
       sceneRef.current?.dispose();
@@ -520,7 +555,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
   // Trocar tamanho, tecido, pose ou o look monta a Prova de novo.
   useEffect(() => {
     colorRef.current = color;
-    const worker = workerRef.current;
+    const worker = workerRef.current ?? spawnRef.current?.();
     if (!worker) return;
     // Outra roupa ou outro corpo: o Acabamento era da configuração de antes.
     dropFinish();
@@ -530,6 +565,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
       type: "init",
       setup: { doc, size, measurements, fabric, fabricTuning, pose, body, conditions: bodyConditions, bodyKind, sex, layer, extras, openZippers },
     } satisfies ToWorker);
+    watchRef.current?.expect();
   }, [doc, size, fabric, fabricTuning, pose, body, bodyConditions, bodyKind, sex, measurementsBySize, color, layer, extras, openZippers, dropFinish]);
 
   // A foto do tecido (ou a volta ao mesclado) muda só o material, não a simulação.
@@ -674,11 +710,15 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
       return;
     }
     worker.postMessage({ type: "motion", motion } satisfies ToWorker);
+    watchRef.current?.expect();
     preparingRef.current = motion;
     setMotionState({ kind: "preparing", done: 0, total: 0 });
   };
   const stopMotion = () => {
-    if (motionState.kind === "preparing") workerRef.current?.postMessage({ type: "motion-stop" } satisfies ToWorker);
+    if (motionState.kind === "preparing") {
+      workerRef.current?.postMessage({ type: "motion-stop" } satisfies ToWorker);
+      watchRef.current?.settle();
+    }
     preparingRef.current = null;
     sceneRef.current?.stopMotion();
     setMotionState({ kind: "idle" });
@@ -732,7 +772,9 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
 
   const restart = () => {
     dropFinish();
-    workerRef.current?.postMessage({ type: "init", setup: setupNow() } satisfies ToWorker);
+    const worker = workerRef.current ?? spawnRef.current?.();
+    worker?.postMessage({ type: "init", setup: setupNow() } satisfies ToWorker);
+    watchRef.current?.expect();
     setStatus({ kind: "loading" });
   };
 
@@ -790,11 +832,13 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
     }
     setFinishPhase({ kind: "running", time: 0, total: FINISH_TIME, elapsed: 0 });
     const stop = () => {
+      watch.settle();
       worker.terminate();
       if (finishWorkerRef.current === worker) finishWorkerRef.current = null;
     };
     worker.onmessage = (e: MessageEvent<FromWorker>) => {
       if (finishWorkerRef.current !== worker) return;
+      watch.alive();
       const msg = e.data;
       if (msg.type === "finish-progress") {
         setFinishPhase({ kind: "running", time: msg.time, total: msg.total, elapsed: msg.elapsed });
@@ -809,12 +853,16 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
         setFinishPhase({ kind: "error", message: msg.message });
       }
     };
-    worker.onerror = () => {
+    const lose = (message: string) => {
       if (finishWorkerRef.current !== worker) return;
       stop();
-      setFinishPhase({ kind: "error", message: "O Acabamento parou no meio (o navegador pode ter ficado sem memória). Tente de novo." });
+      setFinishPhase({ kind: "error", message });
     };
+    const watch = watchWorker(() => lose("O Acabamento parou de responder e foi encerrado. Tente de novo."));
+    finishWatchRef.current = watch;
+    worker.onerror = () => lose("O Acabamento parou no meio (o navegador pode ter ficado sem memória). Tente de novo.");
     worker.postMessage({ type: "finish", setup: setupNow() } satisfies ToWorker);
+    watch.expect();
   };
 
   /** Cancela o Acabamento em andamento; a Prévia volta a rodar se foi ele que a parou. */
@@ -1314,6 +1362,11 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
             </>
           )}
           {status.kind === "error" && <p className="text-linha">{status.message}</p>}
+          {status.kind === "error" && status.retry && (
+            <button type="button" className={`${ui.buttonGhost} w-full`} onClick={restart} data-prova-retry>
+              Tentar de novo
+            </button>
+          )}
           {lookNotes.map((n) => (
             <p key={n} className="text-tinta-suave" data-look-note>
               {n}

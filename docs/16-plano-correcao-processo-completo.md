@@ -1,6 +1,6 @@
 # 16 · Plano: correções do processo completo (Fase 13, proposta em 19/12/2026)
 
-**Situação:** em execução. A 13.1 está feita (19/12/2026); as decisões abaixo esperam o Paulo.
+**Situação:** em execução. A 13.1 e a 13.2 estão feitas (19/12/2026); as decisões abaixo esperam o Paulo.
 
 Origem: `docs/relatorio-processo-completo-2026-12-18.md`, uma coleção levada do início à produção no app publicado. A função já existe. O que falta é **trava** (o app deixa cortar errado) e **confiança** (números que se contradizem).
 
@@ -76,6 +76,13 @@ O trabalho:
 4. Mensagem em português com o nome da parte e o que fazer, e um vigia na tela: Worker sem resposta é encerrado e oferece tentar de novo.
 
 **Pronto quando:** a varredura de ajustes × encolhimentos × tamanhos passa sem recusa e sem laço nas duas malhas, para todos os exemplos, e as malhas que já funcionavam ficam iguais.
+
+**Feito (branch `fase-13-2-malha`):**
+- **Causa:** nos lados retos e compridos, o Delaunator às vezes devolve um triângulo nulo ou virado, e o Constrainautor se perde nele. Todas as falhas medidas partiram de uma triangulação assim, e nenhuma de uma limpa; nem toda triangulação assim falha (cerca de metade). A origem provável é o teste de círculo do Delaunator, feito em ponto flutuante comum.
+- **Correção:** o caminho de sempre continua primeiro, agora com limite de trabalho (fim do laço). O que ele recusa vai para uma triangulação nossa, em contas exatas (`triangulate-exact.ts`). Ela usa os mesmos pontos, então a borda **não** foi dividida e as costuras não mudam.
+- **Medido:** 15.336 malhas (todos os exemplos, ajustes de +4 a −21 mm na calça, 5 encolhimentos, todos os tamanhos, 30 e 15 mm), nenhuma recusa nem laço. As 15.276 que já funcionavam saíram iguais, número a número. As outras 60 falhavam, entre elas as costas da blusa só com encolhimento de 1%/3%.
+- **Testes:** os casos acima e uma amostra da varredura no `check`; a inteira com `VARREDURA=1`.
+- **Tela:** Worker calado por 60 s é encerrado e oferece "Tentar de novo" (Prova, Acabar e grade), e erro do navegador não aparece mais em inglês.
 
 ### 13.3 O lacre vale de verdade (Opus no banco, Sonnet na tela; médio, decisão 3)
 Branch: `fase-13-3-lacre`.

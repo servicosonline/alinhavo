@@ -50,6 +50,7 @@
 
     Baixados e não usados: `141/141_17.amc` ("Sit on Stool": o banquinho é alto e deixa os pés embaixo do assento), `141/141_01.amc` ("Run": um arranque de 0,6 s com a passada rápida demais), `141/141_02.amc` (corrida curta, 0,9 s) e `141/141_34.amc` (corre e vira). Sentar e deitar continuam escritos à mão.
 - **Encaixe:** Deepnest e SVGnest são referências úteis para estudo, mas o Deepnest é GPL; não copiar código. Implementar o próprio motor usando Clipper2 (licença Boost, permissiva) para as operações de polígono. **(feito, Fase 4a)** Motor próprio em `packages/nesting` sobre o port `clipper2-ts` (BSL-1.0, TypeScript puro); nada do Deepnest/SVGnest foi copiado.
+- **Malha da Prova:** `delaunator` e `@kninnug/constrainautor` (ISC) e `robust-predicates` (Unlicense, domínio público). A triangulação exata de reserva (`packages/cloth/src/triangulate-exact.ts`) foi escrita aqui.
 - **OpenCV.js:** Apache 2.0, uso comercial permitido. (Não usado: o Scan saiu sem OpenCV.)
 - **js-aruco2** (Scan, detecção dos marcadores): MIT. O dicionário usado (ARUCO_MIP_36h12) está no próprio `aruco.js` (MIT).
 - **Texturas e presets de tecido:** só de fontes com licença comercial (ex.: CC0) ou produzidas por nós.
