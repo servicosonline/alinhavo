@@ -1,6 +1,6 @@
 # 16 · Plano: correções do processo completo (Fase 13, proposta em 19/12/2026)
 
-**Situação:** em execução. A 13.1 e a 13.2 estão feitas (19/12/2026); as decisões abaixo esperam o Paulo.
+**Situação:** em execução. A 13.1, a 13.2 e a 13.7 estão feitas (19/12/2026), a 13.7 pela proposta da decisão 5; as outras decisões abaixo esperam o Paulo.
 
 Origem: `docs/relatorio-processo-completo-2026-12-18.md`, uma coleção levada do início à produção no app publicado. A função já existe. O que falta é **trava** (o app deixa cortar errado) e **confiança** (números que se contradizem).
 
@@ -139,6 +139,16 @@ Branch: `fase-13-7-prova-lavada`.
 - A prova virtual, a grade e o kit de aprovação registram qual estado mostraram.
 
 **Pronto quando:** a folga da coxa na Prova bate com a da tabela da peça pronta "depois de lavar".
+
+**Feito (branch `fase-13-7-prova-lavada`, a partir da `fase-13-2-malha`, porque simula moldes com encolhimento; 19/12/2026):**
+- **Na tela:** com o encolhimento aplicado no molde, a chave "Antes de lavar | Depois de lavar" começa na lavada, com o aviso e o selo na cena. As outras roupas do look vão no mesmo estado.
+- **Conta:** a da tabela da peça pronta (`washedPattern`), e não a do `undoShrinkage`, que não encolhe as pences. As medidas saem iguais às da tabela em todos os exemplos e tamanhos.
+- **Ajuste:** o molde nunca é trocado pelo lavado. O valor digitado é o da peça lavada, e cada borda do molde anda o correspondente conforme o fio (`patternOffset`). O painel mostra os dois valores, e a nota da versão diz "medida da peça lavada". Ida e volta testada em todas as bordas da calça, com fio reto e a 30°.
+- **Registro:** a prova virtual, o link de aprovação (a cliente também lê) e a grade dizem o estado. As antigas não dizem nada.
+- **Medido (jeans):** calça de exemplo com 3%/5%, coxa de 62,9 cm na Prova e 61,8 cm na tabela. A Prova corta numa altura um pouco diferente da perna, daí o 1 cm. Antes desta etapa a Prova dava 66,7 cm, a peça ainda ampliada. O jeans assenta perto da cintura; se a calça desce do lugar (no plano leve, de 8 a 10 cm), a Prova corta outra altura do molde e a folga da coxa deixa de ser comparável à da tabela.
+- **Aviso novo:** tecido do produto que encolhe com molde sem compensação, ou com % diferente do aplicado. A Prova usa o % do molde e a tabela, o do tecido.
+- **Limite:** com urdume e trama muito diferentes (ex.: 12%/2%), mover uma borda quase paralela à vizinha pode levar a ponta, e com ela a borda vizinha, a outro lugar do que levaria na peça lavada (18 mm no gancho da frente da calça de exemplo). O quanto a borda pedida anda continua certo, e a Prova mostra o resultado real.
+- Falta conferir o caminho com login, no app publicado.
 
 ### 13.8 Facção e fim da OP (Opus no banco, Sonnet nas telas; médio)
 Branch: `fase-13-8-retorno-por-tamanho`.

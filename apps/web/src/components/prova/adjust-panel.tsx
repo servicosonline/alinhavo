@@ -1,9 +1,9 @@
 "use client";
 
-import { continuationSegments, segmentLengths, type PatternDocument, type SeamEdge } from "@alinhavo/geometry";
+import { continuationSegments, segmentLengths, type PatternDocument, type SeamEdge, type ShrinkageRecord } from "@alinhavo/geometry";
 import { useMemo, useState } from "react";
 import type { SaveResult } from "@/components/editor/pattern-editor";
-import { LOCAL_SKIP_TEXT, applyProvaAdjustment, describeAdjustment, edgeTitle, localAdjustmentWorks } from "@/lib/prova/adjustment";
+import { LOCAL_SKIP_TEXT, applyProvaAdjustment, describeAdjustment, edgeTitle, localAdjustmentWorks, offsetInPattern } from "@/lib/prova/adjustment";
 import { formatCm, parseCmToMm } from "@/lib/units";
 import { ui } from "../ui";
 
@@ -36,7 +36,12 @@ function parseSignedCm(text: string): number | null {
 }
 
 type Props = {
+  /** O molde em prova, o que se ajusta e se salva (com encolhimento aplicado, o ampliado). */
   doc: PatternDocument;
+  /** O molde como a Prova veste (a peça lavada), para os comprimentos mostrados; o mesmo `doc` quando não muda nada. */
+  worn: PatternDocument;
+  /** A Prova mostra a peça lavada: o valor digitado é o dela, e o molde anda o correspondente. */
+  washed?: ShrinkageRecord;
   /** Segmentos do molde que têm borda na Prova. */
   edges: SeamEdge[];
   selected: number | null;
@@ -61,7 +66,7 @@ type Props = {
  */
 export type AdjustPreset = { id: number; edges: number[]; mm: number; note: string; at?: (number | null)[]; place?: string };
 
-export function AdjustPanel({ doc, edges, selected, onSelect, mode, onApplied, onPreview, preset = null, disabled }: Props) {
+export function AdjustPanel({ doc, worn, washed, edges, selected, onSelect, mode, onApplied, onPreview, preset = null, disabled }: Props) {
   const presetEdges = preset ? preset.edges.map((i) => edges[i]).filter((e): e is SeamEdge => !!e) : [];
   const presetAt = useMemo(() => {
     const at = new Map<string, number>();
@@ -88,7 +93,7 @@ export function AdjustPanel({ doc, edges, selected, onSelect, mode, onApplied, o
           <option value="">Nenhuma borda escolhida</option>
           {edges.map((e, i) => (
             <option key={key(e)} value={i}>
-              {edgeLabel(doc, e)}
+              {edgeLabel(worn, e)}
             </option>
           ))}
         </select>
@@ -98,6 +103,8 @@ export function AdjustPanel({ doc, edges, selected, onSelect, mode, onApplied, o
         <AdjustForm
           key={preset && presetEdges.length > 0 ? `sugestao-${preset.id}` : key(edge)}
           doc={doc}
+          worn={worn}
+          washed={washed}
           edge={edge}
           mode={mode}
           onApplied={onApplied}
@@ -117,6 +124,8 @@ export function AdjustPanel({ doc, edges, selected, onSelect, mode, onApplied, o
 
 function AdjustForm({
   doc,
+  worn,
+  washed,
   edge,
   mode,
   onApplied,
@@ -130,6 +139,8 @@ function AdjustForm({
   disabled,
 }: {
   doc: PatternDocument;
+  worn: PatternDocument;
+  washed?: ShrinkageRecord;
   edge: SeamEdge;
   mode: ProvaSaveMode;
   onApplied: Props["onApplied"];
@@ -154,8 +165,8 @@ function AdjustForm({
   // Só o trecho: a borda ganha um ponto na altura da região e só ele se move (as pontas ficam). Só aparece se
   // dá certo em todas as bordas da sugestão (no quadril e na coxa, o gancho recusa; perto da cintura, o canto).
   const canLocal = useMemo(
-    () => !!initialAt && initialAt.size > 0 && !!place && localAdjustmentWorks(doc, [edge, ...(initialAlso ?? [])], initialAt, initialMm || -1),
-    [doc, edge, initialAlso, initialAt, place, initialMm],
+    () => !!initialAt && initialAt.size > 0 && !!place && localAdjustmentWorks(doc, [edge, ...(initialAlso ?? [])], initialAt, initialMm || -1, washed),
+    [doc, edge, initialAlso, initialAt, place, initialMm, washed],
   );
   const [onlyHere, setOnlyHere] = useState(canLocal);
   const local = canLocal && onlyHere;
@@ -163,17 +174,19 @@ function AdjustForm({
   const mm = parseSignedCm(text);
   const chosen = [edge, ...continuation.filter((e) => also.has(key(e)))];
   const localPlace = local && chosen.some((e) => initialAt!.has(key(e))) ? place : undefined;
-  const preview = mm !== null && mm !== 0 ? describeAdjustment(doc, chosen, mm, localPlace) : "";
+  const preview = mm !== null && mm !== 0 ? describeAdjustment(doc, chosen, mm, localPlace, !!washed) : "";
+  // Na peça lavada, quanto a borda anda no molde ampliado (a primeira; as outras, conforme o fio delas).
+  const inPattern = washed && mm !== null && mm !== 0 ? offsetInPattern(doc, edge, mm, washed, local ? initialAt!.get(key(edge)) : undefined) : null;
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     if (mm === null || mm === 0) return setError("Digite quantos cm, por exemplo 4 para alongar ou -3 para encurtar.");
     if (Math.abs(mm) > 500) return setError("Ajuste de até 50 cm por vez.");
-    const result = applyProvaAdjustment(doc, local ? { edges: chosen, mm, at: initialAt, place } : { edges: chosen, mm });
+    const result = applyProvaAdjustment(doc, local ? { edges: chosen, mm, at: initialAt, place, washed } : { edges: chosen, mm, washed });
     const why = (s: SeamEdge) => {
       const reason = result.reasons.get(key(s));
-      return reason ? `${edgeLabel(doc, s)} (${LOCAL_SKIP_TEXT[reason]})` : edgeLabel(doc, s);
+      return reason ? `${edgeLabel(worn, s)} (${LOCAL_SKIP_TEXT[reason]})` : edgeLabel(worn, s);
     };
     if (result.applied.length === 0) {
       return setError(
@@ -225,6 +238,7 @@ function AdjustForm({
         />
         <span id="ajuste-dica" className="mt-1 block text-[11px] text-tinta-suave">
           Positivo empurra a borda para fora da peça (alonga ou alarga); negativo, para dentro.
+          {washed ? " O valor é o da peça lavada." : ""}
         </span>
       </label>
 
@@ -248,7 +262,7 @@ function AdjustForm({
                   setAlso(next);
                 }}
               />
-              {edgeLabel(doc, c)}
+              {edgeLabel(worn, c)}
             </label>
           ))}
         </fieldset>
@@ -270,6 +284,11 @@ function AdjustForm({
       {preview && (
         <p className="text-[11px] text-tinta-suave" data-adjust-preview>
           {preview}
+        </p>
+      )}
+      {inPattern !== null && (
+        <p className="text-[11px] text-tinta-suave" data-adjust-in-pattern>
+          No molde, que está ampliado para o encolhimento, {edgeTitle(doc, edge)} se move {formatCm(Math.abs(inPattern))} cm. A conta é feita sozinha.
         </p>
       )}
       {mode.kind === "save" && mode.unsaved && (

@@ -10,6 +10,7 @@ import { isUuid } from "@/lib/ids";
 import { canEditPatterns, canEditProducts, getMyRole, getOrgPlan, patternLockedByPlan } from "@/lib/org-access";
 import { PLAN_LOCK_TEXT, planAllows } from "@/lib/plans";
 import { currentVersionsFilter, LOOK_COLLECTION_MAX, LOOK_OPTIONS_MAX, lookOptionsFrom, lookPatterns } from "@/lib/prova/look-options";
+import { editorFabric } from "@/lib/editor/shrinkage";
 import { measurementsBySize } from "@/lib/prova/measurements";
 import { fabricOptionsFrom } from "@/lib/prova/fabric-options";
 import { readSavedBodies } from "@/lib/prova/saved-bodies";
@@ -84,7 +85,7 @@ async function Prova({ params }: { params: Params }) {
     // Tecidos cadastrados para a Prova, sem as fotos (pesadas: a tela busca a do tecido escolhido).
     supabase
       .from("fabrics")
-      .select("id, name, preset, weight_gsm, stretch_pct, drape, thickness_mm, texture_cm")
+      .select("id, name, preset, weight_gsm, stretch_pct, drape, thickness_mm, texture_cm, shrinkage_warp_pct, shrinkage_weft_pct")
       .eq("org_id", orgId)
       .order("name"),
     // Manequins salvos (corpo com nome), da organização.
@@ -221,6 +222,7 @@ async function Prova({ params }: { params: Params }) {
         catalog={catalog}
         fittingDiary={fittingDiary}
         fabricOptions={fabricOptionsFrom(fabricsRes.data ?? [])}
+        productFabric={product ? editorFabric((fabricsRes.data ?? []).find((f) => f.id === product.fabric_id) ?? null) : undefined}
         defaultFabricId={productRes.data?.fabric_id ?? null}
         savedBodies={readSavedBodies(bodiesRes.data ?? [])}
       />

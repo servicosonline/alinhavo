@@ -28,6 +28,14 @@ describe("prova virtual: configuração gravada", () => {
     expect(readVirtualSetup({ estimated: "sim" }).estimated).toBeUndefined();
   });
 
+  it("guarda se a rodada mostrou a peça antes ou depois de lavar (13.7); as antigas não dizem", () => {
+    expect(virtualSetupText(readVirtualSetup({ fabric: "Jeans", cloth: "lavada" }), "40", 3)).toBe(
+      "Tamanho 40 · molde v3 · Manequim · Em pé · Jeans · peça depois de lavar",
+    );
+    expect(virtualSetupText(readVirtualSetup({ fabric: "Jeans", cloth: "costurada" }), "40", 3)).toContain("peça antes de lavar");
+    expect(readVirtualSetup({ cloth: true })).not.toHaveProperty("cloth");
+  });
+
   it("o que não reconhece vira o padrão", () => {
     const s = readVirtualSetup({ body: "smpl", pose: "voando", heel: -5, changed: "três", limbsCut: 99, extra: 1 });
     expect(s).toEqual({ body: "manequim", sex: "feminino", pose: "em-pe", fabric: "tecido não informado", heel: 0, changed: 0, limbsCut: 4 });

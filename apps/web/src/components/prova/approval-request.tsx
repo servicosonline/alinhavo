@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { CopyLink } from "@/app/painel/[orgId]/copy-link";
 import type { ApprovalResult } from "@/app/painel/[orgId]/moldes/[patternId]/prova/actions";
-import { APPROVAL_DAYS, formatDate, type ApprovalSettings } from "@/lib/prova/approval";
+import { APPROVAL_DAYS, formatDate, settingsLabel, type ApprovalSettings } from "@/lib/prova/approval";
 import { APPROVAL_VIDEO_MAX_BYTES } from "@/lib/prova/approval-video";
 import type { Capture } from "@/lib/prova/captures";
 import { ui } from "../ui";
@@ -59,6 +59,9 @@ export function ApprovalRequest({ requester, settings, captures, video }: Props)
         <>
           <p className="text-[11px] text-tinta-suave">
             Gera um link para o cliente ver as imagens e responder, sem precisar de conta.
+          </p>
+          <p className="text-[11px] text-tinta-suave" data-approval-settings>
+            O cliente lê: {settingsLabel(settings)}.
           </p>
           <div className="flex items-end gap-2">
             <label className="block flex-1 text-xs">
