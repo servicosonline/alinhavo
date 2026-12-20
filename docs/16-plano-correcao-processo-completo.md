@@ -1,6 +1,6 @@
 # 16 · Plano: correções do processo completo (Fase 13, proposta em 19/12/2026)
 
-**Situação:** em execução. As etapas 13.1 a 13.6 estão feitas (19/12/2026). A 13.3 segue a proposta da decisão 3, a 13.4, as das decisões 2 e 8, e a 13.5, a da decisão 4; as outras decisões abaixo esperam o Paulo.
+**Situação:** em execução. As etapas 13.1 a 13.6 estão feitas (19/12/2026), e a 13.8 também (20/12/2026); a 13.7 está na branch dela. A 13.3 segue a proposta da decisão 3, a 13.4, as das decisões 2 e 8, e a 13.5, a da decisão 4; as outras decisões abaixo esperam o Paulo.
 
 Origem: `docs/relatorio-processo-completo-2026-12-18.md`, uma coleção levada do início à produção no app publicado. A função já existe. O que falta é **trava** (o app deixa cortar errado) e **confiança** (números que se contradizem).
 
@@ -191,6 +191,15 @@ Branch: `fase-13-8-retorno-por-tamanho`.
 - **Custo-minuto:** o alerta aparece ao digitar o valor, antes de registrar a remessa.
 
 **Pronto quando:** refazendo o lote de 120, o app diz qual tamanho não chegou e mostra zero peças com a facção.
+
+**Feito (branch `fase-13-8-retorno-por-tamanho`, a partir da `fase-13-6-diario-estagio`, porque mexe nas mesmas telas da OP e do produto; 20/12/2026):**
+- **Retorno por tamanho:** 1ª, 2ª e extravio de cada tamanho no link da facção, na conferência, no romaneio do produto e no PDF. O banco soma os totais. O romaneio que já tinha só os totais abre neles, com "Separar por tamanho".
+- **Não chegou:** com o recebimento confirmado, o que faltou aparece por tamanho e sai de "com ela". Não conta como perda nem entra no pagamento. Se voltou mais do que a facção disse ter recebido, vale o que voltou.
+- **Encerrar a remessa:** a conferência fecha a remessa quando não sobra peça com a facção, mesmo que alguma não tenha chegado a ela.
+- **OP para "Pronto":** com peça na facção ou que não chegou, o botão e o quadro mostram o que falta e pedem para confirmar. Não pede motivo nem grava exceção.
+- **Reabrir a OP:** discreto, e volta à última etapa em que a OP andou, não ao Corte, para não distorcer o tempo por etapa.
+- **Custo-minuto:** o aviso aparece ao digitar o valor, na aba Produção e na OP.
+- O lote de 120 está nos testes do banco e da conta. Falta conferir o caminho com login, no app publicado.
 
 ### 13.9 Etapa de lavanderia na OP (Opus no banco, Sonnet nas telas; médio)
 Branch: `fase-13-9-lavanderia`.

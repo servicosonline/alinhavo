@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { FormState } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
-import { readDay } from "@/lib/collection";
+import { readDay, todayInBrazil } from "@/lib/collection";
+import { CONTRACTOR_LOT_COLUMNS, lotFromRow, missingPieces } from "@/lib/contractors";
 import { dbErrorMessage } from "@/lib/db-error";
 import { parseRollMeters } from "@/lib/fabric-rolls";
 import { isUuid } from "@/lib/ids";
@@ -65,10 +66,27 @@ export async function createOrder(orgId: string, _prev: FormState, formData: For
   return { ok: `OP nº ${data.number} criada: ${grade.total} peças, em Corte.` };
 }
 
-/** Troca a etapa (o quadro arrasta, a OP tem os botões). */
-export async function moveOrderStage(orgId: string, orderId: string, stage: string): Promise<{ error?: string }> {
+/**
+ * Troca a etapa (o quadro arrasta, a OP tem os botões). Para Pronto com peça faltando nas remessas, não muda nada
+ * e devolve a lista em `missing`; a pessoa confirma e a tela chama de novo com `confirmed` (Fase 13.8).
+ */
+export async function moveOrderStage(orgId: string, orderId: string, stage: string, confirmed = false): Promise<{ error?: string; missing?: string[] }> {
   const c = await ctx(orgId);
   if (!c || !isUuid(orderId) || !isProductionStage(stage)) return { error: EXPIRED };
+  if (stage === "pronto" && confirmed !== true) {
+    const lots = await c.supabase
+      .from("product_subcontract_lots")
+      .select(`${CONTRACTOR_LOT_COLUMNS}, number, contractor_name`)
+      .eq("org_id", orgId)
+      .eq("order_id", orderId)
+      .order("number");
+    if (lots.error) return { error: "Não foi possível conferir as remessas da OP. Tente de novo." };
+    const missing = missingPieces(
+      lots.data.map((l) => ({ ...lotFromRow(l), number: l.number, contractorName: l.contractor_name })),
+      todayInBrazil(),
+    );
+    if (missing.length > 0) return { missing };
+  }
   const { data, error } = await c.supabase
     .from("production_orders")
     .update({ stage })
@@ -80,13 +98,6 @@ export async function moveOrderStage(orgId: string, orderId: string, stage: stri
   }
   revalidate(orgId, data[0]!.product_id, orderId);
   return {};
-}
-
-/** Botão de etapa na página da OP. */
-export async function setOrderStage(formData: FormData) {
-  const orgId = String(formData.get("orgId") ?? "");
-  const orderId = String(formData.get("orderId") ?? "");
-  await moveOrderStage(orgId, orderId, String(formData.get("stage") ?? ""));
 }
 
 /** Entrega e observação da OP. */
@@ -209,7 +220,9 @@ export async function confirmRollUsage(orgId: string, orderId: string, _prev: Fo
   const next = String(formData.get("nextStage") ?? "");
   if (next && isProductionStage(next)) {
     const moved = await moveOrderStage(orgId, orderId, next);
-    if (moved.error) return { error: `Metros confirmados, mas a etapa não mudou: ${moved.error}` };
+    if (moved.error || moved.missing) {
+      return { error: `Metros confirmados, mas a etapa não mudou: ${moved.error ?? moved.missing!.join(" ")}` };
+    }
   }
   revalidateRolls(orgId, orderId);
   const total = Math.round(parsed.reduce((s, e) => s + e.meters!, 0) * 100) / 100;

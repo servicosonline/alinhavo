@@ -514,6 +514,9 @@ export type ProductSubcontractLotRow = {
   declared_lost_qty: number | null;
   declared_notes: string | null;
   declared_at: string | null;
+  /** Retorno por tamanho `{ "M": { first, second, lost } }` (Fase 13.8): o declarado e o conferido; null = só os totais. */
+  declared_by_size: Json | null;
+  returned_by_size: Json | null;
   /** Última conferência da confecção (gatilho). */
   return_checked_at: string | null;
   created_at: string;
@@ -1262,6 +1265,7 @@ export type Database = {
           returned_first_qty?: number;
           returned_second_qty?: number;
           lost_qty?: number;
+          returned_by_size?: Json | null;
           seam_notes?: string | null;
           return_notes?: string | null;
         };
@@ -1518,7 +1522,7 @@ export type Database = {
       public_contractor: { Args: { p_token: string }; Returns: unknown };
       contractor_confirm_receipt: { Args: { p_token: string; p_lot_id: string; p_quantities: Json; p_notes?: string | null }; Returns: undefined };
       contractor_report_return: {
-        Args: { p_token: string; p_lot_id: string; p_first: number; p_second: number; p_lost: number; p_notes?: string | null };
+        Args: { p_token: string; p_lot_id: string; p_first?: number | null; p_second?: number | null; p_lost?: number | null; p_notes?: string | null; p_sizes?: Json | null };
         Returns: undefined;
       };
       confirm_roll_usage: { Args: { p_reservation_id: string; p_used_m: number; p_reason?: string | null }; Returns: number };

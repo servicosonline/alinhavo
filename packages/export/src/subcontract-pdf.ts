@@ -19,10 +19,22 @@ export const SUBCONTRACT_STATUS_PT: Record<SubcontractNoteStatus, string> = {
   cancelado: "Cancelado",
 };
 
+/** 1ª escolha, 2ª escolha e extravio de um tamanho. */
+export type SizeReturn = { first: number; second: number; lost: number };
+/** Retorno por tamanho (Fase 13.8). Tamanho ausente = nada voltou dele. */
+export type ReturnBySize = Record<string, SizeReturn>;
+
 export type SubcontractLotSummary = {
   sentTotal: number;
   accountedTotal: number;
+  /** Peças ainda com a facção: o que chegou a ela (sem recebimento confirmado, o enviado) menos o que voltou. */
   pendingQty: number;
+  /** `pendingQty` por tamanho; null quando o retorno só tem os totais. */
+  pendingBySize: Record<string, number> | null;
+  /** Peças enviadas que a facção não recebeu. Não são extravio dela: ficam fora da perda e do pagamento. */
+  notArrivedQty: number;
+  /** `notArrivedQty` por tamanho; null quando os totais não deixam saber de qual. */
+  notArrivedBySize: Record<string, number> | null;
   lossPct: number;
   secondQualityPct: number;
   grossPayableCents: number;
@@ -67,8 +79,59 @@ export type SubcontractNoteInput = {
     seamNotes: string | null;
     returnNotes: string | null;
     secondQualityPct?: number | null;
+    receivedQuantities?: Record<string, number> | null;
+    returnedBySize?: ReturnBySize | null;
   };
 };
+
+const qty = (v: unknown) => Math.max(0, Math.trunc(Number(v) || 0));
+const sumQty = (counts: Record<string, number>) => Object.values(counts).reduce((s, n) => s + n, 0);
+
+/**
+ * Onde está cada peça da remessa. Com o recebimento confirmado, "com a facção" conta pelo que ela recebeu, e a
+ * diferença é peça que não chegou. Se voltou mais do que ela disse ter recebido, vale o que voltou: a peça chegou.
+ */
+function locatePieces(
+  sent: Record<string, number>,
+  received: Record<string, number> | null | undefined,
+  bySize: ReturnBySize | null | undefined,
+  accountedTotal: number,
+): Pick<SubcontractLotSummary, "pendingQty" | "pendingBySize" | "notArrivedQty" | "notArrivedBySize"> {
+  const pending: Record<string, number> = {};
+  const missing: Record<string, number> = {};
+  let arrivedTotal = 0;
+  for (const size of sortSizes(Object.keys(sent))) {
+    const want = qty(sent[size]);
+    const got = received ? qty(received[size] ?? want) : want;
+    const back = bySize?.[size] ? qty(bySize[size].first) + qty(bySize[size].second) + qty(bySize[size].lost) : 0;
+    const arrived = Math.max(got, back);
+    arrivedTotal += arrived;
+    if (arrived > back) pending[size] = arrived - back;
+    if (want > arrived) missing[size] = want - arrived;
+  }
+  if (bySize) return { pendingQty: sumQty(pending), pendingBySize: pending, notArrivedQty: sumQty(missing), notArrivedBySize: missing };
+  // Só os totais: sem retorno ainda, tudo o que chegou está com ela; com retorno, não se sabe de qual tamanho.
+  const pendingQty = Math.max(0, arrivedTotal - accountedTotal);
+  const missingTotal = sumQty(missing);
+  const foundAfter = Math.max(0, accountedTotal - arrivedTotal);
+  return {
+    pendingQty,
+    pendingBySize: accountedTotal === 0 ? pending : null,
+    notArrivedQty: Math.max(0, missingTotal - foundAfter),
+    notArrivedBySize: foundAfter === 0 || missingTotal === 0 ? missing : null,
+  };
+}
+
+/** Custo da costura por peça pelo minuto e quanto o valor pago fica abaixo dele (0 quando cobre ou falta dado). */
+export function minuteCostCheck(
+  rateCents: number,
+  opts?: { totalSewingMinutes?: number | null; minuteCostCents?: number | null },
+): { calculatedCents: number | null; deficitCents: number } {
+  const mins = opts?.totalSewingMinutes != null && Number.isFinite(opts.totalSewingMinutes) && opts.totalSewingMinutes > 0 ? opts.totalSewingMinutes : null;
+  const minCost = opts?.minuteCostCents != null && Number.isFinite(opts.minuteCostCents) && opts.minuteCostCents > 0 ? Math.trunc(opts.minuteCostCents) : null;
+  const calculatedCents = mins !== null && minCost !== null ? Math.round(mins * minCost) : null;
+  return { calculatedCents, deficitCents: calculatedCents !== null ? Math.max(0, calculatedCents - rateCents) : 0 };
+}
 
 /** Calcula totais de envio, saldo pendente, percentual de quebra/2ª escolha, valor líquido a pagar e viabilidade pelo minuto costurado. */
 export function summarizeSubcontractLot(
@@ -80,6 +143,9 @@ export function summarizeSubcontractLot(
     lostQty: number;
     /** % do valor por peça paga pela 2ª escolha (Fase 11.7, combinada com a facção); padrão 0. */
     secondQualityPct?: number | null;
+    /** O que a facção confirmou ter recebido, por tamanho (com os zeros); null sem confirmação. */
+    receivedQuantities?: Record<string, number> | null;
+    returnedBySize?: ReturnBySize | null;
   },
   opts?: { totalSewingMinutes?: number | null; minuteCostCents?: number | null },
 ): SubcontractLotSummary {
@@ -88,7 +154,7 @@ export function summarizeSubcontractLot(
   const second = Math.max(0, Math.trunc(lot.returnedSecondQty || 0));
   const lost = Math.max(0, Math.trunc(lot.lostQty || 0));
   const accountedTotal = first + second + lost;
-  const pendingQty = Math.max(0, sentTotal - accountedTotal);
+  const where = locatePieces(lot.sentQuantities, lot.receivedQuantities, lot.returnedBySize, accountedTotal);
   const lossPct = sentTotal > 0 ? Math.round(((second + lost) / sentTotal) * 1000) / 10 : 0;
   const secondQualityPct = sentTotal > 0 ? Math.round((second / sentTotal) * 1000) / 10 : 0;
   const rate = Math.max(0, Math.trunc(lot.rateCents || 0));
@@ -96,15 +162,11 @@ export function summarizeSubcontractLot(
   const secondPct = Math.min(100, Math.max(0, Number(lot.secondQualityPct) || 0));
   const secondPayableCents = Math.round((second * rate * secondPct) / 100);
   const netPayableCents = first * rate + secondPayableCents;
-  const mins = opts?.totalSewingMinutes != null && Number.isFinite(opts.totalSewingMinutes) && opts.totalSewingMinutes > 0 ? opts.totalSewingMinutes : null;
-  const minCost = opts?.minuteCostCents != null && Number.isFinite(opts.minuteCostCents) && opts.minuteCostCents > 0 ? Math.trunc(opts.minuteCostCents) : null;
-  const calculatedMinuteCostCents = mins !== null && minCost !== null ? Math.round(mins * minCost) : null;
-  const minuteCostDeficitPerPieceCents =
-    calculatedMinuteCostCents !== null && rate < calculatedMinuteCostCents ? calculatedMinuteCostCents - rate : 0;
+  const { calculatedCents: calculatedMinuteCostCents, deficitCents: minuteCostDeficitPerPieceCents } = minuteCostCheck(rate, opts);
   return {
     sentTotal,
     accountedTotal,
-    pendingQty,
+    ...where,
     lossPct,
     secondQualityPct,
     grossPayableCents,
@@ -232,9 +294,23 @@ export async function exportSubcontractNotePdf(input: SubcontractNoteInput): Pro
   drawLine(ctx, "CONFERENCIA DE RETORNO E APURACAO FINANCEIRA", { size: 10.5, bold: true });
   drawLine(
     ctx,
-    `1a Escolha (aprovadas): ${lot.returnedFirstQty} pcs   ·   2a Escolha (defeito): ${lot.returnedSecondQty} pcs   ·   Extraviadas/Perda: ${lot.lostQty} pcs   ·   Saldo pendente na faccao: ${summary.pendingQty} pcs`,
+    `1a Escolha (aprovadas): ${lot.returnedFirstQty} pcs   ·   2a Escolha (defeito): ${lot.returnedSecondQty} pcs   ·   Extraviadas/Perda: ${lot.lostQty} pcs   ·   Saldo pendente na faccao: ${lot.status === "concluido" || lot.status === "cancelado" ? 0 : summary.pendingQty} pcs`,
     { size: 9.5 },
   );
+  if (lot.returnedBySize && summary.accountedTotal > 0) {
+    const bySize = sortSizes(Object.keys(lot.returnedBySize)).map((s) => {
+      const r = lot.returnedBySize![s]!;
+      return `${s}: ${r.first} / ${r.second} / ${r.lost}`;
+    });
+    // Poucos por linha: a grade longa não passa da folha.
+    for (let i = 0; i < bySize.length; i += 5) {
+      drawLine(ctx, `${i === 0 ? "Por tamanho (1a / 2a / extravio):   " : ""}${bySize.slice(i, i + 5).join("   |   ")}`, { size: 9.5 });
+    }
+  }
+  if (summary.notArrivedQty > 0) {
+    const of = summary.notArrivedBySize ? ` (${sortSizes(Object.keys(summary.notArrivedBySize)).map((s) => `${s}: ${summary.notArrivedBySize![s]}`).join(", ")})` : "";
+    drawLine(ctx, `Nao chegaram a faccao, pela contagem dela: ${summary.notArrivedQty} pcs${of}`, { size: 9.5, bold: true, color: WARN_TEXT });
+  }
   drawLine(
     ctx,
     `Indice de nao-conformidade (2a escolha + perdas): ${String(summary.lossPct).replace(".", ",")}%   ·   VALOR LIQUIDO A PAGAR (${summary.secondPayableCents > 0 ? `1a escolha + ${String(lot.secondQualityPct).replace(".", ",")}% da 2a` : "1a escolha"}): ${formatBrl(summary.netPayableCents)}`,

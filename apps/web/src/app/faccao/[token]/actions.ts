@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import type { FormState } from "@/components/ui";
 import { linkErrorMessage } from "@/lib/contractor-link";
 import { isUuid } from "@/lib/ids";
+import { readReturnForm } from "@/lib/lot-return";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 
@@ -42,18 +43,15 @@ export async function confirmReceipt(token: string, lotId: string, _prev: FormSt
 export async function reportReturn(token: string, lotId: string, _prev: FormState, formData: FormData): Promise<FormState> {
   if (!getSupabaseConfig()) return { error: "O serviço está indisponível agora." };
   if (!isUuid(token) || !isUuid(lotId)) return { error: UNAVAILABLE };
-  const first = readInt(formData.get("first"));
-  const second = readInt(formData.get("second"));
-  const lost = readInt(formData.get("lost"));
-  if (first === null || second === null || lost === null) return { error: "Use números inteiros em 1ª, 2ª e extravio." };
+  // Por tamanho (Fase 13.8) ou, no romaneio que já tinha só os totais, os totais.
+  const ret = readReturnForm(formData);
+  if ("error" in ret) return { error: ret.error };
   const notes = String(formData.get("notes") ?? "").slice(0, 600);
   const supabase = await createClient();
   const { error } = await supabase.rpc("contractor_report_return", {
     p_token: token,
     p_lot_id: lotId,
-    p_first: first,
-    p_second: second,
-    p_lost: lost,
+    ...(ret.bySize ? { p_sizes: ret.bySize } : { p_first: ret.totals.first, p_second: ret.totals.second, p_lost: ret.totals.lost }),
     p_notes: notes || null,
   });
   if (error) return { error: linkErrorMessage(error) };

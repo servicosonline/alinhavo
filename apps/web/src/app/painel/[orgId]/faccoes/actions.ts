@@ -1,14 +1,17 @@
 "use server";
 
+import { summarizeSubcontractLot } from "@alinhavo/export/subcontract-pdf";
 import { revalidatePath } from "next/cache";
 import type { FormState } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
 import { todayInBrazil } from "@/lib/collection";
-import { parsePercent } from "@/lib/contractors";
+import { CONTRACTOR_LOT_COLUMNS, lotFromRow, parsePercent } from "@/lib/contractors";
 import { dbErrorMessage } from "@/lib/db-error";
 import { parseDocument } from "@/lib/document";
 import { isUuid } from "@/lib/ids";
+import { readReturnForm } from "@/lib/lot-return";
 import { parseMoneyToCents } from "@/lib/money";
+import { sumCounts } from "@/lib/production";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 
@@ -134,38 +137,34 @@ export async function revokeContractorLink(formData: FormData) {
 }
 
 /**
- * Conferir o retorno que a facção declarou: a confecção grava o que contou (vem com o declarado).
- * Fecha a remessa quando tudo voltou (1ª + 2ª + extravio = enviado); senão fica parcial.
+ * Conferir o retorno que a facção declarou: a confecção grava o que contou (vem com o declarado), por tamanho
+ * ou, no romaneio de antes, só os totais. Fecha a remessa quando não sobra peça com a facção (a que não chegou a
+ * ela não segura a remessa, Fase 13.8); senão fica parcial.
  */
 export async function checkLotReturn(orgId: string, contractorId: string, lotId: string, _prev: FormState, formData: FormData): Promise<FormState> {
   const c = await ctx(orgId);
   if (!c || !isUuid(lotId) || !isUuid(contractorId)) return { error: EXPIRED };
-  const read = (k: string) => {
-    const v = String(formData.get(k) ?? "").trim();
-    const n = v ? Number(v) : 0;
-    return Number.isInteger(n) && n >= 0 && n <= 1_000_000 ? n : null;
-  };
-  const first = read("first");
-  const second = read("second");
-  const lost = read("lost");
-  if (first === null || second === null || lost === null) return { error: "Use números inteiros em 1ª, 2ª e extravio." };
+  const ret = readReturnForm(formData);
+  if ("error" in ret) return { error: ret.error };
   const { data: lot } = await c.supabase
     .from("product_subcontract_lots")
-    .select("product_id, sent_quantities, returned_on")
+    .select(`${CONTRACTOR_LOT_COLUMNS}, product_id, returned_on`)
     .eq("id", lotId)
     .eq("org_id", orgId)
     .eq("contractor_id", contractorId)
     .maybeSingle();
   if (!lot) return { error: EXPIRED };
-  const sent = Object.values((lot.sent_quantities ?? {}) as Record<string, unknown>).reduce<number>((s, v) => s + Math.max(0, Math.trunc(Number(v) || 0)), 0);
-  if (first + second + lost > sent) return { error: `O retorno (${first + second + lost}) passa das ${sent} peças enviadas.` };
-  const done = first + second + lost === sent;
+  const { first, second, lost } = ret.totals;
+  const row = lotFromRow(lot);
+  const s = summarizeSubcontractLot({ ...row, returnedFirstQty: first, returnedSecondQty: second, lostQty: lost, returnedBySize: ret.bySize });
+  // Por tamanho, quem confere o limite é o banco; nos totais vale a mesma regra, o maior entre enviado e recebido.
+  const limit = Math.max(s.sentTotal, row.receivedQuantities ? sumCounts(row.receivedQuantities) : 0);
+  if (!ret.bySize && s.accountedTotal > limit) return { error: `O retorno (${s.accountedTotal}) passa das ${limit} peças da remessa.` };
+  const done = s.pendingQty === 0;
   const { error } = await c.supabase
     .from("product_subcontract_lots")
     .update({
-      returned_first_qty: first,
-      returned_second_qty: second,
-      lost_qty: lost,
+      ...(ret.bySize ? { returned_by_size: ret.bySize } : { returned_first_qty: first, returned_second_qty: second, lost_qty: lost }),
       status: done ? "concluido" : "parcial",
       returned_on: lot.returned_on ?? todayInBrazil(),
     })

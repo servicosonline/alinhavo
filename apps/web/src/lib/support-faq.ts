@@ -108,8 +108,8 @@ export const SUPPORT_FAQ: FaqItem[] = [
   },
   {
     q: "Como emito o Romaneio de Facção e confiro o retorno de 1ª e 2ª escolha?",
-    a: "Na página do produto, aba Produção, em Romaneio de Facção (Remessa e Retorno), cadastre a facção, o valor por peça e a grade enviada. Baixe o PDF para assinar na entrega e, quando o lote voltar, preencha 1ª escolha, 2ª escolha e extravios para calcular o líquido a pagar.",
-    tags: "romaneio facção remessa retorno lote primeira segunda escolha perda extravio pdf costura",
+    a: "Na página do produto, aba Produção, em Romaneio de Facção (Remessa e Retorno), cadastre a facção, o valor por peça e a grade enviada. Baixe o PDF para assinar na entrega e, quando o lote voltar, preencha 1ª escolha, 2ª escolha e extravio de cada tamanho para calcular o líquido a pagar. Se a facção confirmou pelo link que recebeu menos peças, a diferença aparece como não chegou, por tamanho, e não conta como peça com ela.",
+    tags: "romaneio facção remessa retorno lote primeira segunda escolha perda extravio pdf costura tamanho falta não chegou recebido",
   },
   {
     q: "Como monto a Cartela de Cores, Moodboard e Dossiê da coleção?",

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contractorSummaries, contractorTotals, lotFromRow, lotState, parsePercent, readSentQuantities, type ContractorLot } from "./contractors";
+import { contractorSummaries, contractorTotals, lotFromRow, lotState, missingPieces, parsePercent, readSentQuantities, type ContractorLot } from "./contractors";
 
 const TODAY = "2026-12-16";
 
@@ -17,7 +17,7 @@ const lot = (over: Partial<ContractorLot> & Pick<ContractorLot, "id" | "contract
 
 describe("lotState", () => {
   it("peças com a facção, atraso e o que já é devido", () => {
-    expect(lotState(lot({ id: "a", contractorId: "f", sentQuantities: { P: 10, M: 20 }, dueOn: "2026-12-10" }), TODAY)).toEqual({
+    expect(lotState(lot({ id: "a", contractorId: "f", sentQuantities: { P: 10, M: 20 }, dueOn: "2026-12-10" }), TODAY)).toMatchObject({
       pendingQty: 30,
       late: true,
       daysLate: 6,
@@ -37,7 +37,32 @@ describe("lotState", () => {
       late: false,
       earnedCents: 7200,
     });
-    expect(lotState(lot({ id: "e", contractorId: "f", status: "cancelado", returnedFirstQty: 9 }), TODAY)).toEqual({ pendingQty: 0, late: false, daysLate: 0, earnedCents: 0 });
+    expect(lotState(lot({ id: "e", contractorId: "f", status: "cancelado", returnedFirstQty: 9 }), TODAY)).toMatchObject({ pendingQty: 0, late: false, daysLate: 0, earnedCents: 0 });
+  });
+
+  it("com o recebimento confirmado, a peça que nunca chegou não fica com a facção (Fase 13.8)", () => {
+    const l = lot({ id: "a", contractorId: "f", status: "parcial", sentQuantities: { P: 60, M: 60 }, receivedQuantities: { P: 60, M: 59 }, returnedFirstQty: 119, dueOn: "2026-12-01" });
+    expect(lotState(l, TODAY)).toMatchObject({ pendingQty: 0, late: false, notArrivedQty: 1, notArrivedBySize: { M: 1 } });
+    expect(lotState({ ...l, receivedQuantities: null }, TODAY)).toMatchObject({ pendingQty: 1, late: true, notArrivedQty: 0 });
+    // Concluída não segura peça, mas a que não chegou continua dita; cancelada não diz nada.
+    expect(lotState({ ...l, status: "concluido", returnedFirstQty: 100 }, TODAY)).toMatchObject({ pendingQty: 0, pendingBySize: {}, notArrivedQty: 1 });
+    expect(lotState({ ...l, status: "cancelado" }, TODAY).notArrivedQty).toBe(0);
+  });
+});
+
+describe("missingPieces (OP para Pronto)", () => {
+  const l = (over: Partial<ContractorLot>) => ({ ...lot({ id: "a", contractorId: "f", sentQuantities: { P: 10, M: 20 }, ...over }), number: 3, contractorName: "Facção A" });
+
+  it("diz o que está com a facção e o que não chegou, por romaneio e tamanho", () => {
+    expect(
+      missingPieces([l({ receivedQuantities: { P: 9, M: 20 }, returnedBySize: { P: { first: 9, second: 0, lost: 0 }, M: { first: 17, second: 0, lost: 1 } }, returnedFirstQty: 26, lostQty: 1 })], TODAY),
+    ).toEqual(["Romaneio nº 3, Facção A: 2 peças (M 2) ainda com a facção.", "Romaneio nº 3, Facção A: 1 peça (P 1) que não chegou à facção."]);
+    expect(missingPieces([l({ returnedFirstQty: 28 })], TODAY)).toEqual(["Romaneio nº 3, Facção A: 2 peças ainda com a facção."]);
+  });
+
+  it("nada a confirmar quando tudo voltou, a remessa fechou, foi cancelada ou não existe", () => {
+    expect(missingPieces([l({ returnedFirstQty: 30 }), l({ status: "concluido" }), l({ status: "cancelado" })], TODAY)).toEqual([]);
+    expect(missingPieces([], TODAY)).toEqual([]);
   });
 });
 

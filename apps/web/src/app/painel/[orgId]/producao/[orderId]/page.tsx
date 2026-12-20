@@ -1,5 +1,6 @@
 import { computeSpreadPlan, type CutOrderInput } from "@alinhavo/export/cut-order-pdf";
 import { SUBCONTRACT_STATUS_PT } from "@alinhavo/export/subcontract-pdf";
+import { readOperationalSequence, summarizeOperationalCost } from "@alinhavo/export/tech-pack";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -12,6 +13,7 @@ import { formatDay, todayInBrazil } from "@/lib/collection";
 import { CONTRACTOR_LOT_COLUMNS, lotFromRow, lotState } from "@/lib/contractors";
 import { isMainFabricMarker, MARKER_ROLE_COLUMN, markerRoleLabel } from "@/lib/encaixe/marker-role";
 import { isUuid } from "@/lib/ids";
+import { sizesText } from "@/lib/lot-return";
 import { canManageProduction, canNest, getMyRole, getOrgPlan } from "@/lib/org-access";
 import { planAllows } from "@/lib/plans";
 import {
@@ -25,18 +27,20 @@ import {
   PRODUCTION_STAGE_LABEL,
   readSizeCounts,
   remainingToSend,
+  reopenStage,
   sumCounts,
 } from "@/lib/production";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import { DownloadCutOrderButton, SpreadPlanBox } from "../../produtos/[productId]/colorways-view";
 import { NewSubcontractLotForm } from "../../produtos/[productId]/subcontract-view";
-import { deleteOrder, releaseRoll, setOrderStage } from "../actions";
+import { deleteOrder, releaseRoll } from "../actions";
 import { ConfirmRollUsageForm, ReserveRollForm } from "../order-rolls";
 import { formatRollMeters, freeRolls, renestWidths, requiredWidthMm, rollFits, rollLabel, ROLL_COLUMNS } from "@/lib/fabric-rolls";
 import { formatCm } from "@/lib/units";
 import { OrderEditForm, OrderMarkerForm } from "../order-forms";
 import { NarrowRollOverrides, PilotOverrides } from "../pilot-overrides";
+import { StageButtons } from "../stage-controls";
 
 export default function OrdemPage({ params }: PageProps<"/painel/[orgId]/producao/[orderId]">) {
   if (!getSupabaseConfig()) return <NotConfigured />;
@@ -59,10 +63,10 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
   ]);
   const o = orderRes.data;
   if (!o) notFound();
-  const [productRes, colorwayRes, markersRes, eventRes, lotRes, contractorRes, overrideRes] = await Promise.all([
+  const [productRes, colorwayRes, markersRes, eventRes, lotRes, contractorRes, overrideRes, orgRes] = await Promise.all([
     supabase
       .from("products")
-      .select("id, reference, name, pattern_id, fabric_id, sealed_at, sourcing_mode, sewing_cents, collections(name)")
+      .select("id, reference, name, pattern_id, fabric_id, sealed_at, sourcing_mode, sewing_cents, operational_sequence, collections(name)")
       .eq("org_id", orgId)
       .eq("id", o.product_id)
       .maybeSingle(),
@@ -96,12 +100,16 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
       .eq("org_id", orgId)
       .eq("order_id", o.id)
       .order("created_at"),
+    supabase.from("orgs").select("minute_cost_cents").eq("id", orgId).maybeSingle(),
   ]);
   const p = productRes.data;
   if (!p) notFound();
   const overrides = overrideRes.data ?? [];
   const { data: team } = overrides.length ? await supabase.rpc("org_team", { p_org_id: orgId }) : { data: [] };
   const names = Object.fromEntries((team ?? []).map((m) => [m.user_id, [m.first_name, m.last_name].filter(Boolean).join(" ") || m.email]));
+  // O custo da costura pelo minuto, para avisar já na remessa (Fase 13.8).
+  const minuteCostCents = orgRes.data?.minute_cost_cents ?? null;
+  const sewing = summarizeOperationalCost(readOperationalSequence(p.operational_sequence), minuteCostCents, p.sewing_cents);
   const noPilot = isPilotMissing(p);
   const [patternRes, fabricRes, rollsRes, orderReservationsRes] = await Promise.all([
     p.pattern_id ? supabase.from("patterns").select("name, current_version").eq("org_id", orgId).eq("id", p.pattern_id).maybeSingle() : Promise.resolve({ data: null }),
@@ -199,16 +207,7 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
   const canEdit = canManageProduction(role, plan);
   const inStage = daysInStage(events.at(-1)?.entered_at ?? null);
 
-  const stageButton = (stage: (typeof BOARD_STAGES)[number] | "cancelada") => (
-    <form action={setOrderStage} key={stage}>
-      <input type="hidden" name="orgId" value={orgId} />
-      <input type="hidden" name="orderId" value={o.id} />
-      <input type="hidden" name="stage" value={stage} />
-      <SubmitButton variant={stage === "cancelada" ? "ghost" : "primary"} pendingText="…">
-        {stage === "cancelada" ? "Cancelar OP" : `Passar para ${PRODUCTION_STAGE_LABEL[stage]}`}
-      </SubmitButton>
-    </form>
-  );
+  const reopenTo = reopenStage(events);
   const stageIndex = (BOARD_STAGES as readonly string[]).indexOf(o.stage);
   const nextStage = stageIndex >= 0 && stageIndex < BOARD_STAGES.length - 1 ? BOARD_STAGES[stageIndex + 1]! : null;
 
@@ -291,11 +290,24 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
           {late > 0 && <strong className="ml-2 text-linha">{late} dia{late === 1 ? "" : "s"} de atraso.</strong>}
         </p>
         {canEdit && (
-          <div className="flex flex-wrap gap-2">
-            {nextStage && !leavingCutNeedsUsage && stageButton(nextStage)}
-            {isOpenStage(o.stage) && stageButton("cancelada")}
-            {!isOpenStage(o.stage) && stageButton("corte")}
-          </div>
+          <StageButtons
+            key={o.stage}
+            orgId={orgId}
+            orderId={o.id}
+            buttons={
+              isOpenStage(o.stage)
+                ? [
+                    ...(nextStage && !leavingCutNeedsUsage
+                      ? [{ stage: nextStage, label: `Passar para ${PRODUCTION_STAGE_LABEL[nextStage]}`, primary: true }]
+                      : []),
+                    { stage: "cancelada" as const, label: "Cancelar OP", primary: false },
+                  ]
+                : [{ stage: reopenTo, label: "Reabrir a OP", primary: false }]
+            }
+          />
+        )}
+        {canEdit && !isOpenStage(o.stage) && (
+          <p className="text-xs text-tinta-suave">Reaberta, ela volta para {PRODUCTION_STAGE_LABEL[reopenTo]}, a última etapa em que andou.</p>
         )}
       </section>
 
@@ -477,7 +489,15 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
                       {st.late && <span className="block text-xs">{st.daysLate} d de atraso</span>}
                     </td>
                     <td className="px-4 py-2">{SUBCONTRACT_STATUS_PT[l.status]}</td>
-                    <td className="px-4 py-2 text-right">{st.pendingQty}</td>
+                    <td className="px-4 py-2 text-right">
+                      {st.pendingQty}
+                      {st.pendingQty > 0 && st.pendingBySize && <span className="block font-mono text-[11px] text-tinta-suave">{sizesText(st.pendingBySize)}</span>}
+                      {st.notArrivedQty > 0 && (
+                        <span className="block text-xs text-linha" data-not-arrived>
+                          Não chegou: {sizesText(st.notArrivedBySize) || st.notArrivedQty}
+                        </span>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -498,6 +518,8 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
             sizes={sizes}
             colorwayNames={o.colorway_name ? [o.colorway_name] : []}
             defaultRateCents={p.sewing_cents}
+            totalSewingMinutes={sewing.totalMinutes > 0 ? sewing.totalMinutes : null}
+            minuteCostCents={minuteCostCents}
             contractors={contractorRes.data ?? []}
             order={{ id: o.id, number: o.number, colorwayName: o.colorway_name, remaining }}
           />
