@@ -1,6 +1,6 @@
 # 16 · Plano: correções do processo completo (Fase 13, proposta em 19/12/2026)
 
-**Situação:** em execução. A 13.1 está feita (19/12/2026); as decisões abaixo esperam o Paulo.
+**Situação:** em execução. Da 13.1 à 13.15 o código está feito e publicado (20/12/2026); falta conferir com login no app publicado o que cada etapa diz, e a 13.16 e a 13.17.
 
 Origem: `docs/relatorio-processo-completo-2026-12-18.md`, uma coleção levada do início à produção no app publicado. A função já existe. O que falta é **trava** (o app deixa cortar errado) e **confiança** (números que se contradizem).
 
@@ -314,11 +314,6 @@ Branch: `fase-13-14-calca-completa`.
 
 **Pronto quando:** o exemplo abre sem aviso de costura, veste na Prova e entra na ficha.
 
-### 13.15 Textos e telas (Sonnet, médio)
-Branch: `fase-13-15-acabamento`.
-
-- Datas depois das 21 h: telas que mostram o dia em UTC e os padrões de `sent_on` e `paid_on` (lista na 13.6).
-
 **Feito (branch `fase-13-14-calca-completa`, a partir de `origin/main`; 20/12/2026):**
 - **Exemplo "Calça completa"**, no `/experimentar` e no "Começar de". O cós anatômico (4 cm) e o bolso faca foram recortados da própria calça de exemplo, então as medidas da peça pronta são as mesmas, com diferença de até 0,3 mm, e ela veste igual na simulação. Costurados: frente, costas, cós da frente, cós das costas e espelho do bolso. Vem com os piques antitorção em par e o zíper.
 - **Vista, pertingal, saco do bolso (forro) e cós de dentro são peças internas, não costuradas na tela.** O molde aceita uma costura por borda, e a borda da braguilha e a da boca do bolso já estão em uso. Elas saem no corte, no encaixe e na ficha, e a montagem fica para a sequência operacional.
@@ -331,6 +326,7 @@ Branch: `fase-13-15-acabamento`.
 ### 13.15 Textos e telas (Sonnet, médio)
 Branch: `fase-13-15-acabamento`.
 
+- Datas depois das 21 h: telas que mostram o dia em UTC e os padrões de `sent_on` e `paid_on` (lista na 13.6).
 - "Montar kit de aprovação" num lugar só.
 - Datas em dd/mm/aaaa na Ordem de Corte, na ficha e no romaneio (`cut-order-pdf.ts`, `subcontract-pdf.ts` e planilha).
 - "Poka-Yoke", "Gate 2/3/4" e "Insourcing × Outsourcing" saem das telas, dos PDFs e da ajuda: "Atenção", "Banca de croquis", "Produção própria × Compra pronta".
