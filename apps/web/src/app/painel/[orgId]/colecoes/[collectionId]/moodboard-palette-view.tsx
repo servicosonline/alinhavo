@@ -1,5 +1,6 @@
 "use client";
 
+import { unstable_rethrow } from "next/navigation";
 import { useActionState, useState, useTransition } from "react";
 import { ActionForm } from "@/components/action-form";
 import { SubmitButton } from "@/components/submit-button";
@@ -52,13 +53,19 @@ export function MoodboardPaletteView({
   const handleAiSuggest = () => {
     setAiError(null);
     startAi(async () => {
-      const res = await suggestCollectionMoodboardAndPalette(orgId, collectionId, notes);
-      if (!res.ok) {
-        setAiError(res.error);
-        return;
+      try {
+        const res = await suggestCollectionMoodboardAndPalette(orgId, collectionId, notes);
+        if (!res.ok) {
+          setAiError(res.error);
+          return;
+        }
+        setNotes(res.suggestion.moodboardNotes);
+        setColors(res.suggestion.colors);
+      } catch (err) {
+        // A ação manda para /entrar quando a sessão cai: isso segue. O resto é queda de rede ou tempo esgotado.
+        unstable_rethrow(err);
+        setAiError("A IA não respondeu. Confira a conexão e tente de novo.");
       }
-      setNotes(res.suggestion.moodboardNotes);
-      setColors(res.suggestion.colors);
     });
   };
 
@@ -126,7 +133,17 @@ export function MoodboardPaletteView({
             </div>
           </div>
         ) : (
-          <ActionForm action={action} state={state} pending={pending} resetOnOk={false} className="space-y-5" data-form="cartela-moodboard">
+          <ActionForm
+            action={action}
+            state={state}
+            pending={pending}
+            resetOnOk={false}
+            className="space-y-5"
+            data-form="cartela-moodboard"
+            // Editou à mão ou salvou: o erro da IA não vale mais.
+            onChange={() => setAiError(null)}
+            onSubmitCapture={() => setAiError(null)}
+          >
             <div className="space-y-1.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label htmlFor="moodboard-notes-input" className={ui.label}>
@@ -153,9 +170,14 @@ export function MoodboardPaletteView({
                 className={ui.input}
               />
               {aiError && (
-                <p className={`${ui.error} text-xs`} role="alert">
-                  {aiError}
-                </p>
+                <div className="flex flex-wrap items-center gap-2" data-erro-ia>
+                  <p className={`${ui.error} text-xs`} role="alert">
+                    {aiError}
+                  </p>
+                  <button type="button" disabled={aiPending} onClick={handleAiSuggest} className={ui.buttonGhost} data-action="tentar-ia-de-novo">
+                    Tentar de novo
+                  </button>
+                </div>
               )}
             </div>
 
@@ -165,7 +187,10 @@ export function MoodboardPaletteView({
                 <button
                   type="button"
                   className={ui.buttonGhost}
-                  onClick={() => setColors((prev) => [...prev, { name: "", hex: "#1B2A4A", pantone: "" }])}
+                  onClick={() => {
+                    setAiError(null);
+                    setColors((prev) => [...prev, { name: "", hex: "#1B2A4A", pantone: "" }]);
+                  }}
                 >
                   + Adicionar cor
                 </button>
@@ -214,7 +239,14 @@ export function MoodboardPaletteView({
                         className={ui.input}
                       />
                     </label>
-                    <button type="button" className={ui.buttonGhost} onClick={() => setColors((prev) => prev.filter((_, idx) => idx !== i))}>
+                    <button
+                      type="button"
+                      className={ui.buttonGhost}
+                      onClick={() => {
+                        setAiError(null);
+                        setColors((prev) => prev.filter((_, idx) => idx !== i));
+                      }}
+                    >
                       Remover
                     </button>
                   </div>

@@ -241,6 +241,12 @@ Branch: `fase-13-12-pressao-corpos`.
 ### 13.13 IA do moodboard (Sonnet; Opus se o erro ganhar coluna em `ai_generations`; pequeno)
 Branch: `fase-13-13-ia-moodboard`.
 
+**Código feito em 20/12/2026, falta conferir em produção** (branch em cima da 13.8, pela ordem das migrações; juntar **depois da 13.9**, que tem a migração anterior; migração `20261220120000_motivo_da_falha_da_ia.sql`).
+- **Causa provável, ainda não confirmada em produção:** o teto de 3.000 tokens, que o raciocínio do modelo também gasta. A resposta cortada aparecia como "formato inesperado". O teto foi a 16.000 (textos do produto também, que tinham 4.000), e a página ganhou 5 min de prazo.
+- O motivo fica em `ai_generations.error_reason` e aparece para o superadmin em IA > Últimas falhas, também para textos e fotos. Chave, crédito e cota saem com nome próprio.
+- **Para conferir:** pedir uma sugestão em produção. Se falhar, o motivo está em Últimas falhas.
+
+O que a etapa pedia:
 - Achar a causa no registro de gerações e nos logs da Vercel. Suspeitas: chave ou cota do provedor, ou o tempo-limite da página.
 - Registrar o tipo do erro do provedor. Hoje o `catch` o descarta, por isso ninguém sabe o motivo.
 - O erro some ao salvar ou editar à mão, e a tela oferece "Tentar de novo".

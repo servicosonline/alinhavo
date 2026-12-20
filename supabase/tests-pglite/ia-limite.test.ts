@@ -69,4 +69,35 @@ describe("limite de IA por cliente", () => {
     expect(fotos[0]!.used).toBe(0);
     await expect(rpc(s.cliente, "select * from public.platform_ai_usage(null)")).rejects.toThrow(/superadmin/);
   });
+
+  it("o motivo da falha fica no registro, num formato fechado, e só o superadmin vê a lista", async () => {
+    const s = await setup();
+    const falhou = await reservar(s.cliente, s.productId);
+    const fim = (id: string, ok: boolean, reason: string | null) =>
+      rpc(s.cliente, "select public.finish_ai_generation(p_id => $1, p_ok => $2, p_model => 'gpt-teste', p_error_reason => $3)", [id, ok, reason]);
+    await expect(fim(falhou, false, "mensagem crua do provedor")).rejects.toThrow(/error_reason/);
+    await fim(falhou, false, "claude:cortado openai:credito:429");
+    const reserva = await reservar(s.cliente, s.productId);
+    await fim(reserva, true, "claude:chave:401");
+    const boa = await reservar(s.cliente, s.productId);
+    await encerrar(s.cliente, boa, "claude-opus-5-5");
+    const parada = await reservar(s.cliente, s.productId);
+    const recente = await reservar(s.cliente, s.productId);
+    await db.query("update public.ai_generations set created_at = now() - interval '11 minutes' where id = $1", [parada]);
+
+    const lista = (await rpc<{ id: string; status: string; error_reason: string | null; from_collection: boolean; org_id: string }>(
+      s.suporte,
+      "select * from public.platform_ai_failures(200)",
+    )).filter((f) => f.org_id === s.orgId);
+    expect(new Map(lista.map((f) => [f.id, f.error_reason]))).toEqual(
+      new Map([
+        [falhou, "claude:cortado openai:credito:429"],
+        [reserva, "claude:chave:401"],
+        [parada, null],
+      ]),
+    );
+    expect(lista.every((f) => !f.from_collection)).toBe(true);
+    expect(lista.some((f) => f.id === recente)).toBe(false);
+    await expect(rpc(s.cliente, "select * from public.platform_ai_failures(10)")).rejects.toThrow(/superadmin/);
+  });
 });

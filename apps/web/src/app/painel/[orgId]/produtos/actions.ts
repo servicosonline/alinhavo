@@ -516,13 +516,15 @@ export async function suggestProductTexts(orgId: string, productId: string): Pro
   });
   const result = await generateProductTexts(providers, facts);
   if (result.usedFallback) console.warn("[ia] textos pela reserva (OpenAI): o Claude falhou.");
-  await c.supabase.rpc("finish_ai_generation", {
+  const { error: finishError } = await c.supabase.rpc("finish_ai_generation", {
     p_id: generationId,
     p_ok: result.ok,
     p_model: result.model,
     p_input_tokens: result.inputTokens,
     p_output_tokens: result.outputTokens,
+    p_error_reason: result.failures,
   });
+  if (finishError) console.error("[ia] não encerrou a geração", finishError.code);
   revalidatePath(c.path);
   return result.ok ? { ok: true, sales: result.texts.sales, technical: result.texts.technical } : { ok: false, error: result.error };
 }

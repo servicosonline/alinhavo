@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { Loading, NotConfigured, PageHeader } from "@/components/page-shell";
 import { ui } from "@/components/ui";
-import { AI_KIND_LABEL, aiUsageShare } from "@/lib/admin";
+import { AI_KIND_LABEL, aiFailureText, aiUsageShare } from "@/lib/admin";
 import { requirePlatform } from "@/lib/admin-server";
 import { aiTextRoute } from "@/lib/ai/client";
 import { getSupabaseConfig } from "@/lib/supabase/config";
@@ -20,11 +20,15 @@ export default function AdminIaPage() {
 }
 
 const num = new Intl.NumberFormat("pt-BR");
+const when = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" });
 
 /** Uso de IA do mês por cliente: quem está perto do limite, quanto passou pela reserva (OpenAI) e os erros. */
 async function UsoIa() {
   const { supabase } = await requirePlatform("/painel/admin/ia");
-  const { data, error } = await supabase.rpc("platform_ai_usage", { p_org_id: null });
+  const [{ data, error }, failures] = await Promise.all([
+    supabase.rpc("platform_ai_usage", { p_org_id: null }),
+    supabase.rpc("platform_ai_failures", { p_limit: 30 }),
+  ]);
   const rows = (data ?? []).filter((r) => r.used > 0 || r.errors > 0 || r.custom_limit);
   rows.sort((a, b) => aiUsageShare(b.used, b.monthly_limit) - aiUsageShare(a.used, a.monthly_limit));
   const total = (k: "used" | "by_claude" | "by_openai" | "errors") => rows.reduce((s, r) => s + r[k], 0);
@@ -99,6 +103,32 @@ async function UsoIa() {
           <p className="border-t border-tinta/10 px-4 py-2 text-xs text-tinta-suave">* limite próprio do cliente. Em vermelho: 80% ou mais do limite.</p>
         </div>
       )}
+      <section className="space-y-3" aria-labelledby="falhas-ia">
+        <h2 id="falhas-ia" className={ui.h2}>
+          Últimas falhas
+        </h2>
+        {failures.error ? (
+          <p className={ui.error} role="alert">
+            Não foi possível carregar as falhas agora.
+          </p>
+        ) : !failures.data?.length ? (
+          <p className={ui.muted}>Nenhuma falha registrada.</p>
+        ) : (
+          <ul className="divide-y divide-tinta/10 rounded-2xl border border-tinta/10 bg-white text-sm" data-falhas-ia>
+            {failures.data.map((f) => (
+              <li key={f.id} className="space-y-0.5 px-4 py-2.5">
+                <p className="font-medium">{aiFailureText(f.status, f.error_reason)}</p>
+                <p className="text-xs text-tinta-suave">
+                  {when.format(new Date(f.created_at))} · {f.org_name} · {f.from_collection ? "Moodboard" : AI_KIND_LABEL[f.kind]}
+                  {f.model ? ` · ${f.model}` : ""}
+                  {f.output_tokens ? ` · ${num.format(f.output_tokens)} tokens de saída` : ""}
+                  {f.status === "pronta" ? " · resolvido pela reserva" : ""}
+                </p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </div>
   );
 }
