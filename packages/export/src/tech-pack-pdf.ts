@@ -360,7 +360,7 @@ export async function exportTechPackPdf(data: TechPackData, opts: { number?: num
     text(
       ctx,
       [
-        op.sewingCents != null && `Costura / facção: ${money(op.sewingCents)}`,
+        op.sewingCents != null && `Costura / facção: ${money(op.sewingCents)}${op.sewingFromMinutes ? " (pelo minuto costurado)" : ""}`,
         op.laundryCents != null && `Lavanderia / beneficiamento: ${money(op.laundryCents)}`,
         op.wastePct != null && `Perda de corte: ${String(op.wastePct).replace(".", ",")}%`,
       ]

@@ -41,6 +41,16 @@ export function PieceCostCard({
           </div>
         ))}
       </dl>
+      {cost.check && (
+        <p className="text-xs text-tinta-suave" data-piece-cost-check>
+          Para conferir: {cost.check}. Não entra na conta.
+        </p>
+      )}
+      {cost.outdatedPack && (
+        <p className="text-xs text-tinta-suave" data-piece-cost-pack>
+          A ficha nº {cost.outdatedPack.number} diz {formatMoney(cost.outdatedPack.totalCents)}: algo mudou depois dela. Gere outra para a ficha ficar com este custo.
+        </p>
+      )}
       {cost.missing.length > 0 && (
         <p className="text-xs text-tinta-suave" data-piece-cost-missing>
           Para fechar o custo, falta: {cost.missing.join("; ")}.
@@ -58,7 +68,7 @@ export function PieceCostCard({
         </p>
       )}
       <p className="text-xs text-tinta-suave">
-        Estimativa com o que está cadastrado agora. A ficha técnica grava o custo por tamanho.
+        Estimativa no tamanho-base, com o que está cadastrado agora. A ficha técnica usa a mesma conta e grava o custo de cada tamanho.
       </p>
     </section>
   );

@@ -15,8 +15,11 @@ export * from "./garment-chart";
  * Com um risco do tecido principal salvo no Encaixe para a mesma versão do
  * molde e a mesma largura do tecido (nunca o de forro, contraste, entretela
  * ou de tudo junto), o aproveitamento é o MEDIDO nesse risco (method
- * "nesting"); sem ele, é o ESTIMADO de 80% (method "area"), sempre marcado
- * como estimativa. Medidas em mm e mm², pesos em g, dinheiro em centavos.
+ * "nesting"); sem ele, vale o consumo medido no corte da piloto, que é do
+ * tamanho-base e vai aos outros pela área das peças (method "pilot"); sem os
+ * dois, é o ESTIMADO de 80% (method "area"), sempre marcado como estimativa.
+ * A regra é uma só (`fabricConsumption`, Fase 13.11) e vale também para o
+ * custo da peça na aba Materiais. Medidas em mm e mm², pesos em g, dinheiro em centavos.
  */
 
 /** Aproveitamento estimado do tecido no corte (sem encaixe), de 0 a 1. */
@@ -271,6 +274,8 @@ export type TechPackPiece = {
   bySize: Record<string, { widthMm: number; lengthMm: number; cutAreaMm2: number }>;
 };
 
+export type ConsumptionMethod = "area" | "nesting" | "pilot";
+
 export type TechPackConsumption = {
   /** Área de corte somada das peças do tecido principal (× quantidade), mm². Fichas antigas somavam todas as matérias-primas. */
   areaMm2: number;
@@ -291,10 +296,12 @@ export type TechPackData = {
   fabric: TechPackInput["fabric"];
   /**
    * "area": aproveitamento estimado. "nesting": aproveitamento medido no
-   * risco `marker` (fichas antigas não têm "nesting" nem `marker`).
+   * risco `marker`. "pilot": metros medidos no corte da piloto (Fase 13.11);
+   * aí `efficiency` é o que esses metros dão na largura do tecido, ou null sem largura.
+   * Fichas antigas só têm "area" ou "nesting", e as mais antigas, só "area".
    * `otherRoles`: matérias-primas do molde que não entram no consumo.
    */
-  consumption: { method: "area" | "nesting"; efficiency: number; marker?: TechPackMarker; otherRoles?: FabricRole[]; bySize: Record<string, TechPackConsumption> };
+  consumption: { method: ConsumptionMethod; efficiency: number | null; marker?: TechPackMarker; otherRoles?: FabricRole[]; bySize: Record<string, TechPackConsumption> };
   trims: (TechPackInput["trims"][number] & { totalCents: number | null })[];
   /** Soma dos aviamentos com preço, centavos. */
   trimsCents: number;
@@ -303,6 +310,8 @@ export type TechPackData = {
   /** Custos operacionais/industriais (costura, lavanderia e perda de corte) e custo industrial total por tamanho. */
   operations?: {
     sewingCents: number | null;
+    /** A costura saiu do minuto costurado, porque nenhum valor foi informado (Fase 13.11; opcional). */
+    sewingFromMinutes?: true;
     laundryCents: number | null;
     wastePct: number | null;
     totalCentsBySize: Record<string, number | null>;
@@ -419,6 +428,63 @@ export function usableMarker(marker: TechPackMarker | null | undefined, fabricWi
   };
 }
 
+/** O consumo da piloto que serve: metros positivos, em mm inteiros. */
+function pilotMetersOf(m: number | null | undefined): number | null {
+  return m != null && Number.isFinite(m) && m > 0 ? Math.round(m * 1000) / 1000 : null;
+}
+
+export type FabricConsumptionInput = {
+  /** Área das peças do tecido principal no tamanho pedido e no tamanho-base (× quantidade), mm². */
+  areaMm2: number;
+  baseAreaMm2: number;
+  fabric: { widthMm: number | null; priceCents: number | null } | null;
+  marker?: TechPackMarker | null;
+  /** Metros medidos no corte da piloto (tamanho-base). */
+  pilotMeters?: number | null;
+};
+
+export type FabricConsumption = {
+  method: ConsumptionMethod;
+  efficiency: number | null;
+  marker: TechPackMarker | null;
+  /** Largura em que os metros valem (a do risco ou a do tecido). */
+  widthMm: number | null;
+  /** Metros sem arredondar (o custo sai deles); null quando não dá para calcular. */
+  meters: number | null;
+  fabricCents: number | null;
+};
+
+/**
+ * De onde sai o consumo de tecido de um tamanho, e quanto custa (Fase 13.11):
+ * o risco do Encaixe; sem ele, a piloto; sem ela, a estimativa de 80%. É a única
+ * conta: a ficha técnica e o custo da peça em Materiais passam por aqui.
+ */
+export function fabricConsumption(i: FabricConsumptionInput): FabricConsumption {
+  const fabricWidth = i.fabric?.widthMm ?? null;
+  const marker = usableMarker(i.marker, fabricWidth);
+  const pilot = marker || !(i.baseAreaMm2 > 0) ? null : pilotMetersOf(i.pilotMeters);
+  const widthMm = marker?.widthMm ?? fabricWidth;
+  let method: ConsumptionMethod;
+  let efficiency: number | null;
+  let meters: number | null;
+  if (pilot !== null) {
+    method = "pilot";
+    efficiency = widthMm ? Math.round((i.baseAreaMm2 / (pilot * 1000) / widthMm) * 10000) / 10000 : null;
+    meters = i.areaMm2 > 0 ? (pilot * i.areaMm2) / i.baseAreaMm2 : null;
+  } else {
+    method = marker ? "nesting" : "area";
+    efficiency = marker ? marker.efficiency : ESTIMATED_EFFICIENCY;
+    meters = widthMm && i.areaMm2 > 0 ? i.areaMm2 / efficiency / widthMm / 1000 : null;
+  }
+  const price = i.fabric?.priceCents ?? null;
+  return { method, efficiency, marker, widthMm, meters, fabricCents: meters !== null && price !== null ? Math.round(meters * price) : null };
+}
+
+/** Área das peças do tecido principal num tamanho (× quantidade), mm². */
+export function mainFabricArea(doc: PatternDocument, size: string): number {
+  return totalCutArea(cutPieces(doc, size).filter((c) => c.fabricRole === "principal"));
+}
+
 /** O que se sabe do produto para decidir o estágio da ficha. */
 export type TechPackStageFacts = {
   status: string;
@@ -509,10 +575,10 @@ export function buildTechPack(input: TechPackInput): TechPackData {
   }
   const otherRoles = FABRIC_ROLES.filter((r) => r !== "principal" && pieces.some((p) => p.fabricRole === r));
   const consumption: Record<string, TechPackConsumption> = {};
-  const marker = usableMarker(input.marker, fabric?.widthMm ?? null);
-  const efficiency = marker ? marker.efficiency : ESTIMATED_EFFICIENCY;
-  // O aproveitamento é o da largura em que o risco foi feito: os metros saem por ela.
-  const clothWidth = marker?.widthMm ?? fabric?.widthMm ?? null;
+  const baseAreaMm2 = mainFabricArea(doc, doc.baseSize);
+  const consumptionOf = (areaMm2: number) =>
+    fabricConsumption({ areaMm2, baseAreaMm2, fabric, marker: input.marker, pilotMeters: input.product.pilotConsumptionM });
+  const { method, efficiency, marker } = consumptionOf(baseAreaMm2);
 
   for (const size of sizes) {
     const source = block && block.document.sizes.includes(size) ? block.document : doc;
@@ -522,10 +588,8 @@ export function buildTechPack(input: TechPackInput): TechPackData {
       pieces[i]!.bySize[size] = { widthMm: round1(c.width), lengthMm: round1(c.length), cutAreaMm2: Math.round(c.cutArea) };
     });
     const area = totalCutArea(cut.filter((c) => c.fabricRole === "principal"));
-    const width = clothWidth;
-    const meters = width && area > 0 ? area / efficiency / width / 1000 : null;
+    const { meters, widthMm: width, fabricCents } = consumptionOf(area);
     const weightG = meters !== null && width && fabric?.weightGsm ? meters * (width / 1000) * fabric.weightGsm : null;
-    const fabricCents = meters !== null && fabric?.priceCents != null ? Math.round(meters * fabric.priceCents) : null;
     consumption[size] = {
       areaMm2: Math.round(area),
       meters: meters === null ? null : Math.round(meters * 1000) / 1000,
@@ -549,13 +613,21 @@ export function buildTechPack(input: TechPackInput): TechPackData {
     sizes.map((s) => [s, consumption[s]!.fabricCents === null ? null : consumption[s]!.fabricCents! + trimsCents]),
   );
   const ops = input.operations;
-  const hasOps = ops && (ops.sewingCents != null || ops.laundryCents != null || ops.wastePct != null);
-  const sewingCents = ops?.sewingCents ?? null;
+  const informedSewingCents = ops?.sewingCents ?? null;
+  const opSeq = input.operationalSequence ? readOperationalSequence(input.operationalSequence) : [];
+  const minSummary =
+    opSeq.length > 0 || (input.minuteCostCents != null && input.minuteCostCents > 0)
+      ? summarizeOperationalCost(opSeq, input.minuteCostCents ?? null, informedSewingCents)
+      : undefined;
+  // Sem valor de costura informado, vale o do minuto costurado, como no custo da peça em Materiais (Fase 13.11).
+  const sewingCents = informedSewingCents ?? minSummary?.calculatedSewingCents ?? null;
+  const hasOps = sewingCents != null || ops?.laundryCents != null || ops?.wastePct != null;
   const laundryCents = ops?.laundryCents ?? null;
   const wastePct = ops?.wastePct ?? null;
   const operations = hasOps
     ? {
         sewingCents,
+        ...(informedSewingCents === null && sewingCents !== null ? { sewingFromMinutes: true as const } : {}),
         laundryCents,
         wastePct,
         totalCentsBySize: Object.fromEntries(
@@ -574,10 +646,7 @@ export function buildTechPack(input: TechPackInput): TechPackData {
   const fWidth = fabric?.widthMm ?? null;
   const estimatedBaseMeters =
     fWidth && baseArea > 0 ? Math.round((baseArea / ESTIMATED_EFFICIENCY / fWidth / 1000) * 1000) / 1000 : null;
-  const pilotMeters =
-    input.product.pilotConsumptionM != null && input.product.pilotConsumptionM > 0
-      ? Math.round(input.product.pilotConsumptionM * 1000) / 1000
-      : null;
+  const pilotMeters = pilotMetersOf(input.product.pilotConsumptionM);
   const nestingBaseMeters =
     marker && baseArea > 0 ? Math.round((baseArea / marker.efficiency / marker.widthMm / 1000) * 1000) / 1000 : null;
   const nestingWastePct = marker ? Math.round((1 - marker.efficiency) * 1000) / 10 : null;
@@ -603,11 +672,6 @@ export function buildTechPack(input: TechPackInput): TechPackData {
     cutGrade: hasCutGrade(input.colorways),
     fitted: (input.fittings?.length ?? 0) > 0,
   });
-  const opSeq = input.operationalSequence ? readOperationalSequence(input.operationalSequence) : [];
-  const minSummary =
-    opSeq.length > 0 || (input.minuteCostCents != null && input.minuteCostCents > 0)
-      ? summarizeOperationalCost(opSeq, input.minuteCostCents ?? null, sewingCents)
-      : undefined;
 
   return {
     schema: 1,
@@ -631,7 +695,9 @@ export function buildTechPack(input: TechPackInput): TechPackData {
     pieces,
     fabric,
     consumption: {
-      ...(marker ? { method: "nesting" as const, efficiency, marker } : { method: "area" as const, efficiency }),
+      method,
+      efficiency,
+      ...(marker ? { marker } : {}),
       ...(otherRoles.length > 0 ? { otherRoles } : {}),
       bySize: consumption,
     },
@@ -687,9 +753,10 @@ export function wasteAlertText(cs: TechPackConsumptionStages | undefined): strin
   return `o encaixe teve ${pct.format(cs.nestingWastePct)}% de perda, acima do limite de 15%`;
 }
 
-/** De onde veio o consumo, para a tela e o PDF: "pelo encaixe nº 3" ou "estimativa". */
+/** De onde veio o consumo, para a tela e o PDF: "pelo encaixe nº 3", "medido na piloto" ou "estimativa". */
 export function consumptionSource(c: Pick<TechPackData["consumption"], "method" | "marker">): string {
-  return c.method === "nesting" && c.marker ? `pelo encaixe nº ${c.marker.number}` : "estimativa";
+  if (c.method === "nesting" && c.marker) return `pelo encaixe nº ${c.marker.number}`;
+  return c.method === "pilot" ? "medido na piloto" : "estimativa";
 }
 
 /** "Não inclui forro e entretela (…)"; null quando o molde só tem o tecido principal (ou na ficha antiga). */
@@ -708,8 +775,10 @@ export function consumptionNote(c: Pick<TechPackData["consumption"], "method" | 
 
 function methodNote(c: Pick<TechPackData["consumption"], "method" | "marker" | "efficiency">): string {
   if (c.method === "nesting" && c.marker)
-    return `Pelo risco nº ${c.marker.number} do Encaixe: aproveitamento medido de ${pct.format(c.efficiency * 100)}% em ${cm(c.marker.widthMm)} de largura${c.marker.orderNumber != null ? ` (o da OP nº ${c.marker.orderNumber})` : ""}, aplicado à área das peças com margem de cada tamanho.`;
-  return `Estimativa pela área das peças com margem, com aproveitamento de ${Math.round(c.efficiency * 100)}%. O consumo real vem do Encaixe (encaixe o produto na largura do tecido e gere a ficha de novo).`;
+    return `Pelo risco nº ${c.marker.number} do Encaixe: aproveitamento medido de ${pct.format((c.efficiency ?? 0) * 100)}% em ${cm(c.marker.widthMm)} de largura${c.marker.orderNumber != null ? ` (o da OP nº ${c.marker.orderNumber})` : ""}, aplicado à área das peças com margem de cada tamanho.`;
+  if (c.method === "pilot")
+    return "Pelo consumo medido no corte da piloto, no tamanho-base; os outros tamanhos seguem a área das peças com margem. Com o risco do Encaixe na largura do tecido, vale o do risco.";
+  return `Estimativa pela área das peças com margem, com aproveitamento de ${Math.round((c.efficiency ?? ESTIMATED_EFFICIENCY) * 100)}%. O consumo real vem do Encaixe (encaixe o produto na largura do tecido e gere a ficha de novo).`;
 }
 
 /**

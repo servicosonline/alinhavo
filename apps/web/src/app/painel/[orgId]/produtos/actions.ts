@@ -357,7 +357,7 @@ export async function updatePilotMeasurements(orgId: string, productId: string, 
 /**
  * Gera a ficha técnica com a versão atual do molde ligado, o tecido, os
  * aviamentos e, se houver, o último risco do tecido principal no Encaixe,
- * nessa versão e na largura do tecido, ou o de uma OP (consumo medido; sem ele, estimado). A conta é a de
+ * nessa versão e na largura do tecido, ou o de uma OP (consumo medido; sem ele, o da piloto ou o estimado). A conta é a de
  * buildTechPack; o banco numera e guarda (create_tech_pack). Com a piloto
  * lacrada e o lacre ainda sem ficha, a ficha gerada é ligada a ele (Fase 13.3).
  */
@@ -483,7 +483,8 @@ export async function generateTechPack(orgId: string, productId: string): Promis
     }
     sealed = attached === true;
   }
-  const source = data.consumption.method === "nesting" ? `consumo pelo risco nº ${data.consumption.marker!.number}` : "consumo estimado";
+  const { method, marker } = data.consumption;
+  const source = method === "nesting" ? `consumo pelo risco nº ${marker!.number}` : method === "pilot" ? "consumo medido na piloto" : "consumo estimado";
   return { ok: `Ficha técnica nº ${pack.number} gerada (molde versão ${pattern.current_version}, ${source})${sealed ? ", ligada ao lacre" : ""}.` };
 }
 

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import Link from "next/link";
 import { Suspense } from "react";
 import { Loading, NotConfigured, PageHeader } from "@/components/page-shell";
 import { ui } from "@/components/ui";
@@ -8,7 +9,9 @@ import { isUuid } from "@/lib/ids";
 import { formatMoney } from "@/lib/money";
 import { getMyRole } from "@/lib/org-access";
 import { planName } from "@/lib/account";
+import { MARKER_ROLE_COLUMN } from "@/lib/encaixe/marker-role";
 import { lastMonths, monthKey, monthLabel, roiFee, roiMonth, roiYearProjection, type RoiBaseline, type RoiMonth } from "@/lib/roi";
+import { cutSummary, roiForecast, roiOrders, savedFabricMm, type RoiForecast } from "@/lib/roi-cuts";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import { BaselineForm, PilotsCutForm, type BaselineValues } from "./forms";
@@ -30,7 +33,7 @@ const MONTHS = 6;
 
 /**
  * Resultados da organização: como era antes (os números da equipe), os pilotos cortados por mês e o que o
- * app mediu (ajustes na Prova, aprovações, aproveitamento dos riscos). A economia é sempre estimativa.
+ * app mediu (ajustes na Prova, aprovações, o tecido cortado nas OPs). A economia é sempre estimativa.
  */
 async function Resultados({ params }: { params: PageProps<"/painel/[orgId]/resultados">["params"] }) {
   const { orgId } = await params;
@@ -40,14 +43,28 @@ async function Resultados({ params }: { params: PageProps<"/painel/[orgId]/resul
   const months = lastMonths(MONTHS, monthKey());
   const since = `${months[months.length - 1]}T00:00:00-03:00`;
 
-  const [orgRes, role, setRes, monthRes, verRes, apRes, mkRes, planRes, teamRes] = await Promise.all([
+  const [orgRes, role, setRes, monthRes, verRes, apRes, mkRes, opRes, planRes, teamRes] = await Promise.all([
     supabase.from("orgs").select("name").eq("id", orgId).maybeSingle(),
     getMyRole(supabase, orgId, user.id),
     supabase.from("roi_settings").select("*").eq("org_id", orgId).maybeSingle(),
     supabase.from("roi_months").select("month, pilots_cut").eq("org_id", orgId).gte("month", months[months.length - 1]!),
     supabase.from("pattern_versions").select("created_at").eq("org_id", orgId).eq("origin", "prova").gte("created_at", since),
     supabase.from("approvals").select("decided_at, status").eq("org_id", orgId).eq("status", "aprovado").gte("decided_at", since),
-    supabase.from("markers").select("created_at, efficiency").eq("org_id", orgId).gte("created_at", since),
+    // Riscos salvos neste mês: só para a economia prevista de quem ainda não usa OP.
+    supabase
+      .from("markers")
+      .select(`product_id, number, efficiency, ${MARKER_ROLE_COLUMN}`)
+      .eq("org_id", orgId)
+      .gte("created_at", `${months[0]}T00:00:00-03:00`),
+    // OPs que podem ter sido cortadas no período (trocar de etapa mexe em updated_at) e todas as que estão no corte.
+    supabase
+      .from("production_orders")
+      .select(
+        `id, number, stage, quantities, products(name, reference), markers(number, length_mm, efficiency, demand, ${MARKER_ROLE_COLUMN}), production_order_events(stage, entered_at), fabric_roll_reservations(used_m, confirmed_at)`,
+      )
+      .eq("org_id", orgId)
+      .neq("stage", "cancelada")
+      .or(`updated_at.gte.${since},stage.eq.corte`),
     supabase.rpc("org_plan_status", { p_org_id: orgId }),
     supabase.from("org_members").select("role").eq("org_id", orgId),
   ]);
@@ -69,23 +86,39 @@ async function Resultados({ params }: { params: PageProps<"/painel/[orgId]/resul
       }
     : null;
 
+  // Sem a leitura das OPs, a tela diz que falhou: um R$ 0 calado pareceria que nada foi cortado.
+  if (opRes.error) console.error("[resultados] leitura das OPs:", opRes.error.code, opRes.error.message);
   // O que o app mediu, por mês (no fuso de São Paulo).
   const inMonth = (iso: string | null, m: string) => !!iso && monthKey(new Date(iso)) === m;
+  const orders = roiOrders(
+    (opRes.data ?? []).map((o) => ({
+      id: o.id,
+      number: o.number,
+      label: o.products?.reference ? `${o.products.reference} · ${o.products.name}` : (o.products?.name ?? "Produto"),
+      stage: o.stage,
+      quantities: o.quantities,
+      marker: o.markers,
+      events: o.production_order_events,
+      rolls: o.fabric_roll_reservations,
+    })),
+  );
   const rows = months.map((m) => {
-    const effs = (mkRes.data ?? []).filter((x) => inMonth(x.created_at, m)).map((x) => Number(x.efficiency));
-    const avgEfficiency = effs.length ? effs.reduce((a, b) => a + b, 0) / effs.length : null;
+    const cutOrders = orders.filter((o) => inMonth(o.cutAt, m));
+    const { fabricMm: cutFabricMm, avgEfficiency } = cutSummary(cutOrders);
     const pilotsCut = (monthRes.data ?? []).find((x) => x.month === m)?.pilots_cut ?? null;
     return {
       month: m,
       pilotsCut,
       provaAdjustments: (verRes.data ?? []).filter((x) => inMonth(x.created_at, m)).length,
       approvals: (apRes.data ?? []).filter((x) => inMonth(x.decided_at, m)).length,
-      markers: effs.length,
+      cutOrders,
+      cutFabricMm,
       avgEfficiency,
-      roi: baseline ? roiMonth(baseline, { pilotsCut, avgEfficiency, feeCents: fee.cents, feeCharged: fee.charging }) : null,
+      roi: baseline ? roiMonth(baseline, { pilotsCut, cutFabricMm, avgEfficiency, feeCents: fee.cents, feeCharged: fee.charging }) : null,
     };
   });
   const now = rows[0]!;
+  const forecast = baseline && !opRes.error ? roiForecast(baseline, orders, mkRes.data ?? []) : null;
   const yearProjection = roiYearProjection(rows.map((r) => r.roi).filter((r): r is RoiMonth => r !== null));
   const lastWithData = rows.slice(1).find((r) => r.roi && !r.roi.empty) ?? null;
   const feeNote =
@@ -134,13 +167,14 @@ async function Resultados({ params }: { params: PageProps<"/painel/[orgId]/resul
                 <p className="mt-2 text-sm text-papel/70">
                   {canEdit ? (
                     <>
-                      Informe em <a href="#pilotos-mes" className="underline underline-offset-2 hover:text-papel">Este mês</a>. Com os pilotos ou um risco
-                      salvo no encaixe, o Alinhavo calcula a economia do mês.
+                      Informe em <a href="#pilotos-mes" className="underline underline-offset-2 hover:text-papel">Este mês</a>. Com os pilotos, ou com uma OP
+                      cortada com o risco do encaixe, o Alinhavo calcula a economia do mês.
                     </>
                   ) : (
-                    "O dono ou um admin informa os pilotos do mês. Com eles ou um risco salvo no encaixe, o Alinhavo calcula a economia."
+                    "O dono ou um admin informa os pilotos do mês. Com eles, ou com uma OP cortada com o risco do encaixe, o Alinhavo calcula a economia."
                   )}
                 </p>
+                <Forecast forecast={forecast} />
                 <dl className="mt-5 grid grid-cols-2 gap-4 rounded-xl bg-papel/5 p-4 text-sm" data-mensalidade>
                   <div>
                     <dt className="text-xs text-papel/60">{lastWithData ? `Economia em ${monthLabel(lastWithData.month)}` : "Meses anteriores"}</dt>
@@ -211,9 +245,74 @@ async function Resultados({ params }: { params: PageProps<"/painel/[orgId]/resul
                     <dd className="font-display text-2xl font-semibold">{br(now.roi!.nestingFabricMm / 1000)} m</dd>
                   </div>
                 </dl>
+                <Forecast forecast={forecast} />
                 {now.pilotsCut === null && <p className="mt-4 text-sm text-papel/70">Informe os pilotos cortados neste mês para contar a economia dos pilotos.</p>}
               </>
             )}
+          </section>
+
+          <section aria-labelledby="cortado" className={`${ui.card} space-y-4`} data-tecido-cortado>
+            <h2 id="cortado" className={ui.eyebrow}>
+              Tecido cortado em {monthLabel(now.month)}
+            </h2>
+            {opRes.error ? (
+              <p className={ui.error} role="alert">
+                Não foi possível ler as OPs agora. A economia do encaixe ficou fora da conta: recarregue a página.
+              </p>
+            ) : now.cutOrders.length === 0 ? (
+              <p className={ui.muted}>
+                Nenhuma OP cortada neste mês. A economia do encaixe conta quando a OP sai do corte, ou quando os metros dos rolos são confirmados.
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[34rem] text-sm">
+                  <thead className="text-left font-mono text-[11px] tracking-wide text-tinta-suave uppercase">
+                    <tr>
+                      <th className="py-2 pr-3 font-normal">OP</th>
+                      <th className="py-2 pr-3 font-normal">Cortado</th>
+                      <th className="py-2 pr-3 font-normal">Aproveitamento</th>
+                      <th className="py-2 font-normal">Tecido poupado</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-tinta/10">
+                    {now.cutOrders.map((o) => (
+                      <tr key={o.id} data-op={o.number}>
+                        <td className="py-2.5 pr-3">
+                          <Link href={`/painel/${orgId}/producao/${o.id}`} className={ui.link}>
+                            OP nº {o.number}
+                          </Link>{" "}
+                          <span className="text-tinta-suave">{o.label}</span>
+                        </td>
+                        <td className="py-2.5 pr-3">
+                          <span className="font-mono">{o.fabricMm === null ? "—" : `${br(o.fabricMm / 1000)} m`}</span>
+                          {o.source && <span className="block text-xs text-tinta-suave">{o.source === "rolos" ? "confirmados nos rolos" : "pelo enfesto"}</span>}
+                        </td>
+                        {o.efficiency === null || o.fabricMm === null ? (
+                          <td colSpan={2} className="py-2.5 text-tinta-suave">
+                            Fora da conta: {o.skipped}.
+                          </td>
+                        ) : (
+                          <>
+                            <td className="py-2.5 pr-3">
+                              <span className="font-mono">{br(o.efficiency * 100)}%</span>
+                              <span className="block text-xs text-tinta-suave">risco nº {o.markerNumber}</span>
+                            </td>
+                            <td className="py-2.5 font-mono">
+                              {baseline?.efficiencyPct ? `${br(savedFabricMm(o.fabricMm, o.efficiency, baseline.efficiencyPct) / 1000)} m` : "—"}
+                            </td>
+                          </>
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <p className="text-xs text-tinta-suave">
+              {baseline?.efficiencyPct
+                ? `Comparado com os ${br(baseline.efficiencyPct)}% de antes. Número negativo é OP que gastou mais que antes: ela desconta das outras do mês, e o mês nunca fica abaixo de zero. Risco salvo sem OP e OP cancelada não entram.`
+                : "Informe o aproveitamento do risco em “Como era antes” para calcular o tecido poupado."}
+            </p>
           </section>
 
           <section aria-labelledby="medido" className={`${ui.card} space-y-4`}>
@@ -228,6 +327,7 @@ async function Resultados({ params }: { params: PageProps<"/painel/[orgId]/resul
                     <th className="py-2 pr-3 font-normal">Pilotos cortados</th>
                     <th className="py-2 pr-3 font-normal">Ajustes na Prova</th>
                     <th className="py-2 pr-3 font-normal">Aprovações</th>
+                    <th className="py-2 pr-3 font-normal">Tecido cortado</th>
                     <th className="py-2 pr-3 font-normal">Aproveitamento</th>
                     <th className="py-2 font-normal">Economia líquida</th>
                   </tr>
@@ -239,6 +339,7 @@ async function Resultados({ params }: { params: PageProps<"/painel/[orgId]/resul
                       <td className="py-2.5 pr-3 font-mono">{r.pilotsCut ?? "—"}</td>
                       <td className="py-2.5 pr-3 font-mono">{r.provaAdjustments}</td>
                       <td className="py-2.5 pr-3 font-mono">{r.approvals}</td>
+                      <td className="py-2.5 pr-3 font-mono">{r.cutFabricMm > 0 ? `${br(r.cutFabricMm / 1000)} m` : "—"}</td>
                       <td className="py-2.5 pr-3 font-mono">{r.avgEfficiency ? `${br(r.avgEfficiency * 100)}%` : "—"}</td>
                       <td className="py-2.5 font-mono">{!r.roi ? "—" : r.roi.empty ? <span className="text-tinta-suave">sem dados</span> : money0(r.roi.netCents)}</td>
                     </tr>
@@ -247,8 +348,9 @@ async function Resultados({ params }: { params: PageProps<"/painel/[orgId]/resul
               </table>
             </div>
             <p className="text-xs text-tinta-suave">
-              Ajustes na Prova: versões do molde salvas pela Prova. Aprovações: links aprovados pela cliente. Aproveitamento: média dos riscos salvos no
-              mês. Economia líquida: a bruta menos a mensalidade de hoje, quando ela é cobrada. Mês sem pilotos informados e sem risco fica sem economia.
+              Ajustes na Prova: versões do molde salvas pela Prova. Aprovações: links aprovados pela cliente. Tecido cortado: o das OPs que saíram
+              do corte no mês, com o risco do encaixe. Aproveitamento: o desses riscos, pesado pelos metros. Economia líquida: a bruta menos a mensalidade de
+              hoje, quando ela é cobrada. Mês sem pilotos informados e sem OP cortada com risco fica sem economia.
             </p>
           </section>
         </div>
@@ -269,12 +371,32 @@ async function Resultados({ params }: { params: PageProps<"/painel/[orgId]/resul
             <h2 id="antes" className={ui.eyebrow}>
               Como era antes do Alinhavo
             </h2>
-            <p className="text-sm text-tinta-suave">Os números de um mês normal antes de usar o Alinhavo. Servem de base para a comparação.</p>
+            <p className="text-sm text-tinta-suave">Os números de um mês normal antes de usar o Alinhavo. Servem de base para a comparação. O tecido da produção por mês só entra na economia prevista de quem ainda não usa a Ordem de Produção.</p>
             <BaselineForm orgId={orgId} v={values} readOnly={!canEdit} />
             {!canEdit && <p className={ui.muted}>Só dono e admin mudam estes números.</p>}
           </section>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** O que ainda não foi cortado: à parte, fora do total, da meta e da projeção (Fase 13.11). */
+function Forecast({ forecast }: { forecast: RoiForecast | null }) {
+  if (!forecast) return null;
+  const n = forecast.count;
+  return (
+    <div className="mt-5 rounded-xl border border-dashed border-papel/25 p-4 text-sm" data-economia-prevista>
+      <p className="text-xs text-papel/60">Economia prevista, ainda não cortada</p>
+      <p className="font-mono text-papel">
+        {money0(forecast.cents)} · {br(forecast.fabricMm / 1000)} m de tecido
+      </p>
+      <p className="mt-1 text-xs text-papel/60">
+        {forecast.basis === "ops"
+          ? `Se ${n === 1 ? "a OP que está" : `as ${n} OPs que estão`} no corte ${n === 1 ? "sair" : "saírem"} com o risco escolhido. `
+          : `Se todo o tecido de um mês sair com o aproveitamento ${n === 1 ? "do risco salvo" : `dos riscos salvos de ${n} produtos`} neste mês. `}
+        Não entra no total.
+      </p>
     </div>
   );
 }

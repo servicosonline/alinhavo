@@ -45,7 +45,7 @@ import { ProductStatusForm } from "../../colecoes/product-forms";
 import { NarrowRollOverrides, PilotOverrides } from "../../producao/pilot-overrides";
 import { DueChip } from "../../colecoes/[collectionId]/products-view";
 import { deleteTrim, setProductFabric } from "../actions";
-import { liveGarmentChart } from "@/lib/garment-chart-server";
+import { readGarmentChart } from "@/lib/garment-chart-server";
 import { GarmentChartView } from "./garment-chart-view";
 import {
   BriefingAndBancaForm,
@@ -66,6 +66,7 @@ import { ProductPhoto } from "./product-photo";
 import { readFlatSketch } from "@alinhavo/export/flat-sketch";
 import {
   consumptionSource,
+  mainFabricArea,
   otherRolesNote,
   meters,
   money,
@@ -314,7 +315,8 @@ async function Produto({
   const pilot = readPilotMeasurements(p.pilot_measurements);
   // Na aba Provas, o lacre compara a piloto com o molde (Fase 13.3).
   const needsChart = tab === "materiais" || (tab === "provas" && pilot !== null && !p.sealed_at);
-  const garmentChart = needsChart && pattern ? await liveGarmentChart(supabase, orgId, pattern, chartFabric, p.pilot_measurements) : null;
+  const chartRead = needsChart && pattern ? await readGarmentChart(supabase, orgId, pattern, chartFabric, p.pilot_measurements) : null;
+  const garmentChart = chartRead?.chart ?? null;
   const productOrders = ordersRes.data ?? [];
   const markerList = markerListRes.data ?? [];
   const contractorOptions = contractorsRes.data ?? [];
@@ -381,16 +383,36 @@ async function Produto({
         : {},
   }));
   const fabric = fabrics.find((x) => x.id === p.fabric_id) ?? null;
-  // Custo da peça no topo de Materiais (Fase 11.10): consumo da piloto ou da última ficha.
+  // O mesmo risco que a ficha usaria (generateTechPack): tecido principal, versão atual do molde, na largura do tecido ou de uma OP.
+  const packMarker =
+    pattern && pattern.current_version > 0 && fabric?.width_mm
+      ? techPackMarker(markerList, productOrders, { version: pattern.current_version, widthMm: fabric.width_mm })
+      : null;
+  // Custo da peça no topo de Materiais: a conta da ficha que sairia agora (Fase 13.11). O molde vem da tabela da peça pronta.
   const latestPackData = packs[0]?.data as unknown as TechPackData | undefined;
   const latestBase = latestPackData?.pattern?.baseSize;
-  const latestPackMeters = latestBase ? latestPackData?.consumption?.bySize?.[latestBase]?.meters ?? null : null;
+  const doc = chartRead?.doc ?? null;
   const cost = pieceCost({
-    fabricPriceCents: fabric?.price_cents ?? null,
-    hasFabric: fabric !== null,
+    fabric: fabric ? { widthMm: fabric.width_mm, priceCents: fabric.price_cents } : null,
+    base: doc ? { size: doc.baseSize, areaMm2: mainFabricArea(doc, doc.baseSize) } : null,
+    marker: packMarker
+      ? {
+          number: packMarker.marker.number,
+          widthMm: packMarker.marker.width_mm,
+          lengthMm: Number(packMarker.marker.length_mm),
+          efficiency: Number(packMarker.marker.efficiency),
+          orderNumber: packMarker.orderNumber,
+        }
+      : null,
     pilotMeters: p.pilot_consumption_m != null ? Number(p.pilot_consumption_m) : null,
-    techPackMeters:
-      latestPackMeters != null && latestBase ? { meters: latestPackMeters, packNumber: packs[0]!.number, size: latestBase } : null,
+    techPack: latestBase
+      ? {
+          number: packs[0]!.number,
+          size: latestBase,
+          meters: latestPackData?.consumption?.bySize?.[latestBase]?.meters ?? null,
+          totalCents: latestPackData?.operations?.totalCentsBySize?.[latestBase] ?? latestPackData?.materialCentsBySize?.[latestBase] ?? null,
+        }
+      : null,
     trims: trims.map((t) => ({ quantity: Number(t.quantity), unitPriceCents: t.unit_price_cents })),
     sewingCents: p.sewing_cents,
     sequenceSewingCents: opSummary.calculatedSewingCents,
@@ -399,11 +421,6 @@ async function Produto({
   });
   const shrinkWarn = shrinkageWarning(fabric);
   const sealed = Boolean(p.sealed_at);
-  // O mesmo risco que a ficha usaria (generateTechPack): tecido principal, versão atual do molde, na largura do tecido ou de uma OP.
-  const packMarker =
-    pattern && pattern.current_version > 0 && fabric?.width_mm
-      ? techPackMarker(markerList, productOrders, { version: pattern.current_version, widthMm: fabric.width_mm })
-      : null;
   const cutGrade = hasCutGrade(colorways);
   const stageFacts = { status: p.status, markerUsable: packMarker !== null, cutGrade, fitted: fittingsRaw.length > 0 };
   const stageInfo = techPackStageInfo({ ...stageFacts, sealedAt: p.sealed_at });

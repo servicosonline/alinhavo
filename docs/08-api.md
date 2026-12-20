@@ -20,7 +20,7 @@ Base: `https://SEU-APP/api/v1`
 |---|---|
 | `GET /produtos?limite=50&depois=<proximo>` | `{ "itens": [produto…], "proximo": "<id>" \| null }`. Até 100 por página; para a próxima, mande `depois` com o `proximo` da página anterior. |
 | `GET /produtos/{id}` | Um produto. |
-| `GET /produtos/{id}/ficha` | A ficha técnica mais recente: `{ numero, versao_molde, gerada_em, dados }` (`dados` é a ficha completa: peças, consumo por tamanho, aviamentos, custos, texto técnico e desenho técnico). |
+| `GET /produtos/{id}/ficha` | A ficha técnica mais recente: `{ numero, versao_molde, gerada_em, dados }` (`dados` é a ficha completa: peças, consumo por tamanho, aviamentos, custos, texto técnico e desenho técnico). Em `dados.consumption`, `method` diz de onde veio o consumo: `nesting` (risco do encaixe), `pilot` (medido na piloto; `efficiency` pode ser `null`) ou `area` (estimativa). |
 | `GET /produtos/{id}/riscos` | Os riscos do Encaixe: `[{ numero, versao_molde, largura_mm, comprimento_mm, aproveitamento, demanda, criado_em }]`. |
 | `GET /colecoes` | `[{ id, nome, temporada, inicio, lancamento, arquivada_em }]`. |
 

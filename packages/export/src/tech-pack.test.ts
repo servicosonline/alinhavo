@@ -326,6 +326,44 @@ describe("ficha técnica", () => {
     expect(pdf.getPageCount()).toBeGreaterThanOrEqual(1);
   });
 
+  it("sem risco, vale o consumo da piloto: exato no tamanho-base, pela área nos outros (Fase 13.11)", async () => {
+    const product = { ...input().product, pilotConsumptionM: 1.42 };
+    const data = buildTechPack(input({ product }));
+    const base = data.consumption.bySize[data.pattern.baseSize]!;
+    expect(data.consumption.method).toBe("pilot");
+    expect(data.consumption.marker).toBeUndefined();
+    expect(base.meters).toBe(1.42);
+    expect(base.fabricCents).toBe(Math.round(1.42 * 3990));
+    expect(data.consumption.efficiency).toBeCloseTo(base.areaMm2 / 1420 / 1500, 3);
+    for (const s of data.pattern.sizes) {
+      const c = data.consumption.bySize[s]!;
+      expect(c.meters).toBeCloseTo((1.42 * c.areaMm2) / base.areaMm2, 3);
+    }
+    expect(consumptionSource(data.consumption)).toBe("medido na piloto");
+    expect(consumptionNote(data.consumption)).toMatch(/corte da piloto/);
+    // Sem largura cadastrada, a piloto ainda diz os metros e o custo; o aproveitamento fica em branco.
+    const semLargura = buildTechPack(input({ product, fabric: { name: "Sarja", composition: null, widthMm: null, weightGsm: null, priceCents: 3990 } }));
+    expect(semLargura.consumption.bySize.M!.fabricCents).not.toBeNull();
+    expect(semLargura.consumption.efficiency).toBeNull();
+    expect((await PDFDocument.load(await exportTechPackPdf(semLargura, { number: 1 }))).getPageCount()).toBeGreaterThanOrEqual(1);
+    // Com o risco, vale o do risco, e a piloto fica no comparativo.
+    const marker = { number: 2, widthMm: 1500, lengthMm: 1800, efficiency: 0.82 };
+    const comRisco = buildTechPack(input({ product, marker }));
+    expect(comRisco.consumption).toEqual(buildTechPack(input({ marker })).consumption);
+    expect(comRisco.consumptionStages?.pilotMeters).toBe(1.42);
+  });
+
+  it("sem valor de costura informado, o custo industrial usa o do minuto costurado (Fase 13.11)", () => {
+    const seq = { minuteCostCents: 80, operationalSequence: [{ order: 1, operation: "Fechar", machine: "Reta 1 agulha", timeMinutes: 10 }] };
+    const sem = buildTechPack(input(seq));
+    expect(sem.operations).toMatchObject({ sewingCents: 800, sewingFromMinutes: true });
+    expect(sem.operations!.totalCentsBySize.M).toBe(sem.materialCentsBySize.M! + 800);
+    expect(sem.minuteCostSummary?.belowMinuteCostAlert).toBe(false);
+    const com = buildTechPack(input({ ...seq, operations: { sewingCents: 600 } }));
+    expect(com.operations!.sewingCents).toBe(600);
+    expect(com.operations).not.toHaveProperty("sewingFromMinutes");
+  });
+
   it("alerta de desperdício pela referência da confecção (Fase 11.5)", () => {
     const marker = { number: 2, widthMm: 1500, lengthMm: 1800, efficiency: 0.82 };
     // 18% de perda: pela regra dos 15% é alerta; contra 80% de antes, não é.
