@@ -112,6 +112,11 @@ export const SUPPORT_FAQ: FaqItem[] = [
     tags: "romaneio facção remessa retorno lote primeira segunda escolha perda extravio pdf costura tamanho falta não chegou recebido",
   },
   {
+    q: "Como acompanho a peça que vai para a lavanderia?",
+    a: "Preencha o briefing ou o custo de lavanderia na aba Materiais do produto, antes de lacrar a piloto. A partir daí, a OP dele ganha a etapa Lavanderia, entre Facção e Acabamento. Na OP, informe o nome da lavanderia, a saída e o retorno previsto: o quadro da Produção mostra há quantos dias ela está lá e avisa quando passa do retorno. Produto sem lavanderia não mostra a etapa.",
+    tags: "lavanderia lavagem jeans estonada beneficiamento op etapa produção atraso retorno",
+  },
+  {
     q: "Como monto a Cartela de Cores, Moodboard e Dossiê da coleção?",
     a: "Na página da coleção, abra a aba Cartela e Moodboard para definir o conceito, cores HEX/Pantone e tecidos (ou clique em Sugerir conceito e cartela com IA). Na aba Dossiê você acompanha o funil da banca de croquis, a pirâmide de mix e o teto de custo.",
     tags: "cartela cores pantone moodboard dossie coleção mix banca croquis ia",

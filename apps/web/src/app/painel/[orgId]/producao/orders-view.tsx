@@ -5,7 +5,7 @@ import { useState } from "react";
 import { KanbanBoard } from "@/components/kanban/board";
 import { ViewToggle, useView } from "@/components/kanban/view-toggle";
 import { ui } from "@/components/ui";
-import { BOARD_STAGES, PRODUCTION_STAGE_LABEL, type ProductionStage } from "@/lib/production";
+import { isOrderLate, PRODUCTION_STAGE_LABEL, stagesFor, type ProductionStage } from "@/lib/production";
 import { moveOrderStage } from "./actions";
 import { ReadyDialog } from "./stage-controls";
 
@@ -25,6 +25,12 @@ export type OrderCard = {
   daysInStage: number | null;
   /** OP aberta de produto sem a piloto lacrada (Fase 13.4). */
   noPilot: boolean;
+  /** A OP passa pela lavanderia (Fase 13.9). */
+  hasLaundry: boolean;
+  /** "Lavanderia Azul · volta 10/01", só com a OP lá. */
+  laundryLabel: string | null;
+  /** Dias depois do retorno previsto da lavanderia. */
+  laundryDaysLate: number;
 };
 
 type Filter = "abertas" | "atrasadas" | "prontas" | "canceladas";
@@ -37,7 +43,7 @@ const FILTERS: { id: Filter; label: string }[] = [
 ];
 
 function matches(o: OrderCard, f: Filter): boolean {
-  if (f === "atrasadas") return o.daysLate > 0;
+  if (f === "atrasadas") return isOrderLate(o);
   if (f === "prontas") return o.column === "pronto";
   if (f === "canceladas") return o.column === "cancelada";
   return o.column !== "pronto" && o.column !== "cancelada";
@@ -45,7 +51,7 @@ function matches(o: OrderCard, f: Filter): boolean {
 
 function Card({ o }: { o: OrderCard }) {
   return (
-    <div className="space-y-1 text-sm" data-order={o.number}>
+    <div className="min-w-0 flex-1 space-y-1 text-sm" data-order={o.number}>
       <Link href={o.href} className="font-semibold hover:underline">
         OP nº {o.number} · {o.product}
       </Link>
@@ -53,7 +59,8 @@ function Card({ o }: { o: OrderCard }) {
         {[o.colorway, `${o.total} pçs`].filter(Boolean).join(" · ")}
         <span className="block font-mono text-[11px]">{o.grade}</span>
       </p>
-      <p className="flex flex-wrap gap-1.5 text-[11px]">
+      {/* w-0 min-w-full: os selos quebram a linha em vez de alargar a coluna do quadro. */}
+      <p className="flex w-0 min-w-full flex-wrap gap-1.5 text-[11px]">
         {o.noPilot && (
           <span className="rounded bg-linha/10 px-1.5 py-0.5 font-medium text-linha" data-order-no-pilot>
             Sem piloto lacrada
@@ -65,6 +72,12 @@ function Card({ o }: { o: OrderCard }) {
             data-order-late={o.daysLate > 0 ? o.daysLate : undefined}
           >
             {o.daysLate > 0 ? `${o.daysLate} dia${o.daysLate === 1 ? "" : "s"} de atraso` : `entrega ${o.dueLabel}`}
+          </span>
+        )}
+        {o.laundryLabel && <span className="rounded bg-papel-escuro px-1.5 py-0.5">{o.laundryLabel}</span>}
+        {o.laundryDaysLate > 0 && (
+          <span className="rounded bg-linha/10 px-1.5 py-0.5 font-mono text-linha" data-order-laundry-late={o.laundryDaysLate}>
+            lavanderia: {o.laundryDaysLate} dia{o.laundryDaysLate === 1 ? "" : "s"} de atraso
           </span>
         )}
         {o.withContractors > 0 && <span className="rounded bg-papel-escuro px-1.5 py-0.5">{o.withContractors} pçs na facção</span>}
@@ -100,7 +113,10 @@ export function OrdersView({ orgId, orders, canEdit }: { orgId: string; orders: 
     });
   }
 
-  const lateCount = orders.filter((o) => o.daysLate > 0).length;
+  const lateCount = orders.filter(isOrderLate).length;
+  const onBoard = orders.filter((o) => o.column !== "cancelada");
+  // A coluna da lavanderia só aparece quando alguma OP do quadro passa por ela.
+  const stages = stagesFor(onBoard.some((o) => o.hasLaundry));
   const shown = orders.filter((o) => matches(o, filter));
   return (
     <div className="space-y-4">
@@ -129,8 +145,9 @@ export function OrdersView({ orgId, orders, canEdit }: { orgId: string; orders: 
       {view === "quadro" ? (
         <KanbanBoard
           label="Ordens de produção por etapa"
-          columns={BOARD_STAGES.map((s) => ({ id: s, label: PRODUCTION_STAGE_LABEL[s] }))}
-          items={orders.filter((o) => o.column !== "cancelada")}
+          columns={stages.map((s) => ({ id: s, label: PRODUCTION_STAGE_LABEL[s] }))}
+          items={onBoard}
+          canMoveTo={(o, stage) => o.hasLaundry || stage !== "lavanderia"}
           onMove={canEdit ? move : undefined}
           renderCard={(o) => <Card o={o} />}
         />

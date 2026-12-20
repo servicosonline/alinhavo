@@ -27,19 +27,22 @@ export interface BoardItem {
  * Quadro kanban: colunas e cartões. Com `onMove`, os cartões são arrastados (mouse, toque ou teclado:
  * espaço pega, setas levam, espaço solta) e cada um tem também o "Mover para…", que funciona sem arrastar.
  * Sem `onMove`, só mostra. A mudança aparece na hora e volta se o servidor recusar, ou se quem chama
- * pedir uma confirmação e a pessoa desistir (`cancelled`: volta sem mensagem de erro).
+ * pedir uma confirmação e a pessoa desistir (`cancelled`: volta sem mensagem de erro). `canMoveTo` tira do
+ * "Mover para…" a coluna que não vale para o cartão; arrastar até ela ainda pergunta ao servidor, que explica.
  */
 export function KanbanBoard<T extends BoardItem>({
   columns,
   items,
   renderCard,
   onMove,
+  canMoveTo,
   label,
 }: {
   columns: BoardColumn[];
   items: T[];
   renderCard: (item: T) => React.ReactNode;
   onMove?: (id: string, column: string) => Promise<{ error?: string; cancelled?: boolean }>;
+  canMoveTo?: (item: T, column: string) => boolean;
   label: string;
 }) {
   const dndId = useId(); // id estável: sem ele o dnd-kit gera ids diferentes no servidor e no navegador
@@ -93,7 +96,13 @@ export function KanbanBoard<T extends BoardItem>({
               .map((i) => (
                 <Card key={i.id} id={i.id} draggable={Boolean(onMove)}>
                   {renderCard(i)}
-                  {onMove && <MoveTo columns={columns} current={columnOf(i)} onChange={(col) => void move(i.id, col)} />}
+                  {onMove && (
+                    <MoveTo
+                      columns={canMoveTo ? columns.filter((col) => col.id === columnOf(i) || canMoveTo(i, col.id)) : columns}
+                      current={columnOf(i)}
+                      onChange={(col) => void move(i.id, col)}
+                    />
+                  )}
                 </Card>
               ))}
           </Column>

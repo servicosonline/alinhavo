@@ -1,6 +1,6 @@
 # 16 · Plano: correções do processo completo (Fase 13, proposta em 19/12/2026)
 
-**Situação:** em execução. As etapas 13.1 a 13.6 estão feitas (19/12/2026), e a 13.8 também (20/12/2026); a 13.7 está na branch dela. A 13.3 segue a proposta da decisão 3, a 13.4, as das decisões 2 e 8, e a 13.5, a da decisão 4; as outras decisões abaixo esperam o Paulo.
+**Situação:** em execução. As etapas 13.1 a 13.6 estão feitas (19/12/2026), e a 13.8 e a 13.9 também (20/12/2026); a 13.7 está na branch dela. A 13.3 segue a proposta da decisão 3, a 13.4, as das decisões 2 e 8, e a 13.5, a da decisão 4; as outras decisões abaixo esperam o Paulo.
 
 Origem: `docs/relatorio-processo-completo-2026-12-18.md`, uma coleção levada do início à produção no app publicado. A função já existe. O que falta é **trava** (o app deixa cortar errado) e **confiança** (números que se contradizem).
 
@@ -208,6 +208,13 @@ Branch: `fase-13-9-lavanderia`.
 - Guarda o nome da lavanderia, a saída e o retorno previsto. O romaneio próprio fica para depois, se fizer falta.
 
 **Pronto quando:** a OP do jeans passa pela lavanderia e o tempo parado lá aparece; a da blusa não mostra a etapa.
+
+**Feito (branch `fase-13-9-lavanderia`, a partir da `fase-13-8-retorno-por-tamanho`; 20/12/2026):**
+- **Etapa Lavanderia**, entre Facção e Acabamento, no quadro, na lista, na OP e no tempo médio por etapa. A coluna do quadro só aparece quando alguma OP passa por ela, e o banco recusa a OP de produto sem briefing nem custo de lavanderia.
+- **Na OP:** nome da lavanderia, saída e retorno previsto. A saída vazia vira o dia em que a OP entra na etapa; se a OP voltar para antes da lavanderia, a saída some.
+- **Tempo e atraso:** a OP diz há quantos dias está lá (ou quantos ficou). Passado o retorno previsto, ela conta como atrasada no quadro, no filtro e no total, mesmo com a entrega no prazo.
+- **Limite:** o lacre da piloto trava o briefing e o custo de lavanderia. Produto lacrado sem eles só ganha a etapa depois de destravar, preencher e lacrar de novo.
+- O caminho do jeans e o da blusa estão nos testes do banco e da conta. Falta conferir com login, no app publicado.
 
 ### 13.10 Descartado sai da conta (Sonnet, pequeno)
 Branch: `fase-13-10-descartado`.

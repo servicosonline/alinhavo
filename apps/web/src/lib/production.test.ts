@@ -1,19 +1,27 @@
 import { describe, expect, it } from "vitest";
 import {
+  daysAtStage,
   gradeText,
+  isOrderLate,
   isPilotMissing,
+  laundryDaysLate,
+  nextStageOf,
   orderDaysLate,
   orderGate,
+  orderHasLaundry,
   orderSizes,
+  productHasLaundry,
   productionReadiness,
   readGradeForm,
   readPilotOverride,
   readSizeCounts,
   remainingToSend,
+  stagesFor,
   stageTimes,
   statusGate,
   sumCounts,
   reopenStage,
+  type ProductionStage,
 } from "./production";
 
 describe("Ordem de Produção", () => {
@@ -63,7 +71,7 @@ describe("Ordem de Produção", () => {
     expect(by.corte).toEqual({ stage: "corte", doneCount: 2, avgDays: 3, currentCount: 0 });
     expect(by.faccao).toEqual({ stage: "faccao", doneCount: 1, avgDays: 10, currentCount: 1 });
     expect(by.costura).toEqual({ stage: "costura", doneCount: 0, avgDays: null, currentCount: 0 });
-    expect(t.map((s) => s.stage)).toEqual(["corte", "costura", "faccao", "acabamento"]);
+    expect(t.map((s) => s.stage)).toEqual(["corte", "costura", "faccao", "lavanderia", "acabamento"]);
   });
 
   it("para produzir falta: a piloto primeiro, depois cor, risco e OP", () => {
@@ -117,6 +125,47 @@ describe("Ordem de Produção", () => {
     expect(orderSizes({}, null, { P: 1, M: 2 })).toEqual(["P", "M"]);
     expect(orderSizes(["36", "38"], { P: 1 })).toEqual(["36", "38"]);
     expect(orderSizes()).toEqual(["PP", "P", "M", "G", "GG"]);
+  });
+});
+
+describe("lavanderia (Fase 13.9)", () => {
+  const sem = { laundry_briefing: null, laundry_cents: null };
+
+  it("vale com briefing ou custo; em branco e zero não contam", () => {
+    expect(productHasLaundry(sem)).toBe(false);
+    expect(productHasLaundry({ laundry_briefing: " \n ", laundry_cents: 0 })).toBe(false);
+    expect(productHasLaundry({ ...sem, laundry_cents: 400 })).toBe(true);
+    expect(productHasLaundry({ ...sem, laundry_briefing: "Estonada" })).toBe(true);
+  });
+
+  it("o jeans vai da facção para a lavanderia, e a blusa direto para o acabamento", () => {
+    expect(nextStageOf("faccao", true)).toBe("lavanderia");
+    expect(nextStageOf("lavanderia", true)).toBe("acabamento");
+    expect(nextStageOf("faccao", false)).toBe("acabamento");
+    expect(stagesFor(false)).not.toContain("lavanderia");
+    expect(nextStageOf("pronto", true)).toBeNull();
+    expect(nextStageOf("cancelada", true)).toBeNull();
+  });
+
+  it("a OP que está ou já esteve lá continua mostrando a etapa", () => {
+    expect(orderHasLaundry(false, "corte", [{ stage: "corte" }])).toBe(false);
+    expect(orderHasLaundry(false, "acabamento", [{ stage: "corte" }, { stage: "lavanderia" }, { stage: "acabamento" }])).toBe(true);
+    expect(orderHasLaundry(false, "lavanderia", [])).toBe(true);
+  });
+
+  it("atraso só com a OP lá; o tempo soma as voltas e o de agora", () => {
+    const late = (stage: ProductionStage, laundryDueOn: string | null) => laundryDaysLate({ stage, laundryDueOn }, "2027-01-10");
+    expect(late("lavanderia", "2027-01-07")).toBe(3);
+    expect(late("lavanderia", "2027-01-10")).toBe(0);
+    expect(late("lavanderia", null)).toBe(0);
+    expect(late("acabamento", "2027-01-07")).toBe(0);
+    expect(isOrderLate({ daysLate: 0, laundryDaysLate: 3 })).toBe(true);
+    expect(isOrderLate({ daysLate: 0, laundryDaysLate: 0 })).toBe(false);
+
+    const at = (stage: ProductionStage, day: string) => ({ stage, enteredAt: `2027-01-${day}T12:00:00Z` });
+    const events = [at("corte", "01"), at("lavanderia", "03"), at("acabamento", "07"), at("lavanderia", "09")];
+    expect(daysAtStage(events, "lavanderia", new Date("2027-01-11T12:00:00Z"))).toBe(6);
+    expect(daysAtStage(events, "faccao")).toBeNull();
   });
 });
 

@@ -16,6 +16,7 @@ const OP_STAGE: Record<string, string> = {
   corte: "o corte",
   costura: "a costura interna",
   faccao: "a facção",
+  lavanderia: "a lavanderia",
   acabamento: "o acabamento",
   pronto: "pronto",
   cancelada: "cancelada",

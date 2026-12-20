@@ -6,16 +6,20 @@ import { sortSizes } from "@alinhavo/export/sizes";
 import { daysLate, type ProductSourcingMode } from "./collection";
 import { isMainFabricMarker, markerRoleLabel } from "./encaixe/marker-role";
 
-export const PRODUCTION_STAGES = ["corte", "costura", "faccao", "acabamento", "pronto", "cancelada"] as const;
+export const PRODUCTION_STAGES = ["corte", "costura", "faccao", "lavanderia", "acabamento", "pronto", "cancelada"] as const;
 export type ProductionStage = (typeof PRODUCTION_STAGES)[number];
 
-/** As colunas do quadro (cancelada fica fora: aparece só na lista). */
-export const BOARD_STAGES = ["corte", "costura", "faccao", "acabamento", "pronto"] as const satisfies readonly ProductionStage[];
+/**
+ * As etapas em ordem (cancelada fica fora: aparece só na lista). A lavanderia é opcional: para uma OP ou para
+ * as colunas do quadro, use `stagesFor`.
+ */
+export const BOARD_STAGES = ["corte", "costura", "faccao", "lavanderia", "acabamento", "pronto"] as const satisfies readonly ProductionStage[];
 
 export const PRODUCTION_STAGE_LABEL: Record<ProductionStage, string> = {
   corte: "Corte",
   costura: "Costura interna",
   faccao: "Facção",
+  lavanderia: "Lavanderia",
   acabamento: "Acabamento",
   pronto: "Pronto",
   cancelada: "Cancelada",
@@ -28,6 +32,35 @@ export function isProductionStage(v: unknown): v is ProductionStage {
 /** OP que ainda anda (pronto e cancelada saíram do fluxo). */
 export function isOpenStage(stage: ProductionStage): boolean {
   return stage !== "pronto" && stage !== "cancelada";
+}
+
+/**
+ * O produto passa pela lavanderia (Fase 13.9): tem briefing ou custo de lavanderia. A mesma regra de
+ * `private.product_has_laundry` no banco (mudou uma, mude a outra).
+ */
+export function productHasLaundry(p: { laundry_briefing: string | null; laundry_cents: number | null }): boolean {
+  return (p.laundry_cents ?? 0) > 0 || Boolean(p.laundry_briefing?.trim());
+}
+
+/** A OP mostra a lavanderia: o produto tem, ou a OP está ou já esteve lá (o briefing pode ter saído depois). */
+export function orderHasLaundry(
+  productLaundry: boolean,
+  stage: ProductionStage,
+  events: readonly { stage: ProductionStage }[],
+): boolean {
+  return productLaundry || stage === "lavanderia" || events.some((e) => e.stage === "lavanderia");
+}
+
+/** As etapas, com ou sem a lavanderia. */
+export function stagesFor(laundry: boolean): ProductionStage[] {
+  return BOARD_STAGES.filter((s) => laundry || s !== "lavanderia");
+}
+
+/** A etapa seguinte (null no fim, ou cancelada). */
+export function nextStageOf(stage: ProductionStage, laundry: boolean): ProductionStage | null {
+  const stages = stagesFor(laundry);
+  const i = stages.indexOf(stage);
+  return i < 0 ? null : (stages[i + 1] ?? null);
 }
 
 /**
@@ -68,6 +101,17 @@ export function gradeText(counts: Record<string, number>, sizes: readonly string
 export function orderDaysLate(order: { stage: ProductionStage; dueOn: string | null }, today: string): number {
   if (!order.dueOn || !isOpenStage(order.stage)) return 0;
   return daysLate(order.dueOn, null, today);
+}
+
+/** Dias de atraso da lavanderia: só com a OP lá e passado o retorno previsto. */
+export function laundryDaysLate(order: { stage: ProductionStage; laundryDueOn: string | null }, today: string): number {
+  if (order.stage !== "lavanderia" || !order.laundryDueOn) return 0;
+  return daysLate(order.laundryDueOn, null, today);
+}
+
+/** OP atrasada: na entrega ou na volta da lavanderia (o mesmo no total, no filtro e no quadro). */
+export function isOrderLate(o: { daysLate: number; laundryDaysLate: number }): boolean {
+  return o.daysLate > 0 || o.laundryDaysLate > 0;
 }
 
 /**
@@ -136,6 +180,22 @@ export function stageTimes(events: StageEvent[]): StageTime[] {
 /** Para onde vai a OP reaberta: a última etapa em que ela andou (sem registro, o corte). */
 export function reopenStage(events: readonly { stage: ProductionStage }[]): ProductionStage {
   return events.findLast((e) => isOpenStage(e.stage))?.stage ?? "corte";
+}
+
+/** Quantos dias uma OP passou numa etapa, somando as voltas e o tempo de agora (null se nunca entrou). */
+export function daysAtStage(
+  events: readonly { stage: ProductionStage; enteredAt: string }[],
+  stage: ProductionStage,
+  now: Date = new Date(),
+): number | null {
+  const list = [...events].sort((a, b) => Date.parse(a.enteredAt) - Date.parse(b.enteredAt));
+  if (!list.some((e) => e.stage === stage)) return null;
+  const ms = list.reduce((sum, e, i) => {
+    if (e.stage !== stage) return sum;
+    const end = list[i + 1] ? Date.parse(list[i + 1]!.enteredAt) : now.getTime();
+    return sum + Math.max(0, end - Date.parse(e.enteredAt));
+  }, 0);
+  return Math.floor(ms / DAY_MS);
 }
 
 /** Há quantos dias a OP está na etapa de agora (pela última entrada). */
