@@ -117,6 +117,11 @@ export const SUPPORT_FAQ: FaqItem[] = [
     tags: "cartela cores pantone moodboard dossie coleção mix banca croquis ia",
   },
   {
+    q: "Onde foi parar o produto descartado na banca?",
+    a: "Na coleção, use o filtro Descartados. Ele sai do mix, do andamento, dos atrasos e do teto de custo, mas nada é apagado. Para trazê-lo de volta, abra o menu ⋯ dele e mude a Banca de croquis.",
+    tags: "descartado descartados banca croquis sumiu produto coleção mix filtro",
+  },
+  {
     q: "Como adiciono piques, pences ou compenso o encolhimento no molde?",
     a: "No editor 2D, selecione uma borda para inserir piques e pences. Numa borda costurada, Repetir do outro lado põe o mesmo pique na outra parte, no ponto que encontra este, e o editor avisa se os dois se desencontrarem; na perna da calça, Piques antitorção (jeans) divide os piques entre a lateral e a entreperna e já repete cada um do outro lado. Com uma parte selecionada, use Compensar encolhimento (urdume e trama %) para ampliar o molde antes do corte.",
     tags: "pique piques pence pences encolhimento lavanderia jeans molde editor antitorcao par costura",

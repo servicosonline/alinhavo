@@ -1,6 +1,6 @@
 # 16 · Plano: correções do processo completo (Fase 13, proposta em 19/12/2026)
 
-**Situação:** em execução. As etapas 13.1 a 13.6 estão feitas (19/12/2026), e a 13.8 também (20/12/2026); a 13.7 está na branch dela. A 13.3 segue a proposta da decisão 3, a 13.4, as das decisões 2 e 8, e a 13.5, a da decisão 4; as outras decisões abaixo esperam o Paulo.
+**Situação:** em execução. As etapas 13.1 a 13.6 estão feitas (19/12/2026), e a 13.8 e a 13.10 também (20/12/2026); a 13.7 está na branch dela. A 13.3 segue a proposta da decisão 3, a 13.4, as das decisões 2 e 8, e a 13.5, a da decisão 4; as outras decisões abaixo esperam o Paulo.
 
 Origem: `docs/relatorio-processo-completo-2026-12-18.md`, uma coleção levada do início à produção no app publicado. A função já existe. O que falta é **trava** (o app deixa cortar errado) e **confiança** (números que se contradizem).
 
@@ -216,6 +216,13 @@ Branch: `fase-13-10-descartado`.
 - A peça continua visível num filtro "Descartados".
 
 **Pronto quando:** o alto da página e o Dossiê da Raiz Outono 2027 dizem 50/50/0.
+
+**Feito (branch `fase-13-10-descartado`, a partir da `fase-13-8-retorno-por-tamanho`; 20/12/2026):**
+- **Uma função só**, `activeProducts` (`lib/collection.ts`), para a lista de coleções, a página e o Dossiê: mix, andamento, contagem de produtos, atrasos, teto de custo e fase. A coleção com tudo em produção e um descartado passa a contar como entregue.
+- **Dossiê:** além do mix, a origem, os estágios, os lacres, as reedições, as médias e o teto também deixam o descartado de fora. Ele continua no total e no funil da banca.
+- **Filtro "Descartados"** na lista e no quadro, e "+ 1 descartado" ao lado da contagem. Nos outros filtros, inclusive "Todos", a peça não aparece. No filtro dela não há aviso de atraso, de teto nem sugestão de estágio; para voltar, mude a banca no menu ⋯ dela.
+- O 50/50/0 está nos testes da conta. Falta conferir na Raiz Outono 2027, no app publicado.
+- **Fora desta etapa:** o link de acompanhamento da coleção (`public_tracking`) ainda mostra o descartado à cliente; mudar isso pede migração.
 
 ### 13.11 Um custo só, e a economia do que foi cortado (Sonnet, médio, decisões 6 e 7)
 Branch: `fase-13-11-custo-resultados`.

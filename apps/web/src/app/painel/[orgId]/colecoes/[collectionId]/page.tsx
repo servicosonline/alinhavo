@@ -11,9 +11,11 @@ import { ui } from "@/components/ui";
 import type { TechPackData } from "@alinhavo/export/tech-pack";
 import { requireUser } from "@/lib/auth";
 import {
+  activeProducts,
   costCeilingExcessCents,
   daysLate,
   formatDay,
+  isDiscarded,
   matchesProductFilter,
   milestoneState,
   PRODUCT_MIX_LABEL,
@@ -114,6 +116,9 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
   const col = colRes.data;
   if (!col) notFound();
   const products = prodRes.data ?? [];
+  // As contas da coleção são só dos ativos; o descartado na banca fica no filtro dele (Fase 13.10).
+  const active = activeProducts(products);
+  const discardedCount = products.length - active.length;
   const milestones = msRes.data ?? [];
   const patterns = patRes.data ?? [];
   const team = (teamRes.data ?? []).map((m) => ({
@@ -170,17 +175,17 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
     return d.operations?.totalCentsBySize?.[baseSize] ?? d.materialCentsBySize?.[baseSize] ?? null;
   };
   const excessOf = (p: (typeof products)[number]) =>
-    costCeilingExcessCents(latestCostCents(p.id), p.cost_ceiling_cents, col.cost_ceiling_cents);
-  const overCeilingCount = products.filter((p) => excessOf(p) !== null).length;
+    isDiscarded(p) ? null : costCeilingExcessCents(latestCostCents(p.id), p.cost_ceiling_cents, col.cost_ceiling_cents);
+  const overCeilingCount = active.filter((p) => excessOf(p) !== null).length;
 
   const lateMilestones = milestones.filter((m) => milestoneState(m.due_on, m.done_at, today) === "atrasada").length;
   const doneMilestones = milestones.filter((m) => m.done_at).length;
   const labelOf = (id: string | null) => team.find((m) => m.user_id === id)?.label ?? null;
   const dueOf = (p: (typeof products)[number]) => {
-    const state = productDueState(p.due_on, p.status, today);
+    const state = isDiscarded(p) ? null : productDueState(p.due_on, p.status, today);
     return state && p.due_on ? { label: formatDay(p.due_on).slice(0, 5), state } : null;
   };
-  const lateProducts = products.filter((p) => dueOf(p)?.state === "atrasada").length;
+  const lateProducts = active.filter((p) => dueOf(p)?.state === "atrasada").length;
   const shown = products.filter((p) => matchesProductFilter(p, filter, today));
 
   const tabHref = (t: Tab) => (t === "produtos" ? base : `${base}?aba=${t}`);
@@ -220,7 +225,7 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
       {shown.map((p) => {
         const pattern = patterns.find((m) => m.id === p.pattern_id);
         const approval = latestApproval(p.pattern_id);
-        const suggested = canEdit ? suggestedStatus(p.status, approval, isPilotMissing(p)) : null;
+        const suggested = canEdit && !isDiscarded(p) ? suggestedStatus(p.status, approval, isPilotMissing(p)) : null;
         const href = `/painel/${orgId}/produtos/${p.id}`;
         return (
           <li key={p.id} className="space-y-3 px-4 py-3 sm:px-5" data-product={p.status}>
@@ -379,9 +384,14 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
       )}
 
       <div className="flex flex-wrap items-center gap-x-8 gap-y-3" data-resumo>
-        <CollectionProgress statuses={products.map((p) => p.status)} className="min-w-64 flex-1" />
+        <CollectionProgress statuses={active.map((p) => p.status)} className="min-w-64 flex-1" />
         <p className="text-sm text-tinta-suave">
-          <b className="font-display text-2xl font-semibold text-tinta">{products.length}</b> {products.length === 1 ? "produto" : "produtos"}
+          <b className="font-display text-2xl font-semibold text-tinta">{active.length}</b> {active.length === 1 ? "produto" : "produtos"}
+          {discardedCount > 0 && (
+            <Link href={filterHref("descartados")} className="ml-1 underline" data-discarded={discardedCount}>
+              + {discardedCount} {discardedCount === 1 ? "descartado" : "descartados"}
+            </Link>
+          )}
           {lateProducts + lateMilestones > 0 && (
             <span className={`ml-3 ${ui.tagAlert}`} title={`${lateProducts} produtos e ${lateMilestones} etapas`}>
               {lateProducts + lateMilestones} {lateProducts + lateMilestones === 1 ? "atraso" : "atrasos"}
@@ -391,7 +401,7 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
       </div>
 
       <CollectionMixBar
-        tiers={products.map((p) => p.mix_tier)}
+        tiers={active.map((p) => p.mix_tier)}
         target={{
           basicPct: col.mix_basic_pct,
           elaboratePct: col.mix_elaborate_pct,
@@ -405,7 +415,7 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
         label="Seções da coleção"
         current={tab}
         tabs={[
-          { id: "produtos", label: "Produtos", href: tabHref("produtos"), count: products.length },
+          { id: "produtos", label: "Produtos", href: tabHref("produtos"), count: active.length },
           {
             id: "cartela",
             label: "Cartela e Moodboard",
@@ -423,7 +433,7 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
             id: "dossie",
             label: "Dossiê da Coleção",
             href: tabHref("dossie"),
-            count: products.filter((p) => p.sealed_at !== null).length || null,
+            count: active.filter((p) => p.sealed_at !== null).length || null,
           },
         ]}
       />
@@ -476,14 +486,22 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
                 label="Filtrar produtos"
                 current={filter}
                 items={[
-                  { id: "todos", label: "Todos", href: filterHref("todos"), count: products.length },
-                  ...PRODUCT_STATUSES.map((s) => ({ id: s, label: PRODUCT_STATUS_LABEL[s], href: filterHref(s), count: products.filter((p) => p.status === s).length })).filter(
+                  { id: "todos", label: "Todos", href: filterHref("todos"), count: active.length },
+                  ...PRODUCT_STATUSES.map((s) => ({ id: s, label: PRODUCT_STATUS_LABEL[s], href: filterHref(s), count: active.filter((p) => p.status === s).length })).filter(
                     (f) => f.count > 0,
                   ),
                   ...(lateProducts > 0 ? [{ id: "atrasados", label: "Atrasados", href: filterHref("atrasados"), count: lateProducts, alert: true }] : []),
+                  ...(discardedCount > 0 ? [{ id: "descartados", label: "Descartados", href: filterHref("descartados"), count: discardedCount }] : []),
                 ]}
               />
-              {shown.length === 0 ? (
+              {shown.length === 0 && active.length === 0 && filter !== "descartados" ? (
+                <p className={ui.muted}>
+                  Todos os produtos desta coleção foram descartados na banca.{" "}
+                  <Link href={filterHref("descartados")} className="underline">
+                    Ver descartados
+                  </Link>
+                </p>
+              ) : shown.length === 0 ? (
                 <p className={ui.muted}>
                   Nenhum produto neste filtro.{" "}
                   <Link href={base} className="underline">

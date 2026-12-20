@@ -13,6 +13,7 @@ import {
   isStatusBehindFitting,
   PRODUCT_MIX_LABEL,
   PRODUCT_STATUS_LABEL,
+  isDiscarded,
   productDueState,
   SKETCH_BOARD_DECISION_LABEL,
   SOURCING_MODE_LABEL,
@@ -555,7 +556,7 @@ async function Produto({
                 due={{
                   label: formatDay(p.due_on),
                   state:
-                    productDueState(p.due_on, p.status, todayInBrazil()) ??
+                    (isDiscarded(p) ? null : productDueState(p.due_on, p.status, todayInBrazil())) ??
                     "futura",
                 }}
               />
