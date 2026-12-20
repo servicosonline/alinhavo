@@ -51,7 +51,8 @@ describe("nomes das bordas nos moldes de exemplo", () => {
   it("toda borda de todo exemplo ganha um nome (barra, gancho, cava…), sem 'segmento N'", () => {
     for (const ex of EXAMPLES) {
       const doc = exampleDocument(ex.id);
-      for (const piece of doc.pieces) {
+      // A peça interna não vai para a Prova: as bordas dela ficam pelo número.
+      for (const piece of doc.pieces.filter((p) => !p.internal)) {
         piece.outline.forEach((_, segment) => {
           expect(edgeTitle(doc, { piece: piece.id, segment }), `${ex.id}/${piece.id}#${segment}`).not.toMatch(/segmento/);
         });

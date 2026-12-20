@@ -1,4 +1,22 @@
-import { emptyDocument, stepGrading, type PatternDocument, type Piece, type Point, type Seam } from "@alinhavo/geometry";
+import {
+  addAntiTwistNotches,
+  addSeam,
+  cutPiece,
+  cubicPoint,
+  distance,
+  duplicatePiece,
+  emptyDocument,
+  segmentLengths,
+  setInternal,
+  splitContour,
+  stepGrading,
+  translatePiece,
+  type ContourPosition,
+  type PatternDocument,
+  type Piece,
+  type Point,
+  type Seam,
+} from "@alinhavo/geometry";
 import { samplePattern } from "./sample-pattern";
 
 /**
@@ -12,11 +30,12 @@ import { samplePattern } from "./sample-pattern";
  * fica à esquerda de quem olha). Ver packages/cloth/src/test-garments.ts.
  */
 
-export type ExampleId = "saia" | "calca" | "conjunto" | "blusa" | "vestido" | "short" | "camiseta" | "blusa-manga" | "manga";
+export type ExampleId = "saia" | "calca" | "calca-completa" | "conjunto" | "blusa" | "vestido" | "short" | "camiseta" | "blusa-manga" | "manga";
 
 export const EXAMPLES: { id: ExampleId; name: string; description: string }[] = [
   { id: "saia", name: "Saia-base", description: "Frente e costas na dobra, laterais costuradas." },
   { id: "calca", name: "Calça", description: "Frente e costas em par, gancho, entrepernas e laterais." },
+  { id: "calca-completa", name: "Calça completa", description: "A calça com cós anatômico, bolso faca, vista e pertingal, pronta para a ficha." },
   { id: "conjunto", name: "Conjunto calça + top", description: "A calça e um top de alças, para provar juntos." },
   { id: "blusa", name: "Blusa sem manga", description: "Frente e costas na dobra, ombro e lateral costurados, cava sem manga." },
   { id: "vestido", name: "Vestido sem manga", description: "Corpo da blusa até o joelho, marcando a cintura e abrindo no quadril." },
@@ -340,6 +359,202 @@ export function examplePants(): PatternDocument {
   return doc;
 }
 
+/** Altura do cós pronto e medidas do bolso e da braguilha da calça completa, em mm. */
+const COS = 40;
+const BOCA_BOLSO = { waist: 50, side: 130 };
+const SACO = { width: 150, below: 110 };
+const VISTA = { width: 40, height: 170 };
+
+/**
+ * Calça completa (Fase 13.14): a calça de exemplo com o cós anatômico
+ * recortado do alto dela (a altura total não muda), o bolso faca recortado na
+ * lateral da frente e as peças de dentro.
+ *
+ * - Costuradas e na Prova: frente, costas, cós da frente e das costas (em par,
+ *   com costura no centro) e espelho do bolso.
+ * - Peças internas (`internal`; só no corte, no encaixe e na ficha): o cós de
+ *   dentro, o saco do bolso (forro), a vista e o pertingal. O formato aceita uma
+ *   costura por borda, então elas não entram na lista de costuras: a montagem
+ *   delas é da sequência operacional.
+ */
+export function exampleFullPants(): PatternDocument {
+  let doc = examplePants();
+  // Os piques antitorção saem da calça inteira: as alturas do quadril e do joelho contam a partir da cintura.
+  doc = addAntiTwistNotches(doc, "calca-frente").doc;
+  const get = (id: string) => doc.pieces.find((p) => p.id === id)!;
+  const change = (id: string, fn: (p: Piece) => Piece) => {
+    doc = { ...doc, pieces: doc.pieces.map((p) => (p.id === id ? fn(p) : p)) };
+  };
+  const cut = (id: string, a: ContourPosition, b: ContourPosition, part: { id: string; name: string }) => {
+    const { name } = get(id);
+    const r = cutPiece(doc, id, a, b);
+    if (!r.pieces) throw new Error(r.error);
+    const made = r.pieces[1];
+    const rename = (e: { piece: string; segment: number }) => (e.piece === made ? { ...e, piece: part.id } : e);
+    doc = {
+      ...r.doc,
+      seams: r.doc.seams.map((s) => ({ ...s, a: rename(s.a), b: rename(s.b) })),
+      pieces: r.doc.pieces.map((p) => ({
+        ...(p.id === made ? { ...p, ...part } : p.id === id ? { ...p, name } : p),
+        ...(p.notches ? { notches: p.notches.map((n) => (n.pairOf?.piece === made ? { ...n, pairOf: { ...n.pairOf, piece: part.id } } : n)) } : {}),
+      })),
+    };
+  };
+  const sew = (a: [string, number], b: [string, number]) => {
+    const r = addSeam(doc, { piece: a[0], segment: a[1] }, { piece: b[0], segment: b[1] }, a[0] === b[0] ? "same" : "opposite");
+    if (!r.seamId) throw new Error(`Costura recusada: ${a.join(" ")} com ${b.join(" ")}`);
+    doc = r.doc;
+  };
+
+  // Cós: a faixa de cima das duas partes, com a mesma altura na lateral.
+  cut("calca-frente", { segment: 1, t: paramAt(get("calca-frente"), 1, COS) }, { segment: 5, t: paramAt(get("calca-frente"), 5, COS, true) }, { id: "cos-frente", name: "Cós frente" });
+  cut("calca-costas", { segment: 1, t: paramAt(get("calca-costas"), 1, COS) }, { segment: 5, t: paramAt(get("calca-costas"), 5, COS, true) }, { id: "cos-costas", name: "Cós costas" });
+
+  // Bolso faca: a boca vai da cintura à lateral. A frente, agora: 0 lateral do quadril, 1 perna, 2 barra, 3 entrepernas, 4 gancho, 5 cintura.
+  const waist = segmentLengths(get("calca-frente"))[5]!;
+  const mouth = 1 - BOCA_BOLSO.waist / waist;
+  cut("calca-frente", { segment: 0, t: paramAt(get("calca-frente"), 0, BOCA_BOLSO.side) }, { segment: 5, t: mouth }, { id: "espelho-bolso", name: "Espelho do bolso" });
+
+  // A borda do outro lado de cada corte, dividida na mesma medida: o cós de baixo na boca do bolso, e a lateral das costas.
+  const divide = (id: string, at: ContourPosition) => {
+    const r = splitContour(doc, id, [at]);
+    if ("error" in r) throw new Error(r.error);
+    doc = r.doc;
+  };
+  divide("cos-frente", { segment: 3, t: 1 - mouth });
+  divide("calca-costas", { segment: 4, t: paramAt(get("calca-costas"), 4, BOCA_BOLSO.side, true) });
+
+  // Frente: 0 lateral abaixo do bolso, 1 perna, 2 barra, 3 entrepernas, 4 gancho, 5 cintura, 6 boca do bolso.
+  // Costas: 0 gancho, 1 entrepernas, 2 barra, 3 perna, 4 lateral, 5 lateral do bolso, 6 cintura.
+  // Cós frente: 0 centro, 1 alto, 2 lateral, 3 baixo no espelho, 4 baixo na frente. Cós costas: 0 lateral, 1 alto, 2 centro, 3 baixo.
+  // Espelho: 0 cintura, 1 lateral, 2 boca.
+  sew(["calca-frente", 4], ["calca-frente", 4]);
+  sew(["calca-costas", 0], ["calca-costas", 0]);
+  sew(["cos-frente", 0], ["cos-frente", 0]);
+  sew(["cos-costas", 2], ["cos-costas", 2]);
+  sew(["calca-frente", 0], ["calca-costas", 4]);
+  sew(["espelho-bolso", 1], ["calca-costas", 5]);
+  sew(["cos-frente", 2], ["cos-costas", 0]);
+  sew(["cos-frente", 4], ["calca-frente", 5]);
+  sew(["cos-frente", 3], ["espelho-bolso", 0]);
+
+  // O cós fica na cintura do corpo, e o resto logo abaixo dele.
+  for (const id of ["calca-frente", "calca-costas"]) change(id, (p) => ({ ...p, placement: { ...p.placement!, offset: -COS } }));
+  change("espelho-bolso", (p) => ({ ...p, placement: { side: "frente", anchor: "cintura", offset: -COS }, seamAllowanceByEdge: { 2: 30 } })); // passa por baixo da boca
+  for (const id of ["cos-frente", "cos-costas"]) change(id, (p) => ({ ...p, placement: { side: p.placement!.side, anchor: "cintura", offset: 0 } }));
+  // Fio de cada parte recortada, no comprido dela.
+  const grain = (id: string, from: Point, to: Point) => change(id, (p) => ({ ...p, grainline: { from, to } }));
+  grain("cos-frente", { x: 100, y: 8 }, { x: 100, y: 32 });
+  grain("cos-costas", { x: 520, y: 4 }, { x: 520, y: 28 });
+  grain("espelho-bolso", { x: 204, y: 52 }, { x: 204, y: 110 });
+
+  // O zíper, do cós até 1 cm antes do fim da vista.
+  const fly = segmentLengths(get("calca-frente"))[4]!;
+  change("calca-frente", (p) => ({ ...p, finishes: [{ id: "ziper1", kind: "ziper", segment: 4, from: Math.round((1 - (VISTA.height - 10) / fly) * 1000) / 1000, to: 1 }] }));
+
+  doc = { ...doc, pieces: [...doc.pieces, pocketBag(get("espelho-bolso")), flyFacing(), flyShield()] };
+  for (const [from, name] of [["cos-frente", "Cós frente (de dentro)"], ["cos-costas", "Cós costas (de dentro)"]] as const) {
+    const r = duplicatePiece(doc, from, { x: 0, y: -120 });
+    doc = setInternal(r.doc, r.pieceId!, true);
+    change(r.pieceId!, (p) => ({ ...p, id: `${from}-dentro`, name }));
+  }
+  // Na mesa: o cós acima da calça, o espelho entre as duas pernas e as peças de dentro à direita.
+  for (const id of ["cos-frente", "cos-costas", "cos-frente-dentro", "cos-costas-dentro"]) doc = translatePiece(doc, id, { x: 0, y: -70 });
+  for (const id of ["calca-costas", "cos-costas", "cos-costas-dentro"]) doc = translatePiece(doc, id, { x: 160, y: 0 });
+  doc = translatePiece(doc, "espelho-bolso", { x: 130, y: 0 });
+  doc = { ...doc, seams: doc.seams.map((s, i) => ({ ...s, id: `costura${i + 1}` })) };
+  return doc;
+}
+
+/**
+ * Saco do bolso faca, em forro, dobrado ao meio: à direita da dobra, a metade
+ * que vai no espelho (inteira até a cintura); à esquerda, a que vai na frente,
+ * com o canto cortado pela boca. A lateral é a curva do espelho.
+ */
+function pocketBag(espelho: Piece): Piece {
+  const [mouth, side, end] = [espelho.points[espelho.start]!, espelho.points[espelho.outline[0]!.to]!, espelho.points[espelho.outline[1]!.to]!];
+  const hip = espelho.outline[1]!;
+  if (hip.kind !== "cubic") throw new Error("A lateral do espelho é uma curva.");
+  const left = 1110;
+  const crease = side.x - SACO.width;
+  const right = (p: Point): Point => ({ x: left + SACO.width + (p.x - crease), y: p.y });
+  const mirror = (p: Point): Point => ({ x: left + SACO.width - (p.x - crease), y: p.y });
+  const low = { x: end.x, y: end.y + SACO.below };
+  // A boca anda menos que a lateral na grade: o canto acompanha o espelho de cada tamanho.
+  const delta = (size: string) => {
+    const d = (id: string) => espelho.grading?.[id]?.[size]?.x ?? 0;
+    return Math.round((d(espelho.start) - d(espelho.outline[0]!.to)) * 10) / 10;
+  };
+  return {
+    id: "saco-bolso",
+    name: "Saco do bolso",
+    points: { A: right({ x: crease, y: side.y }), B: right(side), C: right(end), D: right(low), E: mirror(low), F: mirror(end), G: mirror(mouth) },
+    start: "A",
+    outline: [line("B"), { kind: "cubic", c1: right(hip.c1), c2: right(hip.c2), to: "C" }, line("D"), line("E"), line("F"), line("G"), line("A")],
+    grading: { G: { P: { x: -delta("P"), y: 0 }, G: { x: -delta("G"), y: 0 } } },
+    seamAllowance: 10,
+    grainline: { from: { x: left + SACO.width + 60, y: 80 }, to: { x: left + SACO.width + 60, y: 240 } },
+    lines: [{ id: "linha1", from: { anchor: "A", offset: { x: 0, y: 0 } }, to: { anchor: "A", offset: { x: 0, y: low.y - side.y } }, label: "dobra do saco" }],
+    cutPair: true,
+    fabricRole: "forro",
+    internal: true,
+  };
+}
+
+/** Vista da braguilha: uma só, com a ponta de baixo arredondada. O lado reto vai na frente. */
+function flyFacing(): Piece {
+  const [x, y] = [1130, 380];
+  const { width: w, height: h } = VISTA;
+  return {
+    id: "vista",
+    name: "Vista da braguilha",
+    points: { A: { x, y }, B: { x: x + w, y }, C: { x: x + w, y: y + h - 50 }, D: { x, y: y + h } },
+    start: "A",
+    outline: [line("B"), line("C"), { kind: "cubic", c1: { x: x + w, y: y + h - 20 }, c2: { x: x + 20, y: y + h }, to: "D" }, line("A")],
+    seamAllowance: 10,
+    grainline: { from: { x: x + 18, y: y + 30 }, to: { x: x + 18, y: y + 120 } },
+    internal: true,
+  };
+}
+
+/** Pertingal: a aba atrás do zíper, cortada na dobra (pronta, 3,5 cm). */
+function flyShield(): Piece {
+  const [x, y] = [1330, 380];
+  const h = VISTA.height + 10;
+  return {
+    id: "pertingal",
+    name: "Pertingal",
+    points: { A: { x, y }, B: { x: x + 35, y }, C: { x: x + 35, y: y + h }, D: { x, y: y + h } },
+    start: "A",
+    outline: [line("B"), line("C"), line("D"), line("A")],
+    seamAllowance: 10,
+    seamAllowanceByEdge: { 3: 0 },
+    fold: 3,
+    grainline: { from: { x: x + 17, y: y + 30 }, to: { x: x + 17, y: y + 130 } },
+    internal: true,
+  };
+}
+
+/** O parâmetro do segmento a `mm` do começo dele (ou do fim), medidos ao longo da borda. */
+function paramAt(piece: Piece, segment: number, mm: number, fromEnd = false): number {
+  const seg = piece.outline[segment]!;
+  const p0 = piece.points[segment === 0 ? piece.start : piece.outline[segment - 1]!.to]!;
+  const p3 = piece.points[seg.to]!;
+  const at = (t: number): Point => (seg.kind === "cubic" ? cubicPoint({ p0, c1: seg.c1, c2: seg.c2, p3 }, t) : { x: p0.x + (p3.x - p0.x) * t, y: p0.y + (p3.y - p0.y) * t });
+  const steps = 2000;
+  let walked = 0;
+  let last = at(fromEnd ? 1 : 0);
+  for (let i = 1; i <= steps; i++) {
+    const t = fromEnd ? 1 - i / steps : i / steps;
+    const q = at(t);
+    const step = distance(last, q);
+    if (walked + step >= mm) return t + ((fromEnd ? 1 : -1) * (walked + step - mm)) / step / steps;
+    walked += step;
+    last = q;
+  }
+  return fromEnd ? 0 : 1;
+}
+
 /** Calça + top num molde só (o "look" com várias peças vem na Fase 5). */
 export function exampleOutfit(): PatternDocument {
   const doc = examplePants();
@@ -407,6 +622,7 @@ export function lookExamples(): { id: string; name: string; doc: PatternDocument
 /** O molde de exemplo pedido (sempre um documento novo). */
 export function exampleDocument(id: ExampleId): PatternDocument {
   if (id === "calca") return examplePants();
+  if (id === "calca-completa") return exampleFullPants();
   if (id === "conjunto") return exampleOutfit();
   if (id === "blusa") return exampleBlouse();
   if (id === "vestido") return exampleDress();

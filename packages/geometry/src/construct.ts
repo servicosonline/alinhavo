@@ -307,6 +307,7 @@ export function parallelPiece(doc: PatternDocument, pieceId: string, distance: n
   if (piece.cutPair) next.cutPair = true;
   if (piece.grainline) next.grainline = structuredClone(piece.grainline);
   if (piece.fabricRole) next.fabricRole = piece.fabricRole;
+  if (piece.internal) next.internal = true;
 
   // À direita de todas as partes, como a cópia.
   const right = Math.max(...doc.pieces.map((p) => box(p).maxX));

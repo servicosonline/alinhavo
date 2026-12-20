@@ -32,6 +32,11 @@ export const SUPPORT_FAQ: FaqItem[] = [
     tags: "importar dxf aama astm audaces lectra cad arquivo trazer",
   },
   {
+    q: "Criei o cós (ou outra parte) e ele não aparece na Prova. Por quê?",
+    a: "A parte nova nasce sem o lado do corpo e sem costura. O editor avisa no painel da direita: use Escolher o lado do corpo e, depois, costure a borda dela na outra parte com Costurar com…. Se a parte fica por dentro da roupa, como a vista, o pertingal ou o saco do bolso, marque É peça interna: ela é cortada e entra na ficha, sem aparecer na Prova. O exemplo Calça completa mostra as duas coisas.",
+    tags: "cos vista bolso pertingal parte solta sem costura lado do corpo peca interna prova desenho tecnico medidas",
+  },
+  {
     q: "Como provo o molde em 3D?",
     a: "No editor, escolha em cada parte o lado do corpo (seção Na Prova) e clique em Provar. Ligue uma tabela de medidas ao molde para o manequim ter as medidas certas.",
     tags: "prova 3d manequim vestir simular",

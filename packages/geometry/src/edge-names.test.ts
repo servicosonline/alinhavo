@@ -76,8 +76,17 @@ describe("nomes das bordas", () => {
     const calca = piece("calca", [["A", 0, 0], ["B", 200, 0], ["C", 200, 600], ["D", 0, 600]], { placement: at("cintura", "frente") });
     const cos = piece("cos", [["A", 0, -40], ["B", 200, -40], ["C", 200, 0], ["D", 0, 0]], { placement: at("cintura", "frente", { offset: 40 }) });
     const names = edgeNames(doc([calca, cos], [seam("1", ["cos", 2], ["calca", 0])]));
-    expect(names.cos![2] ?? "").not.toMatch(/barra/);
+    expect(names.cos![2]).toBe("costura da cintura");
     expect(names.calca![2]).toBe("barra");
+  });
+
+  it("boca do bolso (13.14): a borda costurada no espelho, do mesmo lado do corpo, é o recorte; a lateral continua lateral", () => {
+    const calca = piece("calca", [["A", 0, 0], ["M", 140, 0], ["N", 200, 130], ["C", 200, 600], ["D", 0, 600]], { placement: at("cintura", "frente") });
+    const espelho = piece("espelho", [["M", 140, 0], ["B", 200, 0], ["N", 200, 130]], { placement: at("cintura", "frente") });
+    const costas = piece("costas", [["A", 300, 0], ["B", 500, 0], ["C", 500, 600], ["D", 300, 600], ["N", 300, 130]], { placement: at("cintura", "costas") });
+    const names = edgeNames(doc([calca, espelho, costas], [seam("1", ["calca", 1], ["espelho", 2]), seam("2", ["calca", 2], ["costas", 3]), seam("3", ["espelho", 1], ["costas", 4])]));
+    expect(names.calca).toEqual(["cintura", "recorte", "lateral", "barra", null]);
+    expect(names.espelho).toEqual(["cintura", "lateral", "recorte"]);
   });
 
   it("frente sem dobra: o centro é a reta solta em pé, e o decote encosta nela", () => {

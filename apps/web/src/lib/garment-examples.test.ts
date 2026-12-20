@@ -1,6 +1,6 @@
 import { garmentMeasurements } from "@alinhavo/geometry";
 import { describe, expect, it } from "vitest";
-import { exampleBlouse, exampleDress, exampleLongSleeveBlouse, exampleOutfit, examplePants, exampleShorts, exampleTee } from "./examples";
+import { exampleBlouse, exampleDress, exampleFullPants, exampleLongSleeveBlouse, exampleOutfit, examplePants, exampleShorts, exampleTee } from "./examples";
 
 describe("medidas da peça pronta nos exemplos (12.11)", () => {
   it("a calça sai inteira e sem aviso, crescendo com a grade", () => {
@@ -18,6 +18,18 @@ describe("medidas da peça pronta nos exemplos (12.11)", () => {
     expect(bySize[2]!.values.quadril!).toBeGreaterThan(bySize[0]!.values.quadril!);
     // 190 + 205 mm de cintura por lado (as costas sobem 15 mm no centro).
     expect(bySize[1]!.values.cintura).toBeCloseTo(2 * (190 + Math.hypot(205, 15)), 0);
+  });
+
+  it("a calça completa (13.14) tem as mesmas medidas da calça inteira, sem aviso", () => {
+    const whole = examplePants();
+    const doc = exampleFullPants();
+    for (const size of doc.sizes) {
+      const a = garmentMeasurements(whole, size).values;
+      const r = garmentMeasurements(doc, size);
+      expect(r.warnings).toEqual([]);
+      expect(Object.keys(r.values).sort()).toEqual(Object.keys(a).sort());
+      for (const k of Object.keys(a) as (keyof typeof a)[]) expect(Math.abs(r.values[k]! - a[k]!), `${k} ${size}`).toBeLessThan(0.6);
+    }
   });
 
   it("o short fica sem o joelho", () => {

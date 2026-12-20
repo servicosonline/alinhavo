@@ -25,3 +25,4 @@ export * from "./dart-spread";
 export * from "./shrinkage";
 export * from "./garment-measurements";
 export * from "./local-move";
+export * from "./loose-pieces";

@@ -40,6 +40,28 @@ function doc(pieces: Piece[], seams: PatternDocument["seams"] = []): PatternDocu
 }
 
 describe("flatSketch", () => {
+  it("bolso faca (13.14): o espelho em par fica onde a costura o põe, na lateral, e não no centro", () => {
+    const at = { side: "frente", anchor: "cintura", offset: 0 } as const;
+    const frente: Piece = { ...calcaFrente(), points: { A: { x: 0, y: 0 }, M: { x: 140, y: 0 }, N: { x: 192, y: 130 }, C: { x: 200, y: 980 }, D: { x: 10, y: 980 }, E: { x: -40, y: 280 } }, outline: [line("M"), line("N"), line("C"), line("D"), line("E"), line("A")] };
+    // Desenhado longe da calça, como na mesa.
+    const espelho: Piece = { id: "espelho", name: "Espelho", points: { M: { x: 640, y: 0 }, B: { x: 690, y: 0 }, N: { x: 692, y: 130 } }, start: "M", outline: [line("B"), line("N"), line("M")], seamAllowance: 10, cutPair: true, placement: at };
+    const d = doc([frente, espelho], [
+      { id: "g", a: { piece: "calca", segment: 5 }, b: { piece: "calca", segment: 5 }, direction: "same" },
+      { id: "b", a: { piece: "calca", segment: 1 }, b: { piece: "espelho", segment: 2 }, direction: "opposite" },
+    ]);
+    const v = flatSketch(d).views[0]!;
+    expect(v.pieces).toHaveLength(4);
+    const pocket = v.pieces.filter((p) => Math.max(...p.map((q) => q.y)) < SKETCH_ANCHOR_DROP.cintura + 200);
+    expect(pocket).toHaveLength(2);
+    for (const p of pocket) expect(Math.min(...p.map((q) => Math.abs(q.x)))).toBeCloseTo(140, 0);
+  });
+
+  it("peça interna não entra no desenho nem na lista do que ficou de fora", () => {
+    const { placement: _p, ...solta } = saiaFrente("costas", "vista");
+    expect(flatSketch(doc([saiaFrente(), solta])).skipped).toEqual(["Costas"]);
+    expect(flatSketch(doc([saiaFrente(), { ...solta, internal: true }])).skipped).toEqual([]);
+  });
+
   it("parte na dobra: a peça inteira, simétrica no centro, na vista do seu lado", () => {
     const s = flatSketch(doc([saiaFrente(), saiaFrente("costas", "costas")]));
     expect(s.views.map((v) => v.side)).toEqual(["frente", "costas"]);

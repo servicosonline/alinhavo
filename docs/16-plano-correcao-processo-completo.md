@@ -1,6 +1,6 @@
 # 16 · Plano: correções do processo completo (Fase 13, proposta em 19/12/2026)
 
-**Situação:** em execução. As etapas 13.1 a 13.6 estão feitas (19/12/2026), e a 13.8, a 13.11 e a 13.15 também (20/12/2026); a 13.7 está na branch dela. A 13.3 segue a proposta da decisão 3, a 13.4, as das decisões 2 e 8, a 13.5, a da decisão 4, e a 13.11, as das decisões 6 e 7; as outras decisões abaixo esperam o Paulo.
+**Situação:** em execução. A 13.1 está feita (19/12/2026); as decisões abaixo esperam o Paulo.
 
 Origem: `docs/relatorio-processo-completo-2026-12-18.md`, uma coleção levada do início à produção no app publicado. A função já existe. O que falta é **trava** (o app deixa cortar errado) e **confiança** (números que se contradizem).
 
@@ -318,6 +318,19 @@ Branch: `fase-13-14-calca-completa`.
 Branch: `fase-13-15-acabamento`.
 
 - Datas depois das 21 h: telas que mostram o dia em UTC e os padrões de `sent_on` e `paid_on` (lista na 13.6).
+
+**Feito (branch `fase-13-14-calca-completa`, a partir de `origin/main`; 20/12/2026):**
+- **Exemplo "Calça completa"**, no `/experimentar` e no "Começar de". O cós anatômico (4 cm) e o bolso faca foram recortados da própria calça de exemplo, então as medidas da peça pronta são as mesmas, com diferença de até 0,3 mm, e ela veste igual na simulação. Costurados: frente, costas, cós da frente, cós das costas e espelho do bolso. Vem com os piques antitorção em par e o zíper.
+- **Vista, pertingal, saco do bolso (forro) e cós de dentro são peças internas, não costuradas na tela.** O molde aceita uma costura por borda, e a borda da braguilha e a da boca do bolso já estão em uso. Elas saem no corte, no encaixe e na ficha, e a montagem fica para a sequência operacional.
+- **Aviso no editor**, com o texto do plano. Sem o lado do corpo: "Escolher o lado do corpo" (leva ao campo) ou "É peça interna". Com o lado, mas sem costura: avisa que a parte cai solta na Prova e leva às bordas. Forro e entretela sem posição não avisam.
+- **Campo novo no molde:** `internal`, opcional, no mesmo schema 8 (como a matéria-prima da parte); sem migração.
+- **Consertos que o exemplo pediu:** quadril, coxa e joelho agora saem na tabela também com cós, pala ou bolso em parte separada; o desenho técnico põe o espelho do bolso na lateral, e não no centro; a boca do bolso se chama "recorte", e não "lateral"; na Prova, "Gancho até a cintura" conta o centro do cós (sem isso faltavam 8 cm, e a sugestão mandava subir a cintura à toa).
+- **Fica de fora:** bolso traseiro chapado, passantes e pala das costas. O formato só costura borda com borda, e uma peça aplicada no meio de outra não tem como ser presa. Entretela do cós entra como mais uma parte, se a confecção usar.
+- **Falta conferir:** a revisão foi feita com a base de conhecimento da modelista (lista de peças, margens, piques, matéria-prima). Nenhuma modelista viu este molde, e ele não foi cortado.
+
+### 13.15 Textos e telas (Sonnet, médio)
+Branch: `fase-13-15-acabamento`.
+
 - "Montar kit de aprovação" num lugar só.
 - Datas em dd/mm/aaaa na Ordem de Corte, na ficha e no romaneio (`cut-order-pdf.ts`, `subcontract-pdf.ts` e planilha).
 - "Poka-Yoke", "Gate 2/3/4" e "Insourcing × Outsourcing" saem das telas, dos PDFs e da ajuda: "Atenção", "Banca de croquis", "Produção própria × Compra pronta".
