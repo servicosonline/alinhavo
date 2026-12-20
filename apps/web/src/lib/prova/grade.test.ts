@@ -7,7 +7,7 @@ const summary = (highStretch: number): MapSummary => ({
   highStretch,
   areaNearLimit: 0,
   minClearance: 0,
-  maxClearance: 50,
+  maxClearance: 50, onFoot: 0,
 });
 
 describe("gradeOffsets", () => {

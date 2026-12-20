@@ -77,7 +77,7 @@ describe("simulação nos tecidos novos", () => {
       const meshes = pieces.map((p) => meshPiece(p, { spacing: 30, mirror: foldLine[p.id] }));
       const initial = placeGarment(
         meshes.map((mesh, i) => ({ mesh, placement: pieces[i]!.placement!, half: pieceHalf(pieces[i]!) })),
-        body.landmarks,
+        body.landmarks, body.collider,
       );
       const sim = createSimulation(
         meshes.map((mesh, i) => ({ mesh, initial: initial[i] })),

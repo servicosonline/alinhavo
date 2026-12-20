@@ -62,8 +62,8 @@ export function EasePanel({ readings, crotch, targets, onTarget, onAdjust, settl
       </table>
       <p className="text-[11px] text-tinta-suave">
         Volta da roupa no molde menos a volta do corpo, em cm; nas pernas e nos braços, a média dos dois lados. Negativa: a roupa é menor que o
-        corpo ali (tecido que estica). A roupa que desce da cintura para onde agarra, então ali a folga sai perto de zero ou negativa: o que
-        conta é quanto ela desceu.
+        corpo ali (tecido que estica). A roupa que desce da cintura para onde agarra, então ali a folga sai pequena ou negativa: o que
+        conta é quanto ela desceu. A volta da cintura segue o cós, 1,5 cm abaixo dele.
         {readings.some((r) => r.region === "gancho") &&
           " O gancho não é volta: é a costura da frente e das costas no molde menos o caminho no corpo, por baixo. “Até a cintura” vai sempre até a cintura do corpo (negativo: gancho curto ou cós baixo) e o ajuste sobe a cintura da frente e a das costas."}
         {crotch && " “Onde assentou” compara só o trecho entre os pontos em que o alto da costura parou."}

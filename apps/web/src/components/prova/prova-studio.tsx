@@ -1249,6 +1249,11 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
                   <p data-near-limit={maps.summary.areaNearLimit.toFixed(4)}>
                     Área perto do limite (acima de 80%): {percent(maps.summary.areaNearLimit, 0)} da roupa.
                   </p>
+                  {maps.summary.onFoot >= 0.005 && (
+                    <p className="text-tinta-suave" data-on-foot={maps.summary.onFoot.toFixed(4)}>
+                      A barra pousada no pé ({percent(maps.summary.onFoot, 0)} da roupa) fica fora destes números: ali o tecido sobra e se dobra.
+                    </p>
+                  )}
                   {pose === "sentada" && (
                     <p className="text-tinta-suave" data-sit-pressure-note>
                       Sentada, estes números exageram na virilha, porque o corpo da Prova não cede. Para saber se a roupa senta, veja Folga.

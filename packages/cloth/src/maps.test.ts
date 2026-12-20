@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Piece } from "@alinhavo/geometry";
 import { sphereCollider } from "./collider";
 import { FABRICS } from "./fabrics";
-import { summarizeMaps, vertexClearance, vertexStretch } from "./maps";
+import { onFootTriangles, summarizeMaps, vertexClearance, vertexStretch } from "./maps";
 import { meshPiece } from "./mesh";
 import { createSimulation } from "./simulation";
 
@@ -63,5 +63,30 @@ describe("summarizeMaps", () => {
     // Se o pico cobre mais de 2% da área, ele conta.
     const big = summarizeMaps(Float64Array.from([0.02, 0.3]), Float64Array.from([90, 10]), Float64Array.from([5]), 0.05);
     expect(big.highStretch).toBe(0.3);
+  });
+});
+
+describe("onFootTriangles", () => {
+  const leg = (x: number) => [800, 450, 80].map((y, i) => ({ x, y, z: 0, r: [80, 55, 35][i]! }));
+  const legs = { left: leg(100), right: leg(-100) };
+  // Dois triângulos na perna esquerda: um no peito do pé (y ~ 60) e um na canela (y ~ 250).
+  const positions = Float64Array.from([80, 20, 0, 120, 80, 0, 100, 80, 20, 80, 220, 0, 120, 280, 0, 100, 250, 20]);
+  const triangles = Uint32Array.from([0, 1, 2, 3, 4, 5]);
+
+  it("a barra larga amontoada no pé sai da pressão; a canela fica", () => {
+    // 100 mm de altura (20 a 120) × 460 mm de boca.
+    const area = Float64Array.from([46_000, 10_000]);
+    const mask = onFootTriangles(positions, triangles, area, 2, legs);
+    expect(Array.from(mask)).toEqual([1, 0]);
+    const s = summarizeMaps(Float64Array.from([0.3, 0.01]), area, Float64Array.from([5]), 0.03, undefined, mask);
+    expect(s.highStretch).toBe(0.01);
+    expect(s.maxStretch).toBe(0.01);
+    expect(s.areaNearLimit).toBe(0);
+    expect(s.onFoot).toBeCloseTo(46 / 56, 12);
+  });
+
+  it("a boca justa (skinny) não passa do pé: continua na conta", () => {
+    const area = Float64Array.from([26_000, 10_000]); // boca de 26 cm num tornozelo de 22
+    expect(Array.from(onFootTriangles(positions, triangles, area, 2, legs))).toEqual([0, 0]);
   });
 });

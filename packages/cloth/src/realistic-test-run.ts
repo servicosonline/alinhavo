@@ -8,7 +8,7 @@ import type { Body } from "./body/types";
 import { floorCollider } from "./collider";
 import { easeMask, easePlanes, easeReadings, restPositions } from "./ease";
 import type { Fabric } from "./fabrics";
-import { summarizeMaps, vertexClearance } from "./maps";
+import { onFootTriangles, summarizeMaps, vertexClearance } from "./maps";
 import { meshPiece } from "./mesh";
 import { createMotionRun } from "./motion-run";
 import { pieceHalf, placeGarment } from "./place";
@@ -57,14 +57,15 @@ export function dressMannequin(doc: PatternDocument, fabric: Fabric, frames = 18
 export function pressureSummary(dressed: ReturnType<typeof dress>, fabric: Fabric) {
   const { sim, meshes, body } = dressed;
   const restArea = Float64Array.from(meshes.flatMap((m) => Array.from(m.restArea)));
-  return summarizeMaps(sim.triangleStretch(), restArea, vertexClearance(sim.positions, [body.collider], fabric.thickness), fabric.maxStretch);
+  const onFoot = onFootTriangles(sim.positions, sim.triangles, restArea, restArea.length, body.landmarks.legs);
+  return summarizeMaps(sim.triangleStretch(), restArea, vertexClearance(sim.positions, [body.collider], fabric.thickness), fabric.maxStretch, undefined, onFoot);
 }
 
 function dress(body: Body, doc: PatternDocument, fabric: Fabric, frames: number) {
   const garment = garmentAtSize(doc, "M");
   const { pieces, seams, foldLine } = garment;
   const meshes = pieces.map((p) => meshPiece(p, { spacing: 30, mirror: foldLine[p.id] }));
-  const initial = placeGarment(meshes.map((mesh, i) => ({ mesh, placement: pieces[i]!.placement!, half: pieceHalf(pieces[i]!) })), body.landmarks);
+  const initial = placeGarment(meshes.map((mesh, i) => ({ mesh, placement: pieces[i]!.placement!, half: pieceHalf(pieces[i]!) })), body.landmarks, body.collider);
   const floor = floorCollider(0);
   const sim = createSimulation(meshes.map((mesh, i) => ({ mesh, initial: initial[i] })), { fabric, seams, colliders: [body.collider, floor], iterations: 2, sewingTime: 2 });
   for (let f = 0; f < frames; f++) sim.step();
