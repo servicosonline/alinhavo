@@ -1,10 +1,11 @@
-import { garmentAtSize, seamIssuesAcrossSizes, segmentLengths, validatePattern, type PatternDocument } from "@alinhavo/geometry";
-import { createMannequin, createSimulation, FABRICS, floorCollider, meshPiece, pieceHalf, placeGarment, type BodyPose } from "@alinhavo/cloth";
+import { edgeNames, garmentAtSize, seamIssuesAcrossSizes, segmentLengths, validatePattern, type PatternDocument } from "@alinhavo/geometry";
+import { createMannequin, createSimulation, easeMask, FABRICS, floorCollider, meshPiece, pieceHalf, placeGarment, restPositions, waistCrotchReading, type BodyPose } from "@alinhavo/cloth";
 import { describe, expect, it } from "vitest";
 import {
   exampleBlouse,
   exampleDocument,
   exampleDress,
+  exampleFullPants,
   exampleLongSleeveBlouse,
   examplePants,
   EXAMPLES,
@@ -14,6 +15,7 @@ import {
   lookExamples,
 } from "./examples";
 import { demoMeasurements } from "./prova/demo-measurements";
+import { buildProvaEdges } from "./prova/edges";
 import { PROVA_ITERATIONS, PROVA_MESH_SPACING, PROVA_SEWING_TIME } from "./prova/protocol";
 
 describe("moldes de exemplo", () => {
@@ -72,7 +74,7 @@ describe("moldes de exemplo", () => {
     const meshes = pieces.map((p) => meshPiece(p, { spacing: PROVA_MESH_SPACING, mirror: foldLine[p.id] }));
     const initial = placeGarment(
       meshes.map((mesh, i) => ({ mesh, placement: pieces[i]!.placement!, half: pieceHalf(pieces[i]!) })),
-      body.landmarks,
+      body.landmarks, body.collider,
     );
     const sim = createSimulation(
       meshes.map((mesh, i) => ({ mesh, initial: initial[i] })),
@@ -100,11 +102,13 @@ describe("moldes de exemplo", () => {
   /** Veste o molde no corpo da demonstração (M), como o Worker, e simula `frames` quadros. */
   function vestir(doc: PatternDocument, frames = 240, pose: BodyPose = "em-pe") {
     const body = createMannequin(demoMeasurements(doc).M!, pose);
-    const { pieces, seams, foldLine } = garmentAtSize(doc, "M");
+    const garment = garmentAtSize(doc, "M");
+    const { pieces: all, seams, foldLine } = garment;
+    const pieces = all.filter((p) => p.placement); // as peças internas não vão para a Prova
     const meshes = pieces.map((p) => meshPiece(p, { spacing: PROVA_MESH_SPACING, mirror: foldLine[p.id] }));
     const initial = placeGarment(
       meshes.map((mesh, i) => ({ mesh, placement: pieces[i]!.placement!, half: pieceHalf(pieces[i]!) })),
-      body.landmarks,
+      body.landmarks, body.collider,
     );
     const sim = createSimulation(
       meshes.map((mesh, i) => ({ mesh, initial: initial[i] })),
@@ -117,7 +121,7 @@ describe("moldes de exemplo", () => {
       top = Math.max(top, sim.positions[i]!);
       bottom = Math.min(bottom, sim.positions[i]!);
     }
-    return { sim, L: body.landmarks, top, bottom, pieces, collider: body.collider };
+    return { sim, L: body.landmarks, top, bottom, pieces, collider: body.collider, body, meshes, garment };
   }
 
   it.each([
@@ -131,6 +135,33 @@ describe("moldes de exemplo", () => {
     expect(top).toBeLessThan(L.neck.y + 40);
     expect(bottom).toBeLessThan(L.hip.y); // passa do quadril
     expect(bottom).toBeGreaterThan(0); // não chega ao chão
+  }, 180_000);
+
+  it("a calça completa veste como a calça de que ela saiu: cós na cintura, parado, e o bolso fechado", () => {
+    const doc = exampleFullPants();
+    const antes = vestir(examplePants(), 360);
+    const depois = vestir(doc, 360);
+    const { sim, L, top, bottom, pieces } = depois;
+    expect(pieces.map((p) => p.id.replace("~par", "")).filter((v, i, a) => a.indexOf(v) === i)).toEqual(["calca-frente", "espelho-bolso", "cos-frente", "calca-costas", "cos-costas"]);
+    expect(sim.positions.every(Number.isFinite)).toBe(true);
+    expect(sim.seamGap()).toBeLessThan(2);
+    expect(top).toBeGreaterThan(L.waist.y - 100);
+    expect(top).toBeLessThan(L.waist.y + 40);
+    expect(Math.abs(top - antes.top)).toBeLessThan(15);
+    expect(Math.abs(bottom - antes.bottom)).toBeLessThan(15);
+    // O gancho até a cintura conta o centro do cós, e o ajuste sobe o alto dele.
+    const gancho = (d: PatternDocument, v: typeof antes) => {
+      const edges = buildProvaEdges(v.meshes, v.sim.pieceOffset, v.garment);
+      const names = edgeNames(d);
+      const list = edges.list.flatMap((e, i) => (names[e.piece]?.[e.segment] === "gancho" ? [i] : []));
+      const mask = easeMask(v.meshes, v.pieces.map((p) => p.placement));
+      const reading = waistCrotchReading(v.body, v.sim.positions, restPositions(v.meshes), mask, { ...edges, gancho: list })!;
+      return { mm: reading.garment, tops: reading.crossings.map((c) => edges.list[c.edge]!.piece) };
+    };
+    const [a, b] = [gancho(examplePants(), antes), gancho(doc, depois)];
+    expect(Math.abs(b.mm - a.mm)).toBeLessThan(2);
+    expect(a.tops).toEqual(["calca-frente", "calca-costas"]);
+    expect(b.tops).toEqual(["cos-frente", "cos-costas"]);
   }, 180_000);
 
   it("o short fica na cintura e termina acima do joelho", () => {

@@ -13,6 +13,7 @@ import {
   meshPiece,
   pieceHalf,
   placeGarment,
+  onFootTriangles,
   summarizeMaps,
   vertexClearance,
   easeMask,
@@ -68,6 +69,7 @@ import {
 import { buildProvaEdges } from "./edges";
 import { lookSize, prefixPieces } from "./look";
 import { MOTION_FPS, packFrames } from "./motion";
+import { workerFailure } from "./worker-watch";
 
 /**
  * Worker da Prova: monta corpo, malhas e simulação fora da tela e manda as
@@ -90,6 +92,8 @@ type Running = {
   /** Triângulos e vértices do molde em prova (os primeiros da simulação). */
   mainTriangles: number;
   mainVertices: number;
+  /** Eixos das pernas em pé (a barra pousada no pé fica fora do resumo da pressão). */
+  legs: Body["landmarks"]["legs"];
   frame: number;
   /** Medidas do corpo (o movimento monta o corpo de novo em cada pose, pelo montador). */
   table: Record<string, number>;
@@ -202,7 +206,7 @@ async function build(setup: ProvaSetup, fresh: () => boolean, grade: Grade): Pro
   let triangle = 0;
   for (const wear of wears) {
     const inProva = wear.pieces.filter((p) => p.placement);
-    for (const p of wear.pieces) if (!p.placement) skipped.push(wear.main ? p.name : `${p.name} (${wear.name})`);
+    for (const p of wear.pieces) if (!p.placement && !p.internal) skipped.push(wear.main ? p.name : `${p.name} (${wear.name})`);
     if (inProva.length === 0) {
       if (wear.main) throw new Error("Nenhuma parte tem posição na Prova. Escolha o lado do corpo em cada parte, no editor.");
       lookNotes.push(`${wear.name} ficou de fora: nenhuma parte tem posição na Prova.`);
@@ -229,6 +233,7 @@ async function build(setup: ProvaSetup, fresh: () => boolean, grade: Grade): Pro
   const initial = placeGarment(
     meshes.map((mesh, i) => ({ mesh, placement: placed[i]!.piece.placement!, half: pieceHalf(placed[i]!.piece), layer: placed[i]!.wear.layer })),
     body.landmarks,
+    body.collider,
   );
   const fabric = wears[0]!.physics;
   const seat = setup.pose === "sentada" ? bodySeat(body) : null;
@@ -291,6 +296,7 @@ async function build(setup: ProvaSetup, fresh: () => boolean, grade: Grade): Pro
     restArea,
     mainTriangles,
     mainVertices: parts[0]!.count,
+    legs: body.landmarks.legs,
     frame: 0,
     table: setup.measurements,
     builder: made.builder,
@@ -387,6 +393,8 @@ function maps(r: Running): ProvaMaps {
       r.restArea.subarray(0, r.mainTriangles),
       clearance.subarray(0, r.mainVertices),
       r.fabricLimit,
+      undefined,
+      onFootTriangles(r.sim.positions, r.sim.triangles, r.restArea, r.mainTriangles, r.legs),
     ),
     ease: r.ease ? easeReadings(r.ease.planes, r.ease.body, r.sim.positions, r.sim.triangles, r.mainTriangles, r.ease.rest, r.ease.mask, r.ease.edges) : [],
     crotch: r.crotch ? crotchReading(r.crotch.seam, r.crotch.section, r.crotch.body, r.sim.positions) : null,
@@ -469,7 +477,7 @@ let initSeq = 0;
 
 const fail = (err: unknown) => {
   running = false;
-  post({ type: "error", message: err instanceof Error ? err.message : "Erro inesperado na simulação." });
+  post({ type: "error", ...workerFailure(err) });
 };
 
 scope.onmessage = (e: MessageEvent<ToWorker>) => {

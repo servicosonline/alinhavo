@@ -3,7 +3,7 @@ import { setGrainlineAngle, movePoint } from "./edit";
 import { calcaDoc, documento, saiaCurva, SIZES } from "./fixtures";
 import { holeShapes, internalLineShapes } from "./internal";
 import { migratePattern, pieceAtSize, segmentLengths, validatePattern, type PatternDocument, type Piece } from "./pattern";
-import { applyShrinkage, undoShrinkage } from "./shrinkage";
+import { applyShrinkage, patternOffset, undoShrinkage } from "./shrinkage";
 import { duplicatePiece, mirrorPiece } from "./construct";
 import { cutPiece } from "./cut-join";
 import { setBaseSize, setSizes } from "./grading";
@@ -173,5 +173,42 @@ describe("encolhimento com memória (12.9)", () => {
       expect(d).not.toBe(applied);
       expect(d.shrinkage).toEqual(rec);
     }
+  });
+});
+
+describe("valor da peça lavada no molde ampliado (13.7)", () => {
+  const shrink = { warpPct: 4, weftPct: 10 };
+  const quadrado = (): Piece => ({
+    ...saiaCurva(),
+    points: { A: { x: 0, y: 0 }, B: { x: 400, y: 0 }, C: { x: 400, y: 400 }, D: { x: 0, y: 400 } },
+    start: "A",
+    outline: [
+      { kind: "line", to: "B" },
+      { kind: "line", to: "C" },
+      { kind: "line", to: "D" },
+      { kind: "line", to: "A" },
+    ],
+    grainline: { from: { x: 200, y: 50 }, to: { x: 200, y: 350 } },
+  });
+
+  it("a borda atravessada ao fio usa o urdume, a do fio usa a trama, com o sinal mantido", () => {
+    expect(patternOffset(quadrado(), 0, 10, shrink)).toBeCloseTo(10 / 0.96, 9);
+    expect(patternOffset(quadrado(), 1, 10, shrink)).toBeCloseTo(10 / 0.9, 9);
+    expect(patternOffset(quadrado(), 1, -10, shrink, 0.3)).toBeCloseTo(-10 / 0.9, 9);
+  });
+
+  it("segue o fio da parte: deitado, troca; a 45°, fica entre os dois; sem fio, é o eixo Y", () => {
+    const deitado = { ...quadrado(), grainline: { from: { x: 50, y: 200 }, to: { x: 350, y: 200 } } };
+    expect(patternOffset(deitado, 0, 10, shrink)).toBeCloseTo(10 / 0.9, 9);
+    const enviesado = { ...quadrado(), grainline: { from: { x: 0, y: 0 }, to: { x: 300, y: 300 } } };
+    expect(patternOffset(enviesado, 0, 10, shrink)).toBeCloseTo(10 * Math.sqrt((1 / 0.96 ** 2 + 1 / 0.9 ** 2) / 2), 9);
+    const semFio = quadrado();
+    delete semFio.grainline;
+    expect(patternOffset(semFio, 0, 10, shrink)).toBeCloseTo(10 / 0.96, 9);
+  });
+
+  it("sem encolhimento, ou em segmento que não existe, o valor não muda", () => {
+    expect(patternOffset(quadrado(), 0, 10, { warpPct: 0, weftPct: 0 })).toBeCloseTo(10, 9);
+    expect(patternOffset(quadrado(), 9, 10, shrink)).toBe(10);
   });
 });

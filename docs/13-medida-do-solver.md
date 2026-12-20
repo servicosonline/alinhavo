@@ -226,7 +226,7 @@ O plano do relatório para o Acabamento era 10 mm nas zonas críticas (barra, jo
 
 ### 3. Pré-requisito: o gerador de malha
 
-- Antes de qualquer malha abaixo de 15 mm, o `meshPiece` precisa ser consertado.
+- Antes de qualquer malha abaixo de 15 mm, o `meshPiece` precisa ser consertado. **(Feito na Fase 13.2: a triangulação exata de `triangulate-exact.ts` cobre o que o Constrainautor recusa.)**
   - A 12 mm e a 8 mm, a peça `costas` da calça quebra no Constrainautor ("Infinite loop: no further intersect after non-convex").
   - A 10 mm a `frente~par` quebrava. Foi resolvido refazendo com a borda deslocada em passos maiores (`TRIANGULATION_NUDGES` em `mesh.ts`).
 - A malha adaptativa depende disso.

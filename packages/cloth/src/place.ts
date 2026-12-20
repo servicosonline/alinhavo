@@ -1,5 +1,6 @@
 import { PAIR_SUFFIX, type BodyAnchor, type BodyArm, type BodyLeg, type BodySide, type Piece, type PiecePlacement } from "@alinhavo/geometry";
 import type { BodyLandmarks, TorsoSection } from "./body/types";
+import type { Collider } from "./collider";
 import type { PieceMesh } from "./mesh";
 
 /**
@@ -242,13 +243,70 @@ export function angleAtArc(a: number, b: number, start: number, arc: number): nu
   return phi;
 }
 
+/** Folga da barra até o pé e o chão na posição inicial, em mm. */
+const FOOT_CLEARANCE = 6;
+/** Até onde acima do tornozelo se procura o pé, em mm. */
+const FOOT_REACH = 60;
+/** Altura de cada dobra da sanfona da barra que sobe, em mm de tecido. */
+const HEM_FOLD = 45;
+
+/**
+ * Altura em que a barra pode começar no ponto (x, z): logo acima do pé, se a
+ * vertical passa por ele; senão, logo acima do chão. Descendo, o que já está
+ * dentro de saída é a canela (atrás, rente à calça), não o pé. Só conta o que
+ * está dentro: a barra que passa rente ao calcanhar desce por trás dele.
+ */
+function aboveFoot(body: Collider, x: number, z: number, ankleY: number): number {
+  let clear = false;
+  for (let y = ankleY + FOOT_REACH; y > FOOT_CLEARANCE; y -= 4) {
+    const inside = body.query(x, y, z).distance < 0;
+    if (inside && clear) return y + 4 + FOOT_CLEARANCE;
+    if (!inside) clear = true;
+  }
+  return FOOT_CLEARANCE;
+}
+
+/**
+ * Calça comprida: a barra começa por cima do peito do pé, como depois de
+ * vestida, e não dentro dele. Cada coluna da perna, do joelho à barra, encurta
+ * o que faltar dobrando em sanfona para fora, com o comprimento do molde: só
+ * comprimido, o tecido se soltava na costura empurrando o cós uns 4 cm para
+ * cima, e a calça escorregava de volta ao andar. Dentro do pé, a colisão jogava
+ * cada ponto para um lado (até para baixo da sola), e a barra ficava presa e
+ * esticada em volta do pé: pressão alta numa calça solta (Fase 13.12).
+ */
+function liftHem(out: Float64Array, landmarks: BodyLandmarks, leg: BodyLeg, body: Collider) {
+  const [, knee, ankle] = landmarks.legs[leg === "esquerda" ? "left" : "right"];
+  let low = Infinity;
+  for (let i = 1; i < out.length; i += 3) low = Math.min(low, out[i]!);
+  if (low >= ankle!.y + FOOT_REACH) return;
+  for (let i = 0; i < out.length; i += 3) {
+    const y = out[i + 1]!;
+    if (y >= knee!.y) continue;
+    const floor = aboveFoot(body, out[i]!, out[i + 2]!, ankle!.y);
+    if (floor <= low) continue;
+    const k = (knee!.y - floor) / (knee!.y - low);
+    const lifted = floor + (y - low) * k;
+    const fold = ((knee!.y - y) / HEM_FOLD) % 2;
+    const bulge = Math.sqrt(1 - k * k) * HEM_FOLD * (fold < 1 ? fold : 2 - fold);
+    const u = (knee!.y - lifted) / (knee!.y - ankle!.y);
+    const dx = out[i]! - (knee!.x + (ankle!.x - knee!.x) * u);
+    const dz = out[i + 2]! - (knee!.z + (ankle!.z - knee!.z) * u);
+    const r = Math.hypot(dx, dz) || 1;
+    out[i] = out[i]! + (dx / r) * bulge;
+    out[i + 1] = lifted;
+    out[i + 2] = out[i + 2]! + (dz / r) * bulge;
+  }
+}
+
 /**
  * Posições 3D iniciais (x, y, z por vértice) de cada parte, na mesma ordem.
  * Com `placement.leg`, abaixo do gancho a parte se enrola na perna (frente
  * da perna para parte da frente, trás para a das costas), com uma transição
- * de LEG_BLEND mm acima do gancho.
+ * de LEG_BLEND mm acima do gancho. Com o colisor do corpo, a barra que chega
+ * ao pé começa por cima dele (`liftHem`; a Prova sempre passa o colisor).
  */
-export function placeGarment(pieces: PlacedPiece[], landmarks: BodyLandmarks): Float64Array[] {
+export function placeGarment(pieces: PlacedPiece[], landmarks: BodyLandmarks, body?: Collider): Float64Array[] {
   return pieces.map(({ mesh, placement, half, layer = 0 }) => {
     const clearance = PLACEMENT_CLEARANCE + layer * LAYER_CLEARANCE;
     if (placement.arm) return placeOnArm(mesh, placement, landmarks, clearance);
@@ -347,6 +405,8 @@ export function placeGarment(pieces: PlacedPiece[], landmarks: BodyLandmarks): F
       out[i * 3 + 1] = y;
       out[i * 3 + 2] = z;
     }
+    // Sentada, a perna da calça segue o eixo da coxa e da canela: a conta pela vertical não vale.
+    if (body && leg && !thighForward) liftHem(out, landmarks, leg, body);
     return out;
   });
 }

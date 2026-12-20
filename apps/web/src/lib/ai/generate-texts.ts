@@ -1,4 +1,5 @@
 import { callProductTexts, type AiClient, type AiTextResult } from "./call";
+import { withReserve } from "./failure";
 import { callProductTextsOpenAi, type OpenAiTextClient } from "./openai-text-call";
 import type { ProductFacts } from "./product-text";
 
@@ -12,25 +13,14 @@ export type TextProviders = {
   openai: { client: OpenAiTextClient; model: string } | null;
 };
 
-export type GeneratedTexts = AiTextResult & { usedFallback: boolean };
+export type GeneratedTexts = AiTextResult & { usedFallback: boolean; failures: string | null };
 
-export async function generateProductTexts(providers: TextProviders, facts: ProductFacts): Promise<GeneratedTexts> {
-  const { claude, openai } = providers;
-  if (!claude && !openai) {
-    return { ok: false, error: "A IA ainda não foi configurada neste ambiente.", model: null, inputTokens: 0, outputTokens: 0, usedFallback: false };
-  }
-  let first: AiTextResult | null = null;
-  if (claude) {
-    first = await callProductTexts(claude, facts);
-    if (first.ok || first.refused || !openai) return { ...first, usedFallback: false };
-  }
-  const second = await callProductTextsOpenAi(openai!.client, openai!.model, facts);
-  return {
-    ...second,
-    // Sem resposta da reserva, fica o nome configurado: o registro sempre diz por onde passou.
-    model: second.model ?? openai!.model,
-    inputTokens: second.inputTokens + (first?.inputTokens ?? 0),
-    outputTokens: second.outputTokens + (first?.outputTokens ?? 0),
-    usedFallback: first !== null,
-  };
+export async function generateProductTexts({ claude, openai }: TextProviders, facts: ProductFacts): Promise<GeneratedTexts> {
+  const result = await withReserve<AiTextResult>(
+    claude && (() => callProductTexts(claude, facts)),
+    openai && { run: () => callProductTextsOpenAi(openai.client, openai.model, facts), model: openai.model },
+  );
+  return (
+    result ?? { ok: false, error: "A IA ainda não foi configurada neste ambiente.", model: null, inputTokens: 0, outputTokens: 0, usedFallback: false, failures: null }
+  );
 }

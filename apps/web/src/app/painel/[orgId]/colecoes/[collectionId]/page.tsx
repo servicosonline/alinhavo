@@ -11,9 +11,11 @@ import { ui } from "@/components/ui";
 import type { TechPackData } from "@alinhavo/export/tech-pack";
 import { requireUser } from "@/lib/auth";
 import {
+  activeProducts,
   costCeilingExcessCents,
   daysLate,
   formatDay,
+  isDiscarded,
   matchesProductFilter,
   milestoneState,
   PRODUCT_MIX_LABEL,
@@ -22,27 +24,31 @@ import {
   productDueState,
   readProductFilter,
   SKETCH_BOARD_DECISION_LABEL,
-  SKETCH_BOARD_DECISIONS,
-  SOURCING_MODE_LABEL,
-  SOURCING_MODES,
-  suggestApproved,
+  suggestedStatus,
   todayInBrazil,
   normalizeColorPalette,
   type MilestoneState,
   type ProductFilter,
 } from "@/lib/collection";
+import { isMainFabricMarker, MARKER_ROLE_COLUMN } from "@/lib/encaixe/marker-role";
 import { isUuid } from "@/lib/ids";
 import { formatMoney } from "@/lib/money";
 import { canEditProducts, getMyRole, getOrgPlan } from "@/lib/org-access";
+import { isPilotMissing, statusGate } from "@/lib/production";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import { activeTrackingLinks } from "../../tracking-links";
-import { deleteMilestone, linkProductPattern, setCollectionArchived, setProductDue, setProductSketchBoard, setProductStatus, toggleMilestone } from "../actions";
+import { acceptSuggestedStatus, deleteMilestone, linkProductPattern, setCollectionArchived, setProductDue, toggleMilestone } from "../actions";
 import { CreateMilestoneForm, CreateProductForm, EditCollectionForm } from "../forms";
+import { ProductStatusForm, SketchBoardForm } from "../product-forms";
 import { CollectionMixBar, CollectionProgress } from "../progress";
 import { CollectionDossierView } from "./dossier-view";
 import { MoodboardPaletteView } from "./moodboard-palette-view";
 import { DueChip, ProductsView, type ProductCard } from "./products-view";
+import { formatDate } from "@/lib/prova/approval";
+
+/** A IA roda numa ação desta página: até 4 min no pior caso (AI_TEXT_REQUEST, com a reserva). */
+export const maxDuration = 300;
 
 type Props = PageProps<"/painel/[orgId]/colecoes/[collectionId]">;
 type Tab = "produtos" | "cartela" | "cronograma" | "dossie";
@@ -114,6 +120,9 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
   const col = colRes.data;
   if (!col) notFound();
   const products = prodRes.data ?? [];
+  // As contas da coleção são só dos ativos; o descartado na banca fica no filtro dele (Fase 13.10).
+  const active = activeProducts(products);
+  const discardedCount = products.length - active.length;
   const milestones = msRes.data ?? [];
   const patterns = patRes.data ?? [];
   const team = (teamRes.data ?? []).map((m) => ({
@@ -143,14 +152,23 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
   // Última aprovação de cada molde ligado e última ficha técnica de cada produto (para comparar com o teto de custo).
   const linked = products.map((p) => p.pattern_id).filter((id): id is string => !!id);
   const productIds = products.map((p) => p.id);
-  const [{ data: approvals }, { data: techPacks }] = await Promise.all([
+  const nothing = Promise.resolve({ data: [] });
+  const [{ data: approvals }, { data: techPacks }, colorwayRes, markerRes, orderRes] = await Promise.all([
     linked.length
       ? supabase.from("approvals").select("pattern_id, status, created_at").in("pattern_id", linked).eq("org_id", orgId).order("created_at", { ascending: false })
       : Promise.resolve({ data: [] as { pattern_id: string; status: "pendente" | "aprovado" | "ajustes"; created_at: string }[] }),
     productIds.length
       ? supabase.from("tech_packs").select("product_id, number, data").in("product_id", productIds).eq("org_id", orgId).order("number", { ascending: false })
       : Promise.resolve({ data: [] as { product_id: string; number: number; data: unknown }[] }),
+    // O que falta para produzir (Fase 13.4), para a confirmação de quem edita.
+    canEdit && productIds.length ? supabase.from("product_colorways").select("product_id").eq("org_id", orgId).in("product_id", productIds) : nothing,
+    canEdit && productIds.length ? supabase.from("markers").select(`product_id, ${MARKER_ROLE_COLUMN}`).eq("org_id", orgId).in("product_id", productIds) : nothing,
+    canEdit && productIds.length ? supabase.from("production_orders").select("product_id").eq("org_id", orgId).in("product_id", productIds) : nothing,
   ]);
+  const countOf = (rows: { product_id: string }[] | null, productId: string) => (rows ?? []).filter((r) => r.product_id === productId).length;
+  const mainMarkers = (markerRes.data ?? []).filter(isMainFabricMarker);
+  const gateOf = (p: (typeof products)[number]) =>
+    statusGate({ ...p, colorways: countOf(colorwayRes.data, p.id), markers: countOf(mainMarkers, p.id), orders: countOf(orderRes.data, p.id) });
   const latestApproval = (patternId: string | null) => (patternId ? ((approvals ?? []).find((a) => a.pattern_id === patternId)?.status ?? null) : null);
   const latestCostCents = (productId: string): number | null => {
     const pack = (techPacks ?? []).find((t) => t.product_id === productId);
@@ -161,17 +179,17 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
     return d.operations?.totalCentsBySize?.[baseSize] ?? d.materialCentsBySize?.[baseSize] ?? null;
   };
   const excessOf = (p: (typeof products)[number]) =>
-    costCeilingExcessCents(latestCostCents(p.id), p.cost_ceiling_cents, col.cost_ceiling_cents);
-  const overCeilingCount = products.filter((p) => excessOf(p) !== null).length;
+    isDiscarded(p) ? null : costCeilingExcessCents(latestCostCents(p.id), p.cost_ceiling_cents, col.cost_ceiling_cents);
+  const overCeilingCount = active.filter((p) => excessOf(p) !== null).length;
 
   const lateMilestones = milestones.filter((m) => milestoneState(m.due_on, m.done_at, today) === "atrasada").length;
   const doneMilestones = milestones.filter((m) => m.done_at).length;
   const labelOf = (id: string | null) => team.find((m) => m.user_id === id)?.label ?? null;
   const dueOf = (p: (typeof products)[number]) => {
-    const state = productDueState(p.due_on, p.status, today);
+    const state = isDiscarded(p) ? null : productDueState(p.due_on, p.status, today);
     return state && p.due_on ? { label: formatDay(p.due_on).slice(0, 5), state } : null;
   };
-  const lateProducts = products.filter((p) => dueOf(p)?.state === "atrasada").length;
+  const lateProducts = active.filter((p) => dueOf(p)?.state === "atrasada").length;
   const shown = products.filter((p) => matchesProductFilter(p, filter, today));
 
   const tabHref = (t: Tab) => (t === "produtos" ? base : `${base}?aba=${t}`);
@@ -202,6 +220,7 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
       mixLabel: p.mix_tier ? PRODUCT_MIX_LABEL[p.mix_tier] : null,
       targetPriceLabel: p.target_price_cents != null ? formatMoney(p.target_price_cents) : null,
       overCeilingLabel: ex ? `custo +${formatMoney(ex.excessCents)} acima do teto` : null,
+      gate: gateOf(p),
     };
   });
 
@@ -210,6 +229,7 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
       {shown.map((p) => {
         const pattern = patterns.find((m) => m.id === p.pattern_id);
         const approval = latestApproval(p.pattern_id);
+        const suggested = canEdit && !isDiscarded(p) ? suggestedStatus(p.status, approval, isPilotMissing(p)) : null;
         const href = `/painel/${orgId}/produtos/${p.id}`;
         return (
           <li key={p.id} className="space-y-3 px-4 py-3 sm:px-5" data-product={p.status}>
@@ -251,22 +271,16 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
                     </Link>
                     <div className="space-y-3 border-t border-tinta/10 px-3 pt-3 pb-2">
                       {/* A chave recria o formulário quando o valor salvo muda (o select guarda o valor antigo). */}
-                      <form key={`status-${p.status}`} action={setProductStatus} className="flex items-end gap-2">
-                        {hidden({ productId: p.id })}
-                        <label className="block min-w-0 flex-1">
-                          <span className={ui.label}>Estágio</span>
-                          <select name="status" defaultValue={p.status} className={`${ui.select} w-full`}>
-                            {PRODUCT_STATUSES.map((s) => (
-                              <option key={s} value={s}>
-                                {PRODUCT_STATUS_LABEL[s]}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                        <SubmitButton variant="ghost" pendingText="…">
-                          Mudar
-                        </SubmitButton>
-                      </form>
+                      <ProductStatusForm
+                        key={`status-${p.status}`}
+                        orgId={orgId}
+                        productId={p.id}
+                        back={base}
+                        status={p.status}
+                        gate={gateOf(p)}
+                        label="Estágio"
+                        compact
+                      />
                       <form key={`molde-${p.pattern_id ?? ""}`} action={linkProductPattern} className="flex items-end gap-2">
                         {hidden({ productId: p.id })}
                         <label className="block min-w-0 flex-1">
@@ -296,43 +310,29 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
                           Salvar
                         </SubmitButton>
                       </form>
-                      <form key={`banca-${p.sketch_board_decision}-${p.sourcing_mode}`} action={setProductSketchBoard} className="space-y-2 border-t border-tinta/10 pt-2">
-                        {hidden({ productId: p.id })}
-                        <label className="block">
-                          <span className={ui.label}>Banca de croquis (Gate 3)</span>
-                          <select name="sketch_board_decision" defaultValue={p.sketch_board_decision} className={`${ui.select} w-full`}>
-                            {SKETCH_BOARD_DECISIONS.map((d) => (
-                              <option key={d} value={d}>
-                                {SKETCH_BOARD_DECISION_LABEL[d]}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                        <label className="block">
-                          <span className={ui.label}>Origem</span>
-                          <select name="sourcing_mode" defaultValue={p.sourcing_mode} className={`${ui.select} w-full`}>
-                            {SOURCING_MODES.map((m) => (
-                              <option key={m} value={m}>
-                                {SOURCING_MODE_LABEL[m]}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                        <SubmitButton variant="ghost" pendingText="…">
-                          Salvar banca
-                        </SubmitButton>
-                      </form>
+                      <SketchBoardForm
+                        key={`banca-${p.sketch_board_decision}-${p.sourcing_mode}`}
+                        orgId={orgId}
+                        productId={p.id}
+                        back={base}
+                        decision={p.sketch_board_decision}
+                        sourcing={p.sourcing_mode}
+                      />
                     </div>
                   </MoreMenu>
                 )}
               </div>
             </div>
-            {canEdit && suggestApproved(p.status, approval) && (
-              <form action={setProductStatus} className={`${ui.success} flex flex-wrap items-center justify-between gap-2 text-sm`} data-suggest>
-                {hidden({ productId: p.id, status: "aprovado" })}
-                <span>A cliente aprovou o molde. Marcar o produto como aprovado?</span>
-                <SubmitButton variant="ghost" pendingText="Marcando…">
-                  Marcar como aprovado
+            {suggested && (
+              <form action={acceptSuggestedStatus} className={`${ui.success} flex flex-wrap items-center justify-between gap-2 text-sm`} data-suggest={suggested}>
+                {hidden({ productId: p.id, status: suggested })}
+                <span>
+                  {suggested === "prova"
+                    ? "A cliente aprovou o molde no 3D. Falta provar e lacrar a piloto."
+                    : "A cliente aprovou o molde. Marcar o produto como aprovado?"}
+                </span>
+                <SubmitButton variant="ghost" pendingText={suggested === "prova" ? "Mandando…" : "Marcando…"}>
+                  {suggested === "prova" ? "Mandar para a prova" : "Marcar como aprovado"}
                 </SubmitButton>
               </form>
             )}
@@ -383,14 +383,19 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
 
       {col.archived_at && (
         <p className={`${ui.card} text-sm text-tinta-suave`} data-archived>
-          Coleção arquivada em {formatDay(col.archived_at.slice(0, 10))}. Ela não aparece em &ldquo;Em andamento&rdquo; nem em &ldquo;Entregues&rdquo;; nada foi apagado.
+          Coleção arquivada em {formatDate(col.archived_at)}. Ela não aparece em &ldquo;Em andamento&rdquo; nem em &ldquo;Entregues&rdquo;; nada foi apagado.
         </p>
       )}
 
       <div className="flex flex-wrap items-center gap-x-8 gap-y-3" data-resumo>
-        <CollectionProgress statuses={products.map((p) => p.status)} className="min-w-64 flex-1" />
+        <CollectionProgress statuses={active.map((p) => p.status)} className="min-w-64 flex-1" />
         <p className="text-sm text-tinta-suave">
-          <b className="font-display text-2xl font-semibold text-tinta">{products.length}</b> {products.length === 1 ? "produto" : "produtos"}
+          <b className="font-display text-2xl font-semibold text-tinta">{active.length}</b> {active.length === 1 ? "produto" : "produtos"}
+          {discardedCount > 0 && (
+            <Link href={filterHref("descartados")} className="ml-1 underline" data-discarded={discardedCount}>
+              + {discardedCount} {discardedCount === 1 ? "descartado" : "descartados"}
+            </Link>
+          )}
           {lateProducts + lateMilestones > 0 && (
             <span className={`ml-3 ${ui.tagAlert}`} title={`${lateProducts} produtos e ${lateMilestones} etapas`}>
               {lateProducts + lateMilestones} {lateProducts + lateMilestones === 1 ? "atraso" : "atrasos"}
@@ -400,7 +405,7 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
       </div>
 
       <CollectionMixBar
-        tiers={products.map((p) => p.mix_tier)}
+        tiers={active.map((p) => p.mix_tier)}
         target={{
           basicPct: col.mix_basic_pct,
           elaboratePct: col.mix_elaborate_pct,
@@ -414,7 +419,7 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
         label="Seções da coleção"
         current={tab}
         tabs={[
-          { id: "produtos", label: "Produtos", href: tabHref("produtos"), count: products.length },
+          { id: "produtos", label: "Produtos", href: tabHref("produtos"), count: active.length },
           {
             id: "cartela",
             label: "Cartela e Moodboard",
@@ -432,7 +437,7 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
             id: "dossie",
             label: "Dossiê da Coleção",
             href: tabHref("dossie"),
-            count: products.filter((p) => p.sealed_at !== null).length || null,
+            count: active.filter((p) => p.sealed_at !== null).length || null,
           },
         ]}
       />
@@ -485,14 +490,22 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
                 label="Filtrar produtos"
                 current={filter}
                 items={[
-                  { id: "todos", label: "Todos", href: filterHref("todos"), count: products.length },
-                  ...PRODUCT_STATUSES.map((s) => ({ id: s, label: PRODUCT_STATUS_LABEL[s], href: filterHref(s), count: products.filter((p) => p.status === s).length })).filter(
+                  { id: "todos", label: "Todos", href: filterHref("todos"), count: active.length },
+                  ...PRODUCT_STATUSES.map((s) => ({ id: s, label: PRODUCT_STATUS_LABEL[s], href: filterHref(s), count: active.filter((p) => p.status === s).length })).filter(
                     (f) => f.count > 0,
                   ),
                   ...(lateProducts > 0 ? [{ id: "atrasados", label: "Atrasados", href: filterHref("atrasados"), count: lateProducts, alert: true }] : []),
+                  ...(discardedCount > 0 ? [{ id: "descartados", label: "Descartados", href: filterHref("descartados"), count: discardedCount }] : []),
                 ]}
               />
-              {shown.length === 0 ? (
+              {shown.length === 0 && active.length === 0 && filter !== "descartados" ? (
+                <p className={ui.muted}>
+                  Todos os produtos desta coleção foram descartados na banca.{" "}
+                  <Link href={filterHref("descartados")} className="underline">
+                    Ver descartados
+                  </Link>
+                </p>
+              ) : shown.length === 0 ? (
                 <p className={ui.muted}>
                   Nenhum produto neste filtro.{" "}
                   <Link href={base} className="underline">

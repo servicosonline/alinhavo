@@ -1,12 +1,16 @@
 "use server";
 
+import { readPilotMeasurements } from "@alinhavo/export/tech-pack";
 import { revalidatePath } from "next/cache";
 import type { FormState } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
 import { dbErrorMessage } from "@/lib/db-error";
 import { FITTING_CRITERIA, FITTING_MAX_PHOTOS, FITTING_MAX_ROUNDS, isFittingPhotoPath } from "@/lib/fittings";
+import { readGarmentChart } from "@/lib/garment-chart-server";
 import { isUuid } from "@/lib/ids";
 import { isVirtualFittingPhotoPath, isVirtualFittingVideoPath } from "@/lib/prova/virtual-fitting";
+import { OVERRIDE_REASON_MAX, OVERRIDE_REASON_MIN } from "@/lib/override-reason";
+import { deviationText, sealCheck, sealDeviations } from "@/lib/seal-check";
 import type { FittingResult } from "@/lib/supabase/database.types";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
@@ -125,23 +129,61 @@ export async function deleteVirtualFitting(orgId: string, productId: string, fit
   return { ok: `Prova virtual ${fitting.number} apagada.` };
 }
 
-/** Lacra a piloto: gera a ficha definitiva (se houver molde válido) e chama seal_product. */
-export async function sealProduct(orgId: string, productId: string): Promise<FormState> {
+/**
+ * Lacra a piloto e depois gera a ficha, que o `generateTechPack` liga ao lacre (Fase 13.3). Nessa ordem a
+ * ficha já nasce com o lacre: com risco e grade, sai Definitiva. A comparação da piloto com o molde é refeita
+ * aqui; medida fora da tolerância só lacra com o motivo, que o banco guarda em `process_overrides`.
+ * Se a ficha falhar, o lacre vale: volta `ok` e `error` juntos, e a tela oferece gerar de novo.
+ */
+export async function sealProduct(orgId: string, productId: string, _prev: FormState, formData: FormData): Promise<FormState> {
   const c = await ctx(orgId, productId);
   if (!c) return { error: "Sua sessão expirou ou o pedido é inválido." };
-  await generateTechPack(orgId, productId);
-  const { data: pack } = await c.supabase
-    .from("tech_packs")
-    .select("id")
-    .eq("product_id", productId)
+  const reason = field(formData, "reason", OVERRIDE_REASON_MAX);
+  if (reason === null) return { error: `O motivo tem até ${OVERRIDE_REASON_MAX} caracteres.` };
+
+  const { data: product, error: productError } = await c.supabase
+    .from("products")
+    .select("pattern_id, fabric_id, pilot_measurements")
+    .eq("id", productId)
     .eq("org_id", orgId)
-    .order("number", { ascending: false })
-    .limit(1)
     .maybeSingle();
-  const { data, error } = await c.supabase.rpc("seal_product", { p_product_id: productId, p_tech_pack_id: pack?.id ?? null });
+  if (productError || !product) return { error: "Não foi possível ler o produto. Tente de novo." };
+  const [patternRes, fabricRes] = await Promise.all([
+    product.pattern_id
+      ? c.supabase.from("patterns").select("id, current_version").eq("id", product.pattern_id).eq("org_id", orgId).maybeSingle()
+      : { data: null, error: null },
+    product.fabric_id
+      ? c.supabase.from("fabrics").select("shrinkage_warp_pct, shrinkage_weft_pct").eq("id", product.fabric_id).eq("org_id", orgId).maybeSingle()
+      : { data: null, error: null },
+  ]);
+  const pattern = patternRes.data && patternRes.data.current_version > 0 ? patternRes.data : null;
+  const pilot = readPilotMeasurements(product.pilot_measurements);
+  const read = pilot && pattern ? await readGarmentChart(c.supabase, orgId, pattern, fabricRes.data, product.pilot_measurements) : null;
+  if (patternRes.error || fabricRes.error || read?.failed) return { error: "Não foi possível conferir as medidas da piloto. Tente de novo." };
+
+  const check = sealCheck(read?.chart ?? null, pilot);
+  if (check.out.length > 0 && reason.length < OVERRIDE_REASON_MIN) {
+    // A tela pode estar aberta de antes: atualiza para mostrar as medidas e o campo do motivo.
+    revalidatePath(c.path);
+    return { error: `Fora da tolerância: ${check.out.map(deviationText).join("; ")}. Escreva o motivo para lacrar mesmo assim.` };
+  }
+  const { data, error } = await c.supabase.rpc("seal_product", {
+    p_product_id: productId,
+    p_deviations: sealDeviations(check, pilot),
+    p_reason: check.out.length > 0 ? reason : null,
+  });
   if (error) return { error: dbErrorMessage(error, TEXTS) };
   revalidatePath(c.path);
-  return { ok: `Piloto lacrada (revisão ${data}).` };
+
+  const sealed = `Piloto lacrada (revisão ${data}).`;
+  if (!pattern) return { ok: `${sealed} Sem molde com versão salva, não há ficha para gerar.` };
+  let pack: FormState;
+  try {
+    pack = await generateTechPack(orgId, productId);
+  } catch {
+    pack = undefined;
+  }
+  return pack?.ok ? { ok: `${sealed} ${pack.ok}` } : { ok: sealed, error: pack?.error ?? "Tente gerar de novo." };
 }
 
 /** Destrava a piloto; o motivo é obrigatório e fica no histórico. */

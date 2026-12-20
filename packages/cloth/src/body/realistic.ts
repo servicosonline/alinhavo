@@ -61,7 +61,10 @@ export type RealisticModel = {
   joints: Record<JointId, Vec3>;
   torso: TorsoProfile;
   head: { c: Vec3; r: Vec3 };
+  /** A corrente de cada membro (três cones; o pé é um só). É ela que o membro cortado corta. */
   cones: Cone[];
+  /** Os cones do colisor: os da corrente, com o pé inteiro trocado pelos cones finos dele (`footParts`). */
+  solid: Cone[];
   sections: { crotch: TorsoSection; hip: TorsoSection; waist: TorsoSection; bust: TorsoSection; shoulder: TorsoSection; neck: TorsoSection; belly?: TorsoSection };
   /** Gestante: a barriga aplicada (null sem barriga ou quando a volta pedida não passa a do corpo). */
   belly: RealisticBelly | null;
@@ -382,6 +385,64 @@ function buildModel(asset: MakeHumanAsset, fit: RealisticFit, belly: RealisticBe
     return { ...c, a: add(c.a, scale(d, c.r1 * 0.6)), b: sub(c.b, scale(d, c.r2 * 0.6)) };
   };
   /**
+   * O pé inteiro no colisor, em seis cones finos: do calcanhar às duas bordas
+   * da planta, das bordas aos dedos, o meio dos dedos e o peito do pé (que
+   * desce do tornozelo). O pé é largo e baixo: o cone único de `footCone` só
+   * cobre a largura com um raio de 66 mm, e subia até o tornozelo com 13 cm de
+   * largura (a carne ali tem 6). A 6 cm do chão a volta era de 53 cm, e a do pé
+   * é de 31: a barra de uma calça de boca 46 ficava presa e esticada em volta
+   * dele, e a Prova marcava 2 a 3 vezes a pressão do manequim (Fase 13.12).
+   */
+  const footParts = (group: SkinGroup, ankle: Vec3): Cone[] => {
+    const g = groupIndex(group);
+    const verts: Vec3[] = [];
+    for (let i = 0; i < n; i++) if (dominant[i] === g) verts.push(vec(rest, i));
+    const zs = verts.map((p) => p.z);
+    const zMin = Math.min(...zs);
+    const span = Math.max(...zs) - zMin;
+    const sole = Math.min(...verts.map((p) => p.y));
+    /** Corte do pé em z: largura da parte de baixo (`low` mm da planta) e altura. */
+    const band = (z: number, low = Infinity) => {
+      const sel = verts.filter((p) => Math.abs(p.z - z) <= span * 0.06 && p.y <= sole + low);
+      const xs = sel.map((p) => p.x);
+      const ys = sel.map((p) => p.y);
+      return sel.length < 3 ? null : { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
+    };
+    const heel = band(zMin + span * 0.14, span * 0.2);
+    const ball = band(zMin + span * 0.72);
+    const toes = band(zMin + span * 0.93);
+    if (!heel || !ball || !toes) return [];
+    const rHeel = (heel.x1 - heel.x0) / 2;
+    const rBall = (ball.y1 - ball.y0) / 2;
+    const rToes = Math.max(8, (toes.y1 - toes.y0) / 2);
+    const heelAt = { x: (heel.x0 + heel.x1) / 2, y: sole + rHeel, z: zMin + rHeel };
+    const knots = (b: typeof ball, r: number, z: number) =>
+      [b.x0 + r, b.x1 - r, (b.x0 + b.x1) / 2].map((x): Vec3 => ({ x, y: b.y0 + r, z }));
+    const [ballIn, ballOut, ballMid] = knots(ball, rBall, zMin + span * 0.72) as [Vec3, Vec3, Vec3];
+    const [toesIn, toesOut, toesMid] = knots(toes, rToes, zMin + span - rToes) as [Vec3, Vec3, Vec3];
+    // Peito do pé: do tornozelo ao meio da planta, erguido até cobrir a pele do alto.
+    const rTop = rHeel * 0.85;
+    const top = { ...ankle };
+    for (let k = 1; k < 8; k++) {
+      const z = ankle.z + ((ballMid.z - ankle.z) * k) / 8;
+      const skinTop = z > ankle.z + rTop ? band(z)?.y1 : undefined;
+      if (skinTop === undefined) continue;
+      const t = (z - ankle.z) / (ballMid.z - ankle.z);
+      const slope = (top.y - ballMid.y) / (ballMid.z - ankle.z);
+      const covered = top.y + (ballMid.y - top.y) * t + (rTop + (rBall - rTop) * t) * Math.hypot(1, slope);
+      if (skinTop > covered) top.y += (skinTop - covered) / (1 - t);
+    }
+    const cone = (a: Vec3, b: Vec3, r1: number, r2: number): Cone => ({ group, a, b, r1, r2 });
+    return [
+      cone(heelAt, ballIn, rHeel, rBall),
+      cone(heelAt, ballOut, rHeel, rBall),
+      cone(ballIn, toesIn, rBall, rToes),
+      cone(ballOut, toesOut, rBall, rToes),
+      cone(ballMid, toesMid, rBall, rToes),
+      cone(top, ballMid, rTop, rBall),
+    ];
+  };
+  /**
    * Eixo pelo meio da carne: as articulações do joelho e do tornozelo não
    * ficam no meio da perna (a panturrilha fica atrás delas). Medido do eixo
    * das articulações, o raio sai com a distância do eixo à carne somada: a
@@ -444,6 +505,14 @@ function buildModel(asset: MakeHumanAsset, fit: RealisticFit, belly: RealisticBe
     ...cutCones(cones.slice(6, 9), conditions.limbs?.rightArm ?? LIMB_WHOLE),
     ...cutCones(cones.slice(9, 12), conditions.limbs?.rightLeg ?? LIMB_WHOLE),
   ];
+  // O pé que ficou inteiro entra no colisor pelos cones finos; o cortado no meio segue com o cone único.
+  const feet = (["E", "D"] as const).flatMap((s, k) => {
+    const keep = conditions.limbs?.[k === 0 ? "leftLeg" : "rightLeg"] ?? LIMB_WHOLE;
+    const shin = cones.find((c) => c.group === `canela${s}`);
+    return keep >= LIMB_WHOLE && shin ? footParts(`pe${s}`, shin.b) : [];
+  });
+  const fine = new Set(feet.map((c) => c.group));
+  const solid = [...keptCones.filter((c) => !fine.has(c.group)), ...feet];
   cones.length = 0;
   cones.push(...keptCones);
 
@@ -463,6 +532,7 @@ function buildModel(asset: MakeHumanAsset, fit: RealisticFit, belly: RealisticBe
     torso,
     head,
     cones,
+    solid,
     sections: {
       crotch: sectionAt(L.crotch + 2),
       hip: sectionAt(L.hip),
@@ -648,7 +718,7 @@ export function buildRealistic(model: RealisticModel, pose: BodyPose | PoseAngle
     torsoR = Math.max(torsoR, sum + Math.abs(tp.centerZ[r]!));
   }
   const head = { c: down(model.head.c), r: model.head.r };
-  const limbs = model.cones.map((c) => ({ a: move(c.group, c.a), b: move(c.group, c.b), r1: c.r1, r2: c.r2 }));
+  const limbs = model.solid.map((c) => ({ a: move(c.group, c.a), b: move(c.group, c.b), r1: c.r1, r2: c.r2 }));
   const parts: Part[] = [
     {
       sdf: (p) => torsoSdf(p).d,

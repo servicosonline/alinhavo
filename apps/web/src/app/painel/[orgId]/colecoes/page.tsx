@@ -9,6 +9,7 @@ import { PlanLock } from "@/components/plan-lock";
 import { ui } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import {
+  activeProducts,
   COLLECTION_PHASES,
   collectionPhase,
   formatDay,
@@ -60,13 +61,14 @@ async function Colecoes({ params, searchParams }: Pick<Props, "params" | "search
     getMyRole(supabase, orgId, user.id),
     getOrgPlan(supabase, orgId),
     supabase.from("collections").select("id, name, season, starts_on, launch_on, archived_at").eq("org_id", orgId).order("created_at", { ascending: false }),
-    supabase.from("products").select("collection_id, status, due_on").eq("org_id", orgId),
+    supabase.from("products").select("collection_id, status, due_on, sketch_board_decision").eq("org_id", orgId),
     supabase.from("milestones").select("collection_id, due_on, done_at").eq("org_id", orgId),
   ]);
   if (!orgRes.data) notFound();
   const canEdit = canEditProducts(role, plan);
   const today = todayInBrazil();
-  const productsOf = (id: string) => (prodRes.data ?? []).filter((p) => p.collection_id === id);
+  const active = activeProducts(prodRes.data ?? []);
+  const productsOf = (id: string) => active.filter((p) => p.collection_id === id);
   const lateCount = (id: string) =>
     (msRes.data ?? []).filter((m) => m.collection_id === id && milestoneState(m.due_on, m.done_at, today) === "atrasada").length +
     productsOf(id).filter((p) => productDueState(p.due_on, p.status, today) === "atrasada").length;

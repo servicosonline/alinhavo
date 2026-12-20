@@ -332,16 +332,27 @@ function isPatternShape(v: unknown): v is PatternDocument {
 }
 
 /** Liga (ou desliga, com chartId vazio) o molde a uma tabela de medidas. */
-export async function linkSizeChart(formData: FormData) {
+export async function linkSizeChart(_prev: FormState, formData: FormData): Promise<FormState> {
   const orgId = formData.get("orgId");
   const patternId = formData.get("patternId");
   const chartRaw = formData.get("chartId");
   const chartId = chartRaw === "" || chartRaw === null ? null : isUuid(chartRaw) ? chartRaw : undefined;
-  if (!getSupabaseConfig() || !isUuid(orgId) || !isUuid(patternId) || chartId === undefined) return;
+  if (!getSupabaseConfig() || !isUuid(orgId) || !isUuid(patternId) || chartId === undefined) return { error: "Pedido inválido." };
   const user = await getCurrentUser();
   if (!user) redirect(`/entrar?next=/painel/${orgId}/moldes/${patternId}`);
   const supabase = await createClient();
   // A FK composta (size_chart_id, org_id) impede ligar a tabela de outra organização.
-  await supabase.from("patterns").update({ size_chart_id: chartId }).eq("id", patternId).eq("org_id", orgId);
+  const { data, error } = await supabase
+    .from("patterns")
+    .update({ size_chart_id: chartId })
+    .eq("id", patternId)
+    .eq("org_id", orgId)
+    .select("id")
+    .maybeSingle();
+  const noPermission = "Só quem edita moldes liga a tabela.";
+  if (error) return { error: dbErrorMessage(error, { noPermission, fallback: "Não foi possível ligar a tabela." }) };
+  // A RLS não acha a linha para quem não pode editar: nada mudou.
+  if (!data) return { error: noPermission };
   revalidatePath(`/painel/${orgId}/moldes/${patternId}`);
+  return { ok: chartId ? "Tabela ligada." : "Tabela desligada." };
 }

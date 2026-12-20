@@ -19,7 +19,7 @@ export interface ExistingLink {
   openCount: number;
 }
 
-const dia = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short" });
+const dia = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "short" });
 
 /**
  * "Enviar acompanhamento": abre um diálogo para escolher o que a cliente vê e a validade, cria o link

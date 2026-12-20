@@ -1,6 +1,6 @@
 import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
-import { exportSubcontractNotePdf, summarizeSubcontractLot, type SubcontractNoteInput } from "./subcontract-pdf";
+import { exportSubcontractNotePdf, minuteCostCheck, summarizeSubcontractLot, type SubcontractNoteInput } from "./subcontract-pdf";
 
 describe("subcontract-pdf", () => {
   it("calcula resumo de remessa, retorno de 1ª/2ª escolha, percentual de perda e valor líquido a pagar", () => {
@@ -15,6 +15,9 @@ describe("subcontract-pdf", () => {
       sentTotal: 80,
       accountedTotal: 80,
       pendingQty: 0,
+      pendingBySize: null,
+      notArrivedQty: 0,
+      notArrivedBySize: {},
       lossPct: 5,
       secondQualityPct: 3.8,
       grossPayableCents: 68000,
@@ -54,6 +57,58 @@ describe("subcontract-pdf", () => {
     expect(summary.minuteCostDeficitPerPieceCents).toBe(150);
   });
 
+  describe("onde está cada peça (Fase 13.8)", () => {
+    const sent = { P: 30, M: 60, G: 30 };
+    const base = { rateCents: 900, sentQuantities: sent, returnedFirstQty: 0, returnedSecondQty: 0, lostQty: 0 };
+    const back = { P: { first: 28, second: 2, lost: 0 }, M: { first: 55, second: 3, lost: 1 }, G: { first: 28, second: 1, lost: 1 } };
+
+    it("o lote de 120: 1 M não chegou, e nada ficou com a facção; a conta a pagar não muda", () => {
+      const s = summarizeSubcontractLot({ ...base, returnedFirstQty: 111, returnedSecondQty: 6, lostQty: 2, receivedQuantities: { P: 30, M: 59, G: 30 }, returnedBySize: back });
+      expect(s).toMatchObject({ pendingQty: 0, pendingBySize: {}, notArrivedQty: 1, notArrivedBySize: { M: 1 }, netPayableCents: 99900 });
+    });
+
+    it("sem recebimento confirmado, conta pelo enviado e diz de qual tamanho falta", () => {
+      const s = summarizeSubcontractLot({ ...base, returnedFirstQty: 111, returnedSecondQty: 6, lostQty: 2, returnedBySize: back });
+      expect(s).toMatchObject({ pendingQty: 1, pendingBySize: { M: 1 }, notArrivedQty: 0 });
+    });
+
+    it("antes do retorno, o que chegou está com ela; zero recebido conta como zero", () => {
+      expect(summarizeSubcontractLot({ ...base, receivedQuantities: { P: 0, M: 60, G: 30 } })).toMatchObject({
+        pendingQty: 90,
+        pendingBySize: { M: 60, G: 30 },
+        notArrivedBySize: { P: 30 },
+      });
+    });
+
+    it("romaneio só com os totais: o número vale, sem inventar o tamanho", () => {
+      const received = { P: 30, M: 59, G: 30 };
+      expect(summarizeSubcontractLot({ ...base, returnedFirstQty: 100, receivedQuantities: received })).toMatchObject({
+        pendingQty: 19,
+        pendingBySize: null,
+        notArrivedBySize: { M: 1 },
+      });
+      // Voltou mais do que ela contou: a peça tinha chegado.
+      expect(summarizeSubcontractLot({ ...base, returnedFirstQty: 120, receivedQuantities: received })).toMatchObject({ pendingQty: 0, notArrivedQty: 0, notArrivedBySize: null });
+    });
+
+    it("a peça que voltou num tamanho não cobre a que falta em outro", () => {
+      const s = summarizeSubcontractLot({
+        ...base,
+        sentQuantities: { P: 10, M: 10 },
+        returnedFirstQty: 10,
+        receivedQuantities: { P: 8, M: 10 },
+        returnedBySize: { P: { first: 10, second: 0, lost: 0 } },
+      });
+      expect(s).toMatchObject({ pendingQty: 10, pendingBySize: { M: 10 }, notArrivedQty: 0 });
+    });
+  });
+
+  it("custo-minuto: quanto o valor por peça fica abaixo", () => {
+    expect(minuteCostCheck(900, { totalSewingMinutes: 24, minuteCostCents: 41 })).toEqual({ calculatedCents: 984, deficitCents: 84 });
+    expect(minuteCostCheck(984, { totalSewingMinutes: 24, minuteCostCents: 41 }).deficitCents).toBe(0);
+    expect(minuteCostCheck(1, { totalSewingMinutes: 24, minuteCostCents: null })).toEqual({ calculatedCents: null, deficitCents: 0 });
+  });
+
   it("gera PDF válido do Romaneio de Facção", async () => {
     const input: SubcontractNoteInput = {
       generatedAt: "2026-12-19T12:00:00.000Z",
@@ -79,6 +134,8 @@ describe("subcontract-pdf", () => {
         lostQty: 1,
         seamNotes: "Overloque 4 fios + galoneira na barra com 2 cm",
         returnNotes: "3 peças com ponto pulado na gola",
+        receivedQuantities: { P: 20, M: 40, G: 20 },
+        returnedBySize: { P: { first: 20, second: 0, lost: 0 }, M: { first: 36, second: 3, lost: 1 }, G: { first: 20, second: 0, lost: 0 } },
       },
     };
     const bytes = await exportSubcontractNotePdf(input);

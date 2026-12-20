@@ -32,6 +32,11 @@ export const SUPPORT_FAQ: FaqItem[] = [
     tags: "importar dxf aama astm audaces lectra cad arquivo trazer",
   },
   {
+    q: "Criei o cós (ou outra parte) e ele não aparece na Prova. Por quê?",
+    a: "A parte nova nasce sem o lado do corpo e sem costura. O editor avisa no painel da direita: use Escolher o lado do corpo e, depois, costure a borda dela na outra parte com Costurar com…. Se a parte fica por dentro da roupa, como a vista, o pertingal ou o saco do bolso, marque É peça interna: ela é cortada e entra na ficha, sem aparecer na Prova. O exemplo Calça completa mostra as duas coisas.",
+    tags: "cos vista bolso pertingal parte solta sem costura lado do corpo peca interna prova desenho tecnico medidas",
+  },
+  {
     q: "Como provo o molde em 3D?",
     a: "No editor, escolha em cada parte o lado do corpo (seção Na Prova) e clique em Provar. Ligue uma tabela de medidas ao molde para o manequim ter as medidas certas.",
     tags: "prova 3d manequim vestir simular",
@@ -88,8 +93,13 @@ export const SUPPORT_FAQ: FaqItem[] = [
   },
   {
     q: "Como registro a prova da piloto e lacro a peça para produção?",
-    a: "Na página do produto, aba Aprovações, registre as provas de caimento no Diário de provas. Quando a piloto estiver aprovada e com ficha gerada, clique em Lacrar peça-piloto para liberar a mudança para Produção.",
+    a: "Na página do produto, aba Provas, registre as provas de caimento no Diário de provas. Com a última prova aprovada, clique em Lacrar piloto: a ficha técnica sai junto, e sai Definitiva quando já há risco do encaixe e grade de corte. Se alguma medida da piloto estiver fora da tolerância, o app pede o motivo.",
     tags: "diario prova caimento piloto lacre lacrar liberar produção",
+  },
+  {
+    q: "Posso produzir sem a piloto lacrada?",
+    a: "Pode, com o motivo escrito. Ao mudar o produto para Produção ou criar uma OP, o app mostra o que ainda falta e, sem a piloto lacrada, pede o motivo. Ele fica na aba Produção do produto, com o seu nome e a data, e a OP leva o selo Sem piloto lacrada até você lacrar. Produto comprado pronto (private label) não precisa de piloto.",
+    tags: "piloto lacre lacrada motivo produção op ordem mandar mesmo assim private label",
   },
   {
     q: "Como cadastro variantes de cor (SKU) e baixo a Ordem de Corte ou Excel?",
@@ -98,18 +108,28 @@ export const SUPPORT_FAQ: FaqItem[] = [
   },
   {
     q: "Como controlo os rolos de tecido e dou baixa no que foi cortado?",
-    a: "Na página do tecido, em Rolos em estoque, cadastre cada rolo com a partida, a largura útil medida no rolo e os metros. No encaixe, escolha a largura pelo rolo. Na OP, reserve os rolos que vão para a mesa; ao sair do corte, informe os metros usados de cada um e o estoque cai por eles. Sem a sua confirmação, nada sai do estoque.",
+    a: "Na página do tecido, em Rolos em estoque, cadastre cada rolo com a partida, a largura útil medida no rolo e os metros. No encaixe, escolha a largura pelo rolo. Na OP, reserve os rolos que vão para a mesa; ao sair do corte, informe os metros usados de cada um e o estoque cai por eles. Sem a sua confirmação, nada sai do estoque. Rolo mais estreito que o risco não pode ser reservado: na OP, clique em Rodar o encaixe na largura do rolo, salve o risco novo e troque o Risco da OP.",
     tags: "rolo rolos estoque partida lote largura baixa metros tecido op corte reserva",
   },
   {
     q: "Como emito o Romaneio de Facção e confiro o retorno de 1ª e 2ª escolha?",
-    a: "Na página do produto, aba Produção, em Romaneio de Facção (Remessa e Retorno), cadastre a facção, o valor por peça e a grade enviada. Baixe o PDF para assinar na entrega e, quando o lote voltar, preencha 1ª escolha, 2ª escolha e extravios para calcular o líquido a pagar.",
-    tags: "romaneio facção remessa retorno lote primeira segunda escolha perda extravio pdf costura",
+    a: "Na página do produto, aba Produção, em Romaneio de Facção (Remessa e Retorno), cadastre a facção, o valor por peça e a grade enviada. Baixe o PDF para assinar na entrega e, quando o lote voltar, preencha 1ª escolha, 2ª escolha e extravio de cada tamanho para calcular o líquido a pagar. Se a facção confirmou pelo link que recebeu menos peças, a diferença aparece como não chegou, por tamanho, e não conta como peça com ela.",
+    tags: "romaneio facção remessa retorno lote primeira segunda escolha perda extravio pdf costura tamanho falta não chegou recebido",
+  },
+  {
+    q: "Como acompanho a peça que vai para a lavanderia?",
+    a: "Preencha o briefing ou o custo de lavanderia na aba Materiais do produto, antes de lacrar a piloto. A partir daí, a OP dele ganha a etapa Lavanderia, entre Facção e Acabamento. Na OP, informe o nome da lavanderia, a saída e o retorno previsto: o quadro da Produção mostra há quantos dias ela está lá e avisa quando passa do retorno. Produto sem lavanderia não mostra a etapa.",
+    tags: "lavanderia lavagem jeans estonada beneficiamento op etapa produção atraso retorno",
   },
   {
     q: "Como monto a Cartela de Cores, Moodboard e Dossiê da coleção?",
     a: "Na página da coleção, abra a aba Cartela e Moodboard para definir o conceito, cores HEX/Pantone e tecidos (ou clique em Sugerir conceito e cartela com IA). Na aba Dossiê você acompanha o funil da banca de croquis, a pirâmide de mix e o teto de custo.",
     tags: "cartela cores pantone moodboard dossie coleção mix banca croquis ia",
+  },
+  {
+    q: "Onde foi parar o produto descartado na banca?",
+    a: "Na coleção, use o filtro Descartados. Ele sai do mix, do andamento, dos atrasos e do teto de custo, mas nada é apagado. Para trazê-lo de volta, abra o menu ⋯ dele e mude a Banca de croquis.",
+    tags: "descartado descartados banca croquis sumiu produto coleção mix filtro",
   },
   {
     q: "Como adiciono piques, pences ou compenso o encolhimento no molde?",
@@ -118,8 +138,18 @@ export const SUPPORT_FAQ: FaqItem[] = [
   },
   {
     q: "Como calculo o custo-minuto de costura e monto a sequência operacional?",
-    a: "Em Configurações › Geral, informe o Custo-minuto da fábrica (R$/min). Depois, na aba Materiais do produto, em Sequência operacional, adicione as etapas de costura com máquina e tempo padrão em minutos para calcular o custo pelo minuto costurado e receber o alerta Poka-Yoke se o valor pago na facção ficar abaixo.",
+    a: "Em Configurações › Geral, informe o Custo-minuto da fábrica (R$/min). Depois, na aba Materiais do produto, em Sequência operacional, adicione as etapas de costura com máquina e tempo padrão em minutos para calcular o custo pelo minuto costurado e receber um aviso se o valor pago na facção ficar abaixo.",
     tags: "custo minuto costurado sequencia operacional costura maquina overloque galoneira faccao poka yoke",
+  },
+  {
+    q: "De onde sai o custo da peça?",
+    a: "Na aba Materiais, o custo usa o consumo do risco do encaixe, na largura do tecido ou de uma OP. Sem risco, vale o medido na piloto; sem piloto, uma estimativa pela área das peças. A ficha técnica faz a mesma conta. Se algo mudou depois da última ficha, a tela avisa: gere outra para os dois ficarem iguais.",
+    tags: "custo peça preço consumo tecido risco encaixe piloto ficha diferente",
+  },
+  {
+    q: "Por que a economia do encaixe está em R$ 0 em Resultados?",
+    a: "Só conta o tecido cortado: a OP precisa ter o risco do encaixe e sair do corte, ou ter os metros dos rolos confirmados. Confira também se o aproveitamento do risco está preenchido em Como era antes. O que ainda não foi cortado aparece à parte, em Economia prevista.",
+    tags: "resultados economia zero roi encaixe op cortada prevista aproveitamento",
   },
   {
     q: "Esqueci a senha.",

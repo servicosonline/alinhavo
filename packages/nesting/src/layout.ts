@@ -64,12 +64,35 @@ export type MarkerLayout = Omit<MarkerSettings, "widthMm"> & {
   pieces: MarkerPiece[];
   placements: MarkerPlacement[];
   lengthMm: number;
+  /** Largura que as peças ocupam, no tecido ABERTO, mm (`occupiedWidthMm`). Riscos de antes da Fase 13.5 não têm. */
+  usedWidthMm?: number;
   piecesAreaMm2: number;
   efficiency: number;
 };
 
 /** Largura útil do tecido aberto de um risco (a do cadastro do tecido). */
 export const openWidthMm = (layout: Pick<MarkerLayout, "widthMm" | "lay">) => layout.widthMm * (layout.lay === "tube" ? 2 : 1);
+
+/**
+ * Largura de tecido aberto que as peças ocupam, em mm inteiros para cima: o
+ * rolo com essa largura útil comporta o risco, mesmo que ele tenha sido
+ * encaixado num tecido mais largo. É a faixa entre a primeira e a última borda
+ * (o risco inteiro pode correr para o lado na mesa). Nunca passa da largura do
+ * risco; a ourela fica de fora, como em `openWidthMm`.
+ */
+export function occupiedWidthMm(outlines: readonly (readonly Point[])[], table: Pick<MarkerLayout, "widthMm" | "lay">): number {
+  let min = Infinity;
+  let max = -Infinity;
+  for (const o of outlines)
+    for (const p of o) {
+      min = Math.min(min, p.y);
+      max = Math.max(max, p.y);
+    }
+  const open = openWidthMm(table);
+  if (!(max > min)) return open;
+  // A folga numérica das bordas não pode virar 1 mm a mais.
+  return Math.min(open, Math.ceil((max - min) * (table.lay === "tube" ? 2 : 1) - 4 * EDGE_TOLERANCE));
+}
 
 /** Largura de tecido que o risco consome, com a ourela dos dois lados. */
 export const clothWidthMm = (layout: Pick<MarkerLayout, "widthMm" | "lay" | "selvageMm">) => openWidthMm(layout) + 2 * (layout.selvageMm ?? 0);
@@ -279,6 +302,7 @@ export function buildMarkerLayout(pieces: readonly PatternNestPiece[], placement
       })),
     placements: out,
     lengthMm: Math.round(lengthMm * 10) / 10,
+    usedWidthMm: occupiedWidthMm(outlines, { widthMm, lay: settings.lay }),
     piecesAreaMm2: Math.round(area),
     efficiency: Math.min(1, Math.round(efficiency * 1e5) / 1e5),
   };

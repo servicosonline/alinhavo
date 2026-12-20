@@ -11,7 +11,7 @@ import { getOpenAiTextProvider } from "@/lib/ai/openai-client";
 import { productFacts, SALES_MAX, TECHNICAL_MAX } from "@/lib/ai/product-text";
 import { getCurrentUser } from "@/lib/auth";
 import { dbErrorMessage } from "@/lib/db-error";
-import { lastMainFabricMarker, MARKER_ROLE_COLUMN } from "@/lib/encaixe/marker-role";
+import { MARKER_ROLE_COLUMN, techPackMarker } from "@/lib/encaixe/marker-role";
 import { isHomologationStatus, isProductMixTier, isSketchBoardDecision, isSourcingMode, type ProductMixTier } from "@/lib/collection";
 import { loadProductSources } from "@/lib/product-sources";
 import { isUuid } from "@/lib/ids";
@@ -357,8 +357,9 @@ export async function updatePilotMeasurements(orgId: string, productId: string, 
 /**
  * Gera a ficha técnica com a versão atual do molde ligado, o tecido, os
  * aviamentos e, se houver, o último risco do tecido principal no Encaixe,
- * nessa versão e na largura do tecido (consumo medido; sem ele, estimado). A conta é a de
- * buildTechPack; o banco numera e guarda (create_tech_pack).
+ * nessa versão e na largura do tecido, ou o de uma OP (consumo medido; sem ele, o da piloto ou o estimado). A conta é a de
+ * buildTechPack; o banco numera e guarda (create_tech_pack). Com a piloto
+ * lacrada e o lacre ainda sem ficha, a ficha gerada é ligada a ele (Fase 13.3).
  */
 export async function generateTechPack(orgId: string, productId: string): Promise<FormState> {
   const c = await ctx(orgId, productId);
@@ -371,19 +372,20 @@ export async function generateTechPack(orgId: string, productId: string): Promis
   if (!doc) return { error: "A versão atual do molde não pôde ser lida." };
 
   const f = src.fabric;
-  // Consumo medido: o último risco do tecido principal desta versão do molde, na largura do tecido
-  // (risco de forro, contraste, entretela ou de tudo junto não conta: `lib/encaixe/marker-role.ts`).
-  const { data: markerRows, error: markerError } = f?.width_mm
-    ? await c.supabase
-        .from("markers")
-        .select(`number, pattern_version, width_mm, length_mm, efficiency, ${MARKER_ROLE_COLUMN}`)
-        .eq("product_id", productId)
-        .eq("org_id", orgId)
-        .eq("pattern_version", pattern.current_version)
-        .eq("width_mm", f.width_mm)
-    : { data: null, error: null };
-  if (markerError) return { error: "Não foi possível ler os riscos do encaixe. Tente de novo." };
-  const markerRow = lastMainFabricMarker(markerRows ?? []);
+  // Consumo medido: o último risco do tecido principal desta versão do molde, na largura do tecido ou ligado a uma OP
+  // (`techPackMarker`; risco de forro, contraste, entretela ou de tudo junto não conta: `lib/encaixe/marker-role.ts`).
+  const [{ data: markerRows, error: markerError }, { data: orderRows, error: orderError }] = await Promise.all([
+    c.supabase
+      .from("markers")
+      .select(`id, number, pattern_version, width_mm, length_mm, efficiency, ${MARKER_ROLE_COLUMN}`)
+      .eq("product_id", productId)
+      .eq("org_id", orgId)
+      .eq("pattern_version", pattern.current_version),
+    c.supabase.from("production_orders").select("number, stage, marker_id").eq("product_id", productId).eq("org_id", orgId).not("marker_id", "is", null),
+  ]);
+  if (markerError || orderError) return { error: "Não foi possível ler os riscos do encaixe. Tente de novo." };
+  const chosen = f?.width_mm ? techPackMarker(markerRows ?? [], orderRows ?? [], { version: pattern.current_version, widthMm: f.width_mm }) : null;
+  const markerRow = chosen?.marker;
   // Fase 12.10: o molde separado em dois blocos entra com as duas grades.
   const block = await otherBlockDocument(c.supabase, orgId, product.pattern_id);
   const data = buildTechPack({
@@ -427,7 +429,13 @@ export async function generateTechPack(orgId: string, productId: string): Promis
     sizeChart: src.sizeChart,
     pilotMeasurements: readPilotMeasurements(product.pilot_measurements),
     marker: markerRow
-      ? { number: markerRow.number, widthMm: markerRow.width_mm, lengthMm: Number(markerRow.length_mm), efficiency: Number(markerRow.efficiency) }
+      ? {
+          number: markerRow.number,
+          widthMm: markerRow.width_mm,
+          lengthMm: Number(markerRow.length_mm),
+          efficiency: Number(markerRow.efficiency),
+          orderNumber: chosen?.orderNumber,
+        }
       : null,
     technicalDescription: product.technical_description,
     fittings: src.fittings.map((ft) => ({
@@ -466,8 +474,18 @@ export async function generateTechPack(orgId: string, productId: string): Promis
   });
   if (error || !pack) return { error: error?.code === "42501" ? NO_PERMISSION : (error?.message ?? "Não foi possível gerar a ficha.") };
   revalidatePath(c.path);
-  const source = data.consumption.method === "nesting" ? `consumo pelo risco nº ${data.consumption.marker!.number}` : "consumo estimado";
-  return { ok: `Ficha técnica nº ${pack.number} gerada (molde versão ${pattern.current_version}, ${source}).` };
+  let sealed = false;
+  if (product.sealed_at) {
+    const { data: attached, error: attachError } = await c.supabase.rpc("attach_seal_tech_pack", { p_product_id: productId, p_tech_pack_id: pack.id });
+    if (attachError) {
+      const why = dbErrorMessage(attachError, { noPermission: NO_PERMISSION, fallback: "Tente gerar de novo." });
+      return { error: `A ficha nº ${pack.number} foi gerada, mas não entrou no lacre. ${why}` };
+    }
+    sealed = attached === true;
+  }
+  const { method, marker } = data.consumption;
+  const source = method === "nesting" ? `consumo pelo risco nº ${marker!.number}` : method === "pilot" ? "consumo medido na piloto" : "consumo estimado";
+  return { ok: `Ficha técnica nº ${pack.number} gerada (molde versão ${pattern.current_version}, ${source})${sealed ? ", ligada ao lacre" : ""}.` };
 }
 
 export type ProductTextsResult = { ok: true; sales: string; technical: string } | { ok: false; error: string };
@@ -499,13 +517,15 @@ export async function suggestProductTexts(orgId: string, productId: string): Pro
   });
   const result = await generateProductTexts(providers, facts);
   if (result.usedFallback) console.warn("[ia] textos pela reserva (OpenAI): o Claude falhou.");
-  await c.supabase.rpc("finish_ai_generation", {
+  const { error: finishError } = await c.supabase.rpc("finish_ai_generation", {
     p_id: generationId,
     p_ok: result.ok,
     p_model: result.model,
     p_input_tokens: result.inputTokens,
     p_output_tokens: result.outputTokens,
+    p_error_reason: result.failures,
   });
+  if (finishError) console.error("[ia] não encerrou a geração", finishError.code);
   revalidatePath(c.path);
   return result.ok ? { ok: true, sales: result.texts.sales, technical: result.texts.technical } : { ok: false, error: result.error };
 }

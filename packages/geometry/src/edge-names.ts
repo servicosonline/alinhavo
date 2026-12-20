@@ -18,7 +18,10 @@ import type { Point } from "./polygon";
  *    (parte de cima, costurada); borda deitada e solta embaixo: barra (ou barra da manga);
  * 5. na parte de cima do corpo, a borda solta do alto junto ao centro (dobra, costura do centro ou
  *    a reta solta em pé) é o decote, e a inclinada que não encosta nele é a cava; sem centro, sem nome;
- * 6. na perna, a borda costurada que encosta no gancho é o entrepernas; as outras costuradas, a lateral.
+ * 6. borda em pé costurada só em outra parte do mesmo lado do corpo (boca do bolso, recorte) é o recorte, não a lateral;
+ * 7. na perna, a borda costurada que encosta no gancho é o entrepernas; as outras costuradas, a lateral;
+ *    a de baixo do cós, costurada na calça, é a costura da cintura.
+ * A peça interna (`internal`) fica sem nomes.
  * Nomes repetidos na mesma parte ganham "trecho 1 de 2"…, de cima para baixo.
  */
 export type EdgeName = string | null;
@@ -42,6 +45,10 @@ export function edgeNames(doc: PatternDocument): Record<string, EdgeName[]> {
   for (const piece of doc.pieces) {
     const n = piece.outline.length;
     const names: EdgeName[] = Array.from({ length: n }, () => null);
+    if (piece.internal) {
+      out[piece.id] = names; // por dentro, as bordas não são as da roupa (o pertingal não tem barra)
+      continue;
+    }
     const c = chords(piece);
     const ys = c.flatMap((s) => [s.a.y, s.b.y]);
     const top = Math.min(...ys);
@@ -113,7 +120,20 @@ export function edgeNames(doc: PatternDocument): Record<string, EdgeName[]> {
         else if (!flat(i)) names[i] = "cava";
       }
     }
-    // 6. Costuras do comprido: entrepernas (encosta no gancho, na perna) e lateral.
+    // 6. Costura entre duas partes do mesmo lado (a boca do bolso no espelho, um recorte em pé). As duas pernas
+    // desenhadas separadas ficam de fora: ali a costura é o gancho.
+    const at = piece.placement;
+    if (at && !arm) {
+      for (let i = 0; i < n; i++) {
+        if (names[i] || flat(i) || !sewn(i)) continue;
+        const inner = partners[i]!.every((p) => {
+          const other = byId.get(p.piece)?.placement;
+          return p.piece !== piece.id && !!other && !other.arm && other.side === at.side && (at.side === "frente" || at.side === "costas") && (!other.leg || !at.leg || other.leg === at.leg);
+        });
+        if (inner) names[i] = "recorte";
+      }
+    }
+    // 7. Costuras do comprido: entrepernas (encosta no gancho, na perna) e lateral.
     const crotch = names.findIndex((x) => x === "gancho");
     const long = (i: number) => !names[i] && sewn(i) && !flat(i);
     for (let i = 0; i < n; i++) {
@@ -142,6 +162,11 @@ export function edgeNames(doc: PatternDocument): Record<string, EdgeName[]> {
       }
     }
     for (let i = 0; i < n; i++) if (long(i)) names[i] = "lateral";
+    // Cós: a borda de baixo, deitada e costurada em outra parte do mesmo lado do corpo.
+    for (let i = 0; i < n; i++) {
+      if (names[i] || !lower || !flat(i) || !sewn(i) || (c[i]!.mid.y - top) / height < 0.5) continue;
+      if (partners[i]!.every((p) => p.piece !== piece.id && byId.get(p.piece)?.placement?.side === at?.side)) names[i] = "costura da cintura";
+    }
     // Manga sozinha (sem o corpo no molde): as curvas soltas do alto são a cabeça.
     if (arm) {
       for (let i = 0; i < n; i++) {

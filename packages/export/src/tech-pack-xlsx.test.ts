@@ -64,6 +64,10 @@ describe("exportTechPackXlsx", () => {
     expect(resumoFlat).toContain("Categoria no mix: Elaborado");
     expect(resumoFlat).toContain("Preço-alvo de venda (R$): 299.9");
     expect(resumoFlat).toContain("Teto de custo industrial (R$): 65");
+    // Datas em dd/mm/aaaa: o instante pelo dia de Brasília, o dia sem hora como está.
+    expect(resumoFlat).toContain("Gerada em: 28/11/2026");
+    const provas = sheets.find((s) => s.name === "Provas e Lacre")!.rows.map((r) => r[2]);
+    expect(provas).toEqual(["Data", "20/11/2026", "25/11/2026"]);
 
     const medidasSheet = sheets.find((s) => s.name === "Tabela de Medidas")!;
     expect(medidasSheet.rows[0]).toEqual(["Medida (cm)", "Tolerância ± (cm)", "P", "M"]);

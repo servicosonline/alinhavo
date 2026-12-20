@@ -24,7 +24,7 @@ export default function AdminTempoPage({ searchParams }: PageProps<"/painel/admi
   );
 }
 
-const dataCurta = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short", year: "numeric" });
+const dataCurta = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "short", year: "numeric" });
 
 async function Admin({ searchParams }: { searchParams: PageProps<"/painel/admin/tempo">["searchParams"] }) {
   await requireUser("/painel/admin/tempo");

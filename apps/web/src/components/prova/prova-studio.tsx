@@ -9,6 +9,7 @@ import { addPreview, pendingMessage as joinPending, type PendingAdjustment } fro
 import { heat, LOOSE_MM } from "@/lib/prova/colors";
 import type { ProvaEdges } from "@/lib/prova/edges";
 import { FINISH_TIME, type FabricId, type FinishReadyMessage, type FromWorker, type PoseId, type ProvaMaps, type ProvaPart, type ProvaSetup, type ReadyMessage, type ToWorker } from "@/lib/prova/protocol";
+import { watchWorker, WORKER_CRASH_MESSAGE, WORKER_SILENT_MESSAGE, type WorkerWatch } from "@/lib/prova/worker-watch";
 import type { FinishPhase } from "@/lib/prova/finish";
 import { lookSetup, lookStart, type LookItem, type LookOption } from "@/lib/prova/look";
 import { optionChoice, presetChoice, resolveFabric, type FabricPhoto, type ProvaFabricOption } from "@/lib/prova/fabric-options";
@@ -33,6 +34,8 @@ import { CapturesPanel } from "./captures-panel";
 import { CenterViewButton } from "./center-view-button";
 import { CatalogPhotoRequest, type CatalogPhotoRequester } from "./catalog-photo-request";
 import { VirtualFittingRequest, type VirtualFittingRequester } from "./virtual-fitting-request";
+import { CLOTH_STATES, clothStateNote, clothStateText, clothStateWarnings, wornDocument, type ClothState } from "@/lib/prova/cloth-state";
+import type { EditorFabric } from "@/lib/editor/shrinkage";
 import { easeNoteFrom, type VirtualFittingSetup } from "@/lib/prova/virtual-fitting";
 import { VideoPanel, type VideoPanelHandle } from "./video-panel";
 import { ApprovalKit } from "./approval-kit";
@@ -111,7 +114,8 @@ type Status =
   | { kind: "loading" }
   | { kind: "running"; time: number; seamGap: number }
   | { kind: "paused"; time: number; seamGap: number }
-  | { kind: "error"; message: string };
+  /** `retry`: o Worker parou ou quebrou (não é erro do molde); a tela oferece tentar de novo. */
+  | { kind: "error"; message: string; retry?: boolean };
 
 type Props = {
   doc: PatternDocument;
@@ -139,6 +143,8 @@ type Props = {
   fabricOptions?: ProvaFabricOption[];
   /** Tecido cadastrado que já começa escolhido (o do produto ligado ao molde). */
   defaultFabricId?: string | null;
+  /** O tecido do produto, para avisar se o encolhimento dele não é o do molde (ausente = sem produto). */
+  productFabric?: EditorFabric | null;
   /** Busca a foto de um tecido cadastrado (a lista vem sem elas, que são pesadas). */
   loadFabricPhoto?: (fabricId: string) => Promise<FabricPhoto | null>;
   /** Manequins salvos da organização (só no painel; sem isso, o painel do corpo não mostra a seção). */
@@ -178,7 +184,7 @@ function writeStoredTargets(key: string, targets: EaseTargets): boolean {
   }
 }
 
-export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySize, saveMode, approval, catalogPhoto, virtualFitting, lookOptions = NO_LOOK, controlsTarget, fabricOptions = NO_FABRICS, defaultFabricId = null, loadFabricPhoto, bodyLibrary, easeKey }: Props) {
+export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySize, saveMode, approval, catalogPhoto, virtualFitting, lookOptions = NO_LOOK, controlsTarget, fabricOptions = NO_FABRICS, defaultFabricId = null, productFabric, loadFabricPhoto, bodyLibrary, easeKey }: Props) {
   const split = controlsTarget !== undefined;
   // Molde em prova: começa no que veio da página e muda a cada ajuste aplicado.
   // Se a página mandar outro molde (versão nova salva), recomeça dele.
@@ -188,6 +194,12 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
   if (work.source !== sourceDoc) setWork({ source: sourceDoc, doc: sourceDoc });
   const pendingNow = pending && pending.source === sourceDoc ? pending : null;
   const doc = work.source === sourceDoc ? work.doc : sourceDoc;
+  // Peça lavada ou como sai da costura (Fase 13.7). `doc` é sempre o molde, que com o encolhimento aplicado
+  // está ampliado: é o que se ajusta, salva e desfaz. `worn` é só o que o corpo veste.
+  const [clothChosen, setClothChosen] = useState<ClothState>("lavada");
+  const cloth: ClothState = doc.shrinkage ? clothChosen : "lavada";
+  const worn = useMemo(() => wornDocument(doc, cloth), [doc, cloth]);
+  const clothWarnings = clothStateWarnings(doc, productFabric);
   const [edges, setEdges] = useState<ProvaEdges | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -197,7 +209,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
   const [pendingError, setPendingError] = useState<string | null>(null);
   // Folga antes do último ajuste, para mostrar o efeito quando a Prova remontar e assentar (`run`: quantas montagens já houve).
   const [runCount, setRunCount] = useState(0);
-  const [easeBefore, setEaseBefore] = useState<{ doc: PatternDocument; size: string; run: number; readings: EaseReading[] } | null>(null);
+  const [easeBefore, setEaseBefore] = useState<{ doc: PatternDocument; size: string; cloth: ClothState; run: number; readings: EaseReading[] } | null>(null);
   const [pendingBusy, setPendingBusy] = useState(false);
   const storedTargets = useSyncExternalStore(
     subscribeTargets,
@@ -216,6 +228,12 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
   const viewRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<ProvaScene | null>(null);
   const workerRef = useRef<Worker | null>(null);
+  /** Cria o Worker da Prévia (ao abrir e depois de ele ser encerrado pelo vigia); null fora da página. */
+  const spawnRef = useRef<(() => Worker) | null>(null);
+  /** Vigia do Worker da Prévia: sem resposta a um pedido, ele é encerrado. */
+  const watchRef = useRef<WorkerWatch | null>(null);
+  /** Vigia do Worker do Acabamento em andamento. */
+  const finishWatchRef = useRef<WorkerWatch | null>(null);
   /** O último "pronto" da Prévia e o último quadro e mapas dela (para voltar do Acabado). */
   const lastReadyRef = useRef<ReadyMessage | null>(null);
   const previewRef = useRef<{ positions: Float32Array | null; maps: ProvaMaps | null }>({ positions: null, maps: null });
@@ -317,7 +335,11 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
   const [look, setLook] = useState<LookItem[]>(() => lookStart("Este molde", "planoLeve"));
   const [lookNotes, setLookNotes] = useState<string[]>([]);
   // Camada do molde em prova e as outras roupas, para o Worker (estável entre renders).
-  const { layer, extras } = useMemo(() => lookSetup(look, lookOptions), [look, lookOptions]);
+  // As outras roupas vão no mesmo estado do molde em prova: a ampliada pelo encolhimento também é lavada.
+  const { layer, extras } = useMemo(() => {
+    const setup = lookSetup(look, lookOptions);
+    return { layer: setup.layer, extras: setup.extras.map((e) => ({ ...e, doc: wornDocument(e.doc, cloth) })) };
+  }, [look, lookOptions, cloth]);
   // Com a foto do tecido, a cor vem dela (o material fica branco para não tingir).
   const color = photo ? "#ffffff" : FABRIC_COLOR[fabric];
   const colorRef = useRef(color);
@@ -355,6 +377,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
 
   /** Descarta o Acabamento (calculando ou pronto); quem chama devolve a Prévia à cena se preciso. */
   const dropFinish = useCallback(() => {
+    finishWatchRef.current?.settle();
     finishWorkerRef.current?.terminate();
     finishWorkerRef.current = null;
     finishReadyRef.current = null;
@@ -367,10 +390,23 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
   // Cena e Worker: criados uma vez, descartados ao sair da página.
   useEffect(() => {
     let disposed = false;
-    const worker = new Worker(new URL("../../lib/prova/prova.worker.ts", import.meta.url), { type: "module" });
-    workerRef.current = worker;
-    worker.onmessage = (e: MessageEvent<FromWorker>) => {
+    /** O Worker parou (calado ou quebrado): encerra e oferece tentar de novo. */
+    const lose = (worker: Worker, message: string) => {
+      if (workerRef.current !== worker) return;
+      watchRef.current?.settle();
+      worker.terminate();
+      workerRef.current = null;
+      preparingRef.current = null;
+      sceneRef.current?.stopMotion();
+      setMotionState({ kind: "idle" });
+      setStatus({ kind: "error", message, retry: true });
+    };
+    const onMessage = (worker: Worker) => (e: MessageEvent<FromWorker>) => {
+      // Mensagem que já estava a caminho de um Worker encerrado.
+      if (workerRef.current !== worker) return;
       const msg = e.data;
+      if (msg.type === "ready" || msg.type === "motion-ready" || msg.type === "error") watchRef.current?.settle();
+      else watchRef.current?.alive();
       const scene = sceneRef.current;
       if (msg.type === "ready") {
         // A cena carrega à parte: o último "pronto" fica guardado até ela existir.
@@ -427,9 +463,19 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
       } else if (msg.type === "error") {
         preparingRef.current = null;
         setMotionState({ kind: "idle" });
-        setStatus({ kind: "error", message: msg.message });
+        setStatus({ kind: "error", message: msg.message, retry: msg.retry });
       }
     };
+    const spawn = () => {
+      const worker = new Worker(new URL("../../lib/prova/prova.worker.ts", import.meta.url), { type: "module" });
+      workerRef.current = worker;
+      watchRef.current = watchWorker(() => lose(worker, WORKER_SILENT_MESSAGE));
+      worker.onmessage = onMessage(worker);
+      worker.onerror = () => lose(worker, WORKER_CRASH_MESSAGE);
+      return worker;
+    };
+    spawnRef.current = spawn;
+    spawn();
     import("./scene").then(({ ProvaScene }) => {
       if (disposed || !viewRef.current) return;
       const scene = new ProvaScene(viewRef.current);
@@ -441,8 +487,11 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
     });
     return () => {
       disposed = true;
-      worker.terminate();
+      spawnRef.current = null;
+      watchRef.current?.settle();
+      workerRef.current?.terminate();
       workerRef.current = null;
+      finishWatchRef.current?.settle();
       finishWorkerRef.current?.terminate();
       finishWorkerRef.current = null;
       sceneRef.current?.dispose();
@@ -452,7 +501,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
 
   // Trocar tamanho, tecido, pose ou o molde monta a Prova de novo; as capturas antigas
   // mostram outra roupa, então saem (a aprovação guarda uma configuração só).
-  const setupKey = `${size}|${bodyKind}|${sex}|${fabric}|${pose}|${fabricChoice}|${heel}|${JSON.stringify(body)}|${JSON.stringify(conditions)}|${openKey}|${wash}|${look.map((i) => `${i.key}:${i.fabric}`).join(",")}`;
+  const setupKey = `${size}|${bodyKind}|${sex}|${fabric}|${pose}|${fabricChoice}|${heel}|${JSON.stringify(body)}|${JSON.stringify(conditions)}|${openKey}|${wash}|${cloth}|${look.map((i) => `${i.key}:${i.fabric}`).join(",")}`;
   const [capturedFor, setCapturedFor] = useState({ setupKey, doc, video: 0 });
   /** O vídeo 360° gravado (vai junto no pedido de aprovação). */
   const [video, setVideo] = useState<Blob | null>(null);
@@ -520,7 +569,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
   // Trocar tamanho, tecido, pose ou o look monta a Prova de novo.
   useEffect(() => {
     colorRef.current = color;
-    const worker = workerRef.current;
+    const worker = workerRef.current ?? spawnRef.current?.();
     if (!worker) return;
     // Outra roupa ou outro corpo: o Acabamento era da configuração de antes.
     dropFinish();
@@ -528,9 +577,10 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
     const measurements = measurementsBySize[size] ?? {};
     worker.postMessage({
       type: "init",
-      setup: { doc, size, measurements, fabric, fabricTuning, pose, body, conditions: bodyConditions, bodyKind, sex, layer, extras, openZippers },
+      setup: { doc: worn, size, measurements, fabric, fabricTuning, pose, body, conditions: bodyConditions, bodyKind, sex, layer, extras, openZippers },
     } satisfies ToWorker);
-  }, [doc, size, fabric, fabricTuning, pose, body, bodyConditions, bodyKind, sex, measurementsBySize, color, layer, extras, openZippers, dropFinish]);
+    watchRef.current?.expect();
+  }, [worn, size, fabric, fabricTuning, pose, body, bodyConditions, bodyKind, sex, measurementsBySize, color, layer, extras, openZippers, dropFinish]);
 
   // A foto do tecido (ou a volta ao mesclado) muda só o material, não a simulação.
   useEffect(() => {
@@ -552,7 +602,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
     rememberEase(next);
   };
   const rememberEase = (next: PatternDocument) =>
-    setEaseBefore(maps && maps.ease.length > 0 ? { doc: next, size, run: runCount, readings: maps.ease } : null);
+    setEaseBefore(maps && maps.ease.length > 0 ? { doc: next, size, cloth, run: runCount, readings: maps.ease } : null);
 
   // Ver antes de salvar: o ajuste entra só na tela; a barra "Ajuste em prova" salva ou desfaz.
   const previewed = (next: PatternDocument, message: string, text: string) => {
@@ -674,11 +724,15 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
       return;
     }
     worker.postMessage({ type: "motion", motion } satisfies ToWorker);
+    watchRef.current?.expect();
     preparingRef.current = motion;
     setMotionState({ kind: "preparing", done: 0, total: 0 });
   };
   const stopMotion = () => {
-    if (motionState.kind === "preparing") workerRef.current?.postMessage({ type: "motion-stop" } satisfies ToWorker);
+    if (motionState.kind === "preparing") {
+      workerRef.current?.postMessage({ type: "motion-stop" } satisfies ToWorker);
+      watchRef.current?.settle();
+    }
     preparingRef.current = null;
     sceneRef.current?.stopMotion();
     setMotionState({ kind: "idle" });
@@ -707,15 +761,16 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
     ...(limbsCut ? { limbsCut } : {}),
     ...(look.length > 1 ? { look: look.length - 1 } : {}),
     ...(washable(fabric) && !photo ? { wash: WASHES.find((w) => w.id === wash)?.name ?? wash } : {}),
+    ...(doc.shrinkage ? { cloth } : {}),
   };
   const easeEffect =
-    easeBefore && easeBefore.doc === doc && easeBefore.size === size && runCount > easeBefore.run && easeSettled && maps
+    easeBefore && easeBefore.doc === doc && easeBefore.size === size && easeBefore.cloth === cloth && runCount > easeBefore.run && easeSettled && maps
       ? easeChanges(easeBefore.readings, maps.ease)
       : null;
 
   /** A configuração de agora, como o Worker recebe. */
   const setupNow = (): ProvaSetup => ({
-    doc,
+    doc: worn,
     size,
     measurements: measurementsBySize[size] ?? {},
     fabric,
@@ -732,7 +787,9 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
 
   const restart = () => {
     dropFinish();
-    workerRef.current?.postMessage({ type: "init", setup: setupNow() } satisfies ToWorker);
+    const worker = workerRef.current ?? spawnRef.current?.();
+    worker?.postMessage({ type: "init", setup: setupNow() } satisfies ToWorker);
+    watchRef.current?.expect();
     setStatus({ kind: "loading" });
   };
 
@@ -790,11 +847,13 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
     }
     setFinishPhase({ kind: "running", time: 0, total: FINISH_TIME, elapsed: 0 });
     const stop = () => {
+      watch.settle();
       worker.terminate();
       if (finishWorkerRef.current === worker) finishWorkerRef.current = null;
     };
     worker.onmessage = (e: MessageEvent<FromWorker>) => {
       if (finishWorkerRef.current !== worker) return;
+      watch.alive();
       const msg = e.data;
       if (msg.type === "finish-progress") {
         setFinishPhase({ kind: "running", time: msg.time, total: msg.total, elapsed: msg.elapsed });
@@ -809,12 +868,16 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
         setFinishPhase({ kind: "error", message: msg.message });
       }
     };
-    worker.onerror = () => {
+    const lose = (message: string) => {
       if (finishWorkerRef.current !== worker) return;
       stop();
-      setFinishPhase({ kind: "error", message: "O Acabamento parou no meio (o navegador pode ter ficado sem memória). Tente de novo." });
+      setFinishPhase({ kind: "error", message });
     };
+    const watch = watchWorker(() => lose("O Acabamento parou de responder e foi encerrado. Tente de novo."));
+    finishWatchRef.current = watch;
+    worker.onerror = () => lose("O Acabamento parou no meio (o navegador pode ter ficado sem memória). Tente de novo.");
     worker.postMessage({ type: "finish", setup: setupNow() } satisfies ToWorker);
+    watch.expect();
   };
 
   /** Cancela o Acabamento em andamento; a Prévia volta a rodar se foi ele que a parou. */
@@ -835,7 +898,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
 
   const stage = (
     <>
-      {mode === "grade" && <GradeView doc={doc} measurementsBySize={measurementsBySize} estimatedBySize={estimatedBySize} fabric={fabric} pose={pose} bodyKind={bodyKind} sex={sex} color={color} view={view === "fio" ? "tecido" : view} layer={layer} extras={extras} quality={quality} />}
+      {mode === "grade" && <GradeView doc={worn} cloth={doc.shrinkage ? cloth : undefined} measurementsBySize={measurementsBySize} estimatedBySize={estimatedBySize} fabric={fabric} pose={pose} bodyKind={bodyKind} sex={sex} color={color} view={view === "fio" ? "tecido" : view} layer={layer} extras={extras} quality={quality} />}
       <div
         ref={viewRef}
         className={`${mode === "grade" ? "hidden" : "relative"} h-[50vh] min-h-[18rem] overflow-hidden rounded-lg border border-tinta/15 bg-papel ${split ? "lg:h-[calc(100vh-15rem)]" : "lg:h-[calc(100vh-10rem)]"}`}
@@ -848,6 +911,11 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
         {finishShown && (
           <p className="absolute left-3 top-3 rounded bg-tinta px-2 py-0.5 text-[11px] text-papel" data-finish-badge>
             Acabado
+          </p>
+        )}
+        {doc.shrinkage && (
+          <p className="absolute bottom-3 left-3 rounded bg-white/90 px-2 py-0.5 text-[11px] text-tinta-suave" data-cloth-badge={cloth}>
+            {clothStateText(cloth)[0]!.toUpperCase() + clothStateText(cloth).slice(1)}
           </p>
         )}
         <CenterViewButton onClick={() => sceneRef.current?.resetView()} />
@@ -873,6 +941,34 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
               </button>
             ))}
           </div>
+          {doc.shrinkage && (
+            <fieldset className="text-xs" data-cloth={cloth}>
+              <legend className="font-medium">Encolhimento</legend>
+              <div className="mt-1 grid grid-cols-2 gap-1" role="radiogroup" aria-label="Encolhimento">
+                {CLOTH_STATES.map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={cloth === s.id}
+                    data-cloth-state={s.id}
+                    className={`rounded-md border px-2 py-1.5 ${cloth === s.id ? "border-tinta bg-tinta text-papel" : "border-tinta/20 hover:bg-papel-escuro"}`}
+                    onClick={() => setClothChosen(s.id)}
+                  >
+                    {s.name}
+                  </button>
+                ))}
+              </div>
+              <p className="mt-1 text-[11px] text-tinta-suave" data-cloth-note>
+                {clothStateNote(doc, cloth)}
+              </p>
+            </fieldset>
+          )}
+          {clothWarnings.map((w) => (
+            <p key={w} className="rounded-md border border-linha/30 bg-linha/5 px-3 py-2 text-xs" role="status" data-cloth-warning>
+              {w}
+            </p>
+          ))}
           <div className="grid grid-cols-2 gap-2">
             <label className={`block text-xs ${bodyKind === "makehuman" ? "" : "col-span-2"}`}>
               <span className="font-medium">Corpo</span>
@@ -1153,6 +1249,11 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
                   <p data-near-limit={maps.summary.areaNearLimit.toFixed(4)}>
                     Área perto do limite (acima de 80%): {percent(maps.summary.areaNearLimit, 0)} da roupa.
                   </p>
+                  {maps.summary.onFoot >= 0.005 && (
+                    <p className="text-tinta-suave" data-on-foot={maps.summary.onFoot.toFixed(4)}>
+                      A barra pousada no pé ({percent(maps.summary.onFoot, 0)} da roupa) fica fora destes números: ali o tecido sobra e se dobra.
+                    </p>
+                  )}
                   {pose === "sentada" && (
                     <p className="text-tinta-suave" data-sit-pressure-note>
                       Sentada, estes números exageram na virilha, porque o corpo da Prova não cede. Para saber se a roupa senta, veja Folga.
@@ -1202,8 +1303,10 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
           note={captureNote}
         >
           {approvalNow && !approvalNow.blocked && (
+            // Chaves distintas entre irmãos: com a mesma chave (a do vídeo) no kit e no registro da prova virtual,
+            // o React deixava cópias antigas ao trocar a roupa e o "Montar kit de aprovação" aparecia repetido.
             <ApprovalKit
-              key={capturedFor.video}
+              key={`kit-${capturedFor.video}`}
               build={buildKit}
               onReady={showApproval}
               disabled={status.kind !== "running" && status.kind !== "paused"}
@@ -1211,13 +1314,13 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
           )}
           {approvalNow && (
             <div ref={approvalRef}>
-              <ApprovalRequest requester={approvalNow} settings={{ size, fabric: resolved.name, pose }} captures={captures} video={video} />
+              <ApprovalRequest requester={approvalNow} settings={{ size, fabric: resolved.name, pose, ...(doc.shrinkage ? { cloth } : {}) }} captures={captures} video={video} />
             </div>
           )}
           {catalogPhoto && <CatalogPhotoRequest requester={catalogPhoto} captures={captures} />}
           {virtualFitting && (
             <VirtualFittingRequest
-              key={capturedFor.video}
+              key={`prova-virtual-${capturedFor.video}`}
               requester={virtualFitting}
               captures={captures}
               video={video}
@@ -1243,6 +1346,8 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
 
         <AdjustPanel
           doc={doc}
+          worn={worn}
+          washed={cloth === "lavada" ? doc.shrinkage : undefined}
           edges={edges?.list ?? []}
           selected={selected}
           onSelect={(i) => {
@@ -1314,6 +1419,11 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
             </>
           )}
           {status.kind === "error" && <p className="text-linha">{status.message}</p>}
+          {status.kind === "error" && status.retry && (
+            <button type="button" className={`${ui.buttonGhost} w-full`} onClick={restart} data-prova-retry>
+              Tentar de novo
+            </button>
+          )}
           {lookNotes.map((n) => (
             <p key={n} className="text-tinta-suave" data-look-note>
               {n}

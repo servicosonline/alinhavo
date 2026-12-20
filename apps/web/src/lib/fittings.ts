@@ -4,6 +4,7 @@
  * nem Supabase).
  */
 
+import { todayInBrazil } from "./collection";
 import type { FittingResult } from "@/lib/supabase/database.types";
 
 export const FITTING_MAX_ROUNDS = 3;
@@ -54,7 +55,7 @@ export function shrinkageWarning(
 export type FittingDiaryEntry<P, V> = { kind: "fisica"; f: P; at: string } | { kind: "virtual"; f: V; at: string };
 
 /**
- * Diário de provas com as físicas e as virtuais (Fase 10.3) pela data; no mesmo
+ * Diário de provas com as físicas e as virtuais (Fase 10.3) pela data de Brasília; no mesmo
  * dia, a física antes, e cada tipo pela sua numeração. O limite e o lacre
  * continuam contados só pelas físicas (quem chama conta à parte).
  */
@@ -64,7 +65,7 @@ export function fittingDiary<P extends { number: number; fitted_on: string }, V 
 ): FittingDiaryEntry<P, V>[] {
   const all: FittingDiaryEntry<P, V>[] = [
     ...fittings.map((f) => ({ kind: "fisica" as const, f, at: f.fitted_on })),
-    ...virtual.map((f) => ({ kind: "virtual" as const, f, at: f.created_at.slice(0, 10) })),
+    ...virtual.map((f) => ({ kind: "virtual" as const, f, at: todayInBrazil(new Date(f.created_at)) })),
   ];
   return all.sort(
     (a, b) => a.at.localeCompare(b.at) || (a.kind === b.kind ? a.f.number - b.f.number : a.kind === "fisica" ? -1 : 1),

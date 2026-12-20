@@ -167,6 +167,43 @@ describe("cortar par e perna", () => {
     expect(legChecked).toBeGreaterThan(50);
   });
 
+  it("com o colisor, a barra comprida começa por cima do pé e do chão, e nada muda acima do joelho", () => {
+    // Uma perna que passaria do chão (a cintura está a ~1 m).
+    const mesh = meshPiece(rect("p", 240, 1130), { spacing: 25 });
+    const piece = { mesh, placement: { side: "frente", anchor: "cintura", offset: 0, leg: "esquerda" }, half: "esquerda" } as const;
+    const [plain] = placeGarment([piece], L);
+    const [lifted] = placeGarment([piece], L, body.collider);
+    const knee = L.legs.left[1]!.y;
+    const ankle = L.legs.left[2]!.y;
+    const inFoot = (pos: Float64Array) => {
+      let inside = 0;
+      for (let i = 0; i < pos.length; i += 3) {
+        if (pos[i + 1]! < ankle && (pos[i + 1]! < 0 || body.collider.query(pos[i]!, pos[i + 1]!, pos[i + 2]!).distance < 0)) inside++;
+      }
+      return inside;
+    };
+    expect(inFoot(plain!)).toBeGreaterThan(5);
+    expect(inFoot(lifted!)).toBe(0);
+    for (let i = 0; i < plain!.length; i += 3) {
+      if (plain![i + 1]! >= knee) expect(lifted![i + 1]).toBe(plain![i + 1]);
+      else expect(lifted![i + 1]!).toBeGreaterThanOrEqual(plain![i + 1]! - 1e-9);
+    }
+    // A barra sobe dobrada, sem comprimir o tecido (comprimido, ele empurrava o cós para cima na costura).
+    let [before, after, height] = [0, 0, 0];
+    for (let t = 0; t < mesh.triangles.length; t++) {
+      const i = mesh.triangles[t]! * 3;
+      const j = mesh.triangles[t % 3 === 2 ? t - 2 : t + 1]! * 3;
+      if (Math.max(plain![i + 1]!, plain![j + 1]!) > knee || Math.abs(plain![i + 1]! - plain![j + 1]!) < 15) continue;
+      const length = (p: Float64Array) => Math.hypot(p[i]! - p[j]!, p[i + 1]! - p[j + 1]!, p[i + 2]! - p[j + 2]!);
+      before += length(plain!);
+      after += length(lifted!);
+      height += Math.abs(lifted![i + 1]! - lifted![j + 1]!) / Math.abs(plain![i + 1]! - plain![j + 1]!) * length(plain!);
+    }
+    expect(height / before).toBeLessThan(0.9);
+    expect(after / before).toBeGreaterThan(0.95);
+    expect(after / before).toBeLessThan(1.08);
+  });
+
   it("parte de cortar par ancorada na cintura que desce abaixo do gancho veste a perna correspondente mesmo sem leg explícito", () => {
     const mesh = meshPiece(rect("p", 240, 700), { spacing: 25 });
     const [esq, dir] = placeGarment(

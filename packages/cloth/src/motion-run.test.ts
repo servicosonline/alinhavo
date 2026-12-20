@@ -23,7 +23,7 @@ function moving(doc: PatternDocument, fabric: Fabric, id: MotionId, until = Infi
   const body = createMannequin(BODY, "em-pe");
   const { pieces, seams, foldLine } = garmentAtSize(doc, "M");
   const meshes = pieces.map((p) => meshPiece(p, { spacing: 30, mirror: foldLine[p.id] }));
-  const initial = placeGarment(meshes.map((mesh, i) => ({ mesh, placement: pieces[i]!.placement!, half: pieceHalf(pieces[i]!) })), body.landmarks);
+  const initial = placeGarment(meshes.map((mesh, i) => ({ mesh, placement: pieces[i]!.placement!, half: pieceHalf(pieces[i]!) })), body.landmarks, body.collider);
   const floor = floorCollider(0);
   const sim = createSimulation(meshes.map((mesh, i) => ({ mesh, initial: initial[i] })), { fabric, seams, colliders: [body.collider, floor], iterations: 2, sewingTime: 2 });
   for (let f = 0; f < 180; f++) sim.step();

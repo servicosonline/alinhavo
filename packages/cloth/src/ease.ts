@@ -57,6 +57,12 @@ export type EasePlane = {
   body: number;
   /** Cintura: o alto da roupa assentou esses mm abaixo da linha da cintura. */
   below?: number;
+  /**
+   * Cintura: o corte segue o cós, que quase nunca assenta nivelado. Por ângulo em volta do eixo Y que passa
+   * por `o` (`RIM_BINS` partes iguais, a partir de +X para +Z), quantos mm o corte fica abaixo de `o.y`
+   * (0 ou negativo). Só com `n` para cima.
+   */
+  rim?: Float64Array;
 };
 
 /** Até 1 cm abaixo da linha da cintura ainda é a cintura. */
@@ -101,6 +107,23 @@ function unit(v: Vec): Vec {
   return { x: v.x / l, y: v.y / l, z: v.z / l };
 }
 
+/** Em quantos ângulos a altura do cós é lida (5° cada, ~1 cm numa cintura). */
+const RIM_BINS = 72;
+
+/** Altura do corte no ângulo `a`, em mm a partir de `o.y` (reta entre um ângulo lido e o seguinte). */
+function rimAt(rim: Float64Array, a: number): number {
+  const k = (((a / (2 * Math.PI)) * RIM_BINS) % RIM_BINS + RIM_BINS) % RIM_BINS;
+  const i = Math.floor(k) % RIM_BINS;
+  return rim[i]! + (rim[(i + 1) % RIM_BINS]! - rim[i]!) * (k - Math.floor(k));
+}
+
+/** Distância com sinal de cada vértice de `pos` ao corte (o plano ou, com `rim`, a linha que segue o cós). */
+function cutDistance(pos: ArrayLike<number>, { o, n, rim }: Pick<EasePlane, "o" | "n" | "rim">): (i: number) => number {
+  const flat = (i: number) => (pos[i * 3]! - o.x) * n.x + (pos[i * 3 + 1]! - o.y) * n.y + (pos[i * 3 + 2]! - o.z) * n.z;
+  if (!rim) return flat;
+  return (i) => flat(i) - rimAt(rim, Math.atan2(pos[i * 3 + 2]! - o.z, pos[i * 3]! - o.x));
+}
+
 /** Ponto do eixo do membro a uma fração `t` entre as amostras a e b, com o raio e a direção do trecho. */
 function onAxis(a: LegSample, b: LegSample, t: number) {
   return { p: lerp(a, b, t), r: a.r + (b.r - a.r) * t, n: unit(sub(b, a)) };
@@ -129,16 +152,17 @@ function armCapsules(body: Body): { a: Vec; b: Vec; r: number }[] {
  * Volta do corpo no plano pela malha do corpo: fecho convexo dos pontos do
  * corte até `radius` do centro e, no membro, do lado dele (x > 0 é a esquerda),
  * para a outra perna não entrar na conta. `noArms`: tira os pontos dos braços
- * (o tronco cortado na altura em que o braço pende ao lado).
+ * (o tronco cortado na altura em que o braço pende ao lado). `rim`: a fita
+ * segue o cós (`EasePlane.rim`), subindo e descendo com ele.
  */
-function bodyGirth(body: Body, o: Vec, n: Vec, radius: number, side?: BodyLeg, noArms = false): number {
+function bodyGirth(body: Body, o: Vec, n: Vec, radius: number, side?: BodyLeg, noArms = false, rim?: Float64Array): number {
   const capsules = noArms ? armCapsules(body) : [];
   const pos = body.mesh.positions;
   const tri = body.mesh.indices;
   const { u, v } = planeBasis(n);
   const pts: number[] = [];
   const r2 = radius * radius;
-  const dist = (i: number) => (pos[i * 3]! - o.x) * n.x + (pos[i * 3 + 1]! - o.y) * n.y + (pos[i * 3 + 2]! - o.z) * n.z;
+  const dist = cutDistance(pos, { o, n, rim });
   for (let t = 0; t < tri.length; t += 3) {
     const ids = [tri[t]!, tri[t + 1]!, tri[t + 2]!];
     const d = ids.map(dist);
@@ -158,7 +182,15 @@ function bodyGirth(body: Body, o: Vec, n: Vec, radius: number, side?: BodyLeg, n
       pts.push(q.x * u.x + q.y * u.y + q.z * u.z, q.x * v.x + q.y * v.y + q.z * v.z);
     }
   }
-  return pts.length >= 6 ? hullPerimeter(convexHull(pts)) : 0;
+  if (pts.length < 6) return 0;
+  const hull = convexHull(pts);
+  if (!rim) return hullPerimeter(hull);
+  // Com `n` para cima, (u, v) é (x, z): o comprimento conta também o quanto a fita sobe e desce.
+  const height = hull.map(([x, z]) => rimAt(rim, Math.atan2(z, x)));
+  return hull.reduce((total, [x, z], i) => {
+    const j = (i + 1) % hull.length;
+    return total + Math.hypot(hull[j]![0] - x, hull[j]![1] - z, height[j]! - height[i]!);
+  }, 0);
 }
 
 /**
@@ -247,25 +279,74 @@ export function hemPlane(body: Body, positions: ArrayLike<number>, mask: EaseVer
 
 const hemCache = new WeakMap<Body, Map<string, number>>();
 
+/** A cintura é medida 1,5 cm abaixo do alto do cós. */
+const WAIST_DROP = 15;
+
+/**
+ * O alto da roupa em volta do tronco, por ângulo (`RIM_BINS`), em mm. Onde não
+ * há tecido (zíper aberto) ou o alto despenca, desce no máximo 45° a partir do
+ * que está ao lado: a medida atravessa a abertura em vez de descer por ela.
+ */
+function garmentRim(positions: ArrayLike<number>, triangles: ArrayLike<number>, triCount: number, mask: EaseVertexMask, o: Vec, binArc: number): Float64Array {
+  const rim = new Float64Array(RIM_BINS).fill(-Infinity);
+  const step = (2 * Math.PI) / RIM_BINS;
+  for (let t = 0; t < triCount; t++) {
+    for (let e = 0; e < 3; e++) {
+      const i = triangles[t * 3 + e]!;
+      const j = triangles[t * 3 + ((e + 1) % 3)]!;
+      if (!(mask[i]! & TORSO) || !(mask[j]! & TORSO)) continue;
+      const xi = positions[i * 3]! - o.x;
+      const zi = positions[i * 3 + 2]! - o.z;
+      const dx = positions[j * 3]! - o.x - xi;
+      const dz = positions[j * 3 + 2]! - o.z - zi;
+      const from = Math.atan2(zi, xi);
+      let span = Math.atan2(zi + dz, xi + dx) - from;
+      if (span > Math.PI) span -= 2 * Math.PI;
+      if (span < -Math.PI) span += 2 * Math.PI;
+      const lo = Math.min(from, from + span);
+      const hi = Math.max(from, from + span);
+      for (let k = Math.ceil(lo / step); k * step <= hi; k++) {
+        // Onde a aresta cruza a direção do ângulo.
+        const c = Math.cos(k * step);
+        const s = Math.sin(k * step);
+        const across = dx * s - dz * c;
+        const at = across === 0 ? 0 : Math.min(1, Math.max(0, (zi * c - xi * s) / across));
+        const b = ((k % RIM_BINS) + RIM_BINS) % RIM_BINS;
+        rim[b] = Math.max(rim[b]!, positions[i * 3 + 1]! + (positions[j * 3 + 1]! - positions[i * 3 + 1]!) * at);
+      }
+    }
+  }
+  // Duas voltas para cada lado: a descida pode passar pelo começo da contagem.
+  for (let k = 1; k < RIM_BINS * 2; k++) rim[k % RIM_BINS] = Math.max(rim[k % RIM_BINS]!, rim[(k - 1) % RIM_BINS]! - binArc);
+  for (let k = RIM_BINS * 2 - 1; k > 0; k--) rim[(k - 1) % RIM_BINS] = Math.max(rim[(k - 1) % RIM_BINS]!, rim[k % RIM_BINS]! - binArc);
+  return rim;
+}
+
 /**
  * A roupa que assenta abaixo da linha da cintura (a calça desce alguns mm, a
- * de cós baixo bem mais): a cintura é medida 1,5 cm abaixo do alto do tronco
- * da roupa, e o corpo no mesmo plano, pela malha, sem os braços que pendem ao
- * lado. Acima da metade entre cintura e quadril; mais baixo que isso, não é
- * mais cintura. `below`: quanto o alto da roupa ficou abaixo da cintura.
+ * de cós baixo bem mais): a cintura é medida 1,5 cm abaixo do alto da roupa, e
+ * o corpo na mesma linha, pela malha, sem os braços que pendem ao lado. A linha
+ * **segue o cós em volta do corpo** (`rim`): ele assenta torto (as costas mais
+ * altas que a frente, as laterais entre as duas), e um corte na horizontal
+ * perto do ponto mais alto passava por cima da frente e media só parte da volta
+ * (690 mm num cós de 771). Onde o cós passa da cintura, vale a linha dela.
+ * Acima da metade entre cintura e quadril; mais baixo que isso, não é mais
+ * cintura. `below`: quanto o ponto mais alto da roupa ficou abaixo da cintura.
  */
-function waistPlane(body: Body, positions: ArrayLike<number>, mask: EaseVertexMask, plane: EasePlane): EasePlane | null {
+function waistPlane(body: Body, positions: ArrayLike<number>, triangles: ArrayLike<number>, triCount: number, mask: EaseVertexMask, plane: EasePlane): EasePlane | null {
   let top = -Infinity;
   for (let i = 0; i < mask.length; i++) if (mask[i]! & TORSO) top = Math.max(top, positions[i * 3 + 1]!);
   const { waist, hip } = body.landmarks;
-  const y = top - 15;
-  if (!(y < waist.y)) return null;
+  const y = Math.min(waist.y, top - WAIST_DROP);
   if (y < (waist.y + hip.y) / 2) return null;
   const t = (waist.y - y) / Math.max(1, waist.y - hip.y);
   const o = { x: 0, y, z: waist.centerZ + (hip.centerZ - waist.centerZ) * t };
+  const rim = garmentRim(positions, triangles, triCount, mask, o, plane.body / RIM_BINS).map((h) => Math.min(0, h - WAIST_DROP - y));
+  // A roupa cobre a linha da cintura em toda a volta: é ela que vale.
+  if (y === waist.y && rim.every((h) => h === 0)) return null;
   const reach = 1.5 * Math.max(waist.halfWidth, waist.halfDepth, hip.halfWidth, hip.halfDepth);
   const below = waist.y - top;
-  return { ...plane, o, body: bodyGirth(body, o, UP, reach, undefined, true), below: below > WAIST_SLACK ? below : undefined };
+  return { ...plane, o, rim, body: bodyGirth(body, o, UP, reach, undefined, true, rim), below: below > WAIST_SLACK ? below : undefined };
 }
 
 export type EaseCut = {
@@ -282,6 +363,7 @@ const BINS = 36;
  * Corte da roupa em prova pelo plano: comprimento no molde (repouso) e
  * cobertura em volta do centro. `rest`: x, y de repouso por vértice (o tecido
  * plano). Só os triângulos com os três vértices na parte do corpo do plano.
+ * Com `rim`, o corte segue o cós em vez do plano.
  */
 export function garmentCut(
   positions: ArrayLike<number>,
@@ -289,14 +371,14 @@ export function garmentCut(
   triCount: number,
   rest: ArrayLike<number>,
   mask: EaseVertexMask,
-  plane: Pick<EasePlane, "o" | "n" | "limb">,
+  plane: Pick<EasePlane, "o" | "n" | "limb" | "rim">,
 ): EaseCut {
   const { o, n } = plane;
   const bit = limbBit(plane.limb);
   const { u, v } = planeBasis(n);
   const bins = new Uint8Array(BINS);
   let length = 0;
-  const dist = (i: number) => (positions[i * 3]! - o.x) * n.x + (positions[i * 3 + 1]! - o.y) * n.y + (positions[i * 3 + 2]! - o.z) * n.z;
+  const dist = cutDistance(positions, plane);
   for (let t = 0; t < triCount; t++) {
     const ids = [triangles[t * 3]!, triangles[t * 3 + 1]!, triangles[t * 3 + 2]!];
     if (!ids.every((i) => mask[i]! & bit)) continue;
@@ -358,7 +440,7 @@ export type EaseReading = {
   crossings: EaseCrossing[];
   /**
    * Cintura: a roupa desceu e assentou esses mm abaixo da linha da cintura. A
-   * folga ali sai perto de zero por construção (a roupa para onde agarra);
+   * folga ali sai pequena por construção (a roupa para onde agarra);
    * o sintoma é a descida, não a folga.
    */
   below?: number;
@@ -390,10 +472,10 @@ export type EaseCrossing = { edge: number; count: number; at?: number[] };
 function crossingsOf(edges: EaseEdges | undefined, positions: ArrayLike<number>, mask: EaseVertexMask, plane: EasePlane, radius: number) {
   if (!edges) return [];
   const bit = limbBit(plane.limb);
-  const { o, n } = plane;
+  const { o } = plane;
   const count = new Map<number, number>();
   const at = new Map<number, number[]>();
-  const dist = (i: number) => (positions[i * 3]! - o.x) * n.x + (positions[i * 3 + 1]! - o.y) * n.y + (positions[i * 3 + 2]! - o.z) * n.z;
+  const dist = cutDistance(positions, plane);
   for (let k = 0; k * 2 + 1 < edges.lines.length; k++) {
     const i = edges.lines[k * 2]!;
     const j = edges.lines[k * 2 + 1]!;
@@ -437,7 +519,7 @@ export function easeReadings(
   mask: EaseVertexMask,
   edges?: EaseEdges,
 ): EaseReading[] {
-  const all = planes.map((p) => (p.region === "cintura" ? (waistPlane(body, positions, mask, p) ?? p) : p));
+  const all = planes.map((p) => (p.region === "cintura" ? (waistPlane(body, positions, triangles, triCount, mask, p) ?? p) : p));
   for (const side of ["esquerda", "direita"] as const) {
     const bit = side === "esquerda" ? LEG_LEFT : LEG_RIGHT;
     if (!mask.some((m) => (m & bit) !== 0)) continue;
@@ -546,7 +628,8 @@ export function bodyCrotchLength(body: Body, front: { y: number }, back: { y: nu
  * cintura). Então gancho curto sai negativo, e a roupa de cós baixo também (é a
  * falta até a cintura). `crossings`: as bordas de cima (a cintura da frente e a
  * das costas), uma vez cada: subir cada uma `d` mm alonga o gancho em `d` na
- * frente e `d` nas costas.
+ * frente e `d` nas costas. O cós e a pala em parte separada não vestem a perna,
+ * mas o centro deles continua o gancho e entra na conta (Fase 13.14).
  */
 export function waistCrotchReading(
   body: Body,
@@ -556,11 +639,18 @@ export function waistCrotchReading(
   edges: EaseEdges,
 ): EaseReading | null {
   if (!edges.gancho?.length) return null;
+  const set = new Set(edges.gancho);
+  const onLeg = (i: number) => (mask[i]! & (LEG_LEFT | LEG_RIGHT)) !== 0;
+  // O centro do cós ou da pala: costurado com o próprio par, então cada trecho aparece duas vezes.
+  const above: number[] = [];
+  for (let k = 0; k * 2 + 1 < edges.lines.length; k++) {
+    if (set.has(edges.owner[k]!) && !onLeg(edges.lines[k * 2]!) && !onLeg(edges.lines[k * 2 + 1]!)) above.push(k);
+  }
   for (const bit of [LEG_LEFT, LEG_RIGHT]) {
     const ks = ownedLines(edges, edges.gancho, mask, bit);
     if (ks.length === 0) continue;
     const verts = new Set<number>();
-    for (const k of ks) verts.add(edges.lines[k * 2]!).add(edges.lines[k * 2 + 1]!);
+    for (const k of [...ks, ...above]) verts.add(edges.lines[k * 2]!).add(edges.lines[k * 2 + 1]!);
     const cz = body.landmarks.hip.centerZ;
     let front = -1;
     let back = -1;
@@ -577,14 +667,14 @@ export function waistCrotchReading(
     const waistY = body.landmarks.waist.y;
     const bodyLength = bodyCrotchLength(body, { y: waistY }, { y: waistY });
     if (!(bodyLength > 0)) return null;
-    const garment = restLength(edges, ks, rest);
+    const garment = restLength(edges, ks, rest) + restLength(edges, above, rest) / 2;
     // As bordas de cima: a linha que sai de cada ponta e não é do gancho.
-    const set = new Set(edges.gancho);
+    const ours = (i: number) => (mask[i]! & bit) !== 0 || !onLeg(i);
     const tops = new Set<number>();
     for (let k = 0; k * 2 + 1 < edges.lines.length; k++) {
       const i = edges.lines[k * 2]!;
       const j = edges.lines[k * 2 + 1]!;
-      if (set.has(edges.owner[k]!) || !(mask[i]! & bit) || !(mask[j]! & bit)) continue;
+      if (set.has(edges.owner[k]!) || !ours(i) || !ours(j)) continue;
       if (i === front || j === front || i === back || j === back) tops.add(edges.owner[k]!);
     }
     return {

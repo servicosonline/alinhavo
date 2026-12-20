@@ -36,6 +36,20 @@ describe("link da facção", () => {
     expect(v.lots[0]).toMatchObject({ productName: "Saia midi", sent: { P: 10, M: 20 }, declared: null, received: null });
   });
 
+  it("lê o retorno por tamanho; sem ele, só os totais (Fase 13.8)", () => {
+    const sizes = { M: { first: 18, second: 1, lost: 0 } };
+    const lots = readContractorView({
+      org_name: "Ateliê",
+      contractor_name: "Facção A",
+      lots: [
+        raw({ declared_first_qty: 18, declared_second_qty: 1, declared_lost_qty: 0, declared_at: "2026-12-12T10:00:00Z", declared_by_size: sizes, returned_by_size: sizes, received_quantities: { P: 0, M: 20 } }),
+        raw({ declared_first_qty: 5, declared_at: "2026-12-12T10:00:00Z" }),
+      ],
+    })!.lots;
+    expect(lots[0]).toMatchObject({ declaredBySize: sizes, checkedBySize: sizes, received: { P: 0, M: 20 } });
+    expect(lots[1]).toMatchObject({ declared: { first: 5, second: 0, lost: 0 }, declaredBySize: null, checkedBySize: null });
+  });
+
   it("diferença no recebimento por tamanho (0 conta como recebido 0)", () => {
     expect(receiptDiff({ P: 10, M: 20 }, { P: 10, M: 18 })).toEqual([{ size: "M", sent: 20, received: 18 }]);
     expect(receiptDiff({ P: 10 }, { P: 0 })).toEqual([{ size: "P", sent: 10, received: 0 }]);

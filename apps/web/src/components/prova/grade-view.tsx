@@ -4,10 +4,12 @@ import type { PatternDocument } from "@alinhavo/geometry";
 import type { BodyKind, BodyMiss, BodySex, MapSummary } from "@alinhavo/cloth";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { GRADE_SETTLE_TIME, GRADE_STATE_NAME, gradeConcurrency, nextToStart, tightestSize, type GradeSlotState } from "@/lib/prova/grade";
+import { clothStateText, type ClothState } from "@/lib/prova/cloth-state";
 import { bodyMissText, estimatedBody, estimatedLines } from "@/lib/prova/body";
 import type { LookExtra } from "@/lib/prova/look";
 import { garmentPaint } from "@/lib/prova/paint";
 import type { FabricId, FromWorker, PoseId, ProvaMaps, ProvaPart, ToWorker } from "@/lib/prova/protocol";
+import { watchWorker, WORKER_CRASH_MESSAGE, WORKER_SILENT_MESSAGE, type WorkerWatch } from "@/lib/prova/worker-watch";
 import type { RenderQuality } from "@/lib/prova/quality";
 import { formatCm } from "@/lib/units";
 import { CenterViewButton } from "./center-view-button";
@@ -21,12 +23,17 @@ type Row = {
   time: number;
   summary: MapSummary | null;
   message?: string;
+  /** O Worker parou ou quebrou (não é erro do molde): dá para tentar de novo. */
+  retry?: boolean;
   /** Voltas em que o corpo não chegou à medida (corpo realista num plus grande). */
   misses?: BodyMiss[];
 };
 
 type Props = {
+  /** O molde como a Prova veste (com encolhimento, já no estado escolhido). */
   doc: PatternDocument;
+  /** Peça antes ou depois de lavar; ausente sem encolhimento aplicado. */
+  cloth?: ClothState;
   measurementsBySize: Record<string, Record<string, number>>;
   /** Medidas da tabela estendida, por tamanho. */
   estimatedBySize?: Record<string, string[]>;
@@ -54,7 +61,7 @@ const percent = (fraction: number, digits = 1) => `${(fraction * 100).toLocaleSt
  * roupa assentada, para comparar. Só mostra: ajuste, captura e aprovação ficam
  * na Prova de um tamanho.
  */
-export function GradeView({ doc, measurementsBySize, estimatedBySize, fabric, pose, bodyKind = "manequim", sex = "feminino", color, view, layer, extras, quality }: Props) {
+export function GradeView({ doc, cloth, measurementsBySize, estimatedBySize, fabric, pose, bodyKind = "manequim", sex = "feminino", color, view, layer, extras, quality }: Props) {
   const viewRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<GradeScene | null>(null);
   const [sceneReady, setSceneReady] = useState(false);
@@ -67,6 +74,8 @@ export function GradeView({ doc, measurementsBySize, estimatedBySize, fabric, po
   const colorRef = useRef(color);
   const viewModeRef = useRef(view);
   const qualityRef = useRef(quality);
+  /** Põe de volta na fila um tamanho que parou (da grade em andamento). */
+  const retryRef = useRef<((i: number) => void) | null>(null);
 
   /** Pinta um tamanho conforme a vista. Só lê refs: é estável. */
   const paint = useCallback((i: number) => {
@@ -98,6 +107,7 @@ export function GradeView({ doc, measurementsBySize, estimatedBySize, fabric, po
     const sizes = doc.sizes;
     const states: GradeSlotState[] = sizes.map(() => "fila");
     const workers: (Worker | null)[] = sizes.map(() => null);
+    const watches: (WorkerWatch | null)[] = sizes.map(() => null);
     const concurrency = gradeConcurrency(navigator.hardwareConcurrency, sizes.length);
     mapsRef.current = sizes.map(() => null);
     partsRef.current = sizes.map(() => ({ parts: [], vertices: 0 }));
@@ -105,11 +115,12 @@ export function GradeView({ doc, measurementsBySize, estimatedBySize, fabric, po
     setRows(sizes.map((size) => ({ size, state: "fila", time: 0, summary: null })));
 
     const patch = (i: number, next: Partial<Row>) => setRows((rs) => rs.map((r, k) => (k === i ? { ...r, ...next } : r)));
-    const finish = (i: number, state: "pronto" | "erro", message?: string) => {
+    const finish = (i: number, state: "pronto" | "erro", message?: string, retry = false) => {
       states[i] = state;
+      watches[i]?.settle();
       workers[i]?.terminate();
       workers[i] = null;
-      patch(i, { state, ...(message ? { message } : {}) });
+      patch(i, { state, retry, ...(message ? { message } : {}) });
       startNext();
     };
     const start = (i: number) => {
@@ -117,10 +128,17 @@ export function GradeView({ doc, measurementsBySize, estimatedBySize, fabric, po
       patch(i, { state: "montando" });
       const worker = new Worker(new URL("../../lib/prova/prova.worker.ts", import.meta.url), { type: "module" });
       workers[i] = worker;
+      const lose = (message: string) => {
+        if (workers[i] === worker) finish(i, "erro", message, true);
+      };
+      const watch = watchWorker(() => lose(WORKER_SILENT_MESSAGE));
+      watches[i] = watch;
+      worker.onerror = () => lose(WORKER_CRASH_MESSAGE);
       worker.onmessage = (e: MessageEvent<FromWorker>) => {
         const msg = e.data;
         // Mensagem que chegou depois de o tamanho terminar: ignora.
-        if (states[i] !== "montando" && states[i] !== "simulando") return;
+        if (workers[i] !== worker) return;
+        watch.alive();
         if (msg.type === "ready") {
           scene.setBody(i, msg.body.positions, msg.body.indices, msg.seat ?? null, msg.body.cover);
           scene.setGarment(i, msg.garment.positions, msg.garment.indices, colorRef.current, msg.decals, msg.garment.uv, msg.parts);
@@ -139,7 +157,7 @@ export function GradeView({ doc, measurementsBySize, estimatedBySize, fabric, po
           // Pronto num quadro com mapa: a tabela fica com o estado final.
           if (msg.time >= GRADE_SETTLE_TIME) finish(i, "pronto");
         } else if (msg.type === "error") {
-          finish(i, "erro", msg.message);
+          finish(i, "erro", msg.message, msg.retry);
         }
       };
       worker.postMessage({
@@ -156,12 +174,22 @@ export function GradeView({ doc, measurementsBySize, estimatedBySize, fabric, po
           extras,
         },
       } satisfies ToWorker);
+      // Da montagem ao fim, o tamanho manda quadros sem parar.
+      watch.expect();
     };
     const startNext = () => {
       for (const i of nextToStart(states, concurrency)) start(i);
     };
     startNext();
+    retryRef.current = (i) => {
+      if (states[i] !== "erro") return;
+      states[i] = "fila";
+      patch(i, { state: "fila", retry: false, message: undefined, time: 0, summary: null });
+      startNext();
+    };
     return () => {
+      retryRef.current = null;
+      for (const w of watches) w?.settle();
       for (const w of workers) w?.terminate();
     };
   }, [sceneReady, doc, measurementsBySize, fabric, pose, bodyKind, sex, layer, extras, paint]);
@@ -204,6 +232,7 @@ export function GradeView({ doc, measurementsBySize, estimatedBySize, fabric, po
             {done === rows.length && rows.length > 0
               ? `Grade pronta: ${rows.length} tamanhos, cada um com ${GRADE_SETTLE_TIME} s de simulação.`
               : `${done} de ${rows.length} tamanhos prontos. Cada tamanho para em ${GRADE_SETTLE_TIME} s, com a roupa assentada.`}
+            {cloth && <span data-grade-cloth={cloth}> Cada tamanho mostra a {clothStateText(cloth)}.</span>}
           </caption>
           <thead className="text-tinta-suave">
             <tr>
@@ -225,7 +254,7 @@ export function GradeView({ doc, measurementsBySize, estimatedBySize, fabric, po
             </tr>
           </thead>
           <tbody>
-            {rows.map((r) => (
+            {rows.map((r, i) => (
               <tr key={r.size} className="border-t border-tinta/10" data-grade-row={r.size} data-state={r.state}>
                 <th scope="row" className="px-3 py-1.5 font-medium">
                   {r.size}
@@ -247,6 +276,16 @@ export function GradeView({ doc, measurementsBySize, estimatedBySize, fabric, po
                 <td className={`px-3 py-1.5 ${r.state === "erro" ? "text-linha" : ""}`}>
                   {r.state === "erro" ? (r.message ?? GRADE_STATE_NAME.erro) : GRADE_STATE_NAME[r.state]}
                   {r.state === "simulando" ? ` · ${r.time.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} s` : ""}
+                  {r.state === "erro" && r.retry && (
+                    <button
+                      type="button"
+                      className="mt-1 block underline underline-offset-2"
+                      onClick={() => retryRef.current?.(i)}
+                      aria-label={`Tentar de novo o tamanho ${r.size}`}
+                    >
+                      Tentar de novo
+                    </button>
+                  )}
                   {r.misses && r.misses.length > 0 && <span className="block text-linha">O corpo não chegou à medida: {bodyMissText(r.misses)}.</span>}
                 </td>
               </tr>

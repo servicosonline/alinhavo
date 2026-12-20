@@ -1,7 +1,7 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { as, createDb, createUser, type User } from "./db";
-import { entrarComo, novaOrg } from "./helpers";
+import { entrarComo, lacrarPiloto, novaOrg } from "./helpers";
 
 // Fase 11.8 · Ordem de Produção (migração 20261216110000_ordem_de_producao.sql).
 
@@ -38,8 +38,10 @@ async function cenario() {
 type Ctx = Awaited<ReturnType<typeof cenario>>;
 type Op = { id: string; number: number; stage: string; colorway_name: string | null };
 
-const novaOp = (c: Ctx, productId: string, fields: { colorwayId?: string; quantities?: unknown; markerId?: string } = {}, who?: User): Promise<Op> =>
-  as(db, who ?? c.estilista, async (q) =>
+/** OP de produto com a piloto lacrada (a trava da Fase 13.4 tem testes próprios). */
+const novaOp = async (c: Ctx, productId: string, fields: { colorwayId?: string; quantities?: unknown; markerId?: string } = {}, who?: User): Promise<Op> => {
+  await lacrarPiloto(db, productId);
+  return as(db, who ?? c.estilista, async (q) =>
     (
       await q.query<Op>(
         `insert into public.production_orders (org_id, product_id, colorway_id, quantities, due_on, marker_id)
@@ -48,6 +50,7 @@ const novaOp = (c: Ctx, productId: string, fields: { colorwayId?: string; quanti
       )
     ).rows[0]!,
   );
+};
 
 const remessa = (c: Ctx, productId: string, number: number, orderId: string | null) =>
   as(db, c.estilista, async (q) =>

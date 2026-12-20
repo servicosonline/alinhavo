@@ -13,6 +13,7 @@ export default function PainelLayout({ children }: LayoutProps<"/painel">) {
       homeHref="/painel"
       aside={
         <Suspense fallback={null}>
+          <HelpButton />
           <NotificationBell />
           <UserMenu />
         </Suspense>
@@ -20,9 +21,6 @@ export default function PainelLayout({ children }: LayoutProps<"/painel">) {
     >
       {/* Erros que escapam na tela vão para o superadmin (sem dado pessoal). */}
       <ErrorReporter />
-      <Suspense fallback={null}>
-        <HelpButton />
-      </Suspense>
       {/* Celular: abas no rodapé; no app instalado, voltar pela borda e puxar para atualizar. */}
       <Suspense fallback={null}>
         <MobileNav />

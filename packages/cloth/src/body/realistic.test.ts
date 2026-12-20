@@ -355,7 +355,7 @@ describe("gestante no corpo realista", () => {
     const { body } = buildRealistic(m, "em-pe");
     const { pieces, seams, foldLine } = garmentAtSize(saia(), "M");
     const meshes = pieces.map((p) => meshPiece(p, { spacing: 30, mirror: foldLine[p.id] }));
-    const initial = placeGarment(meshes.map((mesh, i) => ({ mesh, placement: pieces[i]!.placement!, half: pieceHalf(pieces[i]!) })), body.landmarks);
+    const initial = placeGarment(meshes.map((mesh, i) => ({ mesh, placement: pieces[i]!.placement!, half: pieceHalf(pieces[i]!) })), body.landmarks, body.collider);
     const sim = createSimulation(meshes.map((mesh, i) => ({ mesh, initial: initial[i] })), {
       fabric: FABRICS.planoLeve,
       seams,
@@ -412,6 +412,32 @@ describe("colisor das pernas do corpo realista", () => {
       expect(thigh.r2).toBeLessThan(knee * 1.35);
     }
   });
+
+  it("o pé tem a grossura do pé: a volta do colisor passa pouco da da pele (Fase 13.12)", () => {
+    // Antes era um cone só: 530 mm a 6 cm do chão (a pele tem 312) e 440 a 8 cm (255).
+    for (const sex of ["feminino", "masculino"] as const) {
+      const { body } = buildRealistic(realisticModel(asset, TABELA_M, {}, sex), "em-pe");
+      const p = body.mesh.positions;
+      const tri = body.mesh.indices;
+      // Só a perna esquerda (x > 5).
+      const mask = Uint8Array.from({ length: tri.length / 3 }, (_, t) => ([0, 1, 2].every((c) => p[tri[t * 3 + c]! * 3]! > 5) ? 1 : 0));
+      for (const y of [60, 80, 100]) {
+        const skin = hullPerimeter(convexHull(sliceMesh(p, tri, mask, { x: 130, y, z: 30 }, { x: 0, y: 1, z: 0 }, 400)));
+        const pts: number[] = [];
+        for (let x = 5; x < 320; x += 3) for (let z = -150; z < 320; z += 3) if (body.collider.query(x, y, z).distance < 0) pts.push(x, z);
+        const solid = hullPerimeter(convexHull(pts));
+        expect(solid / skin, `${sex}, y ${y}: colisor ${Math.round(solid)}, pele ${Math.round(skin)}`).toBeLessThan(1.4);
+        expect(solid / skin, `${sex}, y ${y}`).toBeGreaterThan(0.95);
+      }
+    }
+  }, 60_000);
+
+  it("o pé cortado no meio segue com o cone único; o inteiro usa os cones finos", () => {
+    const groups = (m: typeof model) => m.solid.filter((c) => c.group === "peE").length;
+    expect(groups(model)).toBe(6);
+    expect(groups(realisticModel(asset, TABELA_M, {}, "feminino", { limbs: { leftLeg: 2.5 } }))).toBe(1);
+    expect(groups(realisticModel(asset, TABELA_M, {}, "feminino", { limbs: { leftLeg: 1.5 } }))).toBe(0);
+  }, 60_000);
 
   it("a pele das pernas fica no máximo 10 mm fora do colisor, em pé, no passo e sentada", () => {
     const leg = new Set(["coxaE", "canelaE", "peE", "coxaD", "canelaD", "peD"].map((g) => SKIN_GROUPS.indexOf(g as (typeof SKIN_GROUPS)[number])));

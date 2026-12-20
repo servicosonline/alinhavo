@@ -374,6 +374,8 @@ type AiGenerationRow = {
   model: string | null;
   input_tokens: number | null;
   output_tokens: number | null;
+  /** Quem falhou e por quê: "claude:cortado openai:credito:429" (lib/ai/failure.ts). */
+  error_reason: string | null;
   created_by: string | null;
   created_at: string;
   finished_at: string | null;
@@ -514,6 +516,9 @@ export type ProductSubcontractLotRow = {
   declared_lost_qty: number | null;
   declared_notes: string | null;
   declared_at: string | null;
+  /** Retorno por tamanho `{ "M": { first, second, lost } }` (Fase 13.8): o declarado e o conferido; null = só os totais. */
+  declared_by_size: Json | null;
+  returned_by_size: Json | null;
   /** Última conferência da confecção (gatilho). */
   return_checked_at: string | null;
   created_at: string;
@@ -535,7 +540,7 @@ export type ContractorLinkRow = {
 };
 
 /** Etapa da OP (Fase 11.8). */
-export type ProductionStage = "corte" | "costura" | "faccao" | "acabamento" | "pronto" | "cancelada";
+export type ProductionStage = "corte" | "costura" | "faccao" | "lavanderia" | "acabamento" | "pronto" | "cancelada";
 
 /** Ordem de Produção (Fase 11.8): o número é do banco, por organização. */
 export type ProductionOrderRow = {
@@ -551,6 +556,10 @@ export type ProductionOrderRow = {
   stage: ProductionStage;
   marker_id: string | null;
   notes: string | null;
+  /** Lavanderia (Fase 13.9): nome, saída (o banco preenche ao entrar na etapa) e retorno previsto. */
+  laundry_name: string | null;
+  laundry_sent_on: string | null;
+  laundry_due_on: string | null;
   created_by: string | null;
   created_at: string;
   updated_at: string;
@@ -697,7 +706,25 @@ export type ProductSealRow = {
   revision: number;
   action: SealAction;
   reason: string | null;
+  /** A ficha do lacre: entra depois dele, por attach_seal_tech_pack (Fase 13.3). */
   tech_pack_id: string | null;
+  /** Versão do molde no lacre (Fase 13.3; vazia nos lacres de antes e no destrave). */
+  pattern_version: number | null;
+  created_by: string | null;
+  created_at: string;
+};
+
+/** Registro único de exceções (Fase 13.3): quem seguiu mesmo assim, por que e quando. */
+export type ProcessOverrideKind = "lacre_fora_tolerancia" | "op_sem_piloto" | "producao_sem_piloto" | "rolo_estreito";
+export type ProcessOverrideRow = {
+  id: string;
+  org_id: string;
+  kind: ProcessOverrideKind;
+  product_id: string;
+  order_id: string | null;
+  reason: string;
+  /** No lacre: { revisao, tamanho, lavada, medidas } (readSealOverride); sem a piloto: { numero?, falta } (readPilotOverride); no rolo estreito: { numero, partida, rolo_mm, risco, risco_mm, metros } (readNarrowRollOverride). */
+  details: Json;
   created_by: string | null;
   created_at: string;
 };
@@ -711,6 +738,8 @@ type MarkerRow = {
   pattern_version: number;
   fabric_id: string | null;
   width_mm: number;
+  /** Largura que as peças ocupam no tecido aberto (Fase 13.5); nula nos riscos antigos (vale a nominal). */
+  used_width_mm: number | null;
   /** Tamanho → peças prontas. */
   demand: Json;
   length_mm: number;
@@ -1242,6 +1271,7 @@ export type Database = {
           returned_first_qty?: number;
           returned_second_qty?: number;
           lost_qty?: number;
+          returned_by_size?: Json | null;
           seam_notes?: string | null;
           return_notes?: string | null;
         };
@@ -1270,6 +1300,9 @@ export type Database = {
           stage?: ProductionStage;
           marker_id?: string | null;
           notes?: string | null;
+          laundry_name?: string | null;
+          laundry_sent_on?: string | null;
+          laundry_due_on?: string | null;
         };
         Relationships: [
           OrgFk<"production_orders_product_id_org_id_fkey", "product_id", "products">,
@@ -1369,7 +1402,6 @@ export type Database = {
           number: number;
           result: FittingResult;
           fitted_on?: string;
-          fitted_by?: string | null;
           size?: string | null;
           grain_note?: string | null;
           hang_note?: string | null;
@@ -1421,6 +1453,15 @@ export type Database = {
         Insert: never;
         Update: never;
         Relationships: [OrgFk<"product_seals_product_id_org_id_fkey", "product_id", "products">];
+      };
+      process_overrides: {
+        Row: ProcessOverrideRow;
+        Insert: never;
+        Update: never;
+        Relationships: [
+          OrgFk<"process_overrides_product_id_org_id_fkey", "product_id", "products">,
+          OrgFk<"process_overrides_order_id_org_id_fkey", "order_id", "production_orders">,
+        ];
       };
       markers: {
         Row: MarkerRow;
@@ -1490,10 +1531,10 @@ export type Database = {
       public_contractor: { Args: { p_token: string }; Returns: unknown };
       contractor_confirm_receipt: { Args: { p_token: string; p_lot_id: string; p_quantities: Json; p_notes?: string | null }; Returns: undefined };
       contractor_report_return: {
-        Args: { p_token: string; p_lot_id: string; p_first: number; p_second: number; p_lost: number; p_notes?: string | null };
+        Args: { p_token: string; p_lot_id: string; p_first?: number | null; p_second?: number | null; p_lost?: number | null; p_notes?: string | null; p_sizes?: Json | null };
         Returns: undefined;
       };
-      confirm_roll_usage: { Args: { p_reservation_id: string; p_used_m: number }; Returns: number };
+      confirm_roll_usage: { Args: { p_reservation_id: string; p_used_m: number; p_reason?: string | null }; Returns: number };
       log_event: { Args: { p_org_id: string; p_action: string; p_entity_id?: string | null }; Returns: undefined };
       onboarding_progress: {
         Args: Record<string, never>;
@@ -1547,8 +1588,26 @@ export type Database = {
         Returns: { id: string; token: string; expires_at: string }[];
       };
       create_tech_pack: { Args: { p_product_id: string; p_pattern_version: number; p_data: Json }; Returns: TechPackRow };
-      /** Lacra a piloto (exige a última prova aprovada); devolve a revisão. */
-      seal_product: { Args: { p_product_id: string; p_tech_pack_id?: string | null }; Returns: number };
+      /** Lacra a piloto (exige a última prova aprovada e, com medida fora da tolerância, o motivo); devolve a revisão. */
+      seal_product: { Args: { p_product_id: string; p_deviations?: Json | null; p_reason?: string | null }; Returns: number };
+      /** Muda o status; entrar em produção sem a piloto lacrada exige `p_reason` (Fase 13.4). */
+      set_product_status: { Args: { p_product_id: string; p_status: ProductStatus; p_reason?: string | null }; Returns: undefined };
+      /** Cria a OP; sem a piloto lacrada exige `p_reason` (Fase 13.4). */
+      create_production_order: {
+        Args: {
+          p_org_id: string;
+          p_product_id: string;
+          p_quantities: Json;
+          p_colorway_id?: string | null;
+          p_marker_id?: string | null;
+          p_due_on?: string | null;
+          p_notes?: string | null;
+          p_reason?: string | null;
+        };
+        Returns: ProductionOrderRow;
+      };
+      /** Liga ao lacre a ficha gerada depois dele; `false` se o lacre já tem a sua. */
+      attach_seal_tech_pack: { Args: { p_product_id: string; p_tech_pack_id: string }; Returns: boolean };
       /** Destrava com motivo; devolve a revisão. */
       unseal_product: { Args: { p_product_id: string; p_reason: string }; Returns: number };
       reserve_ai_generation: { Args: { p_product_id: string; p_kind?: AiGenerationKind }; Returns: string };
@@ -1558,8 +1617,24 @@ export type Database = {
         Returns: CatalogPhotoRow;
       };
       finish_ai_generation: {
-        Args: { p_id: string; p_ok: boolean; p_model?: string | null; p_input_tokens?: number | null; p_output_tokens?: number | null };
+        Args: { p_id: string; p_ok: boolean; p_model?: string | null; p_input_tokens?: number | null; p_output_tokens?: number | null; p_error_reason?: string | null };
         Returns: undefined;
+      };
+      platform_ai_failures: {
+        Args: { p_limit?: number };
+        Returns: {
+          id: string;
+          org_id: string;
+          org_name: string;
+          kind: AiGenerationKind;
+          from_collection: boolean;
+          status: AiGenerationStatus;
+          model: string | null;
+          error_reason: string | null;
+          output_tokens: number | null;
+          created_at: string;
+          finished_at: string | null;
+        }[];
       };
       production_stage_times: { Args: { p_org_id: string | null }; Returns: StageTimeRow[] };
       platform_orgs: { Args: Record<string, never>; Returns: { id: string; name: string; created_at: string; members: number; products: number }[] };

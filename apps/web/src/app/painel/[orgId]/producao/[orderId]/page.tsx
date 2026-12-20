@@ -1,5 +1,6 @@
 import { computeSpreadPlan, type CutOrderInput } from "@alinhavo/export/cut-order-pdf";
 import { SUBCONTRACT_STATUS_PT } from "@alinhavo/export/subcontract-pdf";
+import { readOperationalSequence, summarizeOperationalCost } from "@alinhavo/export/tech-pack";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -10,30 +11,42 @@ import { ui } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { formatDay, todayInBrazil } from "@/lib/collection";
 import { CONTRACTOR_LOT_COLUMNS, lotFromRow, lotState } from "@/lib/contractors";
+import { isMainFabricMarker, MARKER_ROLE_COLUMN, markerRoleLabel } from "@/lib/encaixe/marker-role";
 import { isUuid } from "@/lib/ids";
-import { canManageProduction, getMyRole, getOrgPlan } from "@/lib/org-access";
+import { sizesText } from "@/lib/lot-return";
+import { canManageProduction, canNest, getMyRole, getOrgPlan } from "@/lib/org-access";
 import { planAllows } from "@/lib/plans";
 import {
-  BOARD_STAGES,
+  daysAtStage,
   daysInStage,
   gradeText,
   isOpenStage,
+  isPilotMissing,
+  laundryDaysLate,
+  nextStageOf,
   orderDaysLate,
+  orderHasLaundry,
   orderSizes,
   PRODUCTION_STAGE_LABEL,
+  productHasLaundry,
   readSizeCounts,
   remainingToSend,
+  reopenStage,
+  stagesFor,
   sumCounts,
 } from "@/lib/production";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import { DownloadCutOrderButton, SpreadPlanBox } from "../../produtos/[productId]/colorways-view";
 import { NewSubcontractLotForm } from "../../produtos/[productId]/subcontract-view";
-import { deleteOrder, releaseRoll, setOrderStage } from "../actions";
+import { deleteOrder, releaseRoll } from "../actions";
 import { ConfirmRollUsageForm, ReserveRollForm } from "../order-rolls";
-import { formatRollMeters, freeRolls, rollLabel, ROLL_COLUMNS } from "@/lib/fabric-rolls";
+import { formatRollMeters, freeRolls, renestWidths, requiredWidthMm, rollFits, rollLabel, ROLL_COLUMNS } from "@/lib/fabric-rolls";
 import { formatCm } from "@/lib/units";
-import { OrderEditForm } from "../order-forms";
+import { OrderEditForm, OrderLaundryForm, OrderMarkerForm } from "../order-forms";
+import { NarrowRollOverrides, PilotOverrides } from "../pilot-overrides";
+import { StageButtons } from "../stage-controls";
+import { formatDate } from "@/lib/prova/approval";
 
 export default function OrdemPage({ params }: PageProps<"/painel/[orgId]/producao/[orderId]">) {
   if (!getSupabaseConfig()) return <NotConfigured />;
@@ -56,10 +69,10 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
   ]);
   const o = orderRes.data;
   if (!o) notFound();
-  const [productRes, colorwayRes, markerRes, eventRes, lotRes, contractorRes] = await Promise.all([
+  const [productRes, colorwayRes, markersRes, eventRes, lotRes, contractorRes, overrideRes, orgRes] = await Promise.all([
     supabase
       .from("products")
-      .select("id, reference, name, pattern_id, fabric_id, sealed_at, sewing_cents, collections(name)")
+      .select("id, reference, name, pattern_id, fabric_id, sealed_at, sourcing_mode, sewing_cents, laundry_cents, laundry_briefing, operational_sequence, collections(name)")
       .eq("org_id", orgId)
       .eq("id", o.product_id)
       .maybeSingle(),
@@ -71,9 +84,13 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
           .eq("id", o.colorway_id)
           .maybeSingle()
       : Promise.resolve({ data: null }),
-    o.marker_id
-      ? supabase.from("markers").select("number, width_mm, length_mm, efficiency, demand").eq("org_id", orgId).eq("id", o.marker_id).maybeSingle()
-      : Promise.resolve({ data: null }),
+    // Os riscos do produto: o da OP e os que podem entrar no lugar dele (Fase 13.5).
+    supabase
+      .from("markers")
+      .select(`id, number, pattern_version, width_mm, used_width_mm, length_mm, efficiency, demand, ${MARKER_ROLE_COLUMN}`)
+      .eq("org_id", orgId)
+      .eq("product_id", o.product_id)
+      .order("number", { ascending: false }),
     supabase.from("production_order_events").select("stage, entered_at").eq("org_id", orgId).eq("order_id", o.id).order("entered_at"),
     supabase
       .from("product_subcontract_lots")
@@ -82,9 +99,24 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
       .eq("order_id", o.id)
       .order("number"),
     supabase.from("contractors").select("id, name").eq("org_id", orgId).eq("active", true).order("name"),
+    // As exceções da OP, com o motivo, quem e quando: sem a piloto lacrada (13.4) e rolo estreito (13.5).
+    supabase
+      .from("process_overrides")
+      .select("id, kind, reason, details, created_by, created_at")
+      .eq("org_id", orgId)
+      .eq("order_id", o.id)
+      .order("created_at"),
+    supabase.from("orgs").select("minute_cost_cents").eq("id", orgId).maybeSingle(),
   ]);
   const p = productRes.data;
   if (!p) notFound();
+  const overrides = overrideRes.data ?? [];
+  const { data: team } = overrides.length ? await supabase.rpc("org_team", { p_org_id: orgId }) : { data: [] };
+  const names = Object.fromEntries((team ?? []).map((m) => [m.user_id, [m.first_name, m.last_name].filter(Boolean).join(" ") || m.email]));
+  // O custo da costura pelo minuto, para avisar já na remessa (Fase 13.8).
+  const minuteCostCents = orgRes.data?.minute_cost_cents ?? null;
+  const sewing = summarizeOperationalCost(readOperationalSequence(p.operational_sequence), minuteCostCents, p.sewing_cents);
+  const noPilot = isPilotMissing(p);
   const [patternRes, fabricRes, rollsRes, orderReservationsRes] = await Promise.all([
     p.pattern_id ? supabase.from("patterns").select("name, current_version").eq("org_id", orgId).eq("id", p.pattern_id).maybeSingle() : Promise.resolve({ data: null }),
     p.fabric_id
@@ -126,7 +158,9 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
 
   const today = todayInBrazil();
   const quantities = readSizeCounts(o.quantities);
-  const marker = markerRes.data;
+  const markers = markersRes.data ?? [];
+  const marker = markers.find((m) => m.id === o.marker_id) ?? null;
+  const requiredMm = requiredWidthMm(marker);
   const markerDemand = marker ? readSizeCounts(marker.demand) : null;
   const sizes = orderSizes(Object.keys(quantities));
   const cw = colorwayRes.data;
@@ -135,7 +169,7 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
   const productLabel = p.reference ? `${p.reference} · ${p.name}` : p.name;
   const collection = (p.collections as { name: string } | null)?.name ?? null;
   const cutOrder: Omit<CutOrderInput, "generatedAt"> = {
-    product: { reference: p.reference, name: p.name, collection, sealedAt: p.sealed_at },
+    product: { reference: p.reference, name: p.name, collection, sealedAt: p.sealed_at, boughtReady: p.sourcing_mode === "private_label" },
     pattern: pattern ? { name: pattern.name, version: pattern.current_version, sizes } : null,
     fabric: fabric
       ? {
@@ -148,7 +182,7 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
           shrinkageWeftPct: fabric.shrinkage_weft_pct != null ? Number(fabric.shrinkage_weft_pct) : null,
         }
       : null,
-    marker: marker ? { number: marker.number, widthMm: marker.width_mm, lengthMm: Number(marker.length_mm), efficiency: Number(marker.efficiency) } : null,
+    marker: marker ? { number: marker.number, widthMm: marker.width_mm, usedWidthMm: marker.used_width_mm, lengthMm: Number(marker.length_mm), efficiency: Number(marker.efficiency) } : null,
     markerDemand,
     orderNumber: o.number,
     colorways: [
@@ -179,18 +213,14 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
   const canEdit = canManageProduction(role, plan);
   const inStage = daysInStage(events.at(-1)?.entered_at ?? null);
 
-  const stageButton = (stage: (typeof BOARD_STAGES)[number] | "cancelada") => (
-    <form action={setOrderStage} key={stage}>
-      <input type="hidden" name="orgId" value={orgId} />
-      <input type="hidden" name="orderId" value={o.id} />
-      <input type="hidden" name="stage" value={stage} />
-      <SubmitButton variant={stage === "cancelada" ? "ghost" : "primary"} pendingText="…">
-        {stage === "cancelada" ? "Cancelar OP" : `Passar para ${PRODUCTION_STAGE_LABEL[stage]}`}
-      </SubmitButton>
-    </form>
-  );
-  const stageIndex = (BOARD_STAGES as readonly string[]).indexOf(o.stage);
-  const nextStage = stageIndex >= 0 && stageIndex < BOARD_STAGES.length - 1 ? BOARD_STAGES[stageIndex + 1]! : null;
+  const reopenTo = reopenStage(events);
+  // A lavanderia só aparece quando o produto passa por ela, ou a OP já passou (Fase 13.9).
+  const hasLaundry = orderHasLaundry(productHasLaundry(p), o.stage, events);
+  const stages = stagesFor(hasLaundry);
+  const stageIndex = stages.indexOf(o.stage);
+  const nextStage = nextStageOf(o.stage, hasLaundry);
+  const laundryDays = daysAtStage(events.map((e) => ({ stage: e.stage, enteredAt: e.entered_at })), "lavanderia");
+  const laundryLate = laundryDaysLate({ stage: o.stage, laundryDueOn: o.laundry_due_on }, today);
 
   // Rolos da OP: a reserva aberta espera os metros usados (a baixa nunca é sozinha).
   const rollById = new Map(fabricRolls.map((r) => [r.id, r]));
@@ -207,7 +237,29 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
   const leavingCutNeedsUsage = o.stage === "corte" && openReservations.length > 0;
   const usagePastCut = openReservations.length > 0 && o.stage !== "corte" && o.stage !== "cancelada";
   const available = freeRolls(fabricRolls, reservedRollIds);
-  const narrowRolls = marker ? openReservations.filter((r) => r.roll.width_mm + 5 < marker.width_mm) : [];
+  const narrowRolls = openReservations.filter((r) => !rollFits(r.roll, requiredMm));
+  // Refazer o encaixe na largura do rolo que não comporta o risco (reservado ou livre).
+  const renest = isOpenStage(o.stage) ? renestWidths([...openReservations.map((r) => r.roll), ...available], requiredMm).slice(0, 3) : [];
+  const narrowestReserved = tableWidthMm != null ? { width_mm: tableWidthMm } : null;
+  const markerOptions = [...markers]
+    .sort((a, b) => Number(isMainFabricMarker(b)) - Number(isMainFabricMarker(a)) || b.number - a.number)
+    .map((m) => {
+      const fits = !narrowestReserved || rollFits(narrowestReserved, requiredWidthMm(m));
+      const occupies = m.used_width_mm != null && m.used_width_mm < m.width_mm ? ` (ocupa ${formatCm(m.used_width_mm)} cm)` : "";
+      return {
+        id: m.id,
+        label: [
+          `Risco nº ${m.number}`,
+          markerRoleLabel(m),
+          `${formatCm(m.width_mm)} cm${occupies}`,
+          pattern && m.pattern_version !== pattern.current_version && `molde versão ${m.pattern_version}, antiga`,
+          !fits && "não cabe no rolo reservado",
+        ]
+          .filter(Boolean)
+          .join(" · "),
+        disabled: !fits && m.id !== o.marker_id,
+      };
+    });
 
   return (
     <div className="space-y-8">
@@ -219,13 +271,21 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
           .join(" · ")}
       />
       {!planAllows(plan, "producao") && <PlanLock feature="producao" />}
+      {noPilot && isOpenStage(o.stage) && (
+        <p className={`${ui.error} text-sm`} role="status" data-order-no-pilot>
+          <strong>Sem piloto lacrada.</strong> Confira antes de cortar: o molde ainda pode mudar.{" "}
+          <Link href={`/painel/${orgId}/produtos/${p.id}?aba=provas`} className={ui.link}>
+            Ver as provas do produto
+          </Link>
+        </p>
+      )}
 
       <section className="space-y-3" aria-labelledby="etapa" data-order-stage={o.stage}>
         <h2 id="etapa" className={ui.eyebrow}>
           Etapa
         </h2>
         <ol className="flex flex-wrap gap-1.5 text-sm">
-          {BOARD_STAGES.map((s, i) => (
+          {stages.map((s, i) => (
             <li
               key={s}
               className={`rounded-full px-3 py-1 ${s === o.stage ? "bg-tinta text-white" : i < stageIndex ? "bg-papel-escuro text-tinta" : "border border-tinta/15 text-tinta-suave"}`}
@@ -241,19 +301,35 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
           {late > 0 && <strong className="ml-2 text-linha">{late} dia{late === 1 ? "" : "s"} de atraso.</strong>}
         </p>
         {canEdit && (
-          <div className="flex flex-wrap gap-2">
-            {nextStage && !leavingCutNeedsUsage && stageButton(nextStage)}
-            {isOpenStage(o.stage) && stageButton("cancelada")}
-            {!isOpenStage(o.stage) && stageButton("corte")}
-          </div>
+          <StageButtons
+            key={o.stage}
+            orgId={orgId}
+            orderId={o.id}
+            buttons={
+              isOpenStage(o.stage)
+                ? [
+                    ...(nextStage && !leavingCutNeedsUsage
+                      ? [{ stage: nextStage, label: `Passar para ${PRODUCTION_STAGE_LABEL[nextStage]}`, primary: true }]
+                      : []),
+                    { stage: "cancelada" as const, label: "Cancelar OP", primary: false },
+                  ]
+                : [{ stage: reopenTo, label: "Reabrir a OP", primary: false }]
+            }
+          />
+        )}
+        {canEdit && !isOpenStage(o.stage) && (
+          <p className="text-xs text-tinta-suave">Reaberta, ela volta para {PRODUCTION_STAGE_LABEL[reopenTo]}, a última etapa em que andou.</p>
         )}
       </section>
 
       <section className={`${ui.card} space-y-3`} aria-labelledby="ordem-corte">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 id="ordem-corte" className={ui.h2}>
-            Ordem de Corte
-          </h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 id="ordem-corte" className={ui.h2}>
+              Ordem de Corte
+            </h2>
+            {noPilot && <span className={ui.tagAlert}>Sem piloto lacrada</span>}
+          </div>
           <DownloadCutOrderButton input={cutOrder} fileName={`ordem-de-corte-op-${o.number}.pdf`} />
         </div>
         <p className="text-sm text-tinta-suave">
@@ -261,6 +337,9 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
           {fabric && ` · ${fabric.name}`}
         </p>
         {spread && <SpreadPlanBox plan={spread} />}
+        {canEdit && isOpenStage(o.stage) && markers.length > 0 && (
+          <OrderMarkerForm orgId={orgId} orderId={o.id} markerId={o.marker_id} options={markerOptions} />
+        )}
       </section>
 
       <section className={`${ui.card} space-y-4`} aria-labelledby="rolos-op" data-section="rolos-op">
@@ -291,7 +370,8 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
             </p>
             {narrowRolls.map((r) => (
               <p key={r.id} className={`${ui.error} text-xs`} role="status">
-                O rolo {r.roll.lot_code} tem {formatCm(r.roll.width_mm)} cm úteis, menos que o risco ({formatCm(marker!.width_mm)} cm).
+                O rolo {r.roll.lot_code} tem {formatCm(r.roll.width_mm)} cm úteis, e o risco ocupa {formatCm(requiredMm!)} cm. Antes de cortar, solte o
+                rolo ou troque o risco. Se já cortou, a baixa pede o motivo.
               </p>
             ))}
             {canEdit && (
@@ -318,6 +398,7 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
                   orgId={orgId}
                   orderId={o.id}
                   reservations={openReservations}
+                  requiredMm={requiredMm}
                   nextStage={leavingCutNeedsUsage && nextStage ? { id: nextStage, label: PRODUCTION_STAGE_LABEL[nextStage] } : null}
                 />
               </div>
@@ -335,7 +416,7 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
                 return (
                   <li key={r.id}>
                     {roll ? `${roll.lot_code} · ${formatCm(roll.width_mm)} cm` : "Rolo de outro tecido"}: {formatRollMeters(r.used_m ?? 0)} em{" "}
-                    {formatDay(r.confirmed_at!.slice(0, 10))}
+                    {formatDate(r.confirmed_at!)}
                   </li>
                 );
               })}
@@ -347,7 +428,7 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
           <p className={ui.muted}>Ligue o tecido ao produto, na aba Materiais, para reservar rolos.</p>
         ) : canEdit && isOpenStage(o.stage) ? (
           available.length > 0 ? (
-            <ReserveRollForm orgId={orgId} orderId={o.id} rolls={available} />
+            <ReserveRollForm orgId={orgId} orderId={o.id} rolls={available} requiredMm={requiredMm} />
           ) : (
             <p className={ui.muted}>
               Nenhum rolo livre de {fabric?.name ?? "deste tecido"}.{" "}
@@ -357,6 +438,25 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
             </p>
           )
         ) : null}
+        {canEdit && renest.length > 0 && (
+          <div className="space-y-1 text-sm" data-renest>
+            <p>
+              O risco nº {marker!.number} ocupa {formatCm(requiredMm!)} cm e não cabe nos rolos mais estreitos. Para usá-los, encaixe de novo na
+              largura do rolo e troque o risco desta OP, em Ordem de Corte.
+            </p>
+            {canNest(role, plan) ? (
+              <p className="flex flex-wrap gap-3">
+                {renest.map((w) => (
+                  <Link key={w} href={`/painel/${orgId}/produtos/${p.id}/encaixe?largura=${w}`} className={ui.link}>
+                    Rodar o encaixe em {formatCm(w)} cm
+                  </Link>
+                ))}
+              </p>
+            ) : (
+              <p className="text-tinta-suave">Quem roda o encaixe é dono, admin ou modelista.</p>
+            )}
+          </div>
+        )}
       </section>
 
       <section className="space-y-3" aria-labelledby="remessas-op">
@@ -400,7 +500,15 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
                       {st.late && <span className="block text-xs">{st.daysLate} d de atraso</span>}
                     </td>
                     <td className="px-4 py-2">{SUBCONTRACT_STATUS_PT[l.status]}</td>
-                    <td className="px-4 py-2 text-right">{st.pendingQty}</td>
+                    <td className="px-4 py-2 text-right">
+                      {st.pendingQty}
+                      {st.pendingQty > 0 && st.pendingBySize && <span className="block font-mono text-[11px] text-tinta-suave">{sizesText(st.pendingBySize)}</span>}
+                      {st.notArrivedQty > 0 && (
+                        <span className="block text-xs text-linha" data-not-arrived>
+                          Não chegou: {sizesText(st.notArrivedBySize) || st.notArrivedQty}
+                        </span>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -421,11 +529,53 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
             sizes={sizes}
             colorwayNames={o.colorway_name ? [o.colorway_name] : []}
             defaultRateCents={p.sewing_cents}
+            totalSewingMinutes={sewing.totalMinutes > 0 ? sewing.totalMinutes : null}
+            minuteCostCents={minuteCostCents}
             contractors={contractorRes.data ?? []}
             order={{ id: o.id, number: o.number, colorwayName: o.colorway_name, remaining }}
           />
         )}
       </section>
+
+      {hasLaundry && (
+        <section className={`${ui.card} space-y-3`} aria-labelledby="lavanderia-op" data-section="lavanderia-op">
+          <h2 id="lavanderia-op" className={ui.h2}>
+            Lavanderia
+          </h2>
+          {laundryDays != null && (
+            <p className="text-sm" data-laundry-days={laundryDays}>
+              {o.stage === "lavanderia" ? "Na lavanderia há" : "Ficou na lavanderia"}{" "}
+              <strong>{laundryDays === 0 ? "menos de 1 dia" : `${laundryDays} dia${laundryDays === 1 ? "" : "s"}`}</strong>.
+            </p>
+          )}
+          {laundryLate > 0 && (
+            <p className={`${ui.error} text-sm`} role="status" data-laundry-late={laundryLate}>
+              O retorno era para {formatDay(o.laundry_due_on!)}: {laundryLate} dia{laundryLate === 1 ? "" : "s"} de atraso.
+            </p>
+          )}
+          {canEdit && isOpenStage(o.stage) ? (
+            <>
+              <OrderLaundryForm orgId={orgId} orderId={o.id} name={o.laundry_name} sentOn={o.laundry_sent_on} dueOn={o.laundry_due_on} />
+              {!o.laundry_sent_on && o.stage !== "lavanderia" && laundryDays == null && (
+                <p className="text-xs text-tinta-suave">Sem a data, a saída fica com o dia em que a OP passar para Lavanderia.</p>
+              )}
+            </>
+          ) : (
+            <p className="text-sm text-tinta-suave">
+              {[
+                o.laundry_name,
+                o.laundry_sent_on && `saída ${formatDay(o.laundry_sent_on)}`,
+                o.laundry_due_on && `retorno previsto ${formatDay(o.laundry_due_on)}`,
+              ]
+                .filter(Boolean)
+                .join(" · ") || "Nada informado."}
+            </p>
+          )}
+        </section>
+      )}
+
+      <PilotOverrides overrides={overrides} names={names} />
+      <NarrowRollOverrides overrides={overrides} names={names} />
 
       {events.length > 0 && (
         <section className="space-y-2" aria-labelledby="historico-op">
@@ -435,7 +585,7 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
           <ul className="space-y-1 text-sm">
             {events.map((e, i) => (
               <li key={`${e.entered_at}-${i}`}>
-                {PRODUCTION_STAGE_LABEL[e.stage]} <span className="text-tinta-suave">· {formatDay(e.entered_at.slice(0, 10))}</span>
+                {PRODUCTION_STAGE_LABEL[e.stage]} <span className="text-tinta-suave">· {formatDate(e.entered_at)}</span>
               </li>
             ))}
           </ul>

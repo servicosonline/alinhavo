@@ -1,4 +1,6 @@
 import type { PGlite } from "@electric-sql/pglite";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { as, createDb, createUser, type User } from "./db";
 import { entrarComo, novaOrg } from "./helpers";
@@ -62,6 +64,79 @@ describe("diário de provas", () => {
     await expect(prova(c.dono, c, 1, "ajustar")).rejects.toThrow(/duplicate|unique/);
     await expect(prova(c.dono, c, 4, "aprovada")).rejects.toThrow(/check/);
     await expect(prova(c.dono, c, 2, "talvez")).rejects.toThrow(/check/);
+  });
+});
+
+describe("autor e dia da prova (Fase 13.6)", () => {
+  const ler = async (c: Cenario, number: number) =>
+    (
+      await db.query<{ fitted_by: string | null; dia: string; certo: string }>(
+        `select fitted_by, fitted_on::text as dia, (created_at at time zone 'America/Sao_Paulo')::date::text as certo
+           from public.product_fittings where product_id = $1 and number = $2`,
+        [c.productId, number],
+      )
+    ).rows[0]!;
+
+  it("o banco grava quem está logado e o dia de Brasília; o autor que vem da tela é ignorado", async () => {
+    const c = await cenario();
+    await prova(c.estilista, c, 1, "ajustar");
+    const p1 = await ler(c, 1);
+    expect(p1.fitted_by).toBe(c.estilista.id);
+    expect(p1.dia).toBe(p1.certo);
+    await as(db, c.estilista, (q) =>
+      q.query("insert into public.product_fittings (org_id, product_id, number, result, fitted_by) values ($1, $2, 2, 'ajustar', $3)", [
+        c.orgId,
+        c.productId,
+        c.dono.id,
+      ]),
+    );
+    expect((await ler(c, 2)).fitted_by).toBe(c.estilista.id);
+    const padrao = await db.query<{ d: string }>(
+      "select column_default as d from information_schema.columns where table_name = 'product_fittings' and column_name = 'fitted_on'",
+    );
+    expect(padrao.rows[0]!.d).toContain("America/Sao_Paulo");
+  });
+
+  it("autor, número e produto não mudam depois; a nota muda; apagar a conta só tira o autor", async () => {
+    const c = await cenario();
+    await prova(c.estilista, c, 1, "ajustar");
+    const mudar = (sql: string) => as(db, c.dono, (q) => q.query(sql, [c.productId]));
+    await expect(mudar(`update public.product_fittings set fitted_by = '${c.dono.id}' where product_id = $1`)).rejects.toThrow(/permission denied/);
+    await expect(mudar("update public.product_fittings set number = 3 where product_id = $1")).rejects.toThrow(/permission denied/);
+    await mudar("update public.product_fittings set note = 'barra ok' where product_id = $1");
+    expect((await ler(c, 1)).fitted_by).toBe(c.estilista.id);
+    await db.query("delete from public.org_members where user_id = $1", [c.estilista.id]);
+    await db.query("delete from auth.users where id = $1", [c.estilista.id]);
+    expect((await ler(c, 1)).fitted_by).toBeNull();
+  });
+
+  it("a migração acerta só as provas gravadas à noite com o dia de UTC", async () => {
+    const c = await cenario();
+    const antiga = (number: number, dia: string, criada: string) =>
+      db.query(
+        "insert into public.product_fittings (org_id, product_id, number, result, fitted_on, created_at) values ($1, $2, $3, 'ajustar', $4, $5)",
+        [c.orgId, c.productId, number, dia, criada],
+      );
+    await antiga(1, "2026-12-19", "2026-12-19T01:30:00Z"); // 22h30 de 18/12 em Brasília
+    await antiga(2, "2026-12-18", "2026-12-18T15:00:00Z");
+    await antiga(3, "2026-12-10", "2026-12-19T01:30:00Z"); // dia escolhido, não é o do registro
+    const sql = await readFile(join(import.meta.dirname, "..", "migrations", "20261219130000_autor_e_dia_da_prova.sql"), "utf8");
+    await db.exec(sql.slice(sql.indexOf("update public.product_fittings")));
+    expect([(await ler(c, 1)).dia, (await ler(c, 2)).dia, (await ler(c, 3)).dia]).toEqual(["2026-12-18", "2026-12-18", "2026-12-10"]);
+    expect((await ler(c, 1)).fitted_by).toBeNull();
+  });
+
+  it("a migração recupera o autor das provas antigas pela Atividade", async () => {
+    const c = await cenario();
+    await prova(c.estilista, c, 1, "ajustar");
+    await prova(c.dono, c, 2, "ajustar");
+    await prova(c.dono, c, 3, "ajustar");
+    // Como estava antes: sem autor. A 3ª não tem o registro do mesmo momento, então fica sem.
+    await db.query("update public.product_fittings set fitted_by = null where product_id = $1", [c.productId]);
+    await db.query("update public.product_fittings set created_at = created_at - interval '1 hour' where product_id = $1 and number = 3", [c.productId]);
+    const sql = await readFile(join(import.meta.dirname, "..", "migrations", "20261219130000_autor_e_dia_da_prova.sql"), "utf8");
+    await db.exec(sql.slice(sql.indexOf("update public.product_fittings")));
+    expect([(await ler(c, 1)).fitted_by, (await ler(c, 2)).fitted_by, (await ler(c, 3)).fitted_by]).toEqual([c.estilista.id, c.dono.id, null]);
   });
 });
 

@@ -85,7 +85,7 @@ export const EASE_TOLERANCE_MM = 3;
  * perto da desejada, não sugere.
  */
 export function easeSuggestion(reading: EaseReading, target: number | undefined): EaseSuggestion | null {
-  // A roupa desceu da cintura: a folga ali sai perto de zero porque ela para onde agarra; não há conta certa a sugerir.
+  // A roupa desceu da cintura: a folga ali sai pequena porque ela para onde agarra; não há conta certa a sugerir.
   if (target === undefined || reading.below !== undefined) return null;
   const delta = target - reading.ease;
   if (Math.abs(delta) < EASE_TOLERANCE_MM) return null;

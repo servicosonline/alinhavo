@@ -10,13 +10,14 @@ import { requireUser } from "@/lib/auth";
 import {
   costCeilingExcessCents,
   formatDay,
+  isStatusBehindFitting,
   PRODUCT_MIX_LABEL,
   PRODUCT_STATUS_LABEL,
-  PRODUCT_STATUSES,
+  isDiscarded,
   productDueState,
   SKETCH_BOARD_DECISION_LABEL,
   SOURCING_MODE_LABEL,
-  suggestApproved,
+  suggestedStatus,
   todayInBrazil,
 } from "@/lib/collection";
 import { isUuid } from "@/lib/ids";
@@ -30,18 +31,22 @@ import {
 } from "@/lib/org-access";
 import { PLAN_LOCK_TEXT, planAllows } from "@/lib/plans";
 import { sortSizeCounts } from "@alinhavo/export/sizes";
-import { orderProductOptions, productionReadiness, readSizeCounts } from "@/lib/production";
+import { returnToCheck } from "@/lib/contractor-link";
+import { readReturnBySize } from "@/lib/lot-return";
+import { isPilotMissing, orderProductOptions, readReceivedCounts, readSizeCounts, statusGate } from "@/lib/production";
 import { PlanLock } from "@/components/plan-lock";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import {
+  acceptSuggestedStatus,
   linkProductPattern,
   setProductDue,
-  setProductStatus,
 } from "../../colecoes/actions";
+import { ProductStatusForm } from "../../colecoes/product-forms";
+import { NarrowRollOverrides, PilotOverrides } from "../../producao/pilot-overrides";
 import { DueChip } from "../../colecoes/[collectionId]/products-view";
 import { deleteTrim, setProductFabric } from "../actions";
-import { liveGarmentChart } from "@/lib/garment-chart-server";
+import { readGarmentChart } from "@/lib/garment-chart-server";
 import { GarmentChartView } from "./garment-chart-view";
 import {
   BriefingAndBancaForm,
@@ -62,10 +67,12 @@ import { ProductPhoto } from "./product-photo";
 import { readFlatSketch } from "@alinhavo/export/flat-sketch";
 import {
   consumptionSource,
+  mainFabricArea,
   otherRolesNote,
   meters,
   money,
   readOperationalSequence,
+  readPilotMeasurements,
   summarizeOperationalCost,
   TECH_PACK_STAGE_PT,
   hasCutGrade,
@@ -82,13 +89,14 @@ import {
   formatMeters,
   formatPerGarment,
 } from "@/lib/encaixe/marker";
-import { isMainFabricMarker, lastMainFabricMarker, MARKER_ROLE_COLUMN, markerRoleLabel } from "@/lib/encaixe/marker-role";
+import { isMainFabricMarker, lastMainFabricMarker, MARKER_ROLE_COLUMN, markerRoleLabel, techPackMarker } from "@/lib/encaixe/marker-role";
 import { formatCm } from "@/lib/units";
 import { formatDate } from "@/lib/prova/approval";
 import { ApprovalsList } from "../../moldes/[patternId]/approvals-list";
 import { TrackingShare } from "@/components/tracking-share";
 import { activeTrackingLinks } from "../../tracking-links";
 import { shrinkageWarning } from "@/lib/fittings";
+import { sealCheck } from "@/lib/seal-check";
 import { FittingsView } from "./fittings-view";
 import { ColorwaysSection } from "./colorways-view";
 import { MinuteCostForm } from "@/app/painel/[orgId]/configuracoes/settings-forms";
@@ -97,6 +105,9 @@ import { ProductionOrdersSection } from "./production-orders-section";
 import { PieceCostCard } from "./piece-cost-card";
 import { RememberedDetails } from "@/components/remembered-details";
 import { pieceCost } from "@/lib/piece-cost";
+
+/** A IA roda numa ação desta página: até 4 min no pior caso (AI_TEXT_REQUEST, com a reserva). */
+export const maxDuration = 300;
 
 type Props = PageProps<"/painel/[orgId]/produtos/[productId]">;
 
@@ -217,6 +228,7 @@ async function Produto({
     contractorsRes,
     ordersRes,
     markerListRes,
+    overridesRes,
   ] = await Promise.all([
     supabase
       .from("fabrics")
@@ -273,7 +285,7 @@ async function Produto({
       .order("created_at"),
     supabase
       .from("product_subcontract_lots")
-      .select("id, number, contractor_id, second_quality_pct, contractor_name, contractor_contact, colorway_name, sent_on, due_on, returned_on, status, rate_cents, sent_quantities, returned_first_qty, returned_second_qty, lost_qty, seam_notes, return_notes")
+      .select("id, number, contractor_id, second_quality_pct, contractor_name, contractor_contact, colorway_name, sent_on, due_on, returned_on, status, rate_cents, sent_quantities, returned_first_qty, returned_second_qty, lost_qty, received_quantities, returned_by_size, declared_at, return_checked_at, seam_notes, return_notes")
       .eq("product_id", p.id)
       .eq("org_id", orgId)
       .order("number", { ascending: false }),
@@ -284,20 +296,31 @@ async function Produto({
     // Ordens de produção do produto (Fase 11.8).
     supabase
       .from("production_orders")
-      .select("id, number, stage, colorway_name, quantities, due_on")
+      .select("id, number, stage, colorway_name, quantities, due_on, marker_id")
       .eq("org_id", orgId)
       .eq("product_id", p.id)
       .order("number", { ascending: false }),
     supabase
       .from("markers")
-      .select(`id, product_id, number, pattern_version, width_mm, length_mm, efficiency, demand, ${MARKER_ROLE_COLUMN}`)
+      .select(`id, product_id, number, pattern_version, width_mm, used_width_mm, length_mm, efficiency, demand, ${MARKER_ROLE_COLUMN}`)
       .eq("org_id", orgId)
       .eq("product_id", p.id)
       .order("number", { ascending: false }),
+    // Exceções registradas: no lacre (Fase 13.3), na produção sem a piloto (Fase 13.4) e na baixa de rolo estreito (Fase 13.5).
+    supabase
+      .from("process_overrides")
+      .select("*")
+      .eq("org_id", orgId)
+      .eq("product_id", p.id)
+      .order("created_at"),
   ]);
   // Medidas da peça pronta (Fase 12.11): a tabela ao vivo, pela versão atual do molde.
   const chartFabric = (fabRes.data ?? []).find((f) => f.id === p.fabric_id) ?? null;
-  const garmentChart = tab === "materiais" && pattern ? await liveGarmentChart(supabase, orgId, pattern, chartFabric, p.pilot_measurements) : null;
+  const pilot = readPilotMeasurements(p.pilot_measurements);
+  // Na aba Provas, o lacre compara a piloto com o molde (Fase 13.3).
+  const needsChart = tab === "materiais" || (tab === "provas" && pilot !== null && !p.sealed_at);
+  const chartRead = needsChart && pattern ? await readGarmentChart(supabase, orgId, pattern, chartFabric, p.pilot_measurements) : null;
+  const garmentChart = chartRead?.chart ?? null;
   const productOrders = ordersRes.data ?? [];
   const markerList = markerListRes.data ?? [];
   const contractorOptions = contractorsRes.data ?? [];
@@ -339,6 +362,9 @@ async function Produto({
     returnedFirstQty: lot.returned_first_qty,
     returnedSecondQty: lot.returned_second_qty,
     lostQty: lot.lost_qty,
+    receivedQuantities: readReceivedCounts(lot.received_quantities),
+    returnedBySize: readReturnBySize(lot.returned_by_size),
+    toCheck: returnToCheck({ declaredAt: lot.declared_at, checkedAt: lot.return_checked_at, status: lot.status }),
     seamNotes: lot.seam_notes,
     returnNotes: lot.return_notes,
   }));
@@ -361,16 +387,36 @@ async function Produto({
         : {},
   }));
   const fabric = fabrics.find((x) => x.id === p.fabric_id) ?? null;
-  // Custo da peça no topo de Materiais (Fase 11.10): consumo da piloto ou da última ficha.
+  // O mesmo risco que a ficha usaria (generateTechPack): tecido principal, versão atual do molde, na largura do tecido ou de uma OP.
+  const packMarker =
+    pattern && pattern.current_version > 0 && fabric?.width_mm
+      ? techPackMarker(markerList, productOrders, { version: pattern.current_version, widthMm: fabric.width_mm })
+      : null;
+  // Custo da peça no topo de Materiais: a conta da ficha que sairia agora (Fase 13.11). O molde vem da tabela da peça pronta.
   const latestPackData = packs[0]?.data as unknown as TechPackData | undefined;
   const latestBase = latestPackData?.pattern?.baseSize;
-  const latestPackMeters = latestBase ? latestPackData?.consumption?.bySize?.[latestBase]?.meters ?? null : null;
+  const doc = chartRead?.doc ?? null;
   const cost = pieceCost({
-    fabricPriceCents: fabric?.price_cents ?? null,
-    hasFabric: fabric !== null,
+    fabric: fabric ? { widthMm: fabric.width_mm, priceCents: fabric.price_cents } : null,
+    base: doc ? { size: doc.baseSize, areaMm2: mainFabricArea(doc, doc.baseSize) } : null,
+    marker: packMarker
+      ? {
+          number: packMarker.marker.number,
+          widthMm: packMarker.marker.width_mm,
+          lengthMm: Number(packMarker.marker.length_mm),
+          efficiency: Number(packMarker.marker.efficiency),
+          orderNumber: packMarker.orderNumber,
+        }
+      : null,
     pilotMeters: p.pilot_consumption_m != null ? Number(p.pilot_consumption_m) : null,
-    techPackMeters:
-      latestPackMeters != null && latestBase ? { meters: latestPackMeters, packNumber: packs[0]!.number, size: latestBase } : null,
+    techPack: latestBase
+      ? {
+          number: packs[0]!.number,
+          size: latestBase,
+          meters: latestPackData?.consumption?.bySize?.[latestBase]?.meters ?? null,
+          totalCents: latestPackData?.operations?.totalCentsBySize?.[latestBase] ?? latestPackData?.materialCentsBySize?.[latestBase] ?? null,
+        }
+      : null,
     trims: trims.map((t) => ({ quantity: Number(t.quantity), unitPriceCents: t.unit_price_cents })),
     sewingCents: p.sewing_cents,
     sequenceSewingCents: opSummary.calculatedSewingCents,
@@ -379,19 +425,18 @@ async function Produto({
   });
   const shrinkWarn = shrinkageWarning(fabric);
   const sealed = Boolean(p.sealed_at);
-  // O mesmo risco que a ficha usaria (generateTechPack): tecido principal, versão atual do molde e largura do tecido.
-  const packMarker =
-    pattern && pattern.current_version > 0 && fabric?.width_mm
-      ? lastMainFabricMarker(markerList, { version: pattern.current_version, widthMm: fabric.width_mm })
-      : null;
-  const stageInfo = techPackStageInfo({
-    status: p.status,
-    sealedAt: p.sealed_at,
-    markerUsable: packMarker !== null,
-    cutGrade: hasCutGrade(colorways),
-  });
-  const lastSealPack = seals.filter((s) => s.action === "lacre").slice(-1)[0]?.tech_pack_id ?? null;
-  const sealedPackVer = lastSealPack ? packs.find((pk) => pk.id === lastSealPack)?.pattern_version ?? null : null;
+  const cutGrade = hasCutGrade(colorways);
+  const stageFacts = { status: p.status, markerUsable: packMarker !== null, cutGrade, fitted: fittingsRaw.length > 0 };
+  const stageInfo = techPackStageInfo({ ...stageFacts, sealedAt: p.sealed_at });
+  const lastSeal = seals.filter((s) => s.action === "lacre").at(-1);
+  // Lacres de antes da Fase 13.3 não guardam a versão do molde: vale a da ficha.
+  const sealedPackVer = lastSeal?.pattern_version ?? packs.find((pk) => pk.id === lastSeal?.tech_pack_id)?.pattern_version ?? null;
+  // O que sai se lacrar agora: a mesma conta da ficha, já com o lacre.
+  const sealOutcome = {
+    hasPattern: Boolean(pattern && pattern.current_version > 0),
+    missing: stageMissingText(techPackStageInfo({ ...stageFacts, sealedAt: "agora" }).missing),
+    gradeMissing: !cutGrade,
+  };
   const patternChangedAfterSeal = Boolean(sealed && pattern && sealedPackVer !== null && pattern.current_version > sealedPackVer);
   const virtualFittings = await Promise.all(
     virtualRaw.map(async (f) => ({
@@ -438,13 +483,19 @@ async function Produto({
   const markerDemandSizes = sizesMarker ? Object.keys(sortSizeCounts((sizesMarker.demand as Record<string, number>) ?? {})) : [];
   const variantSizes = packSizes && packSizes.length > 0 ? packSizes : markerDemandSizes.length > 0 ? markerDemandSizes : ["PP", "P", "M", "G", "GG"];
   const orderOption = orderProductOptions(
-    [{ id: p.id, name: p.name, reference: p.reference }],
+    [p],
     colorways.map((c) => ({ id: c.id, product_id: p.id, name: c.name, quantities: c.quantities })),
     markerList,
     () => variantSizes,
   )[0]!;
-  // Decisão 1 do plano 11: ir para produção sem OP, cor ou risco só avisa.
-  const readiness = productionReadiness({ orders: productOrders.length, colorways: colorways.length, markers: markerList.filter(isMainFabricMarker).length });
+  // O que falta para produzir (Fase 13.4): confirma antes de mudar e, sem a piloto lacrada, pede o motivo.
+  const pilotMissing = isPilotMissing(p);
+  const gate = statusGate({ ...p, orders: productOrders.length, colorways: colorways.length, markers: markerList.filter(isMainFabricMarker).length });
+  const readiness = gate.missing;
+  // Com prova física registrada, o status atrasado tem o seu próprio aviso (Fase 13.6).
+  const behindFitting = isStatusBehindFitting(p.status, fittingsRaw.length);
+  const suggested = canEdit ? (suggestedStatus(p.status, latest, pilotMissing) ?? (behindFitting ? "prova" : null)) : null;
+  const overrides = overridesRes.data ?? [];
   const colorwaySharedProps = {
     orgId,
     productId: p.id,
@@ -457,6 +508,7 @@ async function Produto({
       name: p.name,
       collection: collection?.name ?? null,
       sealedAt: p.sealed_at,
+      boughtReady: p.sourcing_mode === "private_label",
       fileBase,
     },
     patternMeta: pattern ? { name: pattern.name, version: pattern.current_version, sizes: variantSizes } : null,
@@ -475,6 +527,7 @@ async function Produto({
       ? {
           number: cutMarker.number,
           widthMm: cutMarker.width_mm,
+          usedWidthMm: cutMarker.used_width_mm,
           lengthMm: Number(cutMarker.length_mm),
           efficiency: Number(cutMarker.efficiency),
         }
@@ -523,7 +576,7 @@ async function Produto({
                 due={{
                   label: formatDay(p.due_on),
                   state:
-                    productDueState(p.due_on, p.status, todayInBrazil()) ??
+                    (isDiscarded(p) ? null : productDueState(p.due_on, p.status, todayInBrazil())) ??
                     "futura",
                 }}
               />
@@ -548,21 +601,25 @@ async function Produto({
 
       {!planAllows(plan, "colecao") && <PlanLock feature="colecao" />}
 
-      {canEdit && suggestApproved(p.status, latest) && (
+      {suggested && (
         <form
-          action={setProductStatus}
+          action={acceptSuggestedStatus}
           className={`${ui.success} flex flex-wrap items-center justify-between gap-2 text-sm`}
-          data-suggest
+          data-suggest={suggested}
         >
           <input type="hidden" name="orgId" value={orgId} />
           <input type="hidden" name="back" value={back} />
           <input type="hidden" name="productId" value={p.id} />
-          <input type="hidden" name="status" value="aprovado" />
+          <input type="hidden" name="status" value={suggested} />
           <span>
-            O cliente aprovou o molde. Marcar o produto como aprovado?
+            {suggested === "prova"
+              ? behindFitting
+                ? `Já há prova registrada no diário, mas o produto ainda está em ${PRODUCT_STATUS_LABEL[p.status]}.`
+                : "A cliente aprovou o molde no 3D. Falta provar e lacrar a piloto."
+              : "A cliente aprovou o molde. Marcar o produto como aprovado?"}
           </span>
-          <SubmitButton variant="ghost" pendingText="Marcando…">
-            Marcar como aprovado
+          <SubmitButton variant="ghost" pendingText={suggested === "prova" ? "Mandando…" : "Marcando…"}>
+            {suggested === "prova" ? (behindFitting ? "Mudar para Prova" : "Mandar para a prova") : "Marcar como aprovado"}
           </SubmitButton>
         </form>
       )}
@@ -600,32 +657,15 @@ async function Produto({
             aria-label="Status e molde"
           >
             {canEdit && (
-              <form
+              <ProductStatusForm
                 key={`status-${p.status}`}
-                action={setProductStatus}
-                className="flex flex-wrap items-end gap-2"
-              >
-                <input type="hidden" name="orgId" value={orgId} />
-                <input type="hidden" name="back" value={back} />
-                <input type="hidden" name="productId" value={p.id} />
-                <label className="block">
-                  <span className={ui.label}>Status</span>
-                  <select
-                    name="status"
-                    defaultValue={p.status}
-                    className={ui.input}
-                  >
-                    {PRODUCT_STATUSES.map((s) => (
-                      <option key={s} value={s}>
-                        {PRODUCT_STATUS_LABEL[s]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <SubmitButton variant="ghost" pendingText="…">
-                  Mudar status
-                </SubmitButton>
-              </form>
+                orgId={orgId}
+                productId={p.id}
+                back={back}
+                status={p.status}
+                gate={gate}
+                label="Status"
+              />
             )}
             {(p.status === "aprovado" || p.status === "producao") && readiness.length > 0 && (
               <p className="rounded border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900" role="status" data-production-readiness>
@@ -634,6 +674,14 @@ async function Produto({
                 <Link href={`${back}?aba=producao`} className={ui.link}>
                   aba Produção
                 </Link>
+                {pilotMissing && (
+                  <>
+                    ; a piloto se lacra na{" "}
+                    <Link href={`${back}?aba=provas`} className={ui.link}>
+                      aba Provas
+                    </Link>
+                  </>
+                )}
                 .
               </p>
             )}
@@ -775,6 +823,9 @@ async function Produto({
           sizes={[]}
           canEdit={canEdit}
           patternChangedAfterSeal={patternChangedAfterSeal}
+          check={sealCheck(garmentChart, pilot)}
+          outcome={sealOutcome}
+          overrides={overrides.filter((o) => o.kind === "lacre_fora_tolerancia")}
         />
       )}
 
@@ -1110,11 +1161,11 @@ async function Produto({
             data-section="briefing-banca"
           >
             <h2 id="briefing-banca" className={ui.h2}>
-              Banca de croquis (Gate 3) e briefings para fornecedor
+              Banca de croquis e briefings para fornecedor
             </h2>
             <p className="text-xs text-tinta-suave">
               Registre a decisão da banca de croquis, se o modelo terá produção
-              própria (insourcing) ou compra pronta / private label (outsourcing),
+              própria ou compra pronta (private label),
               e os briefings técnicos de superfície/estamparia e lavanderia que
               entram na ficha técnica.
             </p>
@@ -1175,6 +1226,8 @@ async function Produto({
             canCreate={canManageProduction(role, plan)}
             today={todayInBrazil()}
           />
+          <PilotOverrides overrides={overrides} names={names} />
+          <NarrowRollOverrides overrides={overrides} names={names} />
           {minuteCostCents === null && (
             <section className={`${ui.card} space-y-3 border-linha/40`} aria-labelledby="falta-custo-minuto" data-missing-minute-cost>
               <h2 id="falta-custo-minuto" className={ui.h2}>

@@ -18,7 +18,7 @@ export default function AdminAuditoriaPage() {
   );
 }
 
-const quando = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+const quando = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
 /** Tudo o que os admins fizeram nos clientes: quem, o quê, em quem e quando. Não se apaga. */
 async function Auditoria() {

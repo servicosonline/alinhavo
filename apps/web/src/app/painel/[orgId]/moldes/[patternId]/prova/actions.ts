@@ -6,6 +6,7 @@ import { dbErrorMessage } from "@/lib/db-error";
 import { isUuid } from "@/lib/ids";
 import { getOrigin } from "@/lib/origin";
 import { APPROVAL_DAYS, approvalErrorMessage, approvalLink, type ApprovalSettings } from "@/lib/prova/approval";
+import { readClothState } from "@/lib/prova/cloth-state";
 import { base64Bytes, dataUrlBase64, MAX_CAPTURE_BYTES, MAX_CAPTURES, type Capture } from "@/lib/prova/captures";
 import { APPROVAL_VIDEO_BUCKET } from "@/lib/prova/approval-video";
 import { isFabricPhoto, photoCm, type FabricPhoto } from "@/lib/prova/fabric-options";
@@ -77,11 +78,12 @@ export async function requestApproval(
   const user = await getCurrentUser();
   if (!user) return { ok: false, error: "Sua sessão expirou. Entre de novo." };
 
+  const cloth = readClothState(settings.cloth);
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("create_approval", {
     p_pattern_id: patternId,
     p_version: version,
-    p_settings: { size: settings.size, fabric: settings.fabric, pose: settings.pose },
+    p_settings: { size: settings.size, fabric: settings.fabric, pose: settings.pose, ...(cloth ? { cloth } : {}) },
     p_images: images,
     p_days: days,
   });

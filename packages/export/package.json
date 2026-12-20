@@ -14,6 +14,7 @@
     "./cut-order-pdf": "./src/cut-order-pdf.ts",
     "./spread": "./src/spread.ts",
     "./sizes": "./src/sizes.ts",
+    "./dates": "./src/dates.ts",
     "./subcontract-pdf": "./src/subcontract-pdf.ts",
     "./marker-dxf": "./src/marker-dxf.ts",
     "./marker-plt": "./src/marker-plt.ts",

@@ -1,4 +1,5 @@
 import { PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib";
+import { brDayOf } from "./dates";
 import { winAnsiSafe } from "./tech-pack-pdf";
 import { sortSizes } from "./sizes";
 import { HOMOLOGATION_STATUS_PT, type TechPackColorway, type TechPackMarker } from "./tech-pack";
@@ -22,6 +23,8 @@ export type CutOrderInput = {
     name: string;
     collection: string | null;
     sealedAt?: string | null;
+    /** Comprado pronto (private label): não tem piloto própria, então não leva o aviso (Fase 13.4). */
+    boughtReady?: boolean;
   };
   pattern: {
     name: string;
@@ -38,7 +41,8 @@ export type CutOrderInput = {
     shrinkageWarpPct?: number | null;
     shrinkageWeftPct?: number | null;
   } | null;
-  marker?: TechPackMarker | null;
+  /** `usedWidthMm`: a largura que as peças do risco ocupam (Fase 13.5); sem ela, vale a nominal. */
+  marker?: (TechPackMarker & { usedWidthMm?: number | null }) | null;
   /**
    * Peças por tamanho numa folha do risco (`markers.demand`). Com ela, as folhas saem da grade
    * (o maior ceil(pedido ÷ peças por folha) entre os tamanhos); sem ela, a conta antiga (uma peça por tamanho).
@@ -51,6 +55,11 @@ export type CutOrderInput = {
 
 const PAGE = { w: 595.28, h: 841.89 };
 const MARGIN = 36;
+/** O selo da Ordem de Corte sem a piloto lacrada (Fase 13.4); null com o lacre ou no comprado pronto. */
+export function noPilotWarning(product: Pick<CutOrderInput["product"], "sealedAt" | "boughtReady">): string | null {
+  return product.sealedAt || product.boughtReady ? null : "SEM PILOTO LACRADA: confira antes de cortar";
+}
+
 const INK = rgb(0.11, 0.11, 0.09);
 const SOFT = rgb(0.36, 0.34, 0.31);
 const RULE = rgb(0.84, 0.81, 0.76);
@@ -181,10 +190,12 @@ export function computeSpreadPlan(input: CutOrderInput, totalGarments: number): 
   const totalKg = spreadKg(totalMeters, fWidth, gsm);
 
   let widthMismatchWarning: string | null = null;
-  if (input.fabric?.widthMm != null && Math.abs(input.fabric.widthMm - m.widthMm) > 5) {
-    const fabCm = (input.fabric.widthMm / 10).toFixed(1).replace(".", ",");
+  // Mais estreito que o risco: só avisa se as peças não cabem (a mesma conta da reserva do rolo). Mais largo: sobra tecido.
+  const clothMm = input.fabric?.widthMm ?? null;
+  if (clothMm != null && (clothMm < m.widthMm ? clothMm < (m.usedWidthMm ?? m.widthMm) : clothMm - m.widthMm > 5)) {
+    const fabCm = (clothMm / 10).toFixed(1).replace(".", ",");
     const mrkCm = (m.widthMm / 10).toFixed(1).replace(".", ",");
-    widthMismatchWarning = `POKA-YOKE DE LARGURA DO ROLO: O tecido cadastrado tem ${fabCm} cm úteis, mas o risco nº ${m.number} foi encaixado em ${mrkCm} cm. Confira o rolo ourela a ourela antes de enfestar!`;
+    widthMismatchWarning = `ATENÇÃO À LARGURA DO ROLO: o tecido cadastrado tem ${fabCm} cm úteis, mas o risco nº ${m.number} foi encaixado em ${mrkCm} cm. Confira o rolo ourela a ourela antes de enfestar!`;
   }
 
   return {
@@ -230,10 +241,12 @@ export async function exportCutOrderPdf(input: CutOrderInput): Promise<Uint8Arra
     input.orderNumber != null && `OP nº ${input.orderNumber}`,
     input.product.collection && `Coleção: ${input.product.collection}`,
     input.pattern && `Molde: ${input.pattern.name} (v${input.pattern.version})`,
-    `Emitida em ${input.generatedAt.slice(0, 10)}`,
-    input.product.sealedAt ? `Piloto lacrada em ${input.product.sealedAt.slice(0, 10)}` : "Piloto ainda não lacrada",
+    `Emitida em ${brDayOf(input.generatedAt)}`,
+    input.product.sealedAt && `Piloto lacrada em ${brDayOf(input.product.sealedAt)}`,
   ].filter(Boolean);
   drawLine(ctx, metaParts.join("   ·   "), { size: 9, color: SOFT });
+  const noPilot = noPilotWarning(input.product);
+  if (noPilot) drawLine(ctx, noPilot, { size: 11, bold: true, color: WARN_TEXT });
 
   if (input.fabric) {
     const f = input.fabric;

@@ -1,4 +1,5 @@
-import { defaultMeasurementToleranceMm, otherRolesNote, patternShrinkageText, pilotComparison, pilotTitle, sizeChartEstimateNote, stageMissingText, techPackBlocksText, TECH_PACK_STAGE_PT, type TechPackData, washedNote, wasteAlertText } from "./tech-pack";
+import { brDay, brDayOf } from "./dates";
+import { consumptionSource, defaultMeasurementToleranceMm, otherRolesNote, patternShrinkageText, pilotComparison, pilotTitle, sizeChartEstimateNote, SOURCING_MODE_PT, stageMissingText, techPackBlocksText, TECH_PACK_STAGE_PT, type TechPackData, washedNote, wasteAlertText } from "./tech-pack";
 
 // ---------------------------------------------------------------------------
 // Exportação da Ficha Técnica em planilha Excel (.xlsx — OOXML SpreadsheetML)
@@ -179,17 +180,18 @@ export function techPackSheets(data: TechPackData, opts: { number?: number } = {
   const resumoRows: CellValue[][] = [
     ["Campo", "Valor"],
     ["Ficha técnica nº", opts.number ?? null],
-    ["Gerada em", data.generatedAt],
+    ["Gerada em", brDayOf(data.generatedAt)],
     ["Estágio da ficha", data.stage ? TECH_PACK_STAGE_PT[data.stage] : "—"],
     ["Falta para a definitiva", (data.stage === "piloto" && stageMissingText(data.stageMissing ?? [])) || "—"],
     ["Referência", p.reference ?? "—"],
     ["Produto", p.name],
     ["Estágio", p.status],
-    ["Origem de produção", p.sourcingMode === "private_label" ? "Compra pronta / Private label (outsourcing)" : "Produção própria (insourcing)"],
+    ["Origem de produção", SOURCING_MODE_PT[p.sourcingMode ?? "propria"]],
     ["Briefing de estampa / superfície", p.surfaceBriefing?.trim() || "—"],
     ["Briefing de lavanderia", p.laundryBriefing?.trim() || "—"],
     ["Reedição de", p.reissuedFrom ? `${p.reissuedFrom.reference ? `${p.reissuedFrom.reference} · ` : ""}${p.reissuedFrom.name}` : "—"],
     ["Troca de tecido na reedição", p.reissuedFrom ? (p.reissuedFrom.fabricChanged ? "Sim" : "Não") : "—"],
+    ["Consumo que vale no custo", consumptionSource(data.consumption)],
     ["Consumo estimado base (m)", data.consumptionStages?.estimatedBaseMeters ?? null],
     ["Consumo medido na piloto (m)", data.consumptionStages?.pilotMeters ?? p.pilotConsumptionM ?? null],
     ["Consumo no encaixe base (m)", data.consumptionStages?.nestingBaseMeters ?? null],
@@ -213,7 +215,7 @@ export function techPackSheets(data: TechPackData, opts: { number?: number } = {
     ["Encolhimento urdume (%)", f?.shrinkageWarpPct ?? null],
     ["Encolhimento trama (%)", f?.shrinkageWeftPct ?? null],
     ["Encolhimento do molde", patternShrinkageText(data) ?? "—"],
-    ["Costura / facção (R$/peça)", centsToReais(op?.sewingCents)],
+    [op?.sewingFromMinutes ? "Costura / facção, pelo minuto costurado (R$/peça)" : "Costura / facção (R$/peça)", centsToReais(op?.sewingCents)],
     ["Tempo padrão de costura (min)", data.minuteCostSummary?.totalMinutes ?? null],
     ["Custo-minuto da fábrica (R$/min)", centsToReais(data.minuteCostSummary?.minuteCostCents)],
     ["Custo calculado pelo minuto costurado (R$/peça)", centsToReais(data.minuteCostSummary?.calculatedSewingCents)],
@@ -390,10 +392,10 @@ export function techPackSheets(data: TechPackData, opts: { number?: number } = {
     const histRows: CellValue[][] = [["Tipo", "Rodada / Revisão", "Data", "Tamanho", "Resultado / Ação", "Observações"]];
     for (const ft of data.fittings ?? []) {
       const notes = [...ft.notes.map((n) => `${n.label}: ${n.text}`), ft.note].filter(Boolean).join(" | ");
-      histRows.push(["Prova de caimento", ft.number, ft.fittedOn, ft.size ?? "—", ft.result, notes]);
+      histRows.push(["Prova de caimento", ft.number, brDay(ft.fittedOn), ft.size ?? "—", ft.result, notes]);
     }
     for (const sl of data.seals ?? []) {
-      histRows.push(["Lacre da piloto", sl.revision, sl.createdAt.slice(0, 10), "—", sl.action, sl.reason ?? "—"]);
+      histRows.push(["Lacre da piloto", sl.revision, brDayOf(sl.createdAt), "—", sl.action, sl.reason ?? "—"]);
     }
     sheets.push({ name: "Provas e Lacre", rows: histRows });
   }

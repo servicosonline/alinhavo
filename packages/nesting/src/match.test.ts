@@ -229,6 +229,9 @@ describe("casar listra e xadrez", () => {
       const { layout, settings, pieces, links } = run({ lay: "tube", widthMm: 1201, ...extra });
       expect(layout.widthMm).toBe(600.5);
       expect(openWidthMm(layout)).toBe(1201);
+      // A largura ocupada também é a do tecido aberto.
+      expect(layout.usedWidthMm).toBeGreaterThan(601);
+      expect(layout.usedWidthMm).toBeLessThanOrEqual(1201);
       const folds = layout.placements.filter((p) => p.pieceId.startsWith("frente"));
       expect(folds).toHaveLength(3);
       for (const p of folds) expect(Math.min(Math.abs(p.transform[5]), Math.abs(p.transform[5] - 600.5))).toBeLessThan(0.011);
@@ -266,5 +269,7 @@ describe("casar listra e xadrez", () => {
     const { layout } = run({ selvageMm: 15 });
     expect(layout.widthMm).toBe(1500);
     expect(clothWidthMm(layout)).toBe(1530);
+    // A largura ocupada também é a útil: um rolo com ela serve, sem somar a ourela.
+    expect(layout.usedWidthMm).toBe(run({}).layout.usedWidthMm);
   });
 });

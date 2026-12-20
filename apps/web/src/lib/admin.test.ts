@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { auditText, matchesFilter, packageMonthlyCents, potentialMonthlyCents, readClientDetail } from "./admin";
+import { aiFailureText, auditText, matchesFilter, packageMonthlyCents, potentialMonthlyCents, readClientDetail } from "./admin";
 
 describe("valor do pacote", () => {
   it("assentos cheios e estilistas pelo preço de lib/plans.ts; leitura não paga", () => {
@@ -59,5 +59,15 @@ describe("aiUsageShare", () => {
     expect(aiUsageShare(40, 50)).toBe(0.8);
     expect(aiUsageShare(0, 0)).toBe(0);
     expect(aiUsageShare(1, 0)).toBe(Infinity);
+  });
+});
+
+describe("motivo da falha da IA", () => {
+  it("traduz o registro, com os dois provedores e o status", () => {
+    expect(aiFailureText("erro", "claude:cortado openai:credito:429")).toBe(
+      "Claude: resposta cortada no limite de tokens · OpenAI: crédito ou cota esgotada (429)",
+    );
+    expect(aiFailureText("erro", null)).toBe("Motivo não registrado");
+    expect(aiFailureText("reservada", null)).toMatch(/interrompida/);
   });
 });

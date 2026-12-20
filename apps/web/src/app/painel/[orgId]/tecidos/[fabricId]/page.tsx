@@ -7,7 +7,7 @@ import { isUuid } from "@/lib/ids";
 import { canEditProducts, canManageProduction, getMyRole, getOrgPlan } from "@/lib/org-access";
 import { planAllows } from "@/lib/plans";
 import { ui } from "@/components/ui";
-import { formatDay } from "@/lib/collection";
+import { formatDay, todayInBrazil } from "@/lib/collection";
 import { formatCm } from "@/lib/units";
 import { formatRollMeters, lotSummaries, ROLL_COLUMNS, ROLL_STATUS_LABEL, rollStatus } from "@/lib/fabric-rolls";
 import { getSupabaseConfig } from "@/lib/supabase/config";
@@ -58,7 +58,7 @@ async function Tecido({ params }: { params: Params }) {
   const usedByRoll = new Map<string, { order: number; meters: number; on: string }[]>();
   for (const r of reservations) {
     if (!r.confirmed_at || r.used_m == null) continue;
-    usedByRoll.set(r.roll_id, [...(usedByRoll.get(r.roll_id) ?? []), { order: r.order_number, meters: Number(r.used_m), on: r.confirmed_at.slice(0, 10) }]);
+    usedByRoll.set(r.roll_id, [...(usedByRoll.get(r.roll_id) ?? []), { order: r.order_number, meters: Number(r.used_m), on: todayInBrazil(new Date(r.confirmed_at)) }]);
   }
   const lots = lotSummaries(rolls, new Set(openByRoll.keys()));
   const canStock = canManageProduction(role, plan);

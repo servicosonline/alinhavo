@@ -9,7 +9,8 @@ import { requireUser } from "@/lib/auth";
 import { isUuid } from "@/lib/ids";
 import { canEditPatterns, canEditProducts, getMyRole, getOrgPlan, patternLockedByPlan } from "@/lib/org-access";
 import { PLAN_LOCK_TEXT, planAllows } from "@/lib/plans";
-import { currentVersionsFilter, LOOK_COLLECTION_MAX, LOOK_OPTIONS_MAX, lookOptionsFrom, lookPatterns } from "@/lib/prova/look-options";
+import { currentVersionsFilter, LOOK_COLLECTION_MAX, LOOK_OPTIONS_MAX, lookFabrics, lookOptionsFrom, lookPatterns } from "@/lib/prova/look-options";
+import { editorFabric } from "@/lib/editor/shrinkage";
 import { measurementsBySize } from "@/lib/prova/measurements";
 import { fabricOptionsFrom } from "@/lib/prova/fabric-options";
 import { readSavedBodies } from "@/lib/prova/saved-bodies";
@@ -84,7 +85,7 @@ async function Prova({ params }: { params: Params }) {
     // Tecidos cadastrados para a Prova, sem as fotos (pesadas: a tela busca a do tecido escolhido).
     supabase
       .from("fabrics")
-      .select("id, name, preset, weight_gsm, stretch_pct, drape, thickness_mm, texture_cm")
+      .select("id, name, preset, weight_gsm, stretch_pct, drape, thickness_mm, texture_cm, shrinkage_warp_pct, shrinkage_weft_pct")
       .eq("org_id", orgId)
       .order("name"),
     // Manequins salvos (corpo com nome), da organização.
@@ -139,12 +140,21 @@ async function Prova({ params }: { params: Params }) {
   const collectionName = collectionRes.data?.name ?? null;
   // Só a versão atual de cada um, numa consulta (pela RLS, como o resto).
   const others = lookPatterns(collectionName ? { name: collectionName, patterns: siblingPatterns ?? [] } : null, othersRes.data ?? []);
-  const { data: otherVersions } = others.length
-    ? await supabase.from("pattern_versions").select("pattern_id, number, document").eq("org_id", orgId).or(currentVersionsFilter(others))
-    : { data: [] as { pattern_id: string; number: number; document: unknown }[] };
+  const [{ data: otherVersions }, { data: otherProducts }] = others.length
+    ? await Promise.all([
+        supabase.from("pattern_versions").select("pattern_id, number, document").eq("org_id", orgId).or(currentVersionsFilter(others)),
+        // Cada roupa do look entra com o tecido do próprio produto.
+        supabase.from("products").select("pattern_id, fabric_id").eq("org_id", orgId).in("pattern_id", others.map((o) => o.id)),
+      ])
+    : [{ data: [] as { pattern_id: string; number: number; document: unknown }[] }, { data: [] as { pattern_id: string | null; fabric_id: string | null }[] }];
   // No Grátis, só o primeiro molde da organização ganha versão nova (o ajuste da Prova também).
   const canEdit = canEditPatterns(role) && !(await patternLockedByPlan(supabase, orgId, pattern.id, plan));
-  const lookOptions = lookOptionsFrom(others, otherVersions ?? []);
+  const fabricOptions = fabricOptionsFrom(fabricsRes.data ?? []);
+  const fabricOf = lookFabrics(otherProducts ?? [], fabricOptions);
+  const lookOptions = lookOptionsFrom(
+    others.map((o) => ({ ...o, fabric: fabricOf.get(o.id) })),
+    otherVersions ?? [],
+  );
 
   // Só a informação de que há chave (nunca a chave) vai para a tela.
   const product = productRes.data;
@@ -220,7 +230,8 @@ async function Prova({ params }: { params: Params }) {
         lookOptions={lookOptions}
         catalog={catalog}
         fittingDiary={fittingDiary}
-        fabricOptions={fabricOptionsFrom(fabricsRes.data ?? [])}
+        fabricOptions={fabricOptions}
+        productFabric={product ? editorFabric((fabricsRes.data ?? []).find((f) => f.id === product.fabric_id) ?? null) : undefined}
         defaultFabricId={productRes.data?.fabric_id ?? null}
         savedBodies={readSavedBodies(bodiesRes.data ?? [])}
       />

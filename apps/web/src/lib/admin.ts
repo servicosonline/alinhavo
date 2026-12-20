@@ -2,6 +2,7 @@
  * Regras do painel do superadmin: valor do pacote de cada cliente (pelos assentos e lib/plans.ts), leitura
  * da ficha do cliente (platform_client) e filtros. Puro.
  */
+import type { AiFailureKind } from "./ai/failure";
 import type { SubscriptionStatus } from "./account";
 import { planById, planMonthlyCents, type PlanId } from "./plans";
 
@@ -139,6 +140,36 @@ export function auditText(action: string, meta: Record<string, unknown>): string
 
 /** Tipos de geração por IA, como a tela do superadmin chama. */
 export const AI_KIND_LABEL: Record<string, string> = { textos_produto: "Textos", foto_catalogo: "Fotos" };
+
+const AI_FAILURE_LABEL: Record<AiFailureKind, string> = {
+  chave: "chave não aceita",
+  permissao: "conta sem permissão",
+  credito: "crédito ou cota esgotada",
+  muitos_pedidos: "muitos pedidos",
+  modelo: "modelo não encontrado",
+  pedido_invalido: "pedido inválido",
+  tempo: "tempo esgotado",
+  conexao: "sem conexão",
+  provedor: "erro do provedor",
+  recusa: "recusou o conteúdo",
+  cortado: "resposta cortada no limite de tokens",
+  formato: "formato inesperado",
+  desconhecido: "erro desconhecido",
+};
+
+/** "claude:cortado openai:credito:429" → "Claude: resposta cortada no limite de tokens · OpenAI: crédito ou cota esgotada (429)". */
+export function aiFailureText(status: "reservada" | "pronta" | "erro", reason: string | null): string {
+  if (status === "reservada") return "Não terminou: a função foi interrompida antes de encerrar";
+  if (!reason) return "Motivo não registrado";
+  return reason
+    .split(" ")
+    .map((part) => {
+      const [provider, kind = "", http] = part.split(":");
+      const label = (AI_FAILURE_LABEL as Record<string, string | undefined>)[kind] ?? kind;
+      return `${provider === "claude" ? "Claude" : "OpenAI"}: ${label}${http ? ` (${http})` : ""}`;
+    })
+    .join(" · ");
+}
 
 /** Quanto do limite do mês já foi (0 a 1+), para destacar quem está perto do teto. */
 export function aiUsageShare(used: number, limit: number): number {

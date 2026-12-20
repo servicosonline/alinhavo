@@ -1,4 +1,4 @@
-import type { ProductMixTier, ProductStatus } from "./supabase/database.types";
+import type { ProductMixTier, ProductStatus, SketchBoardDecision } from "./supabase/database.types";
 
 export type { ProductMixTier, ProductStatus };
 
@@ -28,6 +28,19 @@ export const PRODUCT_STATUS_LABEL: Record<ProductStatus, string> = {
 
 export function isProductStatus(v: unknown): v is ProductStatus {
   return typeof v === "string" && (PRODUCT_STATUSES as readonly string[]).includes(v);
+}
+
+/** O produto foi descartado na banca de croquis (Gate 3). */
+export function isDiscarded(p: { sketch_board_decision: SketchBoardDecision }): boolean {
+  return p.sketch_board_decision === "descartado";
+}
+
+/**
+ * Os produtos que contam na coleção (Fase 13.10): o descartado na banca fica fora do mix, do andamento,
+ * dos atrasos, do teto de custo, da fase da coleção e do Dossiê. Toda conta da coleção começa por aqui.
+ */
+export function activeProducts<T extends { sketch_board_decision: SketchBoardDecision }>(products: readonly T[]): T[] {
+  return products.filter((p) => !isDiscarded(p));
 }
 
 /** Quantos dias antes do prazo uma etapa aberta conta como "próxima". */
@@ -66,11 +79,26 @@ export function todayInBrazil(now: Date = new Date()): string {
 }
 
 /**
- * Sugerir "aprovado": o cliente aprovou o molde do produto, mas o produto
- * ainda está antes dessa etapa. A mudança é da equipe, nunca automática.
+ * O próximo estágio a sugerir quando a cliente aprovou o molde no 3D. Sem a piloto lacrada, o passo é a
+ * prova (Fase 13.4): a aprovação no 3D não aprova a peça. Com a piloto lacrada, ou no produto comprado
+ * pronto, é "aprovado". A mudança é da equipe, nunca automática.
  */
-export function suggestApproved(status: ProductStatus, latestApproval: "pendente" | "aprovado" | "ajustes" | null): boolean {
-  return latestApproval === "aprovado" && PRODUCT_STATUSES.indexOf(status) < PRODUCT_STATUSES.indexOf("aprovado");
+export function suggestedStatus(
+  status: ProductStatus,
+  latestApproval: "pendente" | "aprovado" | "ajustes" | null,
+  pilotMissing: boolean,
+): "prova" | "aprovado" | null {
+  if (latestApproval !== "aprovado") return null;
+  const next = pilotMissing ? "prova" : "aprovado";
+  return PRODUCT_STATUSES.indexOf(status) < PRODUCT_STATUSES.indexOf(next) ? next : null;
+}
+
+/**
+ * A prova física já aconteceu, mas o produto ainda está antes da prova (Fase 13.6): sugere "prova".
+ * Como em `suggestedStatus`, quem muda é a equipe.
+ */
+export function isStatusBehindFitting(status: ProductStatus, physicalFittings: number): boolean {
+  return physicalFittings > 0 && PRODUCT_STATUSES.indexOf(status) < PRODUCT_STATUSES.indexOf("prova");
 }
 
 /** "2026-12-01" → "01/12/2026" (sem fuso: é só a data). */
@@ -111,7 +139,7 @@ export const COLLECTION_PHASES: { id: CollectionPhase; label: string }[] = [
   { id: "arquivadas", label: "Arquivadas" },
 ];
 
-/** Aba da coleção: arquivada; entregue (todos os produtos, ao menos um, em produção); ou em andamento. */
+/** Aba da coleção, pelos produtos ativos (`activeProducts`): arquivada; entregue (todos, ao menos um, em produção); ou em andamento. */
 export function collectionPhase(archivedAt: string | null, statuses: readonly ProductStatus[]): CollectionPhase {
   if (archivedAt) return "arquivadas";
   return statuses.length > 0 && statuses.every((s) => s === "producao") ? "entregues" : "andamento";
@@ -121,14 +149,20 @@ export function readCollectionPhase(raw: unknown): CollectionPhase {
   return COLLECTION_PHASES.some((p) => p.id === raw) ? (raw as CollectionPhase) : "andamento";
 }
 
-/** Filtro da lista de produtos da coleção: todos, um estágio ou os atrasados. */
-export type ProductFilter = "todos" | "atrasados" | ProductStatus;
+/** Filtro da lista de produtos da coleção: todos, um estágio, os atrasados ou os descartados na banca (que só aparecem no filtro deles). */
+export type ProductFilter = "todos" | "atrasados" | "descartados" | ProductStatus;
 
 export function readProductFilter(raw: unknown): ProductFilter {
-  return raw === "atrasados" || isProductStatus(raw) ? raw : "todos";
+  return raw === "atrasados" || raw === "descartados" || isProductStatus(raw) ? raw : "todos";
 }
 
-export function matchesProductFilter(p: { status: ProductStatus; due_on: string | null }, filter: ProductFilter, today: string): boolean {
+export function matchesProductFilter(
+  p: { status: ProductStatus; due_on: string | null; sketch_board_decision: SketchBoardDecision },
+  filter: ProductFilter,
+  today: string,
+): boolean {
+  if (filter === "descartados") return isDiscarded(p);
+  if (isDiscarded(p)) return false;
   if (filter === "todos") return true;
   if (filter === "atrasados") return productDueState(p.due_on, p.status, today) === "atrasada";
   return p.status === filter;
@@ -215,16 +249,16 @@ export const SOURCING_MODES = ["propria", "private_label"] as const;
 export type ProductSourcingMode = (typeof SOURCING_MODES)[number];
 
 export const SOURCING_MODE_LABEL: Record<ProductSourcingMode, string> = {
-  propria: "Produção própria (insourcing)",
-  private_label: "Compra pronta / Private label (outsourcing)",
+  propria: "Produção própria",
+  private_label: "Compra pronta (private label)",
 };
 
 export function isSourcingMode(v: unknown): v is ProductSourcingMode {
   return typeof v === "string" && (SOURCING_MODES as readonly string[]).includes(v);
 }
 
-export const SKETCH_BOARD_DECISIONS = ["pendente", "aprovado", "descartado"] as const;
-export type SketchBoardDecision = (typeof SKETCH_BOARD_DECISIONS)[number];
+export const SKETCH_BOARD_DECISIONS: readonly SketchBoardDecision[] = ["pendente", "aprovado", "descartado"];
+export type { SketchBoardDecision };
 
 export const SKETCH_BOARD_DECISION_LABEL: Record<SketchBoardDecision, string> = {
   pendente: "Pendente na banca",
@@ -293,7 +327,8 @@ export type CollectionDossierProductInput = {
 
 export type CollectionDossier = {
   totalProducts: number;
-  activeProducts: number; // não descartados na banca
+  /** Não descartados na banca. Fora o total e o funil da banca, todos os números abaixo são só deles. */
+  activeProducts: number;
   sketchBoard: Record<SketchBoardDecision, number>;
   sourcing: Record<ProductSourcingMode, number>;
   statusCounts: Record<ProductStatus, number>;
@@ -319,8 +354,10 @@ export function buildCollectionDossier(
   const prices: number[] = [];
   const costs: number[] = [];
 
-  for (const p of products) {
-    sketchBoard[p.sketch_board_decision] = (sketchBoard[p.sketch_board_decision] ?? 0) + 1;
+  for (const p of products) sketchBoard[p.sketch_board_decision] = (sketchBoard[p.sketch_board_decision] ?? 0) + 1;
+
+  const active = activeProducts(products);
+  for (const p of active) {
     sourcing[p.sourcing_mode] = (sourcing[p.sourcing_mode] ?? 0) + 1;
     statusCounts[p.status] = (statusCounts[p.status] ?? 0) + 1;
     if (p.sealed_at) sealedCount += 1;
@@ -333,7 +370,6 @@ export function buildCollectionDossier(
   }
 
   const avg = (arr: number[]) => (arr.length > 0 ? Math.round(arr.reduce((a, b) => a + b, 0) / arr.length) : null);
-  const active = products.filter((p) => p.sketch_board_decision !== "descartado");
 
   return {
     totalProducts: products.length,

@@ -1,8 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { PDFDocument } from "pdf-lib";
-import { computeSpreadPlan, exportCutOrderPdf, pliesForTargets, type CutOrderInput } from "./cut-order-pdf";
+import { computeSpreadPlan, exportCutOrderPdf, noPilotWarning, pliesForTargets, type CutOrderInput } from "./cut-order-pdf";
 
 describe("exportCutOrderPdf", () => {
+  it("avisa quando a piloto não está lacrada, menos no comprado pronto", () => {
+    expect(noPilotWarning({ sealedAt: null })).toMatch(/SEM PILOTO LACRADA/);
+    expect(noPilotWarning({ sealedAt: "2026-12-19T12:00:00Z" })).toBeNull();
+    expect(noPilotWarning({ sealedAt: null, boughtReady: true })).toBeNull();
+  });
+
   it("gera a Ordem de Corte em PDF para produto com 3 cores, grade por variante e avisos em destaque", async () => {
     const bytes = await exportCutOrderPdf({
       generatedAt: "2026-11-28T15:00:00Z",
@@ -73,7 +79,7 @@ describe("exportCutOrderPdf", () => {
     expect(loaded.getPageCount()).toBeGreaterThanOrEqual(1);
   });
 
-  it("calcula o plano de enfesto (ponta de 3 cm, kg estimado, descanso de elastano/malha e Poka-Yoke de largura)", () => {
+  it("calcula o plano de enfesto (ponta de 3 cm, kg estimado, descanso de elastano/malha e aviso de largura)", () => {
     const plan = computeSpreadPlan(
       {
         generatedAt: "2026-11-28T15:00:00Z",
@@ -114,7 +120,26 @@ describe("exportCutOrderPdf", () => {
     expect(plan?.totalMeters).toBe(40);
     expect(plan?.totalKg).toBeCloseTo(13.63, 2);
     expect(plan?.relaxationNotice).toContain("24h a 48h");
-    expect(plan?.widthMismatchWarning).toContain("POKA-YOKE DE LARGURA DO ROLO");
+    expect(plan?.widthMismatchWarning).toContain("ATENÇÃO À LARGURA DO ROLO");
+
+    // Fase 13.5: no rolo mais estreito, o aviso segue a largura que as peças ocupam.
+    const warning = (rollMm: number, usedWidthMm?: number) =>
+      computeSpreadPlan(
+        {
+          generatedAt: "",
+          product: { reference: null, name: "Saia", collection: null, sealedAt: null },
+          pattern: null,
+          fabric: { name: "Linho", composition: null, widthMm: rollMm, weightGsm: null },
+          marker: { number: 1, widthMm: 1500, lengthMm: 2970, efficiency: 0.8, usedWidthMm },
+          colorways: [],
+        },
+        40,
+      )?.widthMismatchWarning;
+    expect(warning(1470, 1468)).toBeNull();
+    expect(warning(1467, 1468)).toContain("146,7 cm");
+    expect(warning(1499)).not.toBeNull();
+    expect(warning(1505)).toBeNull();
+    expect(warning(1520)).not.toBeNull();
   });
 
   it("folhas pela grade e pelas peças por folha do risco (P10 M20 G10 num risco P1 M2 G2 = 10 folhas, G sobra 10)", () => {

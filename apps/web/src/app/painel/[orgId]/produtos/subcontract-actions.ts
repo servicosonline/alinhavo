@@ -3,8 +3,10 @@
 import { revalidatePath } from "next/cache";
 import type { FormState } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
+import { todayInBrazil } from "@/lib/collection";
 import { dbErrorMessage } from "@/lib/db-error";
 import { isUuid } from "@/lib/ids";
+import { readReturnForm } from "@/lib/lot-return";
 import { parseMoneyToCents } from "@/lib/money";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import type { Json, SubcontractLotStatus } from "@/lib/supabase/database.types";
@@ -107,17 +109,14 @@ export async function updateSubcontractReturn(
   const statusRaw = String(formData.get("status") ?? "concluido").trim() as SubcontractLotStatus;
   if (!VALID_STATUSES.includes(statusRaw)) return { error: "Situação do romaneio inválida." };
 
-  const firstQty = Math.trunc(Number(String(formData.get("returnedFirstQty") ?? "0").trim()) || 0);
-  const secondQty = Math.trunc(Number(String(formData.get("returnedSecondQty") ?? "0").trim()) || 0);
-  const lostQty = Math.trunc(Number(String(formData.get("lostQty") ?? "0").trim()) || 0);
-  if (firstQty < 0 || secondQty < 0 || lostQty < 0 || firstQty > 1000000 || secondQty > 1000000 || lostQty > 1000000) {
-    return { error: "Quantidades de retorno inválidas." };
-  }
+  // Por tamanho (Fase 13.8), o banco soma os totais; no romaneio de antes vão só os totais.
+  const ret = readReturnForm(formData);
+  if ("error" in ret) return { error: ret.error };
   const returnedOnRaw = String(formData.get("returnedOn") ?? "").trim();
   const returnedOn = /^\d{4}-\d{2}-\d{2}$/.test(returnedOnRaw)
     ? returnedOnRaw
     : statusRaw === "concluido" || statusRaw === "parcial"
-      ? new Date().toISOString().slice(0, 10)
+      ? todayInBrazil()
       : null;
   const returnNotes = String(formData.get("returnNotes") ?? "").trim().slice(0, 600) || null;
 
@@ -126,9 +125,9 @@ export async function updateSubcontractReturn(
     .update({
       status: statusRaw,
       returned_on: returnedOn,
-      returned_first_qty: firstQty,
-      returned_second_qty: secondQty,
-      lost_qty: lostQty,
+      ...(ret.bySize
+        ? { returned_by_size: ret.bySize }
+        : { returned_first_qty: ret.totals.first, returned_second_qty: ret.totals.second, lost_qty: ret.totals.lost }),
       return_notes: returnNotes,
     })
     .eq("id", lotId)

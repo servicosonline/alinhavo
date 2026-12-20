@@ -41,6 +41,8 @@ type Props = {
     name: string;
     collection: string | null;
     sealedAt: string | null;
+    /** Comprado pronto (private label): isento da piloto. */
+    boughtReady: boolean;
     fileBase: string;
   };
   patternMeta: {
@@ -56,7 +58,7 @@ type Props = {
     shrinkageWarpPct: number | null;
     shrinkageWeftPct: number | null;
   } | null;
-  markerMeta: TechPackMarker | null;
+  markerMeta: (TechPackMarker & { usedWidthMm?: number | null }) | null;
   /** Peças por tamanho numa folha do risco (`markers.demand`), para as folhas do enfesto. */
   markerDemand: Record<string, number> | null;
 };
@@ -385,6 +387,7 @@ export function ColorwaysSection({
       name: productMeta.name,
       collection: productMeta.collection,
       sealedAt: productMeta.sealedAt,
+      boughtReady: productMeta.boughtReady,
     },
     pattern: patternMeta,
     fabric: fabricMeta,

@@ -15,6 +15,15 @@ export type EditorFabric = {
   weftPct: number | null;
 };
 
+/** O tecido do produto como o editor e a Prova recebem (as colunas numeric chegam como texto). */
+export function editorFabric(
+  f: { id: string; name: string; shrinkage_warp_pct: number | string | null; shrinkage_weft_pct: number | string | null } | null,
+): EditorFabric | null {
+  if (!f) return null;
+  const pct = (v: number | string | null) => (v === null || v === "" ? null : Number(v));
+  return { id: f.id, name: f.name, warpPct: pct(f.shrinkage_warp_pct), weftPct: pct(f.shrinkage_weft_pct) };
+}
+
 /** "3" ou "2,5": o % com vírgula, sem zeros sobrando. */
 export function formatPct(pct: number): string {
   return String(Math.round(pct * 100) / 100).replace(".", ",");

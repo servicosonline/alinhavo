@@ -1,7 +1,7 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { as, createDb, createUser, type User } from "./db";
-import { contar, entrarComo, novaOrg } from "./helpers";
+import { contar, entrarComo, lacrarPiloto, novaOrg } from "./helpers";
 
 let db: PGlite;
 
@@ -89,6 +89,7 @@ describe("tempo de produção", () => {
     const e = await equipe();
     // A: ideia 10 d atrás → modelagem 8 → prova 5 → aprovado 4 → produção 1.
     const a = await novoProduto(e.modelista, e.orgId, "A");
+    await lacrarPiloto(db, a);
     for (const s of ["modelagem", "prova", "aprovado", "producao"]) await mudar(e.modelista, a, s);
     await datar(a, [10, 8, 5, 4, 1]);
     // B: ideia 6 d atrás → modelagem 2 (está em modelagem há 2 dias).

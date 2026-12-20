@@ -80,13 +80,14 @@ export function readRollForm(formData: FormData): RollForm | { error: string } {
   return { lot_code: lot, width_mm: Math.round(width), initial_meters: meters, color, notes };
 }
 
-/** Tolerância da comparação de largura (mm): menos que isso é o mesmo rolo medido de novo. */
+/** Tolerância da sobra de largura (mm): rolo até isso mais largo que o risco é o mesmo rolo medido de novo. Mais estreito não tem tolerância. */
 export const ROLL_WIDTH_TOLERANCE_MM = 5;
 
 /**
  * Alerta de largura do encaixe (Fase 11.11). Com rolo escolhido, compara com ele. Sem rolo escolhido e
  * com rolos livres no estoque, avisa quando o risco passa do rolo mais estreito (não cabe nele). Sem
- * rolos, compara com a largura cadastrada no tecido, como antes.
+ * rolos, compara com a largura cadastrada no tecido, como antes. Rolo mais estreito avisa sem tolerância,
+ * porque a reserva na OP também não tem (Fase 13.5).
  */
 export function rollWidthWarning(input: {
   widthMm: number | null;
@@ -98,19 +99,63 @@ export function rollWidthWarning(input: {
   const { widthMm, widthText, chosenRoll, availableRolls, fabricWidthMm } = input;
   if (widthMm == null) return null;
   if (chosenRoll) {
-    return Math.abs(widthMm - chosenRoll.width_mm) > ROLL_WIDTH_TOLERANCE_MM
+    return widthMm > chosenRoll.width_mm || chosenRoll.width_mm - widthMm > ROLL_WIDTH_TOLERANCE_MM
       ? `O rolo ${chosenRoll.lot_code} tem ${formatCm(chosenRoll.width_mm)} cm úteis, mas o risco está em ${widthText} cm.`
       : null;
   }
   if (availableRolls.length > 0) {
     const narrowest = availableRolls.reduce((a, b) => (b.width_mm < a.width_mm ? b : a));
-    return widthMm > narrowest.width_mm + ROLL_WIDTH_TOLERANCE_MM
+    return widthMm > narrowest.width_mm
       ? `O risco em ${widthText} cm não cabe no rolo mais estreito do estoque (${narrowest.lot_code}, ${formatCm(narrowest.width_mm)} cm). Rode na largura dele ou escolha os rolos que vão para a mesa.`
       : null;
   }
   return fabricWidthMm != null && Math.abs(widthMm - fabricWidthMm) > ROLL_WIDTH_TOLERANCE_MM
-    ? `Atenção (Poka-Yoke de Largura do Rolo): o tecido da ficha técnica tem ${formatCm(fabricWidthMm)} cm úteis, mas o risco está sendo configurado em ${widthText} cm. Confira a largura ourela a ourela no rolo real antes de enfestar.`
+    ? `Atenção: o tecido da ficha técnica tem ${formatCm(fabricWidthMm)} cm úteis, mas o risco está sendo configurado em ${widthText} cm. Confira a largura ourela a ourela no rolo real antes de enfestar.`
     : null;
+}
+
+/** As colunas do risco que dizem se um rolo serve. */
+export type MarkerWidthRow = { width_mm: number; used_width_mm: number | null; fabric_role: string | null };
+
+/**
+ * A largura útil que o rolo precisa ter para o risco: a que as peças ocupam; a nominal no risco antigo, que
+ * não a tem. Nulo quando o risco não é do tecido principal, que é o dos rolos. A mesma regra do banco
+ * (`private.marker_required_width`), que é quem trava a reserva e a troca do risco da OP (Fase 13.5).
+ */
+export function requiredWidthMm(marker: MarkerWidthRow | null | undefined): number | null {
+  if (!marker || !["principal", "all"].includes(marker.fabric_role ?? "principal")) return null;
+  return marker.used_width_mm ?? marker.width_mm;
+}
+
+/** O rolo comporta o risco (sem tolerância: a largura já é a ocupada). */
+export function rollFits(roll: Pick<RollLike, "width_mm">, requiredMm: number | null): boolean {
+  return requiredMm == null || roll.width_mm >= requiredMm;
+}
+
+/** Larguras em que vale refazer o encaixe: as dos rolos que não comportam o risco, da maior para a menor. */
+export function renestWidths(rolls: readonly Pick<RollLike, "width_mm">[], requiredMm: number | null): number[] {
+  return [...new Set(rolls.filter((r) => !rollFits(r, requiredMm)).map((r) => r.width_mm))].sort((a, b) => b - a);
+}
+
+/** Largura que vem no endereço do encaixe ("Rodar o encaixe em 147 cm"), em mm; nulo se não serve. */
+export function widthParam(raw: unknown): number | null {
+  if (typeof raw !== "string" || !/^\d{3,4}$/.test(raw)) return null;
+  const mm = Number(raw);
+  return mm >= 100 && mm <= 5000 ? mm : null;
+}
+
+/** Lê os detalhes da baixa de um rolo estreito (`process_overrides`, tipo `rolo_estreito`). */
+export function readNarrowRollOverride(details: unknown) {
+  const d = details && typeof details === "object" && !Array.isArray(details) ? (details as Record<string, unknown>) : {};
+  const num = (v: unknown) => (typeof v === "number" ? v : null);
+  return {
+    orderNumber: num(d.numero),
+    lot: typeof d.partida === "string" ? d.partida : null,
+    rollMm: num(d.rolo_mm),
+    markerNumber: num(d.risco),
+    requiredMm: num(d.risco_mm),
+    meters: num(d.metros),
+  };
 }
 
 /** Rolos livres para o encaixe e para a reserva: com metros e sem reserva aberta, do mais estreito ao mais largo. */

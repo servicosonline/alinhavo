@@ -85,14 +85,10 @@ body {
   }
 }
 
-/* Barra de abas do celular (components/mobile-nav): a página ganha espaço embaixo e o "Ajuda" sobe para cima dela.
-   Fora de camada, ganha dos utilitários do botão. */
+/* Barra de abas do celular (components/mobile-nav): a página ganha espaço embaixo. */
 @media (width < 48rem) {
   body:has([data-mobile-nav]) {
     padding-bottom: calc(4rem + env(safe-area-inset-bottom));
-  }
-  body:has([data-mobile-nav]) [data-ajuda] {
-    bottom: calc(5rem + env(safe-area-inset-bottom));
   }
 }
 

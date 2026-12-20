@@ -4,10 +4,12 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { FormState } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
-import { readDay } from "@/lib/collection";
+import { readDay, todayInBrazil } from "@/lib/collection";
+import { CONTRACTOR_LOT_COLUMNS, lotFromRow, missingPieces } from "@/lib/contractors";
 import { dbErrorMessage } from "@/lib/db-error";
 import { parseRollMeters } from "@/lib/fabric-rolls";
 import { isUuid } from "@/lib/ids";
+import { OVERRIDE_REASON_MIN } from "@/lib/override-reason";
 import { isProductionStage, readGradeForm } from "@/lib/production";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
@@ -45,19 +47,17 @@ export async function createOrder(orgId: string, _prev: FormState, formData: For
   const dueOn = readDay(formData.get("dueOn"));
   if (dueOn === undefined) return { error: "Data de entrega inválida." };
   const notes = String(formData.get("notes") ?? "").trim().slice(0, 600) || null;
-  const { data, error } = await c.supabase
-    .from("production_orders")
-    .insert({
-      org_id: orgId,
-      product_id: productId,
-      colorway_id: isUuid(colorwayRaw) ? colorwayRaw : null,
-      marker_id: isUuid(markerRaw) ? markerRaw : null,
-      quantities: grade.quantities,
-      due_on: dueOn,
-      notes,
-    })
-    .select("id, number")
-    .maybeSingle();
+  // Sem a piloto lacrada, o banco exige o motivo e o registra junto com a OP (Fase 13.4).
+  const { data, error } = await c.supabase.rpc("create_production_order", {
+    p_org_id: orgId,
+    p_product_id: productId,
+    p_quantities: grade.quantities,
+    p_colorway_id: isUuid(colorwayRaw) ? colorwayRaw : null,
+    p_marker_id: isUuid(markerRaw) ? markerRaw : null,
+    p_due_on: dueOn,
+    p_notes: notes,
+    p_reason: String(formData.get("reason") ?? "").trim() || null,
+  });
   if (error || !data) {
     return { error: dbErrorMessage(error, { noPermission: NO_PERMISSION, fallback: "Não foi possível criar a OP." }) };
   }
@@ -66,10 +66,27 @@ export async function createOrder(orgId: string, _prev: FormState, formData: For
   return { ok: `OP nº ${data.number} criada: ${grade.total} peças, em Corte.` };
 }
 
-/** Troca a etapa (o quadro arrasta, a OP tem os botões). */
-export async function moveOrderStage(orgId: string, orderId: string, stage: string): Promise<{ error?: string }> {
+/**
+ * Troca a etapa (o quadro arrasta, a OP tem os botões). Para Pronto com peça faltando nas remessas, não muda nada
+ * e devolve a lista em `missing`; a pessoa confirma e a tela chama de novo com `confirmed` (Fase 13.8).
+ */
+export async function moveOrderStage(orgId: string, orderId: string, stage: string, confirmed = false): Promise<{ error?: string; missing?: string[] }> {
   const c = await ctx(orgId);
   if (!c || !isUuid(orderId) || !isProductionStage(stage)) return { error: EXPIRED };
+  if (stage === "pronto" && confirmed !== true) {
+    const lots = await c.supabase
+      .from("product_subcontract_lots")
+      .select(`${CONTRACTOR_LOT_COLUMNS}, number, contractor_name`)
+      .eq("org_id", orgId)
+      .eq("order_id", orderId)
+      .order("number");
+    if (lots.error) return { error: "Não foi possível conferir as remessas da OP. Tente de novo." };
+    const missing = missingPieces(
+      lots.data.map((l) => ({ ...lotFromRow(l), number: l.number, contractorName: l.contractor_name })),
+      todayInBrazil(),
+    );
+    if (missing.length > 0) return { missing };
+  }
   const { data, error } = await c.supabase
     .from("production_orders")
     .update({ stage })
@@ -81,13 +98,6 @@ export async function moveOrderStage(orgId: string, orderId: string, stage: stri
   }
   revalidate(orgId, data[0]!.product_id, orderId);
   return {};
-}
-
-/** Botão de etapa na página da OP. */
-export async function setOrderStage(formData: FormData) {
-  const orgId = String(formData.get("orgId") ?? "");
-  const orderId = String(formData.get("orderId") ?? "");
-  await moveOrderStage(orgId, orderId, String(formData.get("stage") ?? ""));
 }
 
 /** Entrega e observação da OP. */
@@ -108,6 +118,50 @@ export async function updateOrder(orgId: string, orderId: string, _prev: FormSta
   }
   revalidate(orgId, data[0]!.product_id, orderId);
   return { ok: "OP salva." };
+}
+
+/**
+ * Lavanderia da OP (Fase 13.9): nome, saída e retorno previsto. Não muda a etapa (isso é do `moveOrderStage`);
+ * a saída vazia o banco preenche quando a OP entra na etapa.
+ */
+export async function updateOrderLaundry(orgId: string, orderId: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  const c = await ctx(orgId);
+  if (!c || !isUuid(orderId)) return { error: EXPIRED };
+  const name = String(formData.get("laundryName") ?? "").trim();
+  if (name.length > 120) return { error: "O nome da lavanderia pode ter até 120 caracteres." };
+  const sentOn = readDay(formData.get("laundrySentOn"));
+  const dueOn = readDay(formData.get("laundryDueOn"));
+  if (sentOn === undefined) return { error: "Data de saída inválida." };
+  if (dueOn === undefined) return { error: "Retorno previsto inválido." };
+  const { data, error } = await c.supabase
+    .from("production_orders")
+    .update({ laundry_name: name || null, laundry_sent_on: sentOn, laundry_due_on: dueOn })
+    .eq("id", orderId)
+    .eq("org_id", orgId)
+    .select("product_id");
+  if (error || !data?.length) {
+    return { error: error ? dbErrorMessage(error, { noPermission: NO_PERMISSION, fallback: "Não foi possível salvar a lavanderia." }) : NO_PERMISSION };
+  }
+  revalidate(orgId, data[0]!.product_id, orderId);
+  return { ok: "Lavanderia salva." };
+}
+
+/** Troca o risco da OP. O banco confere os rolos já reservados (Fase 13.5). */
+export async function updateOrderMarker(orgId: string, orderId: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  const c = await ctx(orgId);
+  const raw = String(formData.get("markerId") ?? "");
+  if (!c || !isUuid(orderId) || (raw !== "" && !isUuid(raw))) return { error: EXPIRED };
+  const { data, error } = await c.supabase
+    .from("production_orders")
+    .update({ marker_id: raw || null })
+    .eq("id", orderId)
+    .eq("org_id", orgId)
+    .select("product_id");
+  if (error || !data?.length) {
+    return { error: error ? dbErrorMessage(error, { noPermission: NO_PERMISSION, fallback: "Não foi possível trocar o risco." }) : NO_PERMISSION };
+  }
+  revalidate(orgId, data[0]!.product_id, orderId);
+  return { ok: raw ? "Risco da OP trocado." : "OP sem risco." };
 }
 
 /** Apagar a OP (as remessas ficam, sem a OP). */
@@ -159,7 +213,8 @@ export async function releaseRoll(formData: FormData) {
 /**
  * A baixa: os metros usados de cada rolo reservado, informados pela pessoa (`used-<reserva>`), cada um
  * pela `confirm_roll_usage`. Com `nextStage` (o botão de sair do corte), a OP só muda de etapa depois de
- * todos confirmados.
+ * todos confirmados. Rolo mais estreito que o risco pede o motivo (`reason-<reserva>`, Fase 13.5); quem
+ * exige de verdade é o banco.
  */
 export async function confirmRollUsage(orgId: string, orderId: string, _prev: FormState, formData: FormData): Promise<FormState> {
   const c = await ctx(orgId);
@@ -173,9 +228,14 @@ export async function confirmRollUsage(orgId: string, orderId: string, _prev: Fo
   if (parsed.some((e) => e.meters == null)) {
     return { error: "Informe os metros usados de cada rolo (mais que zero, até 2 casas). Rolo que não foi usado: solte a reserva." };
   }
+  const reasonOf = (id: string) => String(formData.get(`reason-${id}`) ?? "").trim();
+  // Antes de confirmar qualquer rolo, para a baixa não parar no meio por falta do motivo.
+  if (entries.some((e) => formData.has(`reason-${e.id}`) && reasonOf(e.id).length < OVERRIDE_REASON_MIN)) {
+    return { error: "Informe o motivo de cada rolo mais estreito que o risco." };
+  }
   let done = 0;
   for (const e of parsed) {
-    const { error } = await c.supabase.rpc("confirm_roll_usage", { p_reservation_id: e.id, p_used_m: e.meters! });
+    const { error } = await c.supabase.rpc("confirm_roll_usage", { p_reservation_id: e.id, p_used_m: e.meters!, p_reason: reasonOf(e.id) || null });
     if (error) {
       revalidateRolls(orgId, orderId);
       const msg = dbErrorMessage(error, { noPermission: NO_STOCK, fallback: "Não foi possível confirmar os metros." });
@@ -186,7 +246,9 @@ export async function confirmRollUsage(orgId: string, orderId: string, _prev: Fo
   const next = String(formData.get("nextStage") ?? "");
   if (next && isProductionStage(next)) {
     const moved = await moveOrderStage(orgId, orderId, next);
-    if (moved.error) return { error: `Metros confirmados, mas a etapa não mudou: ${moved.error}` };
+    if (moved.error || moved.missing) {
+      return { error: `Metros confirmados, mas a etapa não mudou: ${moved.error ?? moved.missing!.join(" ")}` };
+    }
   }
   revalidateRolls(orgId, orderId);
   const total = Math.round(parsed.reduce((s, e) => s + e.meters!, 0) * 100) / 100;
