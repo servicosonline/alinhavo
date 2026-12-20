@@ -30,7 +30,9 @@ import {
 } from "@/lib/org-access";
 import { PLAN_LOCK_TEXT, planAllows } from "@/lib/plans";
 import { sortSizeCounts } from "@alinhavo/export/sizes";
-import { isPilotMissing, orderProductOptions, readSizeCounts, statusGate } from "@/lib/production";
+import { returnToCheck } from "@/lib/contractor-link";
+import { readReturnBySize } from "@/lib/lot-return";
+import { isPilotMissing, orderProductOptions, readReceivedCounts, readSizeCounts, statusGate } from "@/lib/production";
 import { PlanLock } from "@/components/plan-lock";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
@@ -278,7 +280,7 @@ async function Produto({
       .order("created_at"),
     supabase
       .from("product_subcontract_lots")
-      .select("id, number, contractor_id, second_quality_pct, contractor_name, contractor_contact, colorway_name, sent_on, due_on, returned_on, status, rate_cents, sent_quantities, returned_first_qty, returned_second_qty, lost_qty, seam_notes, return_notes")
+      .select("id, number, contractor_id, second_quality_pct, contractor_name, contractor_contact, colorway_name, sent_on, due_on, returned_on, status, rate_cents, sent_quantities, returned_first_qty, returned_second_qty, lost_qty, received_quantities, returned_by_size, declared_at, return_checked_at, seam_notes, return_notes")
       .eq("product_id", p.id)
       .eq("org_id", orgId)
       .order("number", { ascending: false }),
@@ -354,6 +356,9 @@ async function Produto({
     returnedFirstQty: lot.returned_first_qty,
     returnedSecondQty: lot.returned_second_qty,
     lostQty: lot.lost_qty,
+    receivedQuantities: readReceivedCounts(lot.received_quantities),
+    returnedBySize: readReturnBySize(lot.returned_by_size),
+    toCheck: returnToCheck({ declaredAt: lot.declared_at, checkedAt: lot.return_checked_at, status: lot.status }),
     seamNotes: lot.seam_notes,
     returnNotes: lot.return_notes,
   }));

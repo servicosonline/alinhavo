@@ -4,14 +4,18 @@ import Link from "next/link";
 import { useActionState, useState } from "react";
 import {
   exportSubcontractNotePdf,
+  minuteCostCheck,
   SUBCONTRACT_STATUS_PT,
   summarizeSubcontractLot,
+  type ReturnBySize,
   type SubcontractNoteStatus,
 } from "@alinhavo/export/subcontract-pdf";
 import { ActionForm } from "@/components/action-form";
+import { LotReturnFields } from "@/components/lot-return-fields";
 import { SubmitButton } from "@/components/submit-button";
 import { ui } from "@/components/ui";
-import { formatMoney } from "@/lib/money";
+import { returnBySizeText, returnLimits, sizesText } from "@/lib/lot-return";
+import { formatMoney, parseMoneyToCents } from "@/lib/money";
 import { createSubcontractLot, deleteSubcontractLot, updateSubcontractReturn } from "../subcontract-actions";
 
 function Feedback({ state }: { state: { error?: string; ok?: string } | undefined }) {
@@ -49,6 +53,12 @@ export type SubcontractLotItem = {
   returnedFirstQty: number;
   returnedSecondQty: number;
   lostQty: number;
+  /** O que a facção confirmou ter recebido; null sem confirmação. */
+  receivedQuantities: Record<string, number> | null;
+  /** Retorno conferido por tamanho (Fase 13.8); null nos romaneios só com os totais. */
+  returnedBySize: ReturnBySize | null;
+  /** A facção informou um retorno que a confecção ainda não conferiu. */
+  toCheck: boolean;
   seamNotes: string | null;
   returnNotes: string | null;
 };
@@ -124,6 +134,8 @@ function DownloadSubcontractPdfButton({
               lostQty: lot.lostQty,
               seamNotes: lot.seamNotes,
               returnNotes: lot.returnNotes,
+              receivedQuantities: lot.receivedQuantities,
+              returnedBySize: lot.returnedBySize,
               secondQualityPct: lot.secondQualityPct,
             },
           });
@@ -144,6 +156,16 @@ function DownloadSubcontractPdfButton({
   );
 }
 
+/** O valor por peça não cobre o custo da costura pelo minuto: ao digitar a remessa e no romaneio. */
+function MinuteCostAlert({ rateCents, calculatedCents, deficitCents }: { rateCents: number; calculatedCents: number; deficitCents: number }) {
+  return (
+    <p className={ui.error} role="status" data-subcontract-minute-cost-alert>
+      Abaixo do custo-minuto: {formatMoney(rateCents)} por peça são {formatMoney(deficitCents)} a menos que o custo da costura pela sequência
+      operacional ({formatMoney(calculatedCents)} por peça).
+    </p>
+  );
+}
+
 /** OP de onde a remessa sai (Fase 11.8): a cor e o que falta mandar já vêm preenchidos. */
 export type LotOrderPreset = { id: string; number: number; colorwayName: string | null; remaining: Record<string, number> };
 
@@ -153,6 +175,8 @@ export function NewSubcontractLotForm({
   sizes,
   colorwayNames,
   defaultRateCents,
+  totalSewingMinutes,
+  minuteCostCents,
   contractors,
   order,
   orders = [],
@@ -162,6 +186,9 @@ export function NewSubcontractLotForm({
   sizes: string[];
   colorwayNames: string[];
   defaultRateCents: number | null;
+  /** Os dois juntos dão o custo da costura por peça, para avisar enquanto a pessoa digita o valor. */
+  totalSewingMinutes?: number | null;
+  minuteCostCents?: number | null;
   contractors: { id: string; name: string }[];
   /** Na página da OP: a remessa sai dela. */
   order?: LotOrderPreset;
@@ -172,11 +199,15 @@ export function NewSubcontractLotForm({
   // Sem facção cadastrada, começa em "nova facção".
   const [contractorId, setContractorId] = useState(contractors[0]?.id ?? "nova");
   const defaultRateStr = defaultRateCents != null ? (defaultRateCents / 100).toFixed(2).replace(".", ",") : "";
+  const [rate, setRate] = useState(defaultRateStr);
+  const rateCents = parseMoneyToCents(rate);
+  const minuteCost = rateCents != null ? minuteCostCheck(rateCents, { totalSewingMinutes, minuteCostCents }) : null;
   return (
     <ActionForm
       action={action}
       state={state}
       pending={pending}
+      onReset={() => setRate(defaultRateStr)}
       className="space-y-3 rounded border border-tinta/15 bg-papel/40 p-3"
       data-new-subcontract-form
     >
@@ -255,7 +286,7 @@ export function NewSubcontractLotForm({
       <div className="grid gap-2 sm:grid-cols-3">
         <label className="block">
           <span className={ui.label}>Valor por peça 1ª escolha (R$)</span>
-          <input name="rate" inputMode="decimal" defaultValue={defaultRateStr} placeholder="Ex.: 8,50" className={ui.input} />
+          <input name="rate" inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} placeholder="Ex.: 8,50" className={ui.input} />
         </label>
         <label className="block">
           <span className={ui.label}>Prazo acordado de retorno</span>
@@ -271,6 +302,9 @@ export function NewSubcontractLotForm({
           />
         </label>
       </div>
+      {minuteCost && minuteCost.calculatedCents !== null && minuteCost.deficitCents > 0 && (
+        <MinuteCostAlert rateCents={rateCents!} calculatedCents={minuteCost.calculatedCents} deficitCents={minuteCost.deficitCents} />
+      )}
       <div>
         <span className={ui.label}>Grade de peças remetidas por tamanho</span>
         <div className="mt-1 grid grid-cols-3 gap-2 sm:grid-cols-6">
@@ -312,6 +346,7 @@ function SubcontractLotCard({
   productMeta: Props["productMeta"];
 }) {
   const summary = summarizeSubcontractLot(lot, { totalSewingMinutes, minuteCostCents });
+  const pendingQty = lot.status === "concluido" || lot.status === "cancelado" ? 0 : summary.pendingQty;
   const [updateState, updateAction, updatePending] = useActionState(
     updateSubcontractReturn.bind(null, orgId, productId),
     undefined,
@@ -377,15 +412,31 @@ function SubcontractLotCard({
           Costura/margens: <span className="text-tinta">{lot.seamNotes}</span>
         </p>
       )}
+      {summary.notArrivedQty > 0 && lot.status !== "cancelado" && (
+        <p className="text-xs font-semibold text-linha" data-subcontract-not-arrived>
+          Não chegou à facção, pela contagem dela: {sizesText(summary.notArrivedBySize) || `${summary.notArrivedQty} pçs`}.
+        </p>
+      )}
+      {pendingQty > 0 && summary.accountedTotal > 0 && (
+        <p className="text-xs text-tinta-suave" data-subcontract-pending>
+          Ainda com a facção: <strong>{sizesText(summary.pendingBySize) || `${pendingQty} pçs`}</strong>.
+        </p>
+      )}
+      {lot.toCheck && lot.contractorId && (
+        <p className="text-xs">
+          A facção informou um retorno pelo link.{" "}
+          <Link href={`/painel/${orgId}/faccoes/${lot.contractorId}#a-conferir`} className={ui.link}>
+            Conferir o que ela informou
+          </Link>
+        </p>
+      )}
       {summary.highLossAlert && (
-        <p className="rounded border border-erro/40 bg-erro/10 px-2.5 py-1 text-xs font-semibold text-erro" data-subcontract-loss-alert>
+        <p className="rounded border border-linha/40 bg-linha/10 px-2.5 py-1 text-xs font-semibold text-linha" data-subcontract-loss-alert>
           Alerta de qualidade na facção: {String(summary.lossPct).replace(".", ",")}% de não-conformidade (2ª escolha + extravios acima de 3%).
         </p>
       )}
       {summary.belowMinuteCostAlert && summary.calculatedMinuteCostCents !== null && (
-        <p className="rounded border border-erro/40 bg-erro/10 px-2.5 py-1 text-xs font-semibold text-erro" data-subcontract-minute-cost-alert>
-          Alerta de Custo-Minuto (Poka-Yoke): o valor pago neste lote ({formatMoney(lot.rateCents)}/peça) está {formatMoney(summary.minuteCostDeficitPerPieceCents)} abaixo do custo-minuto da sequência operacional ({formatMoney(summary.calculatedMinuteCostCents)}/peça).
-        </p>
+        <MinuteCostAlert rateCents={lot.rateCents} calculatedCents={summary.calculatedMinuteCostCents} deficitCents={summary.minuteCostDeficitPerPieceCents} />
       )}
       {canEdit ? (
         <ActionForm
@@ -393,7 +444,7 @@ function SubcontractLotCard({
           state={updateState}
           pending={updatePending}
           resetOnOk={false}
-          className="grid gap-2 border-t border-tinta/10 pt-2 sm:grid-cols-6"
+          className="grid gap-2 border-t border-tinta/10 pt-2 sm:grid-cols-3"
         >
           <input type="hidden" name="lotId" value={lot.id} />
           <label className="block">
@@ -405,23 +456,19 @@ function SubcontractLotCard({
               <option value="cancelado">Cancelado</option>
             </select>
           </label>
-          <label className="block">
-            <span className="text-xs text-tinta-suave">1ª escolha (ok)</span>
-            <input name="returnedFirstQty" type="number" min={0} defaultValue={lot.returnedFirstQty} className={ui.input} />
-          </label>
-          <label className="block">
-            <span className="text-xs text-tinta-suave">2ª escolha</span>
-            <input name="returnedSecondQty" type="number" min={0} defaultValue={lot.returnedSecondQty} className={ui.input} />
-          </label>
-          <label className="block">
-            <span className="text-xs text-tinta-suave">Perda/extravio</span>
-            <input name="lostQty" type="number" min={0} defaultValue={lot.lostQty} className={ui.input} />
-          </label>
           <label className="block sm:col-span-2">
             <span className="text-xs text-tinta-suave">Observações da revisão</span>
             <input name="returnNotes" maxLength={600} defaultValue={lot.returnNotes ?? ""} placeholder="Ex.: 2 pçs com costura franzida" className={ui.input} />
           </label>
-          <div className="flex items-center justify-between gap-2 sm:col-span-6">
+          <div className="sm:col-span-3">
+            <LotReturnFields
+              limits={returnLimits(lot.sentQuantities, lot.receivedQuantities)}
+              received={lot.receivedQuantities !== null}
+              bySize={lot.returnedBySize}
+              totals={{ first: lot.returnedFirstQty, second: lot.returnedSecondQty, lost: lot.lostQty }}
+            />
+          </div>
+          <div className="flex items-center justify-between gap-2 sm:col-span-3">
             <Feedback state={updateState} />
             <SubmitButton variant="ghost" pendingText="Salvando…">
               Salvar conferência
@@ -430,7 +477,8 @@ function SubcontractLotCard({
         </ActionForm>
       ) : (
         <p className="text-xs text-tinta-suave">
-          1ª escolha: <strong>{lot.returnedFirstQty}</strong> · 2ª escolha: <strong>{lot.returnedSecondQty}</strong> · Perdas: <strong>{lot.lostQty}</strong> · Pendente: <strong>{summary.pendingQty}</strong>
+          1ª escolha: <strong>{lot.returnedFirstQty}</strong> · 2ª escolha: <strong>{lot.returnedSecondQty}</strong> · Perdas: <strong>{lot.lostQty}</strong> · Pendente: <strong>{pendingQty}</strong>
+          {lot.returnedBySize && summary.accountedTotal > 0 ? ` · ${returnBySizeText(lot.returnedBySize)}` : ""}
           {lot.returnNotes ? ` · ${lot.returnNotes}` : ""}
         </p>
       )}
@@ -488,6 +536,8 @@ export function SubcontractLotsSection({
           sizes={sizes}
           colorwayNames={colorwayNames}
           defaultRateCents={defaultRateCents}
+          totalSewingMinutes={totalSewingMinutes}
+          minuteCostCents={minuteCostCents}
           contractors={contractors}
           orders={orders}
         />

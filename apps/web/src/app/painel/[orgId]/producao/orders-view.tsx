@@ -7,6 +7,7 @@ import { ViewToggle, useView } from "@/components/kanban/view-toggle";
 import { ui } from "@/components/ui";
 import { BOARD_STAGES, PRODUCTION_STAGE_LABEL, type ProductionStage } from "@/lib/production";
 import { moveOrderStage } from "./actions";
+import { ReadyDialog } from "./stage-controls";
 
 export type OrderCard = {
   id: string;
@@ -73,10 +74,32 @@ function Card({ o }: { o: OrderCard }) {
   );
 }
 
-/** As OPs em Quadro (uma coluna por etapa; quem edita arrasta) ou Lista (com os filtros). */
+type MoveResult = { error?: string; cancelled?: boolean };
+
+/**
+ * As OPs em Quadro (uma coluna por etapa; quem edita arrasta) ou Lista (com os filtros). Levar para Pronto com
+ * peça faltando abre a confirmação; desistir devolve o cartão.
+ */
 export function OrdersView({ orgId, orders, canEdit }: { orgId: string; orders: OrderCard[]; canEdit: boolean }) {
   const [view, setView] = useView("ops", "quadro");
   const [filter, setFilter] = useState<Filter>("abertas");
+  const [asking, setAsking] = useState<{ id: string; pieces: string[]; finish: (r: MoveResult) => void } | null>(null);
+
+  async function move(id: string, stage: string): Promise<MoveResult> {
+    const { missing, error } = await moveOrderStage(orgId, id, stage);
+    if (!missing) return { error };
+    return new Promise((resolve) => {
+      setAsking({
+        id,
+        pieces: missing,
+        finish: (r) => {
+          setAsking(null);
+          resolve(r);
+        },
+      });
+    });
+  }
+
   const lateCount = orders.filter((o) => o.daysLate > 0).length;
   const shown = orders.filter((o) => matches(o, filter));
   return (
@@ -108,7 +131,7 @@ export function OrdersView({ orgId, orders, canEdit }: { orgId: string; orders: 
           label="Ordens de produção por etapa"
           columns={BOARD_STAGES.map((s) => ({ id: s, label: PRODUCTION_STAGE_LABEL[s] }))}
           items={orders.filter((o) => o.column !== "cancelada")}
-          onMove={canEdit ? (id, stage) => moveOrderStage(orgId, id, stage) : undefined}
+          onMove={canEdit ? move : undefined}
           renderCard={(o) => <Card o={o} />}
         />
       ) : shown.length === 0 ? (
@@ -122,6 +145,18 @@ export function OrdersView({ orgId, orders, canEdit }: { orgId: string; orders: 
             </li>
           ))}
         </ul>
+      )}
+      {asking && (
+        <ReadyDialog
+          key={asking.id}
+          pieces={asking.pieces}
+          onCancel={() => asking.finish({ cancelled: true })}
+          onConfirm={async () => {
+            const r = await moveOrderStage(orgId, asking.id, "pronto", true);
+            if (!r.error) asking.finish({});
+            return r;
+          }}
+        />
       )}
     </div>
   );

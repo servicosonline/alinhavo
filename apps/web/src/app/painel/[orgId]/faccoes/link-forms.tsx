@@ -1,9 +1,12 @@
 "use client";
 
+import type { ReturnBySize } from "@alinhavo/export/subcontract-pdf";
 import { useActionState } from "react";
 import { ActionForm } from "@/components/action-form";
+import { LotReturnFields } from "@/components/lot-return-fields";
 import { SubmitButton } from "@/components/submit-button";
 import { ui } from "@/components/ui";
+import type { ReturnTotals } from "@/lib/lot-return";
 import { checkLotReturn, createContractorLink } from "./actions";
 
 function Feedback({ state }: { state: { error?: string; ok?: string } | undefined }) {
@@ -45,37 +48,30 @@ export function CreateLinkForm({ orgId, contractorId, hasLink }: { orgId: string
   );
 }
 
-/** "Conferir": a confecção grava o que contou, começando pelo que a facção declarou. */
+/** "Conferir": a confecção grava o que contou, por tamanho, começando pelo que a facção declarou. */
 export function CheckReturnForm({
   orgId,
   contractorId,
   lotId,
-  declared,
+  limits,
+  received,
+  bySize,
+  totals,
 }: {
   orgId: string;
   contractorId: string;
   lotId: string;
-  declared: { first: number; second: number; lost: number };
+  limits: Record<string, number>;
+  received: boolean;
+  bySize: ReturnBySize | null;
+  totals: ReturnTotals;
 }) {
   const [state, action, pending] = useActionState(checkLotReturn.bind(null, orgId, contractorId, lotId), undefined);
   return (
-    <ActionForm action={action} state={state} pending={pending} resetOnOk={false} className="flex flex-wrap items-end gap-2" data-form="conferir-retorno">
-      {(
-        [
-          ["first", "1ª", declared.first],
-          ["second", "2ª", declared.second],
-          ["lost", "Extravio", declared.lost],
-        ] as const
-      ).map(([name, label, value]) => (
-        <label key={name} className="block w-20">
-          <span className="text-xs text-tinta-suave">{label}</span>
-          <input name={name} type="number" inputMode="numeric" min={0} defaultValue={value} className={ui.input} />
-        </label>
-      ))}
+    <ActionForm action={action} state={state} pending={pending} resetOnOk={false} className="max-w-xl space-y-3" data-form="conferir-retorno">
+      <LotReturnFields limits={limits} received={received} bySize={bySize} totals={totals} />
+      <Feedback state={state} />
       <SubmitButton pendingText="Conferindo…">Conferir</SubmitButton>
-      <div className="w-full">
-        <Feedback state={state} />
-      </div>
     </ActionForm>
   );
 }

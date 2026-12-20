@@ -1,5 +1,7 @@
-import { summarizeSubcontractLot } from "@alinhavo/export/subcontract-pdf";
+import { summarizeSubcontractLot, type ReturnBySize } from "@alinhavo/export/subcontract-pdf";
 import { daysLate } from "./collection";
+import { readReturnBySize, sizesText } from "./lot-return";
+import { readReceivedCounts } from "./production";
 import type { SubcontractLotStatus } from "./supabase/database.types";
 
 /**
@@ -20,14 +22,23 @@ export type ContractorLot = {
   returnedFirstQty: number;
   returnedSecondQty: number;
   lostQty: number;
+  /** O que a facção confirmou ter recebido (Fase 13.8); null sem confirmação. */
+  receivedQuantities?: Record<string, number> | null;
+  /** Retorno conferido por tamanho; null nos romaneios só com os totais. */
+  returnedBySize?: ReturnBySize | null;
   dueOn: string | null;
 };
 
 export type ContractorPayment = { contractorId: string; amountCents: number };
 
 export type LotState = {
-  /** Peças ainda com a facção (enviadas − 1ª − 2ª − extravio); 0 numa remessa cancelada. */
+  /** Peças ainda com a facção (recebidas, ou enviadas sem confirmação, − 1ª − 2ª − extravio); 0 numa remessa cancelada. */
   pendingQty: number;
+  /** As mesmas peças por tamanho; null quando o retorno só tem os totais. */
+  pendingBySize: Record<string, number> | null;
+  /** Peças que não chegaram à facção, e de quais tamanhos (null quando não dá para saber). */
+  notArrivedQty: number;
+  notArrivedBySize: Record<string, number> | null;
   /** Ainda tem peça com a facção e o prazo passou. */
   late: boolean;
   /** Dias de atraso (0 sem atraso). */
@@ -37,12 +48,42 @@ export type LotState = {
 };
 
 export function lotState(lot: ContractorLot, today: string): LotState {
-  if (lot.status === "cancelado") return { pendingQty: 0, late: false, daysLate: 0, earnedCents: 0 };
+  if (lot.status === "cancelado") {
+    return { pendingQty: 0, pendingBySize: {}, notArrivedQty: 0, notArrivedBySize: {}, late: false, daysLate: 0, earnedCents: 0 };
+  }
   const s = summarizeSubcontractLot(lot);
   // Concluída fecha a remessa mesmo com diferença na conta (a diferença aparece no romaneio).
-  const pendingQty = lot.status === "concluido" ? 0 : s.pendingQty;
+  const closed = lot.status === "concluido";
+  const pendingQty = closed ? 0 : s.pendingQty;
   const late = pendingQty > 0 && lot.dueOn !== null && lot.dueOn < today;
-  return { pendingQty, late, daysLate: late && lot.dueOn ? daysLate(lot.dueOn, null, today) : 0, earnedCents: s.netPayableCents };
+  return {
+    pendingQty,
+    pendingBySize: closed ? {} : s.pendingBySize,
+    notArrivedQty: s.notArrivedQty,
+    notArrivedBySize: s.notArrivedBySize,
+    late,
+    daysLate: late && lot.dueOn ? daysLate(lot.dueOn, null, today) : 0,
+    earnedCents: s.netPayableCents,
+  };
+}
+
+/**
+ * O que falta nas remessas de uma OP antes de marcá-la como pronta (Fase 13.8): peça ainda com a facção e peça
+ * que não chegou a ela, por romaneio e tamanho. Vazio = nada a confirmar.
+ */
+export function missingPieces(lots: readonly (ContractorLot & { number: number; contractorName: string })[], today: string): string[] {
+  const count = (n: number, bySize: Record<string, number> | null) => {
+    const sizes = sizesText(bySize);
+    return `${n} ${n === 1 ? "peça" : "peças"}${sizes ? ` (${sizes})` : ""}`;
+  };
+  return lots.flatMap((l) => {
+    const st = lotState(l, today);
+    const who = `Romaneio nº ${l.number}, ${l.contractorName}`;
+    return [
+      ...(st.pendingQty > 0 ? [`${who}: ${count(st.pendingQty, st.pendingBySize)} ainda com a facção.`] : []),
+      ...(st.notArrivedQty > 0 ? [`${who}: ${count(st.notArrivedQty, st.notArrivedBySize)} que não ${st.notArrivedQty === 1 ? "chegou" : "chegaram"} à facção.`] : []),
+    ];
+  });
 }
 
 export type ContractorSummary = {
@@ -109,7 +150,7 @@ export function contractorTotals(summaries: Iterable<ContractorSummary>): Contra
 
 /** As colunas do romaneio que a conta lê (o mesmo `select` nas telas de facção). */
 export const CONTRACTOR_LOT_COLUMNS =
-  "id, contractor_id, status, rate_cents, second_quality_pct, sent_quantities, returned_first_qty, returned_second_qty, lost_qty, due_on";
+  "id, contractor_id, status, rate_cents, second_quality_pct, sent_quantities, returned_first_qty, returned_second_qty, lost_qty, received_quantities, returned_by_size, due_on";
 
 /** Lê `sent_quantities` do banco (objeto de tamanho → peças) com tolerância. */
 export function readSentQuantities(raw: unknown): Record<string, number> {
@@ -133,6 +174,8 @@ export function lotFromRow(r: {
   returned_first_qty: number;
   returned_second_qty: number;
   lost_qty: number;
+  received_quantities?: unknown;
+  returned_by_size?: unknown;
   due_on: string | null;
 }): ContractorLot {
   return {
@@ -145,6 +188,8 @@ export function lotFromRow(r: {
     returnedFirstQty: r.returned_first_qty,
     returnedSecondQty: r.returned_second_qty,
     lostQty: r.lost_qty,
+    receivedQuantities: readReceivedCounts(r.received_quantities),
+    returnedBySize: readReturnBySize(r.returned_by_size),
     dueOn: r.due_on,
   };
 }

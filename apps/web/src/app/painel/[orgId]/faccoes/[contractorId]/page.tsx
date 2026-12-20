@@ -12,11 +12,12 @@ import { CONTRACTOR_LOT_COLUMNS, contractorSummaries, formatPercent, lotFromRow,
 import { contractorWhatsappUrl, receiptDiff, returnToCheck } from "@/lib/contractor-link";
 import { formatDocument } from "@/lib/document";
 import { isUuid } from "@/lib/ids";
+import { readReturnBySize, returnBySizeText, returnLimits, sizesText } from "@/lib/lot-return";
 import { formatMoney } from "@/lib/money";
 import { canManageContractors, canPayContractors, canSeeContractorMoney, getMyRole, getOrgPlan } from "@/lib/org-access";
 import { planAllows } from "@/lib/plans";
 import { getOrigin } from "@/lib/origin";
-import { readSizeCounts } from "@/lib/production";
+import { readReceivedCounts, readSizeCounts } from "@/lib/production";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import { CopyLink } from "../../copy-link";
@@ -45,7 +46,7 @@ async function Faccao({ params }: { params: PageProps<"/painel/[orgId]/faccoes/[
     supabase
       .from("product_subcontract_lots")
       .select(
-        `${CONTRACTOR_LOT_COLUMNS}, number, product_id, colorway_name, sent_on, returned_on, received_at, received_quantities, received_notes, declared_first_qty, declared_second_qty, declared_lost_qty, declared_notes, declared_at, return_checked_at`,
+        `${CONTRACTOR_LOT_COLUMNS}, number, product_id, colorway_name, sent_on, returned_on, received_at, received_notes, declared_first_qty, declared_second_qty, declared_lost_qty, declared_by_size, declared_notes, declared_at, return_checked_at`,
       )
       .eq("org_id", orgId)
       .eq("contractor_id", contractorId)
@@ -157,25 +158,34 @@ async function Faccao({ params }: { params: PageProps<"/painel/[orgId]/faccoes/[
           </h2>
           <p className={`${ui.muted} text-sm`}>A facção informou pelo link. Conte as peças e confira: só o conferido entra no saldo.</p>
           <ul className="space-y-3">
-            {toCheck.map((l) => (
+            {toCheck.map((l) => {
+              const declaredBySize = readReturnBySize(l.declared_by_size);
+              const received = readReceivedCounts(l.received_quantities);
+              return (
               <li key={l.id} className="rounded-xl border border-tinta/10 bg-white p-3">
                 <p className="font-medium">{lotLabel(l)}</p>
                 <p className="text-sm text-tinta-suave">
                   Declarado: {l.declared_first_qty ?? 0} de 1ª, {l.declared_second_qty ?? 0} de 2ª, {l.declared_lost_qty ?? 0} extraviada(s)
+                  {declaredBySize && <span className="block">{returnBySizeText(declaredBySize)}</span>}
                   {l.declared_notes && ` · "${l.declared_notes}"`}
                 </p>
                 {canManage && (
                   <div className="mt-2">
                     <CheckReturnForm
+                      key={l.declared_at}
                       orgId={orgId}
                       contractorId={c.id}
                       lotId={l.id}
-                      declared={{ first: l.declared_first_qty ?? 0, second: l.declared_second_qty ?? 0, lost: l.declared_lost_qty ?? 0 }}
+                      limits={returnLimits(readSizeCounts(l.sent_quantities), received)}
+                      received={received !== null}
+                      bySize={declaredBySize}
+                      totals={{ first: l.declared_first_qty ?? 0, second: l.declared_second_qty ?? 0, lost: l.declared_lost_qty ?? 0 }}
                     />
                   </div>
                 )}
               </li>
-            ))}
+              );
+            })}
           </ul>
         </section>
       )}
@@ -242,7 +252,7 @@ async function Faccao({ params }: { params: PageProps<"/painel/[orgId]/faccoes/[
                         {l.received_at && (
                           <span className="block text-xs" data-lot-received>
                             {(() => {
-                              const diff = receiptDiff(readSizeCounts(l.sent_quantities), (l.received_quantities ?? null) as Record<string, number> | null);
+                              const diff = receiptDiff(readSizeCounts(l.sent_quantities), readReceivedCounts(l.received_quantities));
                               return diff.length > 0
                                 ? `A facção recebeu com diferença: ${diff.map((d) => `${d.size} ${d.received} de ${d.sent}`).join(", ")}`
                                 : "A facção confirmou o recebimento";
@@ -257,7 +267,15 @@ async function Faccao({ params }: { params: PageProps<"/painel/[orgId]/faccoes/[
                         {st.late && <span className="block text-xs">{st.daysLate} dia{st.daysLate === 1 ? "" : "s"} de atraso</span>}
                       </td>
                       <td className="px-4 py-2">{SUBCONTRACT_STATUS_PT[l.status]}</td>
-                      <td className="px-4 py-2 text-right">{st.pendingQty}</td>
+                      <td className="px-4 py-2 text-right">
+                        {st.pendingQty}
+                        {st.pendingQty > 0 && st.pendingBySize && <span className="block font-mono text-[11px] text-tinta-suave">{sizesText(st.pendingBySize)}</span>}
+                        {st.notArrivedQty > 0 && (
+                          <span className="block text-xs text-linha" data-not-arrived>
+                            Não chegou: {sizesText(st.notArrivedBySize) || st.notArrivedQty}
+                          </span>
+                        )}
+                      </td>
                       {showMoney && <td className="px-4 py-2 text-right">{formatMoney(st.earnedCents)}</td>}
                     </tr>
                   );

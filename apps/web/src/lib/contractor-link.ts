@@ -3,9 +3,9 @@
  * o que falta conferir e quanto ela vai receber. Puro. O dinheiro sai de
  * `summarizeSubcontractLot`, a mesma conta do painel (11.7), para a facção ver o mesmo número.
  */
-import { summarizeSubcontractLot, type SubcontractNoteStatus } from "@alinhavo/export/subcontract-pdf";
-import { sortSizes } from "@alinhavo/export/sizes";
-import { readSizeCounts } from "./production";
+import { summarizeSubcontractLot, type ReturnBySize, type SubcontractNoteStatus } from "@alinhavo/export/subcontract-pdf";
+import { readReturnBySize } from "./lot-return";
+import { readReceivedCounts, readSizeCounts } from "./production";
 
 export type PublicLot = {
   id: string;
@@ -23,8 +23,11 @@ export type PublicLot = {
   receivedAt: string | null;
   received: Record<string, number> | null;
   declared: { first: number; second: number; lost: number } | null;
+  /** O declarado por tamanho (Fase 13.8); null quando ela só informou os totais. */
+  declaredBySize: ReturnBySize | null;
   declaredAt: string | null;
   checked: { first: number; second: number; lost: number };
+  checkedBySize: ReturnBySize | null;
   checkedAt: string | null;
 };
 
@@ -44,7 +47,6 @@ export function readContractorView(raw: unknown): ContractorView | null {
     const l = x as Record<string, unknown>;
     if (typeof l.id !== "string" || typeof l.status !== "string" || !STATUSES.includes(l.status)) return [];
     const hasDeclared = l.declared_at != null;
-    const received = l.received_quantities && typeof l.received_quantities === "object" ? readCounts(l.received_quantities) : null;
     return [
       {
         id: l.id,
@@ -60,23 +62,17 @@ export function readContractorView(raw: unknown): ContractorView | null {
         sent: readSizeCounts(l.sent_quantities),
         seamNotes: strOrNull(l.seam_notes),
         receivedAt: strOrNull(l.received_at),
-        received,
+        received: readReceivedCounts(l.received_quantities),
         declared: hasDeclared ? { first: int(l.declared_first_qty), second: int(l.declared_second_qty), lost: int(l.declared_lost_qty) } : null,
+        declaredBySize: hasDeclared ? readReturnBySize(l.declared_by_size) : null,
         declaredAt: strOrNull(l.declared_at),
         checked: { first: int(l.returned_first_qty), second: int(l.returned_second_qty), lost: int(l.lost_qty) },
+        checkedBySize: readReturnBySize(l.returned_by_size),
         checkedAt: strOrNull(l.return_checked_at),
       },
     ];
   });
   return { orgName: String(r.org_name ?? ""), contractorName: r.contractor_name, lots };
-}
-
-/** Como `readSizeCounts`, mas mantém o zero (chegou 0 de um tamanho). */
-function readCounts(raw: unknown): Record<string, number> {
-  const src = raw as Record<string, unknown>;
-  const out: Record<string, number> = {};
-  for (const k of sortSizes(Object.keys(src))) if (k.trim()) out[k] = int(src[k]);
-  return out;
 }
 
 /** Tamanhos em que o recebido não bate com o enviado. */

@@ -6,6 +6,7 @@ import { ui } from "@/components/ui";
 import { formatDay, todayInBrazil } from "@/lib/collection";
 import { lotMoney, readContractorView, receiptDiff, returnToCheck, viewTotals, type PublicLot } from "@/lib/contractor-link";
 import { isUuid } from "@/lib/ids";
+import { returnBySizeText, returnLimits } from "@/lib/lot-return";
 import { formatMoney } from "@/lib/money";
 import { gradeText, sumCounts } from "@/lib/production";
 import { getSupabaseConfig } from "@/lib/supabase/config";
@@ -121,12 +122,14 @@ function LotCard({ lot, token, today }: { lot: PublicLot; token: string; today: 
       {lot.declared && (
         <p className="text-sm" data-declared>
           Você informou: {lot.declared.first} de 1ª, {lot.declared.second} de 2ª, {lot.declared.lost} extraviada(s).{" "}
+          {lot.declaredBySize && <span className="block text-xs text-tinta-suave">{returnBySizeText(lot.declaredBySize)}</span>}
           <span className={toCheck ? "font-semibold" : "text-tinta-suave"}>{toCheck ? "A confecção ainda vai conferir." : "Conferido pela confecção."}</span>
         </p>
       )}
       {(lot.checkedAt || lot.status !== "enviado") && (
         <p className="text-xs text-tinta-suave">
           Conferido: {lot.checked.first} de 1ª, {lot.checked.second} de 2ª, {lot.checked.lost} extraviada(s).
+          {lot.checkedBySize && <span className="block">{returnBySizeText(lot.checkedBySize)}</span>}
         </p>
       )}
 
@@ -141,7 +144,14 @@ function LotCard({ lot, token, today }: { lot: PublicLot; token: string; today: 
           <details className="rounded-xl border border-tinta/10 bg-papel/40 px-3 py-2" open={Boolean(lot.receivedAt) && !lot.declared}>
             <summary className="cursor-pointer py-1 font-medium">Informar retorno</summary>
             <div className="pt-2">
-              <ReturnForm token={token} lotId={lot.id} current={lot.declared} />
+              <ReturnForm
+                token={token}
+                lotId={lot.id}
+                limits={returnLimits(lot.sent, lot.received)}
+                received={lot.received !== null}
+                bySize={lot.declaredBySize}
+                totals={lot.declared}
+              />
             </div>
           </details>
         </div>

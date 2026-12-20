@@ -45,6 +45,15 @@ export function readSizeCounts(raw: unknown): Record<string, number> {
   return out;
 }
 
+/** Como `readSizeCounts`, mas mantém o zero (a facção recebeu 0 de um tamanho). Sem objeto, null. */
+export function readReceivedCounts(raw: unknown): Record<string, number> | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const src = raw as Record<string, unknown>;
+  const out: Record<string, number> = {};
+  for (const k of sortSizes(Object.keys(src))) if (k.trim()) out[k] = Math.max(0, Math.trunc(Number(src[k]) || 0));
+  return out;
+}
+
 export function sumCounts(counts: Record<string, number>): number {
   return Object.values(counts).reduce((s, n) => s + n, 0);
 }
@@ -122,6 +131,11 @@ export function stageTimes(events: StageEvent[]): StageTime[] {
       currentCount: a?.current ?? 0,
     };
   });
+}
+
+/** Para onde vai a OP reaberta: a última etapa em que ela andou (sem registro, o corte). */
+export function reopenStage(events: readonly { stage: ProductionStage }[]): ProductionStage {
+  return events.findLast((e) => isOpenStage(e.stage))?.stage ?? "corte";
 }
 
 /** Há quantos dias a OP está na etapa de agora (pela última entrada). */

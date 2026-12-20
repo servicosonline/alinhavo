@@ -1,9 +1,12 @@
 "use client";
 
+import type { ReturnBySize } from "@alinhavo/export/subcontract-pdf";
 import { useActionState } from "react";
 import { ActionForm } from "@/components/action-form";
+import { LotReturnFields } from "@/components/lot-return-fields";
 import { SubmitButton } from "@/components/submit-button";
 import { ui } from "@/components/ui";
+import type { ReturnTotals } from "@/lib/lot-return";
 import { confirmReceipt, reportReturn } from "./actions";
 
 function Feedback({ state }: { state: { error?: string; ok?: string } | undefined }) {
@@ -50,26 +53,27 @@ export function ReceiptForm({ token, lotId, sent, received }: { token: string; l
   );
 }
 
-/** "Informar retorno": totais até agora de 1ª, 2ª e extravio. */
-export function ReturnForm({ token, lotId, current }: { token: string; lotId: string; current: { first: number; second: number; lost: number } | null }) {
+/** "Informar retorno": totais até agora de 1ª, 2ª e extravio, por tamanho. */
+export function ReturnForm({
+  token,
+  lotId,
+  limits,
+  received,
+  bySize,
+  totals,
+}: {
+  token: string;
+  lotId: string;
+  limits: Record<string, number>;
+  received: boolean;
+  bySize: ReturnBySize | null;
+  totals: ReturnTotals | null;
+}) {
   const [state, action, pending] = useActionState(reportReturn.bind(null, token, lotId), undefined);
   return (
     <ActionForm action={action} state={state} pending={pending} resetOnOk={false} className="space-y-3" data-form="informar-retorno">
-      <p className="text-sm text-tinta-suave">Quantas peças voltaram até agora, no total desta remessa.</p>
-      <div className="grid grid-cols-3 gap-2">
-        {(
-          [
-            ["first", "1ª escolha", current?.first],
-            ["second", "2ª escolha", current?.second],
-            ["lost", "Extravio", current?.lost],
-          ] as const
-        ).map(([name, label, value]) => (
-          <label key={name} className="block">
-            <span className="text-xs text-tinta-suave">{label}</span>
-            <input name={name} type="number" inputMode="numeric" min={0} max={1000000} defaultValue={value ?? 0} className={`${ui.input} text-lg`} />
-          </label>
-        ))}
-      </div>
+      <p className="text-sm text-tinta-suave">Quantas peças de cada tamanho voltaram até agora, no total desta remessa.</p>
+      <LotReturnFields limits={limits} received={received} bySize={bySize} totals={totals} big />
       <label className="block">
         <span className={ui.label}>Observação (opcional)</span>
         <input name="notes" maxLength={600} placeholder="Ex.: 2 com mancha de óleo" className={ui.input} />

@@ -13,6 +13,7 @@ import {
   stageTimes,
   statusGate,
   sumCounts,
+  reopenStage,
 } from "./production";
 
 describe("Ordem de Produção", () => {
@@ -116,5 +117,13 @@ describe("Ordem de Produção", () => {
     expect(orderSizes({}, null, { P: 1, M: 2 })).toEqual(["P", "M"]);
     expect(orderSizes(["36", "38"], { P: 1 })).toEqual(["36", "38"]);
     expect(orderSizes()).toEqual(["PP", "P", "M", "G", "GG"]);
+  });
+});
+
+describe("reopenStage", () => {
+  it("volta para a última etapa em que a OP andou", () => {
+    expect(reopenStage([{ stage: "corte" }, { stage: "faccao" }, { stage: "acabamento" }, { stage: "pronto" }])).toBe("acabamento");
+    expect(reopenStage([{ stage: "corte" }, { stage: "pronto" }, { stage: "cancelada" }])).toBe("corte");
+    expect(reopenStage([])).toBe("corte");
   });
 });
