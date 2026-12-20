@@ -19,6 +19,12 @@ describe("aprovação", () => {
     expect(settingsLabel({})).toBe("");
   });
 
+  it("diz se as imagens mostram a peça antes ou depois de lavar (13.7)", () => {
+    expect(settingsLabel(readSettings({ size: "40", cloth: "lavada" }))).toBe("Tamanho 40 · peça depois de lavar");
+    expect(settingsLabel(readSettings({ size: "40", cloth: "costurada" }))).toBe("Tamanho 40 · peça antes de lavar");
+    expect(readSettings({ cloth: "outra" }).cloth).toBeUndefined();
+  });
+
   it("monta o link sem barra dobrada", () => {
     expect(approvalLink("https://app.com/", "abc")).toBe("https://app.com/aprovar/abc");
   });

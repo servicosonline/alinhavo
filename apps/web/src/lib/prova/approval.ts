@@ -4,12 +4,14 @@
  */
 
 import { FABRIC_PRESETS, FABRICS } from "@alinhavo/cloth";
+import { clothStateText, readClothState, type ClothState } from "./cloth-state";
 import { POSE_NAME as POSE_LABELS } from "./poses";
 
 export const APPROVAL_DAYS = [7, 14, 30] as const;
 export type ApprovalDays = (typeof APPROVAL_DAYS)[number];
 
-export type ApprovalSettings = { size?: string; fabric?: string; pose?: string };
+/** `cloth`: peça antes ou depois de lavar (Fase 13.7); só com o encolhimento aplicado no molde. */
+export type ApprovalSettings = { size?: string; fabric?: string; pose?: string; cloth?: ClothState };
 
 const FABRIC_NAME: Record<string, string> = Object.fromEntries(FABRIC_PRESETS.map((id) => [id, FABRICS[id].name]));
 const POSE_NAME: Record<string, string> = POSE_LABELS;
@@ -21,7 +23,7 @@ export function readSettings(raw: unknown): ApprovalSettings {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
   const r = raw as Record<string, unknown>;
   const text = (v: unknown) => (typeof v === "string" && v.length > 0 && v.length <= 40 ? v : undefined);
-  return { size: text(r.size), fabric: text(r.fabric), pose: text(r.pose) };
+  return { size: text(r.size), fabric: text(r.fabric), pose: text(r.pose), cloth: readClothState(r.cloth) };
 }
 
 /** "Tamanho M · Plano leve · Em pé" (o que faltar fica de fora). */
@@ -30,6 +32,7 @@ export function settingsLabel(settings: ApprovalSettings): string {
     settings.size && `Tamanho ${settings.size}`,
     settings.fabric && (FABRIC_NAME[settings.fabric] ?? settings.fabric),
     settings.pose && (POSE_NAME[settings.pose] ?? settings.pose),
+    settings.cloth && clothStateText(settings.cloth),
   ]
     .filter(Boolean)
     .join(" · ");

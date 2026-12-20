@@ -18,7 +18,7 @@ import { BaseToggle } from "./base-toggle";
 import { EditorClient } from "./editor-client";
 import { otherBlockDocument } from "@/lib/pattern-blocks";
 import type { EditorRailItem } from "@/components/editor/pattern-editor";
-import type { EditorFabric } from "@/lib/editor/shrinkage";
+import { editorFabric } from "@/lib/editor/shrinkage";
 
 type Params = PageProps<"/painel/[orgId]/moldes/[patternId]">["params"];
 
@@ -219,13 +219,4 @@ async function Molde({ params }: { params: Params }) {
       <ApprovalsList supabase={supabase} orgId={orgId} patternId={pattern.id} canEdit={canApprove} />
     </div>
   );
-}
-
-/** O tecido do produto como o editor recebe (as colunas numeric chegam como texto). */
-function editorFabric(
-  f: { id: string; name: string; shrinkage_warp_pct: number | string | null; shrinkage_weft_pct: number | string | null } | null,
-): EditorFabric | null {
-  if (!f) return null;
-  const pct = (v: number | string | null) => (v === null || v === "" ? null : Number(v));
-  return { id: f.id, name: f.name, warpPct: pct(f.shrinkage_warp_pct), weftPct: pct(f.shrinkage_weft_pct) };
 }

@@ -2,11 +2,13 @@ import {
   edgeNames,
   moveEdgesAt,
   moveSegment,
+  patternOffset,
   type EdgeName,
   type LocalMove,
   type LocalSkipReason,
   type PatternDocument,
   type SeamEdge,
+  type ShrinkageRecord,
 } from "@alinhavo/geometry";
 import { formatCm } from "../units";
 
@@ -25,7 +27,18 @@ export type ProvaAdjustment = {
   at?: ReadonlyMap<string, number>;
   /** O lugar para a descrição, com o artigo ("do joelho", "da coxa"). */
   place?: string;
+  /**
+   * A Prova está com a peça lavada (Fase 13.7): `mm` é o valor nela, e cada borda do molde, que está
+   * ampliado, anda o correspondente (`patternOffset`). Ausente = `mm` é do próprio molde.
+   */
+  washed?: ShrinkageRecord;
 };
+
+/** Quanto a borda anda no molde: o valor digitado, ou o convertido quando ele é da peça lavada. */
+export function offsetInPattern(doc: PatternDocument, edge: SeamEdge, mm: number, washed?: ShrinkageRecord, at?: number): number {
+  const piece = washed && doc.pieces.find((p) => p.id === edge.piece);
+  return piece ? patternOffset(piece, edge.segment, mm, washed, at) : mm;
+}
 
 export type AppliedAdjustment = {
   doc: PatternDocument;
@@ -52,10 +65,10 @@ export const LOCAL_SKIP_TEXT: Record<LocalSkipReason, string> = {
  * Dá para mover só o trecho de todas as bordas com lugar (Fase 10.5)? Ensaio do ajuste: nenhuma recusada e
  * nenhum ponto movido duas vezes (duas bordas que chegam no mesmo canto). Sem isso, a tela nem oferece.
  */
-export function localAdjustmentWorks(doc: PatternDocument, edges: readonly SeamEdge[], at: ReadonlyMap<string, number>, mm: number): boolean {
+export function localAdjustmentWorks(doc: PatternDocument, edges: readonly SeamEdge[], at: ReadonlyMap<string, number>, mm: number, washed?: ShrinkageRecord): boolean {
   const moves = edges.flatMap((edge) => {
     const t = at.get(`${edge.piece}#${edge.segment}`);
-    return t === undefined ? [] : [{ edge, at: t, mm }];
+    return t === undefined ? [] : [{ edge, at: t, mm: offsetInPattern(doc, edge, mm, washed, t) }];
   });
   if (moves.length === 0) return false;
   const r = moveEdgesAt(doc, moves);
@@ -76,10 +89,10 @@ export function applyProvaAdjustment(doc: PatternDocument, adj: ProvaAdjustment)
     seen.add(key);
     const at = adj.at?.get(key);
     if (at !== undefined) {
-      local.push({ edge, at, mm: adj.mm });
+      local.push({ edge, at, mm: offsetInPattern(doc, edge, adj.mm, adj.washed, at) });
       continue;
     }
-    const moved = moveSegment(next, edge.piece, edge.segment, adj.mm);
+    const moved = moveSegment(next, edge.piece, edge.segment, offsetInPattern(doc, edge, adj.mm, adj.washed));
     if (moved === next) skipped.push(edge);
     else {
       applied.push(edge);
@@ -93,7 +106,7 @@ export function applyProvaAdjustment(doc: PatternDocument, adj: ProvaAdjustment)
   skipped.push(...done.skipped.map((m) => m.edge));
   const reasons = new Map(done.skipped.map((m) => [`${m.edge.piece}#${m.edge.segment}`, m.reason]));
   const partial = done.applied.length > 0 ? adj.place : undefined;
-  return { doc: next, message: describeAdjustment(doc, applied, adj.mm, partial), applied, skipped, reasons };
+  return { doc: next, message: describeAdjustment(doc, applied, adj.mm, partial, !!adj.washed), applied, skipped, reasons };
 }
 
 /** Nomes deduzidos das bordas, um cálculo por documento. */
@@ -117,10 +130,10 @@ export function edgeTitle(doc: PatternDocument, e: SeamEdge): string {
   return `${piece?.name ?? e.piece} · ${name ?? `segmento ${e.segment + 1}`}`;
 }
 
-/** Descrição em português, com cm e vírgula. Vazia se nada foi aplicado. `place`: só naquele lugar ("do joelho"). */
-export function describeAdjustment(doc: PatternDocument, edges: SeamEdge[], mm: number, place?: string): string {
+/** Descrição em português, com cm e vírgula. Vazia se nada foi aplicado. `place`: só naquele lugar ("do joelho"). `washed`: o valor é o da peça lavada. */
+export function describeAdjustment(doc: PatternDocument, edges: SeamEdge[], mm: number, place?: string, washed = false): string {
   if (edges.length === 0) return "";
   const names = edges.map((e) => edgeTitle(doc, e));
   const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} e ${names.at(-1)}`;
-  return `Prova: ${mm > 0 ? "+" : "−"}${formatCm(Math.abs(mm))} cm em ${list}${place ? `, só na altura ${place}` : ""}`;
+  return `Prova: ${mm > 0 ? "+" : "−"}${formatCm(Math.abs(mm))} cm em ${list}${place ? `, só na altura ${place}` : ""}${washed ? " (medida da peça lavada)" : ""}`;
 }

@@ -7,6 +7,7 @@ import type { ApprovalRequester } from "@/components/prova/approval-request";
 import type { CatalogPhotoRequester } from "@/components/prova/catalog-photo-request";
 import type { VirtualFittingRequester } from "@/components/prova/virtual-fitting-request";
 import { ProvaStudio } from "@/components/prova/prova-studio";
+import type { EditorFabric } from "@/lib/editor/shrinkage";
 import type { ProvaFabricOption } from "@/lib/prova/fabric-options";
 import { storedForProva, unsavedForProva } from "@/lib/prova/handoff";
 import { APPROVAL_VIDEO_BUCKET, approvalVideoContentType, approvalVideoPath } from "@/lib/prova/approval-video";
@@ -43,6 +44,7 @@ export function ProvaPainel({
   fittingDiary,
   fabricOptions,
   defaultFabricId,
+  productFabric,
   savedBodies,
 }: {
   /** Manequins salvos da organização (lidos pela RLS). */
@@ -50,6 +52,8 @@ export function ProvaPainel({
   /** Tecidos cadastrados (sem as fotos, que vêm ao escolher) e o do produto ligado ao molde. */
   fabricOptions: ProvaFabricOption[];
   defaultFabricId: string | null;
+  /** Encolhimento do tecido do produto, para conferir com o do molde (null = produto sem tecido; ausente = sem produto). */
+  productFabric?: EditorFabric | null;
   /** Produto ligado ao molde, para a prova virtual no diário (sem produto, sem botão). */
   fittingDiary: { productName: string; blocked: string | null } | null;
   /** Produto ligado ao molde, para as fotos de catálogo (sem produto, sem painel). */
@@ -194,6 +198,7 @@ export function ProvaPainel({
         lookOptions={lookOptions}
         fabricOptions={fabricOptions}
         defaultFabricId={defaultFabricId}
+        productFabric={productFabric}
         loadFabricPhoto={loadFabricPhoto}
         bodyLibrary={bodyLibrary}
         easeKey={`molde:${patternId}`}

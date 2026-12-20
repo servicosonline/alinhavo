@@ -4,6 +4,7 @@ import type { PatternDocument } from "@alinhavo/geometry";
 import type { BodyKind, BodyMiss, BodySex, MapSummary } from "@alinhavo/cloth";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { GRADE_SETTLE_TIME, GRADE_STATE_NAME, gradeConcurrency, nextToStart, tightestSize, type GradeSlotState } from "@/lib/prova/grade";
+import { clothStateText, type ClothState } from "@/lib/prova/cloth-state";
 import { bodyMissText, estimatedBody, estimatedLines } from "@/lib/prova/body";
 import type { LookExtra } from "@/lib/prova/look";
 import { garmentPaint } from "@/lib/prova/paint";
@@ -29,7 +30,10 @@ type Row = {
 };
 
 type Props = {
+  /** O molde como a Prova veste (com encolhimento, já no estado escolhido). */
   doc: PatternDocument;
+  /** Peça antes ou depois de lavar; ausente sem encolhimento aplicado. */
+  cloth?: ClothState;
   measurementsBySize: Record<string, Record<string, number>>;
   /** Medidas da tabela estendida, por tamanho. */
   estimatedBySize?: Record<string, string[]>;
@@ -57,7 +61,7 @@ const percent = (fraction: number, digits = 1) => `${(fraction * 100).toLocaleSt
  * roupa assentada, para comparar. Só mostra: ajuste, captura e aprovação ficam
  * na Prova de um tamanho.
  */
-export function GradeView({ doc, measurementsBySize, estimatedBySize, fabric, pose, bodyKind = "manequim", sex = "feminino", color, view, layer, extras, quality }: Props) {
+export function GradeView({ doc, cloth, measurementsBySize, estimatedBySize, fabric, pose, bodyKind = "manequim", sex = "feminino", color, view, layer, extras, quality }: Props) {
   const viewRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<GradeScene | null>(null);
   const [sceneReady, setSceneReady] = useState(false);
@@ -228,6 +232,7 @@ export function GradeView({ doc, measurementsBySize, estimatedBySize, fabric, po
             {done === rows.length && rows.length > 0
               ? `Grade pronta: ${rows.length} tamanhos, cada um com ${GRADE_SETTLE_TIME} s de simulação.`
               : `${done} de ${rows.length} tamanhos prontos. Cada tamanho para em ${GRADE_SETTLE_TIME} s, com a roupa assentada.`}
+            {cloth && <span data-grade-cloth={cloth}> Cada tamanho mostra a {clothStateText(cloth)}.</span>}
           </caption>
           <thead className="text-tinta-suave">
             <tr>

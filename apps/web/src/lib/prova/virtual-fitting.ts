@@ -9,6 +9,7 @@ import { EASE_REGION_PT, type BodyKind, type BodyPose, type BodySex, type Crotch
 import { formatCm } from "../units";
 import { crotchNote, signedCm } from "./sit";
 import { bodyKindName } from "./body-kind";
+import { clothStateText, readClothState, type ClothState } from "./cloth-state";
 import { POSE_NAME, heelName } from "./poses";
 import { videoExtension } from "./video";
 
@@ -39,6 +40,8 @@ export type VirtualFittingSetup = {
   look?: number;
   /** Lavagem do jeans, pelo nome. */
   wash?: string;
+  /** Peça antes ou depois de lavar (Fase 13.7); só com o encolhimento aplicado no molde. */
+  cloth?: ClothState;
 };
 
 const POSES = Object.keys(POSE_NAME) as BodyPose[];
@@ -65,6 +68,8 @@ export function readVirtualSetup(raw: unknown): VirtualFittingSetup {
   if (look) setup.look = look;
   const wash = text(o.wash, 40);
   if (wash) setup.wash = wash;
+  const cloth = readClothState(o.cloth);
+  if (cloth) setup.cloth = cloth;
   return setup;
 }
 
@@ -72,6 +77,7 @@ export function readVirtualSetup(raw: unknown): VirtualFittingSetup {
 export function virtualSetupText(setup: VirtualFittingSetup, size: string | null, version: number): string {
   const body = setup.body === "makehuman" ? `${bodyKindName(setup.body)} ${setup.sex}` : bodyKindName(setup.body);
   const parts = [size ? `Tamanho ${size}` : null, `molde v${version}`, body, POSE_NAME[setup.pose], setup.fabric];
+  if (setup.cloth) parts.push(clothStateText(setup.cloth));
   if (setup.wash) parts.push(`lavagem ${setup.wash.toLowerCase()}`);
   if (setup.estimated) parts.push("corpo estimado");
   if (setup.changed) parts.push(setup.changed === 1 ? "1 medida trocada" : `${setup.changed} medidas trocadas`);
