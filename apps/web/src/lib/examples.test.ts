@@ -72,7 +72,7 @@ describe("moldes de exemplo", () => {
     const meshes = pieces.map((p) => meshPiece(p, { spacing: PROVA_MESH_SPACING, mirror: foldLine[p.id] }));
     const initial = placeGarment(
       meshes.map((mesh, i) => ({ mesh, placement: pieces[i]!.placement!, half: pieceHalf(pieces[i]!) })),
-      body.landmarks,
+      body.landmarks, body.collider,
     );
     const sim = createSimulation(
       meshes.map((mesh, i) => ({ mesh, initial: initial[i] })),
@@ -104,7 +104,7 @@ describe("moldes de exemplo", () => {
     const meshes = pieces.map((p) => meshPiece(p, { spacing: PROVA_MESH_SPACING, mirror: foldLine[p.id] }));
     const initial = placeGarment(
       meshes.map((mesh, i) => ({ mesh, placement: pieces[i]!.placement!, half: pieceHalf(pieces[i]!) })),
-      body.landmarks,
+      body.landmarks, body.collider,
     );
     const sim = createSimulation(
       meshes.map((mesh, i) => ({ mesh, initial: initial[i] })),

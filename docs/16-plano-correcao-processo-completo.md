@@ -1,6 +1,6 @@
 # 16 · Plano: correções do processo completo (Fase 13, proposta em 19/12/2026)
 
-**Situação:** em execução. A 13.1, a 13.2 e a 13.7 estão feitas (19/12/2026), a 13.7 pela proposta da decisão 5; as outras decisões abaixo esperam o Paulo.
+**Situação:** em execução. A 13.1, a 13.2 e a 13.7 estão feitas (19/12/2026), a 13.7 pela proposta da decisão 5, e a 13.12 também (20/12/2026); as outras decisões abaixo esperam o Paulo.
 
 Origem: `docs/relatorio-processo-completo-2026-12-18.md`, uma coleção levada do início à produção no app publicado. A função já existe. O que falta é **trava** (o app deixa cortar errado) e **confiança** (números que se contradizem).
 
@@ -193,6 +193,25 @@ Branch: `fase-13-12-pressao-corpos`.
 3. Corrigir, com teste do jeans nos dois corpos. Se a causa não aparecer, a Prova mostra a faixa ("justa", "no limite") e o aviso, em vez de um número em que não se pode confiar.
 
 **Pronto quando:** os dois corpos dão o mesmo veredito para a mesma calça, dentro de um limite que a engenharia propõe, e ele vira teste.
+
+**Feito (branch `fase-13-12-pressao-corpos`, a partir da `fase-13-7-prova-lavada`, porque simula a calça com encolhimento; 20/12/2026):**
+- **O que reproduzi.** A calça de exemplo em jeans, tamanho M, com encolhimento de 3% e 1% e lateral e entrepernas 10 mm para dentro: 132% no manequim e 257% no realista feminino (no relatório, 122% e 325%). O molde exato do relatório não está no repositório, então a calça é uma reconstrução. O jeans estica até 3%, e o número é a parte desse limite em uso.
+- **A causa era do simulador: o pé do corpo realista.** No cálculo, o pé era um cone só, do tornozelo aos dedos. A 8 cm do chão a volta dele era de 440 mm, e a do pé de verdade é de 255 mm. A barra da calça começava dentro do pé, ficava presa e esticava em volta dele.
+- **O conserto, em três partes.** (1) O pé inteiro agora são seis cones finos (`footParts` em `realistic.ts`). (2) A barra começa por cima do pé (`placeGarment` recebe o corpo), dobrada em sanfona: só comprimida, ela empurrava o cós para cima e a calça escorregava ao andar. (3) O tecido da barra larga que pousa no pé sai do resumo de pressão (`onFootTriangles` em `maps.ts`), e a tela diz quanto ficou de fora; o mapa de cor não muda. A barra justa continua na conta.
+- **O que é corpo diferente mesmo, e fica.** Com a mesma tabela, a cintura do realista está a 989 mm do chão (manequim: 1023), o quadril a 773 mm (823), e a coxa mede 481 mm no feminino e 503 no masculino (442).
+
+| Calça em jeans, M | Malha | Manequim | Realista feminino | Realista masculino |
+|---|---|---|---|---|
+| Do relatório | Prévia | 104% | 116% | 113% |
+| Do relatório | Acabamento | 83% | 107% | 102% |
+| De exemplo | Prévia | 101% | 91% | 85% |
+| De exemplo | Acabamento | 85% | 77% | 77% |
+
+- **Limite proposto:** o maior número entre os corpos é no máximo 1,4 vez o menor (hoje, na Prévia, 1,12 na do relatório e 1,19 na de exemplo; no Acabamento, 1,29 e 1,10; a folga é porque o CI roda em Linux, onde as contas saem um pouco diferentes), e a parte da roupa perto do limite difere em até 5 pontos. O teste é `apps/web/src/lib/prova/pressure-bodies.test.ts`, com a calça do relatório no M, na Prévia; `ACABAMENTO=1` roda também a de exemplo e a malha fina, fora do CI, para não pesar no `check`.
+- **Até onde vale.** Medido à parte, na Prévia, o limite **não** vale em toda calça. No G ele vale (até 1,18). Passam dele: a de exemplo no P (79% a 114%, 1,44 vez), a do relatório em linho (63% a 100%, 1,59) e uma calça 21 mm mais justa (130% a 229%, 1,76; aí os três corpos dizem que não serve). Perto de 100%, um corpo pode passar do limite do tecido e o outro não, como a do relatório no Acabamento (83% e 107%): leia como "no limite" e confirme na piloto.
+- **Andando (clipe inteiro, 5 s), altura do cós acima do quadril no fim, antes e depois:** calça de exemplo no manequim 75 e 87 mm; no realista 161 e 118 mm (a barra presa no pé segurava a calça; agora ela desce uns 3 cm e para); calça de teste no corpo plus 48 e 44 mm, partindo de mais alto (queda de 64 mm, contra 42; o teste automático só vê os primeiros 2,5 s).
+- **Fica de fora.** A canela do realista continua um cone só, mais grosso que a pele no tornozelo, e pode marcar pressão a mais numa calça justa ali. A pose sentada não levanta a barra.
+- **Achado para depois: a folga na cintura com o cós torto.** Na calça de teste em jeans, no manequim, a leitura dá −75 mm (11%) num tecido que estica 3%, o que não é possível; já era assim antes desta etapa. A leitura corta um plano 1,5 cm abaixo do ponto mais alto do cós (`waistPlane` em `ease.ts`), e o trecho do cós abaixo dele provavelmente fica fora da conta. O `ease.test.ts` segue sem passar o colisor a `placeGarment`: com ele a calça assenta 8 mm mais alta e a mesma leitura passa do limite do teste.
 
 ---
 

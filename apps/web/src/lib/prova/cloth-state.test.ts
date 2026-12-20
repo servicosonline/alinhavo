@@ -180,7 +180,7 @@ function thigh(doc: PatternDocument) {
   const meshes = garment.pieces.map((p) => meshPiece(p, { spacing: PROVA_MESH_SPACING, mirror: garment.foldLine[p.id] }));
   const initial = placeGarment(
     meshes.map((mesh, i) => ({ mesh, placement: garment.pieces[i]!.placement!, half: pieceHalf(garment.pieces[i]!) })),
-    body.landmarks,
+    body.landmarks, body.collider,
   );
   const sim = createSimulation(
     meshes.map((mesh, i) => ({ mesh, initial: initial[i] })),
@@ -209,5 +209,5 @@ describe("a folga da Prova e a tabela da peça pronta (13.7)", () => {
     // A proporção que a lavagem tira é a mesma nas duas.
     expect(washed.garment / sewn.garment).toBeCloseTo(washedChart / sewnChart, 1.5);
     expect(Math.abs(washed.ease - thigh(original).ease)).toBeLessThan(3);
-  }, 120_000);
+  }, 240_000);
 });

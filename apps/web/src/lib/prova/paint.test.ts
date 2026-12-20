@@ -4,7 +4,7 @@ import { pressureColor } from "./colors";
 import { garmentPaint, hexToLinearRgb } from "./paint";
 import type { ProvaMaps, ProvaPart } from "./protocol";
 
-const summary: MapSummary = { maxStretch: 0, highStretch: 0, areaNearLimit: 0, minClearance: 0, maxClearance: 0 };
+const summary: MapSummary = { maxStretch: 0, highStretch: 0, areaNearLimit: 0, minClearance: 0, maxClearance: 0, onFoot: 0 };
 const maps = (stretch: number[], clearance: number[]): ProvaMaps => ({
   stretch: Float32Array.from(stretch),
   clearance: Float32Array.from(clearance),

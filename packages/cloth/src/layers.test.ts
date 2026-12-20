@@ -66,7 +66,7 @@ function look(wear: Wear[], seconds: number) {
   const meshes = parts.map((p) => meshPiece(p.piece, { spacing: 40 }));
   const initial = placeGarment(
     meshes.map((mesh, i) => ({ mesh, placement: parts[i]!.piece.placement!, half: pieceHalf(parts[i]!.piece), layer: parts[i]!.layer })),
-    body.landmarks,
+    body.landmarks, body.collider,
   );
   const sim = createSimulation(
     meshes.map((mesh, i) => ({ mesh, initial: initial[i], layer: parts[i]!.layer, fabric: parts[i]!.fabric })),
