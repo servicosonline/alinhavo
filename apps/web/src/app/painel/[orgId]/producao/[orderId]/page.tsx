@@ -41,6 +41,7 @@ import { formatCm } from "@/lib/units";
 import { OrderEditForm, OrderMarkerForm } from "../order-forms";
 import { NarrowRollOverrides, PilotOverrides } from "../pilot-overrides";
 import { StageButtons } from "../stage-controls";
+import { formatDate } from "@/lib/prova/approval";
 
 export default function OrdemPage({ params }: PageProps<"/painel/[orgId]/producao/[orderId]">) {
   if (!getSupabaseConfig()) return <NotConfigured />;
@@ -405,7 +406,7 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
                 return (
                   <li key={r.id}>
                     {roll ? `${roll.lot_code} · ${formatCm(roll.width_mm)} cm` : "Rolo de outro tecido"}: {formatRollMeters(r.used_m ?? 0)} em{" "}
-                    {formatDay(r.confirmed_at!.slice(0, 10))}
+                    {formatDate(r.confirmed_at!)}
                   </li>
                 );
               })}
@@ -537,7 +538,7 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
           <ul className="space-y-1 text-sm">
             {events.map((e, i) => (
               <li key={`${e.entered_at}-${i}`}>
-                {PRODUCTION_STAGE_LABEL[e.stage]} <span className="text-tinta-suave">· {formatDay(e.entered_at.slice(0, 10))}</span>
+                {PRODUCTION_STAGE_LABEL[e.stage]} <span className="text-tinta-suave">· {formatDate(e.entered_at)}</span>
               </li>
             ))}
           </ul>

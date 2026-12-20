@@ -14,6 +14,7 @@ import { ActionForm } from "@/components/action-form";
 import { LotReturnFields } from "@/components/lot-return-fields";
 import { SubmitButton } from "@/components/submit-button";
 import { ui } from "@/components/ui";
+import { formatDay } from "@/lib/collection";
 import { returnBySizeText, returnLimits, sizesText } from "@/lib/lot-return";
 import { formatMoney, parseMoneyToCents } from "@/lib/money";
 import { createSubcontractLot, deleteSubcontractLot, updateSubcontractReturn } from "../subcontract-actions";
@@ -392,9 +393,9 @@ function SubcontractLotCard({
         </div>
       </div>
       <p className="text-xs text-tinta-suave">
-        Enviado em <strong>{lot.sentOn}</strong>
-        {lot.dueOn ? ` · Prazo: ${lot.dueOn}` : ""}
-        {lot.returnedOn ? ` · Retorno: ${lot.returnedOn}` : ""}
+        Enviado em <strong>{formatDay(lot.sentOn)}</strong>
+        {lot.dueOn ? ` · Prazo: ${formatDay(lot.dueOn)}` : ""}
+        {lot.returnedOn ? ` · Retorno: ${formatDay(lot.returnedOn)}` : ""}
         {" · "}Valor/peça 1ª escolha: <strong>{formatMoney(lot.rateCents)}</strong>
         {" · "}Remessa: <strong>{summary.sentTotal} pçs</strong>
         {" · "}Líquido a pagar ({summary.secondPayableCents > 0 ? `1ª escolha + ${String(lot.secondQualityPct).replace(".", ",")}% da 2ª` : "1ª escolha"}):{" "}

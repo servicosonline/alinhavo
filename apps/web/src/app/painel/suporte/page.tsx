@@ -26,7 +26,7 @@ export default function SuportePage() {
 
 const quando = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
 
-/** As conversas da pessoa com o suporte. Nova conversa: botão "Ajuda" no canto da tela. */
+/** As conversas da pessoa com o suporte. Nova conversa: botão "Ajuda" na barra do alto. */
 async function Conversas() {
   const user = await requireUser("/painel/suporte");
   const supabase = await createClient();
@@ -39,7 +39,7 @@ async function Conversas() {
   const threads = data ?? [];
   return (
     <div className="space-y-6">
-      <PageHeader title="Minhas conversas" description="Com o suporte do Alinhavo. Para abrir uma nova, use o botão Ajuda no canto da tela." />
+      <PageHeader title="Minhas conversas" description="Com o suporte do Alinhavo. Para abrir uma nova, use o botão Ajuda na barra do alto." />
       {threads.length === 0 ? (
         <EmptyState icon="inicio" title="Nenhuma conversa ainda">
           Dúvida ou problema? O botão Ajuda tem as perguntas frequentes e o caminho para falar com a gente.

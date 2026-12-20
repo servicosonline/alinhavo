@@ -30,8 +30,8 @@ export default function AdminClientePage({ params }: Props) {
   );
 }
 
-const quando = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
-const dia = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short", year: "numeric" });
+const quando = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+const dia = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "short", year: "numeric" });
 const money0 = (cents: number) => formatMoney(cents).replace(/,00$/, "");
 const ROLES = ["owner", "admin", "modelista", "estilista", "leitura"] as const;
 const HIERARCHY: { title: string; roles: string[] }[] = [

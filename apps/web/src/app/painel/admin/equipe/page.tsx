@@ -18,7 +18,7 @@ export default function AdminEquipePage() {
   );
 }
 
-const dia = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short", year: "numeric" });
+const dia = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "short", year: "numeric" });
 
 /** Quem ajuda na administração: Dono (tudo) e Suporte (atende, sem mexer em plano nem em ajudante). */
 async function Equipe() {

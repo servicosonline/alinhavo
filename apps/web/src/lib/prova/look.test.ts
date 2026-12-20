@@ -27,6 +27,13 @@ describe("montar o look", () => {
     expect(new Set(look.map((i) => i.key)).size).toBe(3);
   });
 
+  it("cada roupa entra com o tecido do próprio produto; sem ele, com o do molde em prova", () => {
+    let look = lookStart("Blusa", "linho");
+    look = addToLook(look, { ...calca, fabric: "jeans" }, "linho");
+    look = addToLook(look, top, "linho");
+    expect(look.slice(1).map((i) => i.fabric)).toEqual(["jeans", "linho"]);
+  });
+
   it("não passa do limite", () => {
     let look = lookStart("Saia", "planoLeve");
     for (let k = 0; k < 10; k++) look = addToLook(look, top, "malha");

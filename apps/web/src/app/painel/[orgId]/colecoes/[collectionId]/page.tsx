@@ -43,6 +43,7 @@ import { CollectionMixBar, CollectionProgress } from "../progress";
 import { CollectionDossierView } from "./dossier-view";
 import { MoodboardPaletteView } from "./moodboard-palette-view";
 import { DueChip, ProductsView, type ProductCard } from "./products-view";
+import { formatDate } from "@/lib/prova/approval";
 
 type Props = PageProps<"/painel/[orgId]/colecoes/[collectionId]">;
 type Tab = "produtos" | "cartela" | "cronograma" | "dossie";
@@ -374,7 +375,7 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
 
       {col.archived_at && (
         <p className={`${ui.card} text-sm text-tinta-suave`} data-archived>
-          Coleção arquivada em {formatDay(col.archived_at.slice(0, 10))}. Ela não aparece em &ldquo;Em andamento&rdquo; nem em &ldquo;Entregues&rdquo;; nada foi apagado.
+          Coleção arquivada em {formatDate(col.archived_at)}. Ela não aparece em &ldquo;Em andamento&rdquo; nem em &ldquo;Entregues&rdquo;; nada foi apagado.
         </p>
       )}
 

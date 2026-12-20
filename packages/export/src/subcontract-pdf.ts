@@ -1,4 +1,5 @@
 import { PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib";
+import { brDay, brDayOf } from "./dates";
 import { winAnsiSafe } from "./tech-pack-pdf";
 import { sortSizes } from "./sizes";
 
@@ -240,7 +241,7 @@ export async function exportSubcontractNotePdf(input: SubcontractNoteInput): Pro
     product.collection && `Colecao: ${product.collection}`,
     lot.colorwayName && `Variante/Cor: ${lot.colorwayName}`,
     `Situação: ${SUBCONTRACT_STATUS_PT[lot.status]}`,
-    `Emitido em ${input.generatedAt.slice(0, 10)}`,
+    `Emitido em ${brDayOf(input.generatedAt)}`,
   ].filter(Boolean);
   drawLine(ctx, meta.join("   ·   "), { size: 9, color: SOFT });
 
@@ -251,7 +252,7 @@ export async function exportSubcontractNotePdf(input: SubcontractNoteInput): Pro
   drawLine(ctx, `Faccao destinataria: ${lot.contractorName}${lot.contractorContact ? ` (${lot.contractorContact})` : ""}`, { size: 10.5, bold: true });
   drawLine(
     ctx,
-    `Data de remessa: ${lot.sentOn}   ·   Prazo acordado: ${lot.dueOn ?? "A combinar"}   ·   Data de retorno: ${lot.returnedOn ?? "Em aberto"}`,
+    `Data de remessa: ${brDay(lot.sentOn)}   ·   Prazo acordado: ${lot.dueOn ? brDay(lot.dueOn) : "A combinar"}   ·   Data de retorno: ${lot.returnedOn ? brDay(lot.returnedOn) : "Em aberto"}`,
     { size: 9.5 },
   );
   drawLine(

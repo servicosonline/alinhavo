@@ -7,9 +7,11 @@ import type { FabricId } from "./protocol";
  * molde em prova, e o look não fica salvo. Regras puras, sem React.
  */
 
-/** Uma roupa que pode entrar no look (outro molde). */
-/** Uma roupa que o look oferece. `group`: o nome da coleção, quando é da mesma coleção do produto em prova. */
-export type LookOption = { id: string; name: string; doc: PatternDocument; group?: string };
+/**
+ * Uma roupa que o look oferece (outro molde). `group`: o nome da coleção, quando é da mesma coleção do
+ * produto em prova. `fabric`: o tecido do produto ligado a esse molde (o preset dele), com que a roupa entra.
+ */
+export type LookOption = { id: string; name: string; doc: PatternDocument; group?: string; fabric?: FabricId };
 
 /** Um item do look, de dentro para fora. O molde em prova é o item com `main`. */
 export type LookItem = { key: string; main: boolean; optionId: string; name: string; fabric: FabricId };
@@ -22,8 +24,12 @@ export function lookStart(name: string, fabric: FabricId): LookItem[] {
   return [{ key: "main", main: true, optionId: "", name, fabric }];
 }
 
-/** Põe a roupa por fora de tudo. Não passa de LOOK_MAX; a chave é nova e única. */
-export function addToLook(look: readonly LookItem[], option: LookOption, fabric: FabricId): LookItem[] {
+/**
+ * Põe a roupa por fora de tudo, com o tecido do produto dela; sem produto (ou sem tecido), com `fallback`
+ * (o do molde em prova). Não passa de LOOK_MAX; a chave é nova e única.
+ */
+export function addToLook(look: readonly LookItem[], option: LookOption, fallback: FabricId): LookItem[] {
+  const fabric = option.fabric ?? fallback;
   if (look.length >= LOOK_MAX) return [...look];
   let n = look.length;
   while (look.some((i) => i.key === `extra-${n}`)) n++;

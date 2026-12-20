@@ -63,6 +63,23 @@ function labelTexture(text: string, aspect: number): THREE.CanvasTexture {
   return texture;
 }
 
+/**
+ * Afasta cada ponto do decalque `lift` mm pela normal da roupa. A malha da roupa já vem com os triângulos de
+ * cada parte virados para fora (`orientOutward` em `garmentMesh`), então a normal sozinha diz o lado. Antes o
+ * lado era escolhido ponto a ponto pelo eixo do corpo: onde a normal fica quase de lado para esse eixo (perto
+ * da lateral, no lado de dentro da perna) pontos vizinhos trocavam de lado, e o pesponto entrava e saía do
+ * tecido em zigue-zague. Ponto sem normal (triângulo degenerado) fica onde está.
+ */
+export function liftAlongNormals(out: Float32Array, normal: Float32Array, lift: number) {
+  for (let k = 0; k < out.length; k += 3) {
+    const len = Math.hypot(normal[k]!, normal[k + 1]!, normal[k + 2]!);
+    if (!(len > 1e-9)) continue;
+    out[k] = out[k]! + (normal[k]! / len) * lift;
+    out[k + 1] = out[k + 1]! + (normal[k + 1]! / len) * lift;
+    out[k + 2] = out[k + 2]! + (normal[k + 2]! / len) * lift;
+  }
+}
+
 type Item = { decal: Decal; object: THREE.Line | THREE.Mesh | THREE.Points; positions: Float32Array; dashed: boolean; lift: number };
 
 /**
@@ -155,14 +172,7 @@ export class DecalLayer {
       const out = decalPositions(item.decal, p, item.positions);
       if (this.normal.length < out.length) this.normal = new Float32Array(out.length);
       const normal = decalPositions(item.decal, n, this.normal);
-      for (let k = 0; k < out.length; k += 3) {
-        // Para fora: o lado da normal longe do eixo do corpo (como o afastamento da roupa).
-        const sign = normal[k]! * out[k]! + normal[k + 2]! * out[k + 2]! >= 0 ? 1 : -1;
-        const len = Math.hypot(normal[k]!, normal[k + 1]!, normal[k + 2]!) || 1;
-        out[k] = out[k]! + (normal[k]! / len) * item.lift * sign;
-        out[k + 1] = out[k + 1]! + (normal[k + 1]! / len) * item.lift * sign;
-        out[k + 2] = out[k + 2]! + (normal[k + 2]! / len) * item.lift * sign;
-      }
+      liftAlongNormals(out, normal, item.lift);
       const geometry = item.object.geometry;
       (geometry.getAttribute("position") as THREE.BufferAttribute).needsUpdate = true;
       if (item.dashed) (item.object as THREE.Line).computeLineDistances();

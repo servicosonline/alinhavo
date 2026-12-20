@@ -18,7 +18,7 @@ export default function AdminIndicacoesPage() {
   );
 }
 
-const dia = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short", year: "numeric" });
+const dia = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "short", year: "numeric" });
 
 /** Regras do programa de indicação (o dono muda) e todas as indicações, com o status de cada uma. */
 async function Indicacoes() {

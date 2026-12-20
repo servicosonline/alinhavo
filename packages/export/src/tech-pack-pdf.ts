@@ -1,6 +1,7 @@
 import { PDFDocument, type PDFFont, type PDFPage, rgb, StandardFonts } from "pdf-lib";
+import { brDay, brDayOf } from "./dates";
 import { readFlatSketch, sketchPath, type SketchView } from "./flat-sketch";
-import { cm, consumptionNote, consumptionSource, defaultMeasurementToleranceMm, grams, meters, money, patternShrinkageText, pilotComparison, pilotTitle, PRODUCT_STATUS_PT, techPackBlocksText, sizeChartEstimateNote, squareMeters, stageMissingText, toleranceCm, type GarmentChart, type TechPackData, washedNote, wasteAlertText } from "./tech-pack";
+import { cm, consumptionNote, consumptionSource, defaultMeasurementToleranceMm, grams, meters, money, patternShrinkageText, pilotComparison, pilotTitle, PRODUCT_STATUS_PT, SOURCING_MODE_PT, techPackBlocksText, sizeChartEstimateNote, squareMeters, stageMissingText, toleranceCm, type GarmentChart, type TechPackData, washedNote, wasteAlertText } from "./tech-pack";
 
 /**
  * PDF da ficha técnica (A4 retrato). Fontes padrão do PDF (WinAnsi): o que
@@ -218,7 +219,7 @@ export async function exportTechPackPdf(data: TechPackData, opts: { number?: num
     [
       p.collection && `Coleção ${p.collection}`,
       `Status: ${PRODUCT_STATUS_PT[p.status] ?? p.status}`,
-      p.sourcingMode && (p.sourcingMode === "private_label" ? "Private label (outsourcing)" : "Produção própria (insourcing)"),
+      p.sourcingMode && SOURCING_MODE_PT[p.sourcingMode],
       `Molde ${data.pattern.name}, versão ${data.pattern.version}`,
       p.reissuedFrom && `Reedição de: ${p.reissuedFrom.reference ? `${p.reissuedFrom.reference} · ` : ""}${p.reissuedFrom.name}${p.reissuedFrom.fabricChanged ? " (troca de tecido)" : ""}`,
     ]
@@ -226,7 +227,7 @@ export async function exportTechPackPdf(data: TechPackData, opts: { number?: num
       .join("   ·   "),
     { color: SOFT },
   );
-  text(ctx, `Grade: ${data.pattern.sizes.join(", ")} (base ${data.pattern.baseSize})   ·   Gerada em ${new Date(data.generatedAt).toLocaleDateString("pt-BR")}`, {
+  text(ctx, `Grade: ${data.pattern.sizes.join(", ")} (base ${data.pattern.baseSize})   ·   Gerada em ${brDayOf(data.generatedAt)}`, {
     color: SOFT,
   });
   const blocksText = techPackBlocksText(data.pattern.blocks);
@@ -408,7 +409,7 @@ export async function exportTechPackPdf(data: TechPackData, opts: { number?: num
       if (ms.belowMinuteCostAlert) {
         text(
           ctx,
-          `Atenção (Poka-Yoke de Custo-Minuto): o valor de costura informado (${money(data.operations?.sewingCents ?? 0)}/peça) está ${money(ms.deficitPerPieceCents)} abaixo do custo-minuto para ${String(ms.totalMinutes).replace(".", ",")} min de costura (${money(ms.calculatedSewingCents)}/peça).`,
+          `Atenção: o valor de costura informado (${money(data.operations?.sewingCents ?? 0)}/peça) está ${money(ms.deficitPerPieceCents)} abaixo do custo-minuto para ${String(ms.totalMinutes).replace(".", ",")} min de costura (${money(ms.calculatedSewingCents)}/peça).`,
           { size: 9, bold: true },
         );
       }
@@ -513,7 +514,7 @@ export async function exportTechPackPdf(data: TechPackData, opts: { number?: num
     heading(ctx, "Diário de provas de caimento");
     for (const ft of data.fittings) {
       const res = ft.result === "aprovada" ? "Aprovada" : ft.result === "ajustar" ? "Ajustar" : "Descartar";
-      text(ctx, `${ft.number}a prova${ft.size ? ` (${ft.size})` : ""} · ${res} · ${ft.fittedOn}`, { bold: true });
+      text(ctx, `${ft.number}a prova${ft.size ? ` (${ft.size})` : ""} · ${res} · ${brDay(ft.fittedOn)}`, { bold: true });
       const resumo = [...ft.notes.map((n) => `${n.label}: ${n.text}`), ft.note].filter(Boolean).join(" · ");
       if (resumo) paragraph(ctx, resumo);
     }

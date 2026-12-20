@@ -67,7 +67,7 @@ export function MoodboardPaletteView({
       <section className={`${ui.card} space-y-4`} aria-labelledby="gate2-heading">
         <div>
           <h2 id="gate2-heading" className={ui.h2}>
-            Gate 2 · Moodboard, cartela de cores e cartela de tecidos
+            Moodboard, cartela de cores e cartela de tecidos
           </h2>
           <p className="mt-1 text-xs text-tinta-suave">
             Direção criativa da coleção, cartela oficial de cores (com HEX e referência Pantone) e seleção de tecidos aprovados para os modelos.

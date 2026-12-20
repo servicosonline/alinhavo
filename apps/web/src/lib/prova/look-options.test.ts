@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { examplePants, exampleTop } from "../examples";
-import { currentVersionsFilter, LOOK_OPTIONS_MAX, lookOptionsFrom, lookPatterns } from "./look-options";
+import { currentVersionsFilter, LOOK_OPTIONS_MAX, lookFabrics, lookOptionsFrom, lookPatterns } from "./look-options";
 import { lookGroups } from "./look";
 
 const A = "11111111-1111-4111-8111-111111111111";
@@ -85,5 +85,26 @@ describe("lookPatterns (o look da coleção primeiro)", () => {
       ["Outros moldes", ["b"]],
     ]);
     expect(lookGroups([{ id: "b", name: "Top", doc }])).toEqual([{ label: null, options: [{ id: "b", name: "Top", doc }] }]);
+  });
+});
+
+describe("lookFabrics", () => {
+  it("o tecido do produto de cada molde, pelo preset do cadastro; sem produto ou sem tecido, nada", () => {
+    const fabrics = [
+      { id: "f-jeans", preset: "jeans" as const },
+      { id: "f-linho", preset: "linho" as const },
+    ];
+    const got = lookFabrics(
+      [
+        { pattern_id: A, fabric_id: "f-jeans" },
+        { pattern_id: B, fabric_id: null },
+        { pattern_id: null, fabric_id: "f-linho" },
+        { pattern_id: C, fabric_id: "sumiu" },
+      ],
+      fabrics,
+    );
+    expect([...got]).toEqual([[A, "jeans"]]);
+    const options = lookOptionsFrom([{ id: A, name: "Calça", current_version: 1, fabric: got.get(A) }], [{ pattern_id: A, number: 1, document: examplePants() }]);
+    expect(options[0]!.fabric).toBe("jeans");
   });
 });

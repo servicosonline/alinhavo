@@ -1,5 +1,7 @@
 import { migratePattern, validatePattern } from "@alinhavo/geometry";
+import type { ProvaFabricOption } from "./fabric-options";
 import type { LookOption } from "./look";
+import type { FabricId } from "./protocol";
 
 /** Quantos moldes da organização o look oferece (os mais recentes): cada um vai inteiro para a página. */
 export const LOOK_OPTIONS_MAX = 12;
@@ -11,7 +13,7 @@ export const LOOK_OPTIONS_MAX = 12;
  * (pela RLS); só conta a versão atual de cada molde.
  */
 export function lookOptionsFrom(
-  patterns: readonly { id: string; name: string; current_version: number; group?: string }[],
+  patterns: readonly { id: string; name: string; current_version: number; group?: string; fabric?: FabricId }[],
   versions: readonly { pattern_id: string; number: number; document: unknown }[],
 ): LookOption[] {
   const out: LookOption[] = [];
@@ -20,7 +22,7 @@ export function lookOptionsFrom(
     if (!v) continue;
     const doc = migratePattern(v.document);
     if (!doc || validatePattern(doc).length > 0) continue;
-    out.push({ id: p.id, name: p.name, doc, ...(p.group ? { group: p.group } : {}) });
+    out.push({ id: p.id, name: p.name, doc, ...(p.group ? { group: p.group } : {}), ...(p.fabric ? { fabric: p.fabric } : {}) });
   }
   return out;
 }
@@ -50,4 +52,22 @@ export function lookPatterns<P extends { id: string }>(
  */
 export function currentVersionsFilter(patterns: readonly { id: string; current_version: number }[]): string {
   return patterns.map((p) => `and(pattern_id.eq.${p.id},number.eq.${Math.trunc(p.current_version)})`).join(",");
+}
+
+/**
+ * Tecido de cada molde do look: o do produto ligado a ele (um produto por molde), pelo preset que o tecido
+ * cadastrado usa na Prova. Molde sem produto, produto sem tecido ou tecido que não veio fica de fora (a roupa
+ * entra com o tecido do molde em prova, como antes). O look usa só o preset, não o ajuste do cadastro.
+ */
+export function lookFabrics(
+  products: readonly { pattern_id: string | null; fabric_id: string | null }[],
+  fabrics: readonly Pick<ProvaFabricOption, "id" | "preset">[],
+): Map<string, FabricId> {
+  const preset = new Map(fabrics.map((f) => [f.id, f.preset]));
+  const out = new Map<string, FabricId>();
+  for (const p of products) {
+    const f = p.pattern_id && p.fabric_id ? preset.get(p.fabric_id) : undefined;
+    if (p.pattern_id && f) out.set(p.pattern_id, f);
+  }
+  return out;
 }

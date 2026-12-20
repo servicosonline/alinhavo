@@ -54,8 +54,8 @@ export type TechPackConsumptionStages = {
 export type TechPackSourcingMode = "propria" | "private_label";
 
 export const SOURCING_MODE_PT: Record<TechPackSourcingMode, string> = {
-  propria: "Produção própria (insourcing)",
-  private_label: "Compra pronta / Private label (outsourcing)",
+  propria: "Produção própria",
+  private_label: "Compra pronta (private label)",
 };
 
 export const SEWING_MACHINES = [

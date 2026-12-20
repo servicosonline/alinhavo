@@ -21,7 +21,7 @@ export default function AdminClientesPage({ searchParams }: PageProps<"/painel/a
 }
 
 const money0 = (cents: number) => formatMoney(cents).replace(/,00$/, "");
-const dia = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short" });
+const dia = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "short" });
 
 /** Todos os clientes: plano, status, pessoas por papel, valor do pacote e o último uso, com filtros. */
 async function Clientes({ searchParams }: { searchParams: PageProps<"/painel/admin">["searchParams"] }) {

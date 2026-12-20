@@ -11,8 +11,7 @@ import { PLAN_LOCK_TEXT, planAllows } from "@/lib/plans";
 import { PlanLock } from "@/components/plan-lock";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
-import { SubmitButton } from "@/components/submit-button";
-import { linkSizeChart } from "../actions";
+import { ChartLinkForm } from "./chart-link-form";
 import { ApprovalsList } from "./approvals-list";
 import { BaseToggle } from "./base-toggle";
 import { EditorClient } from "./editor-client";
@@ -168,29 +167,7 @@ async function Molde({ params }: { params: Params }) {
           )}
         </div>
         {canEdit ? (
-          <form action={linkSizeChart} className="flex items-center gap-2 text-sm">
-            <input type="hidden" name="orgId" value={orgId} />
-            <input type="hidden" name="patternId" value={pattern.id} />
-            <label htmlFor="chart" className="text-tinta-suave">
-              Tabela de medidas
-            </label>
-            <select
-              id="chart"
-              name="chartId"
-              defaultValue={pattern.size_chart_id ?? ""}
-              className="rounded-md border border-tinta/20 bg-white px-2 py-1.5"
-            >
-              <option value="">Nenhuma</option>
-              {charts.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-            <SubmitButton variant="ghost" pendingText="Ligando…">
-              Ligar
-            </SubmitButton>
-          </form>
+          <ChartLinkForm orgId={orgId} patternId={pattern.id} current={pattern.size_chart_id} charts={charts} />
         ) : (
           linked && <span className="text-sm text-tinta-suave">Tabela: {linked.name}</span>
         )}

@@ -79,7 +79,7 @@ describe("exportCutOrderPdf", () => {
     expect(loaded.getPageCount()).toBeGreaterThanOrEqual(1);
   });
 
-  it("calcula o plano de enfesto (ponta de 3 cm, kg estimado, descanso de elastano/malha e Poka-Yoke de largura)", () => {
+  it("calcula o plano de enfesto (ponta de 3 cm, kg estimado, descanso de elastano/malha e aviso de largura)", () => {
     const plan = computeSpreadPlan(
       {
         generatedAt: "2026-11-28T15:00:00Z",
@@ -120,7 +120,7 @@ describe("exportCutOrderPdf", () => {
     expect(plan?.totalMeters).toBe(40);
     expect(plan?.totalKg).toBeCloseTo(13.63, 2);
     expect(plan?.relaxationNotice).toContain("24h a 48h");
-    expect(plan?.widthMismatchWarning).toContain("POKA-YOKE DE LARGURA DO ROLO");
+    expect(plan?.widthMismatchWarning).toContain("ATENÇÃO À LARGURA DO ROLO");
 
     // Fase 13.5: no rolo mais estreito, o aviso segue a largura que as peças ocupam.
     const warning = (rollMm: number, usedWidthMm?: number) =>

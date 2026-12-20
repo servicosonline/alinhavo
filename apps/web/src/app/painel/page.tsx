@@ -19,7 +19,7 @@ import { REFERRAL_COOKIE } from "@/lib/referral";
 
 export const metadata: Metadata = { title: "Painel · Alinhavo" };
 
-const dataCurta = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short" });
+const dataCurta = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "short" });
 
 export default function PainelPage() {
   return (

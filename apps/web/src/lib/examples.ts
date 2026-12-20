@@ -391,15 +391,16 @@ export function exampleWideSkirt(): PatternDocument {
 }
 
 /** Roupas de exemplo para vestir junto no look da demonstração. */
-export function lookExamples(): { id: string; name: string; doc: PatternDocument }[] {
+export function lookExamples(): { id: string; name: string; doc: PatternDocument; fabric?: "jeans" | "malha" }[] {
+  // O tecido com que a roupa entra no look (como o do produto, no painel); sem ele, o do molde em prova.
   return [
-    { id: "calca", name: "Calça", doc: examplePants() },
-    { id: "top", name: "Top de alças", doc: exampleTop() },
+    { id: "calca", name: "Calça", doc: examplePants(), fabric: "jeans" },
+    { id: "top", name: "Top de alças", doc: exampleTop(), fabric: "malha" },
     { id: "saia-ampla", name: "Saia ampla (por cima da calça)", doc: exampleWideSkirt() },
     { id: "saia", name: "Saia-base", doc: samplePattern() },
     { id: "blusa", name: "Blusa sem manga", doc: exampleBlouse() },
     { id: "short", name: "Short", doc: exampleShorts() },
-    { id: "camiseta", name: "Camiseta", doc: exampleTee() },
+    { id: "camiseta", name: "Camiseta", doc: exampleTee(), fabric: "malha" },
   ];
 }
 

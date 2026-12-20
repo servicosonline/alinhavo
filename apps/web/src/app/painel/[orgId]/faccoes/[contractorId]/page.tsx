@@ -24,6 +24,7 @@ import { CopyLink } from "../../copy-link";
 import { deletePayment, revokeContractorLink, setContractorActive } from "../actions";
 import { ContractorForm, PaymentForm } from "../contractor-forms";
 import { CheckReturnForm, CreateLinkForm } from "../link-forms";
+import { formatDate } from "@/lib/prova/approval";
 
 export default function FaccaoPage({ params }: PageProps<"/painel/[orgId]/faccoes/[contractorId]">) {
   if (!getSupabaseConfig()) return <NotConfigured />;
@@ -133,8 +134,8 @@ async function Faccao({ params }: { params: PageProps<"/painel/[orgId]/faccoes/[
                   Mandar pelo WhatsApp
                 </a>
                 <span className="text-tinta-suave">
-                  {link.last_opened_at ? `Aberto pela última vez em ${formatDay(link.last_opened_at.slice(0, 10))}` : "Ainda não foi aberto"}
-                  {link.expires_at && ` · vale até ${formatDay(link.expires_at.slice(0, 10))}`}
+                  {link.last_opened_at ? `Aberto pela última vez em ${formatDate(link.last_opened_at)}` : "Ainda não foi aberto"}
+                  {link.expires_at && ` · vale até ${formatDate(link.expires_at)}`}
                 </span>
                 <form action={revokeContractorLink}>
                   <input type="hidden" name="orgId" value={orgId} />

@@ -35,7 +35,7 @@ export default function ConfiguracoesPage({ params, searchParams }: Props) {
   );
 }
 
-const dataCurta = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short" });
+const dataCurta = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "short" });
 const ROLES = ["owner", "admin", "modelista", "estilista", "leitura"] as const;
 
 async function Configuracoes({ params, searchParams }: Pick<Props, "params" | "searchParams">) {

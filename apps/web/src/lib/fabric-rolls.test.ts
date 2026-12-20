@@ -62,7 +62,7 @@ describe("estoque de rolos", () => {
     expect(rollWidthWarning({ ...base, widthMm: 1451, chosenRoll: null })).not.toBeNull();
     expect(rollWidthWarning({ ...base, widthMm: 1500, chosenRoll: null })).toContain("não cabe no rolo mais estreito");
     expect(rollWidthWarning({ ...base, widthText: "145", widthMm: 1450, chosenRoll: null })).toBeNull();
-    expect(rollWidthWarning({ ...base, availableRolls: [], widthMm: 1400, chosenRoll: null })).toContain("Poka-Yoke");
+    expect(rollWidthWarning({ ...base, availableRolls: [], widthMm: 1400, chosenRoll: null })).toContain("Confira a largura ourela a ourela");
     expect(rollWidthWarning({ ...base, widthMm: null, chosenRoll: null })).toBeNull();
   });
 });

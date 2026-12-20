@@ -112,7 +112,7 @@ export function SketchBoardForm({
   return (
     <ActionForm action={action} state={state} pending={pending} resetOnOk={false} className="space-y-2 border-t border-tinta/10 pt-2" data-form="banca">
       <label className="block">
-        <span className={ui.label}>Banca de croquis (Gate 3)</span>
+        <span className={ui.label}>Banca de croquis</span>
         <select name="sketch_board_decision" defaultValue={decision} className={`${ui.select} w-full`}>
           {SKETCH_BOARD_DECISIONS.map((d) => (
             <option key={d} value={d}>

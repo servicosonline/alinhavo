@@ -12,6 +12,7 @@ import { gradeText, sumCounts } from "@/lib/production";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import { ReceiptForm, ReturnForm } from "./lot-forms";
+import { formatDate } from "@/lib/prova/approval";
 
 // O link é da facção: fora de buscadores.
 export const metadata: Metadata = {
@@ -111,7 +112,7 @@ function LotCard({ lot, token, today }: { lot: PublicLot; token: string; today: 
 
       {lot.receivedAt && (
         <p className="text-sm" data-receipt>
-          Recebimento confirmado em {formatDay(lot.receivedAt.slice(0, 10))}
+          Recebimento confirmado em {formatDate(lot.receivedAt)}
           {diff.length > 0 ? (
             <span className="block text-linha">Diferença: {diff.map((d) => `${d.size} chegou ${d.received} de ${d.sent}`).join(", ")}</span>
           ) : (

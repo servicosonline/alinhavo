@@ -32,7 +32,7 @@ const MODULE_HINT: Record<string, string> = {
   resultados: "Quanto o Alinhavo deixa no caixa, comparado com antes",
 };
 
-const quando = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+const quando = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
 
 /**
  * Início da organização: capa e nome, o botão de configurações (dono e admin), os módulos na ordem do

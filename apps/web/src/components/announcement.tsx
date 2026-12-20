@@ -10,7 +10,7 @@ export interface AnnouncementData {
   created_at: string;
 }
 
-const dia = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "long", year: "numeric" });
+const dia = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "long", year: "numeric" });
 
 /** Uma novidade: data, título, texto, imagem e o vídeo (player do YouTube ou Vimeo, sem cookies no YouTube). */
 export function Announcement({ a, compact = false }: { a: AnnouncementData; compact?: boolean }) {

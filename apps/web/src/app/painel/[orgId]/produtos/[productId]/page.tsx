@@ -1157,11 +1157,11 @@ async function Produto({
             data-section="briefing-banca"
           >
             <h2 id="briefing-banca" className={ui.h2}>
-              Banca de croquis (Gate 3) e briefings para fornecedor
+              Banca de croquis e briefings para fornecedor
             </h2>
             <p className="text-xs text-tinta-suave">
               Registre a decisão da banca de croquis, se o modelo terá produção
-              própria (insourcing) ou compra pronta / private label (outsourcing),
+              própria ou compra pronta (private label),
               e os briefings técnicos de superfície/estamparia e lavanderia que
               entram na ficha técnica.
             </p>

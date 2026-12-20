@@ -17,7 +17,7 @@ export default function AdminErrosPage() {
   );
 }
 
-const quando = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+const quando = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
 
 /** Os erros que aconteceram na tela de quem está logado (mais recentes primeiro), para o suporte agir antes da reclamação. */
 async function Erros() {
