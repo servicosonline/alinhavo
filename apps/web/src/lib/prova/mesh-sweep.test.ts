@@ -31,9 +31,12 @@ function meshAt(doc: PatternDocument, size: string, only: string | null, spacing
   const g = garmentAtSize(doc, size);
   for (const piece of g.pieces.filter((p) => p.placement && (!only || p.id === only))) {
     const m = meshPiece(piece, { spacing, mirror: g.foldLine[piece.id] });
-    // A borda reamostrada corta as curvas por cordas: a área fica a menos de 1% da do contorno.
+    // A borda reamostrada corta as curvas por cordas: a área fica a menos de 1% da do contorno na malha do
+    // Acabamento. Na da Prévia (30 mm) a peça pequena e curva perde mais (espelho do bolso da calça completa:
+    // até 1,65%, contra 0,43% a 15 mm), então ali o limite é 2%.
     const area = m.restArea.reduce((a, b) => a + b, 0);
-    expect(Math.abs(area / Math.abs(polygonArea(flattenOutline(piece).polygon)) - 1), `${piece.id} ${size} ${spacing}`).toBeLessThan(0.01);
+    const tolerance = spacing > FINISH_MESH_SPACING ? 0.02 : 0.01;
+    expect(Math.abs(area / Math.abs(polygonArea(flattenOutline(piece).polygon)) - 1), `${piece.id} ${size} ${spacing}`).toBeLessThan(tolerance);
   }
 }
 
