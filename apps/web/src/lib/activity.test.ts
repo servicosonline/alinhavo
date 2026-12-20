@@ -12,6 +12,8 @@ describe("registro de atividade na tela", () => {
     expect(activityText("aprovacao_decidida", { status: "aprovado" })).toBe("aprovou a peça pelo link");
     expect(activityText("aprovacao_decidida", { status: "ajustes" })).toBe("pediu ajustes pelo link");
     expect(activityText("excecao_registrada", { tipo: "lacre_fora_tolerancia", medidas: 2 })).toBe("lacrou a peça-piloto com 2 medidas fora da tolerância, com o motivo");
+    expect(activityText("excecao_registrada", { tipo: "op_sem_piloto", numero: 3 })).toBe("criou a OP nº 3 sem a piloto lacrada, com o motivo");
+    expect(activityText("excecao_registrada", { tipo: "producao_sem_piloto" })).toBe("mandou um produto para a produção sem a piloto lacrada, com o motivo");
     expect(activityText("prova_registrada", { rodada: 2, resultado: "aprovada" })).toBe("registrou a 2ª prova de caimento (aprovada)");
     expect(activityText("prova_virtual_registrada", { rodada: 1, versao: 4 })).toBe("registrou a prova virtual 1 (molde v4)");
     expect(activityText("faccao_cadastrada", {})).toBe("cadastrou uma facção");

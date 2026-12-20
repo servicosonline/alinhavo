@@ -2,6 +2,7 @@
 
 import { useActionState, useState } from "react";
 import { ActionForm } from "@/components/action-form";
+import { ProductionGateFields } from "@/components/production-gate";
 import { SubmitButton } from "@/components/submit-button";
 import { ui } from "@/components/ui";
 import type { OrderProductOption } from "@/lib/production";
@@ -25,7 +26,8 @@ function Feedback({ state }: { state: { error?: string; ok?: string } | undefine
 
 /**
  * Nova OP. No quadro escolhe o produto; na aba Produção do produto vem um só. A grade começa
- * na da variante escolhida (a pessoa ajusta); o risco começa no mais novo.
+ * na da variante escolhida (a pessoa ajusta); o risco começa no mais novo. Sem a piloto lacrada, mostra o
+ * que falta e pede o motivo (Fase 13.4).
  */
 export function NewOrderForm({
   orgId,
@@ -123,9 +125,11 @@ export function NewOrderForm({
         <span className={ui.label}>Observação</span>
         <input name="notes" maxLength={600} placeholder="Ex.: pedido da loja Centro" className={ui.input} />
       </label>
+      {/* A chave limpa o motivo ao trocar de produto. */}
+      <ProductionGateFields key={`piloto-${product.id}`} gate={product.gate} />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Feedback state={state} />
-        <SubmitButton pendingText="Criando…">Criar OP</SubmitButton>
+        <SubmitButton pendingText="Criando…">{product.gate.needsReason ? "Criar mesmo assim" : "Criar OP"}</SubmitButton>
       </div>
     </ActionForm>
   );

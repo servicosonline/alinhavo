@@ -22,6 +22,8 @@ export type CutOrderInput = {
     name: string;
     collection: string | null;
     sealedAt?: string | null;
+    /** Comprado pronto (private label): não tem piloto própria, então não leva o aviso (Fase 13.4). */
+    boughtReady?: boolean;
   };
   pattern: {
     name: string;
@@ -51,6 +53,11 @@ export type CutOrderInput = {
 
 const PAGE = { w: 595.28, h: 841.89 };
 const MARGIN = 36;
+/** O selo da Ordem de Corte sem a piloto lacrada (Fase 13.4); null com o lacre ou no comprado pronto. */
+export function noPilotWarning(product: Pick<CutOrderInput["product"], "sealedAt" | "boughtReady">): string | null {
+  return product.sealedAt || product.boughtReady ? null : "SEM PILOTO LACRADA: confira antes de cortar";
+}
+
 const INK = rgb(0.11, 0.11, 0.09);
 const SOFT = rgb(0.36, 0.34, 0.31);
 const RULE = rgb(0.84, 0.81, 0.76);
@@ -231,9 +238,11 @@ export async function exportCutOrderPdf(input: CutOrderInput): Promise<Uint8Arra
     input.product.collection && `Coleção: ${input.product.collection}`,
     input.pattern && `Molde: ${input.pattern.name} (v${input.pattern.version})`,
     `Emitida em ${input.generatedAt.slice(0, 10)}`,
-    input.product.sealedAt ? `Piloto lacrada em ${input.product.sealedAt.slice(0, 10)}` : "Piloto ainda não lacrada",
+    input.product.sealedAt && `Piloto lacrada em ${input.product.sealedAt.slice(0, 10)}`,
   ].filter(Boolean);
   drawLine(ctx, metaParts.join("   ·   "), { size: 9, color: SOFT });
+  const noPilot = noPilotWarning(input.product);
+  if (noPilot) drawLine(ctx, noPilot, { size: 11, bold: true, color: WARN_TEXT });
 
   if (input.fabric) {
     const f = input.fabric;

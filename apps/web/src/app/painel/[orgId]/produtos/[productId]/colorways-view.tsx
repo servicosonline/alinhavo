@@ -41,6 +41,8 @@ type Props = {
     name: string;
     collection: string | null;
     sealedAt: string | null;
+    /** Comprado pronto (private label): isento da piloto. */
+    boughtReady: boolean;
     fileBase: string;
   };
   patternMeta: {
@@ -385,6 +387,7 @@ export function ColorwaysSection({
       name: productMeta.name,
       collection: productMeta.collection,
       sealedAt: productMeta.sealedAt,
+      boughtReady: productMeta.boughtReady,
     },
     pattern: patternMeta,
     fabric: fabricMeta,

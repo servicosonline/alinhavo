@@ -34,7 +34,10 @@ export function DropdownDetails({ className, children }: { className?: string; c
     const onClick = (e: MouseEvent) => {
       const target = e.target as Element;
       if (target.closest("summary")) return;
-      if (target.closest("a[href], button[type='submit']")) close();
+      const chosen = target.closest<HTMLElement>("a[href], button[type='submit']");
+      // Falta preencher um campo: o menu fica aberto, senão o aviso do navegador apontaria para algo escondido.
+      if (chosen instanceof HTMLButtonElement && chosen.form && !chosen.form.matches(":valid")) return;
+      if (chosen) close();
     };
     document.addEventListener("pointerdown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);

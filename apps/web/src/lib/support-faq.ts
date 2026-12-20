@@ -92,6 +92,11 @@ export const SUPPORT_FAQ: FaqItem[] = [
     tags: "diario prova caimento piloto lacre lacrar liberar produção",
   },
   {
+    q: "Posso produzir sem a piloto lacrada?",
+    a: "Pode, com o motivo escrito. Ao mudar o produto para Produção ou criar uma OP, o app mostra o que ainda falta e, sem a piloto lacrada, pede o motivo. Ele fica na aba Produção do produto, com o seu nome e a data, e a OP leva o selo Sem piloto lacrada até você lacrar. Produto comprado pronto (private label) não precisa de piloto.",
+    tags: "piloto lacre lacrada motivo produção op ordem mandar mesmo assim private label",
+  },
+  {
     q: "Como cadastro variantes de cor (SKU) e baixo a Ordem de Corte ou Excel?",
     a: "Na página do produto, aba Produção, adicione cada variante de cor com tecido, aviamentos e grade, e clique em Baixar Ordem de Corte (PDF). Na ficha técnica, use Baixar Excel (.xlsx) para a planilha editável.",
     tags: "variante cor cartela sku ordem de corte facção excel xlsx planilha ficha",

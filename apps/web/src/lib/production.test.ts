@@ -1,13 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
   gradeText,
+  isPilotMissing,
   orderDaysLate,
+  orderGate,
   orderSizes,
   productionReadiness,
   readGradeForm,
+  readPilotOverride,
   readSizeCounts,
   remainingToSend,
   stageTimes,
+  statusGate,
   sumCounts,
 } from "./production";
 
@@ -61,13 +65,39 @@ describe("Ordem de Produção", () => {
     expect(t.map((s) => s.stage)).toEqual(["corte", "costura", "faccao", "acabamento"]);
   });
 
-  it("para produzir falta: cor, risco e OP (só avisa)", () => {
-    expect(productionReadiness({ orders: 0, colorways: 0, markers: 0 })).toEqual([
+  it("para produzir falta: a piloto primeiro, depois cor, risco e OP", () => {
+    const nada = { orders: 0, colorways: 0, markers: 0 };
+    const tudo = { orders: 1, colorways: 2, markers: 1 };
+    const propria = { sealed_at: null, sourcing_mode: "propria" as const };
+    const lacrada = { ...propria, sealed_at: "2026-12-19T12:00:00Z" };
+    expect(productionReadiness({ ...propria, ...nada })).toEqual([
+      "a piloto lacrada",
       "a variante de cor (com a grade)",
       "o risco do encaixe",
       "a Ordem de Produção",
     ]);
-    expect(productionReadiness({ orders: 1, colorways: 2, markers: 1 })).toEqual([]);
+    expect(productionReadiness({ ...lacrada, ...tudo })).toEqual([]);
+    // Motivo só quando falta a piloto; o resto só confirma.
+    expect(statusGate({ ...propria, ...tudo })).toEqual({ missing: ["a piloto lacrada"], needsReason: true });
+    expect(statusGate({ ...lacrada, ...tudo, orders: 0 })).toEqual({ missing: ["a Ordem de Produção"], needsReason: false });
+  });
+
+  it("comprado pronto não precisa de piloto, cor, risco nem OP", () => {
+    const pronto = { sealed_at: null, sourcing_mode: "private_label" as const, orders: 0, colorways: 0, markers: 0 };
+    expect(isPilotMissing(pronto)).toBe(false);
+    expect(statusGate(pronto)).toEqual({ missing: [], needsReason: false });
+    expect(orderGate(pronto)).toEqual({ missing: [], needsReason: false });
+  });
+
+  it("criar OP confirma só sem a piloto, e não cobra a própria OP", () => {
+    const p = { sourcing_mode: "propria" as const, colorways: 0, markers: 1 };
+    expect(orderGate({ ...p, sealed_at: null })).toEqual({ missing: ["a piloto lacrada", "a variante de cor (com a grade)"], needsReason: true });
+    expect(orderGate({ ...p, sealed_at: "2026-12-19T12:00:00Z" })).toEqual({ missing: [], needsReason: false });
+  });
+
+  it("lê a exceção da piloto e ignora o que não conhece", () => {
+    expect(readPilotOverride({ numero: 3, falta: ["piloto", "risco", "toString", 1] })).toEqual({ orderNumber: 3, alsoMissing: ["o risco do encaixe"] });
+    expect(readPilotOverride(null)).toEqual({ orderNumber: null, alsoMissing: [] });
   });
 
   it("lê a grade do formulário", () => {

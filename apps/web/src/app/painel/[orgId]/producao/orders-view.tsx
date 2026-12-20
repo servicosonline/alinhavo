@@ -22,6 +22,8 @@ export type OrderCard = {
   /** Peças com as facções nesta OP. */
   withContractors: number;
   daysInStage: number | null;
+  /** OP aberta de produto sem a piloto lacrada (Fase 13.4). */
+  noPilot: boolean;
 };
 
 type Filter = "abertas" | "atrasadas" | "prontas" | "canceladas";
@@ -51,6 +53,11 @@ function Card({ o }: { o: OrderCard }) {
         <span className="block font-mono text-[11px]">{o.grade}</span>
       </p>
       <p className="flex flex-wrap gap-1.5 text-[11px]">
+        {o.noPilot && (
+          <span className="rounded bg-linha/10 px-1.5 py-0.5 font-medium text-linha" data-order-no-pilot>
+            Sem piloto lacrada
+          </span>
+        )}
         {o.dueLabel && (
           <span
             className={`rounded px-1.5 py-0.5 font-mono ${o.daysLate > 0 ? "bg-linha/10 text-linha" : "border border-tinta/15 text-tinta-suave"}`}

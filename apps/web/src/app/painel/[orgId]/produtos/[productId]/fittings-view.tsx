@@ -14,7 +14,8 @@ import {
 } from "@/lib/fittings";
 import { formatDate } from "@/lib/prova/approval";
 import { getBrowserClient } from "@/lib/supabase/client";
-import { deviationText, OVERRIDE_REASON_MAX, OVERRIDE_REASON_MIN, readSealOverride, type SealCheck } from "@/lib/seal-check";
+import { OVERRIDE_REASON_MAX, OVERRIDE_REASON_MIN } from "@/lib/override-reason";
+import { deviationText, readSealOverride, type SealCheck } from "@/lib/seal-check";
 import type { FittingResult, ProcessOverrideRow, ProductFittingRow, ProductSealRow, ProductVirtualFittingRow } from "@/lib/supabase/database.types";
 import { readVirtualSetup, virtualSetupText } from "@/lib/prova/virtual-fitting";
 import Link from "next/link";

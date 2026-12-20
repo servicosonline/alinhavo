@@ -12,11 +12,10 @@ import {
   formatDay,
   PRODUCT_MIX_LABEL,
   PRODUCT_STATUS_LABEL,
-  PRODUCT_STATUSES,
   productDueState,
   SKETCH_BOARD_DECISION_LABEL,
   SOURCING_MODE_LABEL,
-  suggestApproved,
+  suggestedStatus,
   todayInBrazil,
 } from "@/lib/collection";
 import { isUuid } from "@/lib/ids";
@@ -30,15 +29,17 @@ import {
 } from "@/lib/org-access";
 import { PLAN_LOCK_TEXT, planAllows } from "@/lib/plans";
 import { sortSizeCounts } from "@alinhavo/export/sizes";
-import { orderProductOptions, productionReadiness, readSizeCounts } from "@/lib/production";
+import { isPilotMissing, orderProductOptions, readSizeCounts, statusGate } from "@/lib/production";
 import { PlanLock } from "@/components/plan-lock";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import {
+  acceptSuggestedStatus,
   linkProductPattern,
   setProductDue,
-  setProductStatus,
 } from "../../colecoes/actions";
+import { ProductStatusForm } from "../../colecoes/product-forms";
+import { PilotOverrides } from "../../producao/pilot-overrides";
 import { DueChip } from "../../colecoes/[collectionId]/products-view";
 import { deleteTrim, setProductFabric } from "../actions";
 import { liveGarmentChart } from "@/lib/garment-chart-server";
@@ -297,13 +298,12 @@ async function Produto({
       .eq("org_id", orgId)
       .eq("product_id", p.id)
       .order("number", { ascending: false }),
-    // Exceções registradas no lacre (Fase 13.3).
+    // Exceções registradas: no lacre (Fase 13.3) e na produção sem a piloto (Fase 13.4).
     supabase
       .from("process_overrides")
       .select("*")
       .eq("org_id", orgId)
       .eq("product_id", p.id)
-      .eq("kind", "lacre_fora_tolerancia")
       .order("created_at"),
   ]);
   // Medidas da peça pronta (Fase 12.11): a tabela ao vivo, pela versão atual do molde.
@@ -456,13 +456,17 @@ async function Produto({
   const markerDemandSizes = sizesMarker ? Object.keys(sortSizeCounts((sizesMarker.demand as Record<string, number>) ?? {})) : [];
   const variantSizes = packSizes && packSizes.length > 0 ? packSizes : markerDemandSizes.length > 0 ? markerDemandSizes : ["PP", "P", "M", "G", "GG"];
   const orderOption = orderProductOptions(
-    [{ id: p.id, name: p.name, reference: p.reference }],
+    [p],
     colorways.map((c) => ({ id: c.id, product_id: p.id, name: c.name, quantities: c.quantities })),
     markerList,
     () => variantSizes,
   )[0]!;
-  // Decisão 1 do plano 11: ir para produção sem OP, cor ou risco só avisa.
-  const readiness = productionReadiness({ orders: productOrders.length, colorways: colorways.length, markers: markerList.filter(isMainFabricMarker).length });
+  // O que falta para produzir (Fase 13.4): confirma antes de mudar e, sem a piloto lacrada, pede o motivo.
+  const pilotMissing = isPilotMissing(p);
+  const gate = statusGate({ ...p, orders: productOrders.length, colorways: colorways.length, markers: markerList.filter(isMainFabricMarker).length });
+  const readiness = gate.missing;
+  const suggested = canEdit ? suggestedStatus(p.status, latest, pilotMissing) : null;
+  const overrides = overridesRes.data ?? [];
   const colorwaySharedProps = {
     orgId,
     productId: p.id,
@@ -475,6 +479,7 @@ async function Produto({
       name: p.name,
       collection: collection?.name ?? null,
       sealedAt: p.sealed_at,
+      boughtReady: p.sourcing_mode === "private_label",
       fileBase,
     },
     patternMeta: pattern ? { name: pattern.name, version: pattern.current_version, sizes: variantSizes } : null,
@@ -566,21 +571,23 @@ async function Produto({
 
       {!planAllows(plan, "colecao") && <PlanLock feature="colecao" />}
 
-      {canEdit && suggestApproved(p.status, latest) && (
+      {suggested && (
         <form
-          action={setProductStatus}
+          action={acceptSuggestedStatus}
           className={`${ui.success} flex flex-wrap items-center justify-between gap-2 text-sm`}
-          data-suggest
+          data-suggest={suggested}
         >
           <input type="hidden" name="orgId" value={orgId} />
           <input type="hidden" name="back" value={back} />
           <input type="hidden" name="productId" value={p.id} />
-          <input type="hidden" name="status" value="aprovado" />
+          <input type="hidden" name="status" value={suggested} />
           <span>
-            O cliente aprovou o molde. Marcar o produto como aprovado?
+            {suggested === "prova"
+              ? "A cliente aprovou o molde no 3D. Falta provar e lacrar a piloto."
+              : "A cliente aprovou o molde. Marcar o produto como aprovado?"}
           </span>
-          <SubmitButton variant="ghost" pendingText="Marcando…">
-            Marcar como aprovado
+          <SubmitButton variant="ghost" pendingText={suggested === "prova" ? "Mandando…" : "Marcando…"}>
+            {suggested === "prova" ? "Mandar para a prova" : "Marcar como aprovado"}
           </SubmitButton>
         </form>
       )}
@@ -618,32 +625,15 @@ async function Produto({
             aria-label="Status e molde"
           >
             {canEdit && (
-              <form
+              <ProductStatusForm
                 key={`status-${p.status}`}
-                action={setProductStatus}
-                className="flex flex-wrap items-end gap-2"
-              >
-                <input type="hidden" name="orgId" value={orgId} />
-                <input type="hidden" name="back" value={back} />
-                <input type="hidden" name="productId" value={p.id} />
-                <label className="block">
-                  <span className={ui.label}>Status</span>
-                  <select
-                    name="status"
-                    defaultValue={p.status}
-                    className={ui.input}
-                  >
-                    {PRODUCT_STATUSES.map((s) => (
-                      <option key={s} value={s}>
-                        {PRODUCT_STATUS_LABEL[s]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <SubmitButton variant="ghost" pendingText="…">
-                  Mudar status
-                </SubmitButton>
-              </form>
+                orgId={orgId}
+                productId={p.id}
+                back={back}
+                status={p.status}
+                gate={gate}
+                label="Status"
+              />
             )}
             {(p.status === "aprovado" || p.status === "producao") && readiness.length > 0 && (
               <p className="rounded border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900" role="status" data-production-readiness>
@@ -652,6 +642,14 @@ async function Produto({
                 <Link href={`${back}?aba=producao`} className={ui.link}>
                   aba Produção
                 </Link>
+                {pilotMissing && (
+                  <>
+                    ; a piloto se lacra na{" "}
+                    <Link href={`${back}?aba=provas`} className={ui.link}>
+                      aba Provas
+                    </Link>
+                  </>
+                )}
                 .
               </p>
             )}
@@ -795,7 +793,7 @@ async function Produto({
           patternChangedAfterSeal={patternChangedAfterSeal}
           check={sealCheck(garmentChart, pilot)}
           outcome={sealOutcome}
-          overrides={overridesRes.data ?? []}
+          overrides={overrides.filter((o) => o.kind === "lacre_fora_tolerancia")}
         />
       )}
 
@@ -1196,6 +1194,7 @@ async function Produto({
             canCreate={canManageProduction(role, plan)}
             today={todayInBrazil()}
           />
+          <PilotOverrides overrides={overrides.filter((o) => o.kind !== "lacre_fora_tolerancia")} names={names} />
           {minuteCostCents === null && (
             <section className={`${ui.card} space-y-3 border-linha/40`} aria-labelledby="falta-custo-minuto" data-missing-minute-cost>
               <h2 id="falta-custo-minuto" className={ui.h2}>

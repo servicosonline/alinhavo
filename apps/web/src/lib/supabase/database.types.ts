@@ -706,7 +706,7 @@ export type ProductSealRow = {
 };
 
 /** Registro único de exceções (Fase 13.3): quem seguiu mesmo assim, por que e quando. */
-export type ProcessOverrideKind = "lacre_fora_tolerancia";
+export type ProcessOverrideKind = "lacre_fora_tolerancia" | "op_sem_piloto" | "producao_sem_piloto";
 export type ProcessOverrideRow = {
   id: string;
   org_id: string;
@@ -714,7 +714,7 @@ export type ProcessOverrideRow = {
   product_id: string;
   order_id: string | null;
   reason: string;
-  /** No lacre: { revisao, tamanho, lavada, medidas }; leia com readSealOverride. */
+  /** No lacre: { revisao, tamanho, lavada, medidas } (readSealOverride); sem a piloto: { numero?, falta } (readPilotOverride). */
   details: Json;
   created_by: string | null;
   created_at: string;
@@ -1576,6 +1576,22 @@ export type Database = {
       create_tech_pack: { Args: { p_product_id: string; p_pattern_version: number; p_data: Json }; Returns: TechPackRow };
       /** Lacra a piloto (exige a última prova aprovada e, com medida fora da tolerância, o motivo); devolve a revisão. */
       seal_product: { Args: { p_product_id: string; p_deviations?: Json | null; p_reason?: string | null }; Returns: number };
+      /** Muda o status; entrar em produção sem a piloto lacrada exige `p_reason` (Fase 13.4). */
+      set_product_status: { Args: { p_product_id: string; p_status: ProductStatus; p_reason?: string | null }; Returns: undefined };
+      /** Cria a OP; sem a piloto lacrada exige `p_reason` (Fase 13.4). */
+      create_production_order: {
+        Args: {
+          p_org_id: string;
+          p_product_id: string;
+          p_quantities: Json;
+          p_colorway_id?: string | null;
+          p_marker_id?: string | null;
+          p_due_on?: string | null;
+          p_notes?: string | null;
+          p_reason?: string | null;
+        };
+        Returns: ProductionOrderRow;
+      };
       /** Liga ao lacre a ficha gerada depois dele; `false` se o lacre já tem a sua. */
       attach_seal_tech_pack: { Args: { p_product_id: string; p_tech_pack_id: string }; Returns: boolean };
       /** Destrava com motivo; devolve a revisão. */

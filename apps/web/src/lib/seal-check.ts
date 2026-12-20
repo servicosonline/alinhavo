@@ -7,10 +7,6 @@ import { formatCm } from "./units";
  * para avisar antes e o servidor refaz a conta na hora de lacrar.
  */
 
-/** Motivo do registro de exceções (a mesma faixa do banco). */
-export const OVERRIDE_REASON_MIN = 3;
-export const OVERRIDE_REASON_MAX = 500;
-
 export type SealDeviation = { key: GarmentMeasureKey; patternMm: number; pilotMm: number; diffMm: number; toleranceMm: number };
 
 export type SealCheck = {

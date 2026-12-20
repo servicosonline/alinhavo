@@ -14,7 +14,7 @@ import {
   isProductMixTier,
   parseMixTarget,
   readProductFilter,
-  suggestApproved,
+  suggestedStatus,
   summarizeCollectionMix,
   todayInBrazil,
 } from "./collection";
@@ -41,13 +41,20 @@ describe("cronograma", () => {
 });
 
 describe("produto", () => {
-  it("sugere aprovado só quando o cliente aprovou e o produto está antes disso", () => {
-    expect(suggestApproved("prova", "aprovado")).toBe(true);
-    expect(suggestApproved("ideia", "aprovado")).toBe(true);
-    expect(suggestApproved("aprovado", "aprovado")).toBe(false);
-    expect(suggestApproved("producao", "aprovado")).toBe(false);
-    expect(suggestApproved("prova", "ajustes")).toBe(false);
-    expect(suggestApproved("prova", null)).toBe(false);
+  it("com a piloto lacrada, sugere aprovado só quando a cliente aprovou e o produto está antes disso", () => {
+    expect(suggestedStatus("prova", "aprovado", false)).toBe("aprovado");
+    expect(suggestedStatus("ideia", "aprovado", false)).toBe("aprovado");
+    expect(suggestedStatus("aprovado", "aprovado", false)).toBeNull();
+    expect(suggestedStatus("producao", "aprovado", false)).toBeNull();
+    expect(suggestedStatus("prova", "ajustes", false)).toBeNull();
+    expect(suggestedStatus("prova", null, false)).toBeNull();
+  });
+
+  it("sem a piloto lacrada, a aprovação no 3D manda para a prova, nunca para aprovado", () => {
+    expect(suggestedStatus("ideia", "aprovado", true)).toBe("prova");
+    expect(suggestedStatus("modelagem", "aprovado", true)).toBe("prova");
+    expect(suggestedStatus("prova", "aprovado", true)).toBeNull();
+    expect(suggestedStatus("modelagem", "ajustes", true)).toBeNull();
   });
 
   it("status conhecido", () => {

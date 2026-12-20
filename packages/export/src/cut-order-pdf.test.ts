@@ -1,8 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { PDFDocument } from "pdf-lib";
-import { computeSpreadPlan, exportCutOrderPdf, pliesForTargets, type CutOrderInput } from "./cut-order-pdf";
+import { computeSpreadPlan, exportCutOrderPdf, noPilotWarning, pliesForTargets, type CutOrderInput } from "./cut-order-pdf";
 
 describe("exportCutOrderPdf", () => {
+  it("avisa quando a piloto não está lacrada, menos no comprado pronto", () => {
+    expect(noPilotWarning({ sealedAt: null })).toMatch(/SEM PILOTO LACRADA/);
+    expect(noPilotWarning({ sealedAt: "2026-12-19T12:00:00Z" })).toBeNull();
+    expect(noPilotWarning({ sealedAt: null, boughtReady: true })).toBeNull();
+  });
+
   it("gera a Ordem de Corte em PDF para produto com 3 cores, grade por variante e avisos em destaque", async () => {
     const bytes = await exportCutOrderPdf({
       generatedAt: "2026-11-28T15:00:00Z",

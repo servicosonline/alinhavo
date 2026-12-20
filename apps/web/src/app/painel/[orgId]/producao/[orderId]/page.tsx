@@ -18,6 +18,7 @@ import {
   daysInStage,
   gradeText,
   isOpenStage,
+  isPilotMissing,
   orderDaysLate,
   orderSizes,
   PRODUCTION_STAGE_LABEL,
@@ -34,6 +35,7 @@ import { ConfirmRollUsageForm, ReserveRollForm } from "../order-rolls";
 import { formatRollMeters, freeRolls, rollLabel, ROLL_COLUMNS } from "@/lib/fabric-rolls";
 import { formatCm } from "@/lib/units";
 import { OrderEditForm } from "../order-forms";
+import { PilotOverrides } from "../pilot-overrides";
 
 export default function OrdemPage({ params }: PageProps<"/painel/[orgId]/producao/[orderId]">) {
   if (!getSupabaseConfig()) return <NotConfigured />;
@@ -56,10 +58,10 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
   ]);
   const o = orderRes.data;
   if (!o) notFound();
-  const [productRes, colorwayRes, markerRes, eventRes, lotRes, contractorRes] = await Promise.all([
+  const [productRes, colorwayRes, markerRes, eventRes, lotRes, contractorRes, overrideRes] = await Promise.all([
     supabase
       .from("products")
-      .select("id, reference, name, pattern_id, fabric_id, sealed_at, sewing_cents, collections(name)")
+      .select("id, reference, name, pattern_id, fabric_id, sealed_at, sourcing_mode, sewing_cents, collections(name)")
       .eq("org_id", orgId)
       .eq("id", o.product_id)
       .maybeSingle(),
@@ -82,9 +84,20 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
       .eq("order_id", o.id)
       .order("number"),
     supabase.from("contractors").select("id, name").eq("org_id", orgId).eq("active", true).order("name"),
+    // Criada sem a piloto lacrada: o motivo, com quem e quando (Fase 13.4).
+    supabase
+      .from("process_overrides")
+      .select("id, kind, reason, details, created_by, created_at")
+      .eq("org_id", orgId)
+      .eq("order_id", o.id)
+      .eq("kind", "op_sem_piloto"),
   ]);
   const p = productRes.data;
   if (!p) notFound();
+  const overrides = overrideRes.data ?? [];
+  const { data: team } = overrides.length ? await supabase.rpc("org_team", { p_org_id: orgId }) : { data: [] };
+  const names = Object.fromEntries((team ?? []).map((m) => [m.user_id, [m.first_name, m.last_name].filter(Boolean).join(" ") || m.email]));
+  const noPilot = isPilotMissing(p);
   const [patternRes, fabricRes, rollsRes, orderReservationsRes] = await Promise.all([
     p.pattern_id ? supabase.from("patterns").select("name, current_version").eq("org_id", orgId).eq("id", p.pattern_id).maybeSingle() : Promise.resolve({ data: null }),
     p.fabric_id
@@ -135,7 +148,7 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
   const productLabel = p.reference ? `${p.reference} · ${p.name}` : p.name;
   const collection = (p.collections as { name: string } | null)?.name ?? null;
   const cutOrder: Omit<CutOrderInput, "generatedAt"> = {
-    product: { reference: p.reference, name: p.name, collection, sealedAt: p.sealed_at },
+    product: { reference: p.reference, name: p.name, collection, sealedAt: p.sealed_at, boughtReady: p.sourcing_mode === "private_label" },
     pattern: pattern ? { name: pattern.name, version: pattern.current_version, sizes } : null,
     fabric: fabric
       ? {
@@ -219,6 +232,14 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
           .join(" · ")}
       />
       {!planAllows(plan, "producao") && <PlanLock feature="producao" />}
+      {noPilot && isOpenStage(o.stage) && (
+        <p className={`${ui.error} text-sm`} role="status" data-order-no-pilot>
+          <strong>Sem piloto lacrada.</strong> Confira antes de cortar: o molde ainda pode mudar.{" "}
+          <Link href={`/painel/${orgId}/produtos/${p.id}?aba=provas`} className={ui.link}>
+            Ver as provas do produto
+          </Link>
+        </p>
+      )}
 
       <section className="space-y-3" aria-labelledby="etapa" data-order-stage={o.stage}>
         <h2 id="etapa" className={ui.eyebrow}>
@@ -251,9 +272,12 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
 
       <section className={`${ui.card} space-y-3`} aria-labelledby="ordem-corte">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 id="ordem-corte" className={ui.h2}>
-            Ordem de Corte
-          </h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 id="ordem-corte" className={ui.h2}>
+              Ordem de Corte
+            </h2>
+            {noPilot && <span className={ui.tagAlert}>Sem piloto lacrada</span>}
+          </div>
           <DownloadCutOrderButton input={cutOrder} fileName={`ordem-de-corte-op-${o.number}.pdf`} />
         </div>
         <p className="text-sm text-tinta-suave">
@@ -426,6 +450,8 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
           />
         )}
       </section>
+
+      <PilotOverrides overrides={overrides} names={names} />
 
       {events.length > 0 && (
         <section className="space-y-2" aria-labelledby="historico-op">
