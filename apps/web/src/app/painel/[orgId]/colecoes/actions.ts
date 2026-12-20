@@ -407,13 +407,16 @@ export async function suggestCollectionMoodboardAndPalette(
     tecidos: fabricsForAi,
   });
 
-  await supabase.rpc("finish_ai_generation", {
+  if (result.usedFallback) console.warn("[ia] moodboard pela reserva (OpenAI): o Claude falhou.");
+  const { error: finishError } = await supabase.rpc("finish_ai_generation", {
     p_id: generationId,
     p_ok: result.ok,
     p_model: result.model,
     p_input_tokens: result.inputTokens,
     p_output_tokens: result.outputTokens,
+    p_error_reason: result.failures,
   });
+  if (finishError) console.error("[ia] não encerrou a geração", finishError.code);
   revalidatePath(path);
   return result.ok ? { ok: true, suggestion: result.suggestion } : { ok: false, error: result.error };
 }

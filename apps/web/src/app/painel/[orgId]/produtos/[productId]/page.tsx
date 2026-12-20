@@ -106,6 +106,9 @@ import { PieceCostCard } from "./piece-cost-card";
 import { RememberedDetails } from "@/components/remembered-details";
 import { pieceCost } from "@/lib/piece-cost";
 
+/** A IA roda numa ação desta página: até 4 min no pior caso (AI_TEXT_REQUEST, com a reserva). */
+export const maxDuration = 300;
+
 type Props = PageProps<"/painel/[orgId]/produtos/[productId]">;
 
 /** Abas do produto: cada uma com endereço próprio (`?aba=`). */

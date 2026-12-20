@@ -1,7 +1,8 @@
-import Anthropic from "@anthropic-ai/sdk";
-import OpenAI from "openai";
+import type Anthropic from "@anthropic-ai/sdk";
+import type OpenAI from "openai";
 import { normalizeColorPalette, type CollectionPaletteColor } from "../collection";
 import type { AiClient } from "./call";
+import { AI_TEXT_MAX_TOKENS, AI_TEXT_REQUEST, aiCallFailure, aiReason, withReserve, type AiFailureKind } from "./failure";
 import type { TextProviders } from "./generate-texts";
 import type { OpenAiTextClient } from "./openai-text-call";
 import { AI_TEXT_MODEL } from "./product-text";
@@ -81,75 +82,92 @@ export function readCollectionMoodboardSuggestion(raw: string): CollectionMoodbo
 
 export type AiMoodboardCallResult =
   | { ok: true; suggestion: CollectionMoodboardSuggestion; model: string; inputTokens: number; outputTokens: number }
-  | { ok: false; error: string; model: string | null; inputTokens: number; outputTokens: number; refused?: boolean };
+  | { ok: false; error: string; model: string | null; inputTokens: number; outputTokens: number; reason?: string; refused?: boolean };
+
+const SETUP_PROBLEM = "A IA está indisponível por um problema de configuração. Avise o suporte.";
+const FAILURE_TEXT: Partial<Record<AiFailureKind, string>> = {
+  chave: SETUP_PROBLEM,
+  permissao: SETUP_PROBLEM,
+  modelo: SETUP_PROBLEM,
+  pedido_invalido: SETUP_PROBLEM,
+  credito: SETUP_PROBLEM,
+  muitos_pedidos: "A IA está com muitos pedidos agora. Tente de novo em um minuto.",
+  tempo: "A IA demorou demais para responder. Tente de novo.",
+  recusa: "A IA não quis sugerir com estes dados. Revise o texto e tente de novo.",
+  cortado: "A sugestão da IA saiu incompleta. Tente de novo.",
+  formato: "A resposta da IA veio num formato inesperado. Tente de novo.",
+};
+
+type Usage = { model: string | null; inputTokens: number; outputTokens: number };
+const NO_USAGE: Usage = { model: null, inputTokens: 0, outputTokens: 0 };
+
+const failed = (kind: AiFailureKind, reason: string, usage: Usage) => ({
+  ok: false as const,
+  error: FAILURE_TEXT[kind] ?? "A IA não respondeu agora. Tente de novo.",
+  ...usage,
+  reason,
+});
 
 async function callClaudeMoodboard(client: AiClient, facts: CollectionAiFacts): Promise<AiMoodboardCallResult> {
+  let response: Anthropic.Beta.BetaMessage;
   try {
-    const response = await client.beta.messages.create(
+    response = await client.beta.messages.create(
       {
         model: AI_TEXT_MODEL,
-        max_tokens: 3000,
+        max_tokens: AI_TEXT_MAX_TOKENS,
         betas: ["server-side-fallback-2026-07-01"],
         fallbacks: "default",
         output_config: { effort: "low", format: { type: "json_schema", schema: COLLECTION_MOODBOARD_SCHEMA } },
         system: COLLECTION_MOODBOARD_SYSTEM,
         messages: [{ role: "user", content: collectionMoodboardUserMessage(facts) }],
       },
-      { timeout: 90_000, maxRetries: 1 },
+      AI_TEXT_REQUEST,
     );
-    const usage = { model: response.model, inputTokens: response.usage.input_tokens, outputTokens: response.usage.output_tokens };
-    if (response.stop_reason === "refusal") {
-      return { ok: false, error: "A IA recusou sugerir o moodboard com estes dados.", ...usage, refused: true };
-    }
-    const text = response.content.find((b): b is Anthropic.Beta.BetaTextBlock => b.type === "text")?.text ?? "";
-    const suggestion = readCollectionMoodboardSuggestion(text);
-    if (!suggestion) return { ok: false, error: "A resposta da IA veio num formato inesperado.", ...usage };
-    return { ok: true, suggestion, ...usage };
-  } catch {
-    return { ok: false, error: "Não foi possível consultar a IA agora.", model: null, inputTokens: 0, outputTokens: 0 };
+  } catch (err) {
+    const { kind, reason } = aiCallFailure("claude", err);
+    return failed(kind, reason, NO_USAGE);
   }
+  const usage = { model: response.model, inputTokens: response.usage.input_tokens, outputTokens: response.usage.output_tokens };
+  const fail = (kind: AiFailureKind) => failed(kind, aiReason("claude", kind), usage);
+  if (response.stop_reason === "refusal") return { ...fail("recusa"), refused: true };
+  if (response.stop_reason === "max_tokens") return fail("cortado");
+  const text = response.content.find((b): b is Anthropic.Beta.BetaTextBlock => b.type === "text")?.text ?? "";
+  const suggestion = readCollectionMoodboardSuggestion(text);
+  return suggestion ? { ok: true, suggestion, ...usage } : fail("formato");
 }
 
 async function callOpenAiMoodboard(client: OpenAiTextClient, model: string, facts: CollectionAiFacts): Promise<AiMoodboardCallResult> {
+  let response: OpenAI.Responses.Response;
   try {
-    const response = (await client.responses.create(
+    response = (await client.responses.create(
       {
         model,
         instructions: COLLECTION_MOODBOARD_SYSTEM,
         input: collectionMoodboardUserMessage(facts),
-        max_output_tokens: 3000,
+        max_output_tokens: AI_TEXT_MAX_TOKENS,
         text: { format: { type: "json_schema", name: "moodboard_colecao", schema: { ...COLLECTION_MOODBOARD_SCHEMA }, strict: true } },
       },
-      { timeout: 90_000, maxRetries: 1 },
+      AI_TEXT_REQUEST,
     )) as OpenAI.Responses.Response;
-    const usage = { model: response.model, inputTokens: response.usage?.input_tokens ?? 0, outputTokens: response.usage?.output_tokens ?? 0 };
-    const suggestion = readCollectionMoodboardSuggestion(response.output_text ?? "");
-    if (!suggestion) return { ok: false, error: "A resposta da IA veio num formato inesperado.", ...usage };
-    return { ok: true, suggestion, ...usage };
-  } catch {
-    return { ok: false, error: "Não foi possível consultar a IA de reserva agora.", model, inputTokens: 0, outputTokens: 0 };
+  } catch (err) {
+    const { kind, reason } = aiCallFailure("openai", err);
+    return failed(kind, reason, { ...NO_USAGE, model });
   }
+  const usage = { model: response.model, inputTokens: response.usage?.input_tokens ?? 0, outputTokens: response.usage?.output_tokens ?? 0 };
+  const fail = (kind: AiFailureKind) => failed(kind, aiReason("openai", kind), usage);
+  if (response.output?.some((o) => o.type === "message" && o.content.some((c) => c.type === "refusal"))) return fail("recusa");
+  if (response.status === "incomplete") return fail("cortado");
+  const suggestion = readCollectionMoodboardSuggestion(response.output_text ?? "");
+  return suggestion ? { ok: true, suggestion, ...usage } : fail("formato");
 }
 
 export async function generateCollectionMoodboard(
-  providers: TextProviders,
+  { claude, openai }: TextProviders,
   facts: CollectionAiFacts,
-): Promise<AiMoodboardCallResult & { usedFallback: boolean }> {
-  const { claude, openai } = providers;
-  if (!claude && !openai) {
-    return { ok: false, error: "A IA ainda não foi configurada neste ambiente.", model: null, inputTokens: 0, outputTokens: 0, usedFallback: false };
-  }
-  let first: AiMoodboardCallResult | null = null;
-  if (claude) {
-    first = await callClaudeMoodboard(claude, facts);
-    if (first.ok || first.refused || !openai) return { ...first, usedFallback: false };
-  }
-  const second = await callOpenAiMoodboard(openai!.client, openai!.model, facts);
-  return {
-    ...second,
-    model: second.model ?? openai!.model,
-    inputTokens: second.inputTokens + (first?.inputTokens ?? 0),
-    outputTokens: second.outputTokens + (first?.outputTokens ?? 0),
-    usedFallback: first !== null,
-  };
+): Promise<AiMoodboardCallResult & { usedFallback: boolean; failures: string | null }> {
+  const result = await withReserve<AiMoodboardCallResult>(
+    claude && (() => callClaudeMoodboard(claude, facts)),
+    openai && { run: () => callOpenAiMoodboard(openai.client, openai.model, facts), model: openai.model },
+  );
+  return result ?? { ok: false, error: "A IA ainda não foi configurada neste ambiente.", ...NO_USAGE, usedFallback: false, failures: null };
 }

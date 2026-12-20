@@ -47,6 +47,9 @@ import { MoodboardPaletteView } from "./moodboard-palette-view";
 import { DueChip, ProductsView, type ProductCard } from "./products-view";
 import { formatDate } from "@/lib/prova/approval";
 
+/** A IA roda numa ação desta página: até 4 min no pior caso (AI_TEXT_REQUEST, com a reserva). */
+export const maxDuration = 300;
+
 type Props = PageProps<"/painel/[orgId]/colecoes/[collectionId]">;
 type Tab = "produtos" | "cartela" | "cronograma" | "dossie";
 

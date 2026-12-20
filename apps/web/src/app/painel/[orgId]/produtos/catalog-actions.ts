@@ -69,6 +69,7 @@ export async function generateCatalogPhoto(
       p_model: result.model,
       p_input_tokens: result.inputTokens,
       p_output_tokens: result.outputTokens,
+      p_error_reason: result.ok ? null : (result.reason ?? null),
     });
   if (!result.ok) {
     await finish(false);

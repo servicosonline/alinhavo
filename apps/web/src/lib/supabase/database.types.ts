@@ -374,6 +374,8 @@ type AiGenerationRow = {
   model: string | null;
   input_tokens: number | null;
   output_tokens: number | null;
+  /** Quem falhou e por quê: "claude:cortado openai:credito:429" (lib/ai/failure.ts). */
+  error_reason: string | null;
   created_by: string | null;
   created_at: string;
   finished_at: string | null;
@@ -1615,8 +1617,24 @@ export type Database = {
         Returns: CatalogPhotoRow;
       };
       finish_ai_generation: {
-        Args: { p_id: string; p_ok: boolean; p_model?: string | null; p_input_tokens?: number | null; p_output_tokens?: number | null };
+        Args: { p_id: string; p_ok: boolean; p_model?: string | null; p_input_tokens?: number | null; p_output_tokens?: number | null; p_error_reason?: string | null };
         Returns: undefined;
+      };
+      platform_ai_failures: {
+        Args: { p_limit?: number };
+        Returns: {
+          id: string;
+          org_id: string;
+          org_name: string;
+          kind: AiGenerationKind;
+          from_collection: boolean;
+          status: AiGenerationStatus;
+          model: string | null;
+          error_reason: string | null;
+          output_tokens: number | null;
+          created_at: string;
+          finished_at: string | null;
+        }[];
       };
       production_stage_times: { Args: { p_org_id: string | null }; Returns: StageTimeRow[] };
       platform_orgs: { Args: Record<string, never>; Returns: { id: string; name: string; created_at: string; members: number; products: number }[] };
