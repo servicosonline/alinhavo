@@ -88,7 +88,7 @@ export const SUPPORT_FAQ: FaqItem[] = [
   },
   {
     q: "Como registro a prova da piloto e lacro a peça para produção?",
-    a: "Na página do produto, aba Aprovações, registre as provas de caimento no Diário de provas. Quando a piloto estiver aprovada e com ficha gerada, clique em Lacrar peça-piloto para liberar a mudança para Produção.",
+    a: "Na página do produto, aba Provas, registre as provas de caimento no Diário de provas. Com a última prova aprovada, clique em Lacrar piloto: a ficha técnica sai junto, e sai Definitiva quando já há risco do encaixe e grade de corte. Se alguma medida da piloto estiver fora da tolerância, o app pede o motivo.",
     tags: "diario prova caimento piloto lacre lacrar liberar produção",
   },
   {

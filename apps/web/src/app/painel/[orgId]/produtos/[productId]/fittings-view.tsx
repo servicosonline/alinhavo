@@ -14,10 +14,12 @@ import {
 } from "@/lib/fittings";
 import { formatDate } from "@/lib/prova/approval";
 import { getBrowserClient } from "@/lib/supabase/client";
-import type { FittingResult, ProductFittingRow, ProductSealRow, ProductVirtualFittingRow } from "@/lib/supabase/database.types";
+import { deviationText, OVERRIDE_REASON_MAX, OVERRIDE_REASON_MIN, readSealOverride, type SealCheck } from "@/lib/seal-check";
+import type { FittingResult, ProcessOverrideRow, ProductFittingRow, ProductSealRow, ProductVirtualFittingRow } from "@/lib/supabase/database.types";
 import { readVirtualSetup, virtualSetupText } from "@/lib/prova/virtual-fitting";
 import Link from "next/link";
 import { deleteVirtualFitting, registerFitting, sealProduct, unsealProduct } from "../provas-actions";
+import { GenerateTechPack } from "./tech-pack-parts";
 
 type PhotoUrls = { photoUrls: { path: string; url: string | null }[] };
 type FittingWithUrls = ProductFittingRow & PhotoUrls;
@@ -72,6 +74,14 @@ function Feedback({ state }: { state: { error?: string; ok?: string } | undefine
   return null;
 }
 
+/** O que o lacre vai conferir e gerar (Fase 13.3), calculado na página. */
+export type SealInfo = {
+  check: SealCheck;
+  /** Se o lacre gera ficha, o que falta para ela sair definitiva (texto pronto) e se falta a grade, que trava com o lacre. */
+  outcome: { hasPattern: boolean; missing: string | null; gradeMissing: boolean };
+  overrides: ProcessOverrideRow[];
+};
+
 function SealSection({
   orgId,
   productId,
@@ -81,6 +91,9 @@ function SealSection({
   names,
   canEdit,
   patternChangedAfterSeal,
+  check,
+  outcome,
+  overrides,
 }: {
   orgId: string;
   productId: string;
@@ -90,9 +103,14 @@ function SealSection({
   names: Record<string, string>;
   canEdit: boolean;
   patternChangedAfterSeal: boolean;
-}) {
-  const [sealState, sealAction, sealPending] = useActionState(() => sealProduct(orgId, productId), undefined);
+} & SealInfo) {
+  const [sealState, sealAction, sealPending] = useActionState(sealProduct.bind(null, orgId, productId), undefined);
   const [unsealState, unsealAction, unsealPending] = useActionState(unsealProduct.bind(null, orgId, productId), undefined);
+
+  const lastSeal = seals.filter((s) => s.action === "lacre").at(-1);
+  // O lacre vale, mas a ficha dele não saiu (Fase 13.3).
+  const packMissing = Boolean(sealedAt && lastSeal && !lastSeal.tech_pack_id);
+  const reasons = new Map(overrides.map((o) => ({ o, ...readSealOverride(o.details) })).map((x) => [x.revision, x]));
 
   return (
     <section className={`${ui.card} space-y-3`} aria-labelledby="lacre-piloto" data-section="lacre">
@@ -107,13 +125,28 @@ function SealSection({
         )}
       </div>
       <p className="text-xs text-tinta-suave">
-        Com a última prova aprovada, lacre a piloto para congelar a ficha definitiva (medidas, molde, tecido, descrição técnica, aviamentos e custos).
+        Com a última prova aprovada, lacre a piloto para congelar a ficha (medidas, molde, tecido, descrição técnica, aviamentos e custos).
         Para mudar qualquer item depois, destrave informando o motivo.
       </p>
       {patternChangedAfterSeal && (
         <p className={`${ui.error} text-xs`} role="status" data-seal-pattern-warning>
-          O molde ganhou uma versão nova depois do lacre. A ficha lacrada continua valendo; se quiser atualizar a ficha para a versão nova, destrave e lacre de novo.
+          {packMissing
+            ? "O molde ganhou uma versão nova depois do lacre, e este lacre ficou sem a ficha. Destrave e lacre de novo para gerar a ficha da versão nova."
+            : "O molde ganhou uma versão nova depois do lacre. A ficha lacrada continua valendo; se quiser atualizar a ficha para a versão nova, destrave e lacre de novo."}
         </p>
+      )}
+      {sealedAt && sealState?.ok && (
+        <p className={`${ui.success} text-sm`} role="status">
+          {sealState.ok}
+        </p>
+      )}
+      {packMissing && !patternChangedAfterSeal && (outcome.hasPattern || sealState?.error) && (
+        <div className="space-y-2" data-seal-pack-missing>
+          <p className={`${ui.error} text-sm`} role="alert">
+            Piloto lacrada, mas a ficha não saiu. {sealState?.error ?? "Gere de novo: ela entra neste lacre."}
+          </p>
+          {canEdit && <GenerateTechPack orgId={orgId} productId={productId} disabledReason={null} />}
+        </div>
       )}
       {canEdit &&
         (sealedAt ? (
@@ -136,8 +169,51 @@ function SealSection({
           </ActionForm>
         ) : lastResult === "aprovada" ? (
           <ActionForm action={sealAction} state={sealState} pending={sealPending} className="space-y-2" data-form="lacrar">
-            <SubmitButton pendingText="Lacrando…">Lacrar piloto e gerar ficha definitiva</SubmitButton>
-            <Feedback state={sealState} />
+            {check.out.length > 0 && (
+              <div className="space-y-2" data-seal-out>
+                <p className={`${ui.error} text-sm`}>Medidas da piloto fora da tolerância:</p>
+                <ul className="list-disc space-y-0.5 pl-5 text-sm">
+                  {check.out.map((d) => (
+                    <li key={d.key}>{deviationText(d)}</li>
+                  ))}
+                </ul>
+                <label className="block">
+                  <span className={ui.label}>Motivo para lacrar mesmo assim</span>
+                  <textarea
+                    name="reason"
+                    required
+                    minLength={OVERRIDE_REASON_MIN}
+                    maxLength={OVERRIDE_REASON_MAX}
+                    rows={2}
+                    placeholder="Ex.: folga a mais no quadril combinada com a cliente"
+                    className={ui.input}
+                  />
+                </label>
+                <p className="text-xs text-tinta-suave">O motivo fica no histórico do lacre, com o seu nome e a data.</p>
+              </div>
+            )}
+            {!check.measured && (
+              <p className="text-xs text-tinta-suave" data-seal-unmeasured>
+                Sem medidas da piloto em Materiais, o lacre não confere a tolerância.
+              </p>
+            )}
+            {check.notCompared.length > 0 && (
+              <p className="text-xs text-tinta-suave" data-seal-not-compared>
+                Sem comparação com o molde: {check.notCompared.join(", ")}. Confira o tamanho da piloto e o encolhimento do tecido em Materiais.
+              </p>
+            )}
+            <div className="flex flex-wrap items-center gap-3">
+              <SubmitButton pendingText="Lacrando…">Lacrar piloto</SubmitButton>
+              <p className="min-w-0 flex-1 basis-64 text-xs text-tinta-suave" data-seal-outcome={outcome.hasPattern ? (outcome.missing ? "piloto" : "definitiva") : "sem-ficha"}>
+                {!outcome.hasPattern
+                  ? "Sem molde com versão salva, o lacre sai sem a ficha técnica. O molde trava com o lacre: ligue antes, se for usar."
+                  : outcome.missing
+                    ? `A ficha vai sair como Piloto. ${outcome.missing}`
+                    : "A ficha vai sair como Definitiva."}
+                {outcome.hasPattern && outcome.gradeMissing && " A grade trava com o lacre: preencha antes, na aba Produção."}
+              </p>
+            </div>
+            {!sealState?.ok && <Feedback state={sealState} />}
           </ActionForm>
         ) : (
           <p className="text-sm text-tinta-suave" data-seal-blocked>
@@ -148,7 +224,9 @@ function SealSection({
         <div className="space-y-1 pt-2">
           <p className={ui.eyebrow}>Histórico do lacre</p>
           <ul className="divide-y divide-tinta/10 text-xs" data-seals>
-            {seals.map((s) => (
+            {seals.map((s) => {
+              const override = s.action === "lacre" ? reasons.get(s.revision) : undefined;
+              return (
               <li key={s.id} className="flex flex-wrap items-baseline justify-between gap-2 py-1.5">
                 <span>
                   <strong>Revisão {s.revision}</strong> · {s.action === "lacre" ? "Piloto lacrada" : "Piloto destravada"}
@@ -157,8 +235,14 @@ function SealSection({
                 <span className="text-tinta-suave">
                   {(s.created_by && names[s.created_by]) || "Equipe"} · {formatDate(s.created_at)}
                 </span>
+                {override && (
+                  <span className="w-full text-tinta-suave" data-seal-override={s.revision}>
+                    Fora da tolerância: {override.measures.join("; ")}. Motivo: {override.o.reason}
+                  </span>
+                )}
               </li>
-            ))}
+              );
+            })}
           </ul>
         </div>
       )}
@@ -307,6 +391,9 @@ export function FittingsView({
   sizes,
   canEdit,
   patternChangedAfterSeal,
+  check,
+  outcome,
+  overrides,
 }: {
   orgId: string;
   productId: string;
@@ -321,7 +408,7 @@ export function FittingsView({
   sizes: string[];
   canEdit: boolean;
   patternChangedAfterSeal: boolean;
-}) {
+} & SealInfo) {
   const nextRound = fittings.length + 1;
   const lastResult = fittings[fittings.length - 1]?.result ?? null;
   const [state, action, pending] = useActionState(registerFitting.bind(null, orgId, productId), undefined);
@@ -362,6 +449,9 @@ export function FittingsView({
         names={names}
         canEdit={canEdit}
         patternChangedAfterSeal={patternChangedAfterSeal}
+        check={check}
+        outcome={outcome}
+        overrides={overrides}
       />
 
       <section className={`${ui.card} space-y-4`} aria-labelledby="diario-provas" data-section="provas">

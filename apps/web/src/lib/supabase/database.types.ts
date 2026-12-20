@@ -697,7 +697,25 @@ export type ProductSealRow = {
   revision: number;
   action: SealAction;
   reason: string | null;
+  /** A ficha do lacre: entra depois dele, por attach_seal_tech_pack (Fase 13.3). */
   tech_pack_id: string | null;
+  /** Versão do molde no lacre (Fase 13.3; vazia nos lacres de antes e no destrave). */
+  pattern_version: number | null;
+  created_by: string | null;
+  created_at: string;
+};
+
+/** Registro único de exceções (Fase 13.3): quem seguiu mesmo assim, por que e quando. */
+export type ProcessOverrideKind = "lacre_fora_tolerancia";
+export type ProcessOverrideRow = {
+  id: string;
+  org_id: string;
+  kind: ProcessOverrideKind;
+  product_id: string;
+  order_id: string | null;
+  reason: string;
+  /** No lacre: { revisao, tamanho, lavada, medidas }; leia com readSealOverride. */
+  details: Json;
   created_by: string | null;
   created_at: string;
 };
@@ -1422,6 +1440,15 @@ export type Database = {
         Update: never;
         Relationships: [OrgFk<"product_seals_product_id_org_id_fkey", "product_id", "products">];
       };
+      process_overrides: {
+        Row: ProcessOverrideRow;
+        Insert: never;
+        Update: never;
+        Relationships: [
+          OrgFk<"process_overrides_product_id_org_id_fkey", "product_id", "products">,
+          OrgFk<"process_overrides_order_id_org_id_fkey", "order_id", "production_orders">,
+        ];
+      };
       markers: {
         Row: MarkerRow;
         Insert: never;
@@ -1547,8 +1574,10 @@ export type Database = {
         Returns: { id: string; token: string; expires_at: string }[];
       };
       create_tech_pack: { Args: { p_product_id: string; p_pattern_version: number; p_data: Json }; Returns: TechPackRow };
-      /** Lacra a piloto (exige a última prova aprovada); devolve a revisão. */
-      seal_product: { Args: { p_product_id: string; p_tech_pack_id?: string | null }; Returns: number };
+      /** Lacra a piloto (exige a última prova aprovada e, com medida fora da tolerância, o motivo); devolve a revisão. */
+      seal_product: { Args: { p_product_id: string; p_deviations?: Json | null; p_reason?: string | null }; Returns: number };
+      /** Liga ao lacre a ficha gerada depois dele; `false` se o lacre já tem a sua. */
+      attach_seal_tech_pack: { Args: { p_product_id: string; p_tech_pack_id: string }; Returns: boolean };
       /** Destrava com motivo; devolve a revisão. */
       unseal_product: { Args: { p_product_id: string; p_reason: string }; Returns: number };
       reserve_ai_generation: { Args: { p_product_id: string; p_kind?: AiGenerationKind }; Returns: string };

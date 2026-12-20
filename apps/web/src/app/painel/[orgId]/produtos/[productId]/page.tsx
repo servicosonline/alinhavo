@@ -66,6 +66,7 @@ import {
   meters,
   money,
   readOperationalSequence,
+  readPilotMeasurements,
   summarizeOperationalCost,
   TECH_PACK_STAGE_PT,
   hasCutGrade,
@@ -89,6 +90,7 @@ import { ApprovalsList } from "../../moldes/[patternId]/approvals-list";
 import { TrackingShare } from "@/components/tracking-share";
 import { activeTrackingLinks } from "../../tracking-links";
 import { shrinkageWarning } from "@/lib/fittings";
+import { sealCheck } from "@/lib/seal-check";
 import { FittingsView } from "./fittings-view";
 import { ColorwaysSection } from "./colorways-view";
 import { MinuteCostForm } from "@/app/painel/[orgId]/configuracoes/settings-forms";
@@ -217,6 +219,7 @@ async function Produto({
     contractorsRes,
     ordersRes,
     markerListRes,
+    overridesRes,
   ] = await Promise.all([
     supabase
       .from("fabrics")
@@ -294,10 +297,21 @@ async function Produto({
       .eq("org_id", orgId)
       .eq("product_id", p.id)
       .order("number", { ascending: false }),
+    // Exceções registradas no lacre (Fase 13.3).
+    supabase
+      .from("process_overrides")
+      .select("*")
+      .eq("org_id", orgId)
+      .eq("product_id", p.id)
+      .eq("kind", "lacre_fora_tolerancia")
+      .order("created_at"),
   ]);
   // Medidas da peça pronta (Fase 12.11): a tabela ao vivo, pela versão atual do molde.
   const chartFabric = (fabRes.data ?? []).find((f) => f.id === p.fabric_id) ?? null;
-  const garmentChart = tab === "materiais" && pattern ? await liveGarmentChart(supabase, orgId, pattern, chartFabric, p.pilot_measurements) : null;
+  const pilot = readPilotMeasurements(p.pilot_measurements);
+  // Na aba Provas, o lacre compara a piloto com o molde (Fase 13.3).
+  const needsChart = tab === "materiais" || (tab === "provas" && pilot !== null && !p.sealed_at);
+  const garmentChart = needsChart && pattern ? await liveGarmentChart(supabase, orgId, pattern, chartFabric, p.pilot_measurements) : null;
   const productOrders = ordersRes.data ?? [];
   const markerList = markerListRes.data ?? [];
   const contractorOptions = contractorsRes.data ?? [];
@@ -384,14 +398,18 @@ async function Produto({
     pattern && pattern.current_version > 0 && fabric?.width_mm
       ? lastMainFabricMarker(markerList, { version: pattern.current_version, widthMm: fabric.width_mm })
       : null;
-  const stageInfo = techPackStageInfo({
-    status: p.status,
-    sealedAt: p.sealed_at,
-    markerUsable: packMarker !== null,
-    cutGrade: hasCutGrade(colorways),
-  });
-  const lastSealPack = seals.filter((s) => s.action === "lacre").slice(-1)[0]?.tech_pack_id ?? null;
-  const sealedPackVer = lastSealPack ? packs.find((pk) => pk.id === lastSealPack)?.pattern_version ?? null : null;
+  const cutGrade = hasCutGrade(colorways);
+  const stageFacts = { status: p.status, markerUsable: packMarker !== null, cutGrade };
+  const stageInfo = techPackStageInfo({ ...stageFacts, sealedAt: p.sealed_at });
+  const lastSeal = seals.filter((s) => s.action === "lacre").at(-1);
+  // Lacres de antes da Fase 13.3 não guardam a versão do molde: vale a da ficha.
+  const sealedPackVer = lastSeal?.pattern_version ?? packs.find((pk) => pk.id === lastSeal?.tech_pack_id)?.pattern_version ?? null;
+  // O que sai se lacrar agora: a mesma conta da ficha, já com o lacre.
+  const sealOutcome = {
+    hasPattern: Boolean(pattern && pattern.current_version > 0),
+    missing: stageMissingText(techPackStageInfo({ ...stageFacts, sealedAt: "agora" }).missing),
+    gradeMissing: !cutGrade,
+  };
   const patternChangedAfterSeal = Boolean(sealed && pattern && sealedPackVer !== null && pattern.current_version > sealedPackVer);
   const virtualFittings = await Promise.all(
     virtualRaw.map(async (f) => ({
@@ -775,6 +793,9 @@ async function Produto({
           sizes={[]}
           canEdit={canEdit}
           patternChangedAfterSeal={patternChangedAfterSeal}
+          check={sealCheck(garmentChart, pilot)}
+          outcome={sealOutcome}
+          overrides={overridesRes.data ?? []}
         />
       )}
 

@@ -1,6 +1,6 @@
 # 16 · Plano: correções do processo completo (Fase 13, proposta em 19/12/2026)
 
-**Situação:** em execução. A 13.1, a 13.2 e a 13.7 estão feitas (19/12/2026), a 13.7 pela proposta da decisão 5, e a 13.12 também (20/12/2026); as outras decisões abaixo esperam o Paulo.
+**Situação:** em execução. A 13.1, a 13.2 e a 13.3 estão feitas (19/12/2026), a 13.3 seguindo a proposta da decisão 3; as outras decisões abaixo esperam o Paulo.
 
 Origem: `docs/relatorio-processo-completo-2026-12-18.md`, uma coleção levada do início à produção no app publicado. A função já existe. O que falta é **trava** (o app deixa cortar errado) e **confiança** (números que se contradizem).
 
@@ -94,6 +94,16 @@ Branch: `fase-13-3-lacre`.
 - **Registro de motivos:** nasce aqui a tabela única de exceções (`process_overrides`: tipo, produto, OP, motivo, quem, quando), usada também pela 13.4 e pela 13.5. Aparece no histórico do produto e em Atividade.
 
 **Pronto quando:** com lacre, risco e grade, o primeiro PDF já sai "Definitiva"; quadril +1,6 cm não lacra sem motivo.
+
+**Feito (branch `fase-13-3-lacre`, 19/12/2026):**
+- **Ordem:** o lacre vem primeiro, a ficha é gerada em seguida e entra nele por `attach_seal_tech_pack`. O lacre passou a guardar a versão do molde, e a ficha dele tem de ser dessa versão.
+- **Falha no meio:** a tela diz "Piloto lacrada, mas a ficha não saiu", com o motivo e o botão de gerar de novo.
+- **Botão:** "Lacrar piloto", com o estágio em que a ficha vai sair e o que falta. Avisa também que a grade trava com o lacre, então tem de vir antes; o risco pode vir depois.
+- **Tolerância:** lista as medidas fora e pede o motivo; o servidor refaz a conta. Sem medida da piloto, ou sem par no molde, só avisa.
+- **Motivos:** `process_overrides`, no histórico do lacre e em Atividade (lá sem o texto do motivo).
+- **Corrigido junto:** a trava do histórico impedia apagar um produto lacrado que já tinha ficha.
+- **Limite:** a comparação é conta de geometria, feita no servidor do app; o banco exige o motivo para a lista que recebe, mas não refaz a medida.
+- Falta conferir o caminho com login, no app publicado.
 
 ### 13.4 Trava da piloto (Opus no banco, Sonnet nas telas; médio, decisões 2 e 8)
 Branch: `fase-13-4-trava-piloto`.

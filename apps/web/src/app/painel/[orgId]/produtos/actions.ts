@@ -358,7 +358,8 @@ export async function updatePilotMeasurements(orgId: string, productId: string, 
  * Gera a ficha técnica com a versão atual do molde ligado, o tecido, os
  * aviamentos e, se houver, o último risco do tecido principal no Encaixe,
  * nessa versão e na largura do tecido (consumo medido; sem ele, estimado). A conta é a de
- * buildTechPack; o banco numera e guarda (create_tech_pack).
+ * buildTechPack; o banco numera e guarda (create_tech_pack). Com a piloto
+ * lacrada e o lacre ainda sem ficha, a ficha gerada é ligada a ele (Fase 13.3).
  */
 export async function generateTechPack(orgId: string, productId: string): Promise<FormState> {
   const c = await ctx(orgId, productId);
@@ -466,8 +467,17 @@ export async function generateTechPack(orgId: string, productId: string): Promis
   });
   if (error || !pack) return { error: error?.code === "42501" ? NO_PERMISSION : (error?.message ?? "Não foi possível gerar a ficha.") };
   revalidatePath(c.path);
+  let sealed = false;
+  if (product.sealed_at) {
+    const { data: attached, error: attachError } = await c.supabase.rpc("attach_seal_tech_pack", { p_product_id: productId, p_tech_pack_id: pack.id });
+    if (attachError) {
+      const why = dbErrorMessage(attachError, { noPermission: NO_PERMISSION, fallback: "Tente gerar de novo." });
+      return { error: `A ficha nº ${pack.number} foi gerada, mas não entrou no lacre. ${why}` };
+    }
+    sealed = attached === true;
+  }
   const source = data.consumption.method === "nesting" ? `consumo pelo risco nº ${data.consumption.marker!.number}` : "consumo estimado";
-  return { ok: `Ficha técnica nº ${pack.number} gerada (molde versão ${pattern.current_version}, ${source}).` };
+  return { ok: `Ficha técnica nº ${pack.number} gerada (molde versão ${pattern.current_version}, ${source})${sealed ? ", ligada ao lacre" : ""}.` };
 }
 
 export type ProductTextsResult = { ok: true; sales: string; technical: string } | { ok: false; error: string };
