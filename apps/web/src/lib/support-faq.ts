@@ -43,7 +43,7 @@ export const SUPPORT_FAQ: FaqItem[] = [
   },
   {
     q: "Como provo em plus size, petite ou 60+?",
-    a: "Para tamanhos maiores, abra a tabela em Tabelas de medidas e use Estender a tabela: os tamanhos novos seguem o passo dos dois últimos e ficam marcados como estimados até você digitar a medida certa ou confirmar. Inclua os mesmos tamanhos na grade do molde. Para petite e 60+, na Prova abra Corpo do manequim e escolha o Tipo de corpo. Tudo isso é estimativa: a Prova avisa Corpo estimado, e o que vale é a medida tirada numa pessoa.",
+    a: "Para tamanhos maiores, abra a tabela em Tabelas de medidas e use Estender a tabela: os tamanhos novos seguem o passo dos dois últimos e ficam marcados como estimados até você digitar a medida certa ou confirmar. Inclua os mesmos tamanhos na grade do molde. Para petite e 60+, na Prova abra o painel do corpo (Manequim ou Corpo realista, pelo corpo escolhido) e escolha o Tipo de corpo. Tudo isso é estimativa: a Prova avisa Corpo estimado, e o que vale é a medida tirada numa pessoa.",
     tags: "plus size petite idosa 60 tamanho grande estender tabela corpo estimado medidas",
   },
   {

@@ -15,3 +15,6 @@ export const BODY_SEX_OPTIONS: readonly { id: BodySex; name: string }[] = [
 ];
 
 export const bodyKindName = (id: BodyKind) => BODY_KIND_OPTIONS.find((k) => k.id === id)?.name ?? id;
+
+/** Título do painel do corpo na Prova, pelo corpo escolhido (o realista não é "manequim"). */
+export const bodyPanelTitle = (id: BodyKind) => (id === "makehuman" ? "Corpo realista" : "Manequim");

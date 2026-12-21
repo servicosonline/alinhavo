@@ -24,7 +24,7 @@ export function MoreMenu({ label, children, wide = false }: { label: string; chi
         </svg>
       </summary>
       <div
-        className={`absolute right-0 z-30 mt-2 rounded-2xl border border-tinta/10 bg-white p-1.5 shadow-[0_24px_50px_-28px_rgb(29_27_24/0.55)] ${wide ? "w-[min(92vw,22rem)]" : "w-56"}`}
+        className={`absolute right-0 z-30 mt-2 rounded-2xl border border-tinta/10 bg-white p-1.5 shadow-[0_24px_50px_-28px_rgb(29_27_24/0.55)] ${wide ? "w-[min(calc(100vw-3.5rem),22rem)]" : "w-56"}`}
       >
         {children}
       </div>

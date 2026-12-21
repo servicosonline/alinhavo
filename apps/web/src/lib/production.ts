@@ -199,6 +199,12 @@ export function daysAtStage(
 }
 
 /** Há quantos dias a OP está na etapa de agora (pela última entrada). */
+/** Tempo em dias inteiros para a tela: "menos de 1 dia", "1 dia", "3 dias" (nunca "0 dias"). */
+export function daysText(days: number): string {
+  if (days < 1) return "menos de 1 dia";
+  return `${days} dia${days === 1 ? "" : "s"}`;
+}
+
 export function daysInStage(enteredAt: string | null, now: Date = new Date()): number | null {
   if (!enteredAt) return null;
   return Math.max(0, Math.floor((now.getTime() - Date.parse(enteredAt)) / DAY_MS));

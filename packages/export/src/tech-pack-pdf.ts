@@ -1,7 +1,7 @@
 import { PDFDocument, type PDFFont, type PDFPage, rgb, StandardFonts } from "pdf-lib";
 import { brDay, brDayOf } from "./dates";
 import { readFlatSketch, sketchPath, type SketchView } from "./flat-sketch";
-import { cm, consumptionNote, consumptionSource, defaultMeasurementToleranceMm, grams, meters, money, patternShrinkageText, pilotComparison, pilotTitle, PRODUCT_STATUS_PT, SOURCING_MODE_PT, techPackBlocksText, sizeChartEstimateNote, squareMeters, stageMissingText, toleranceCm, type GarmentChart, type TechPackData, washedNote, wasteAlertText } from "./tech-pack";
+import { cm, consumptionNote, consumptionSource, defaultMeasurementToleranceMm, grams, meters, money, patternShrinkageText, pilotComparison, pilotTitle, PRODUCT_STATUS_PT, SOURCING_MODE_PT, techPackBlocksText, sizeChartEstimateNote, squareMeters, stageMissingText, techPackStageLabel, toleranceCm, type GarmentChart, type TechPackData, washedNote, wasteAlertText } from "./tech-pack";
 
 /**
  * PDF da ficha técnica (A4 retrato). Fontes padrão do PDF (WinAnsi): o que
@@ -205,13 +205,7 @@ export async function exportTechPackPdf(data: TechPackData, opts: { number?: num
   };
 
   const p = data.product;
-  const stageLabel = data.stage
-    ? data.stage === "definitiva"
-      ? "Estágio 3 · Definitiva"
-      : data.stage === "piloto"
-        ? "Estágio 2 · Piloto"
-        : "Estágio 1 · Desenvolvimento"
-    : null;
+  const stageLabel = data.stage ? techPackStageLabel(data.stage, data.stageUnfitted) : null;
   text(ctx, "FICHA TÉCNICA" + (opts.number ? ` Nº ${opts.number}` : "") + (stageLabel ? `   ·   ${stageLabel.toUpperCase()}` : ""), { size: 9, color: SOFT });
   text(ctx, `${p.reference ? `${p.reference} · ` : ""}${p.name}`, { size: 18, bold: true });
   text(

@@ -23,6 +23,7 @@ import {
   sumCounts,
   reopenStage,
   type ProductionStage,
+  daysText,
 } from "./production";
 
 describe("Ordem de Produção", () => {
@@ -189,5 +190,13 @@ describe("reopenStage", () => {
     expect(reopenStage([{ stage: "corte" }, { stage: "faccao" }, { stage: "acabamento" }, { stage: "pronto" }])).toBe("acabamento");
     expect(reopenStage([{ stage: "corte" }, { stage: "pronto" }, { stage: "cancelada" }])).toBe("corte");
     expect(reopenStage([])).toBe("corte");
+  });
+});
+
+describe("daysText", () => {
+  it("nunca diz 0 dias", () => {
+    expect(daysText(0)).toBe("menos de 1 dia");
+    expect(daysText(1)).toBe("1 dia");
+    expect(daysText(3)).toBe("3 dias");
   });
 });

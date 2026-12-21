@@ -62,6 +62,10 @@ function LotCard({ lot, token, today }: { lot: PublicLot; token: string; today: 
   const open = lot.status === "enviado" || lot.status === "parcial";
   const total = sumCounts(lot.sent);
   const diff = receiptDiff(lot.sent, lot.received);
+  // Depois de confirmar o recebimento, o cartão mostra o que chegou; o enviado fica embaixo quando difere.
+  // (Tamanho ausente no recebido conta como chegou o enviado, a mesma regra de `receiptDiff`.)
+  const got = lot.received ? { ...lot.sent, ...lot.received } : null;
+  const pieces = got ? { received: true, total: sumCounts(got), grade: got } : { received: false, total, grade: lot.sent };
   const toCheck = returnToCheck(lot);
   const money = lotMoney(lot);
   const late = open && lot.dueOn !== null && lot.dueOn < today;
@@ -84,9 +88,14 @@ function LotCard({ lot, token, today }: { lot: PublicLot; token: string; today: 
       </div>
       <dl className="grid grid-cols-2 gap-2 text-sm">
         <div>
-          <dt className="text-tinta-suave">Peças</dt>
-          <dd className="font-semibold">
-            {total} <span className="font-mono text-xs font-normal">({gradeText(lot.sent)})</span>
+          <dt className="text-tinta-suave">{pieces.received ? "Peças recebidas" : "Peças"}</dt>
+          <dd className="font-semibold" data-pieces={pieces.total}>
+            {pieces.total} <span className="font-mono text-xs font-normal">({gradeText(pieces.grade)})</span>
+            {pieces.received && diff.length > 0 && (
+              <span className="block text-xs font-normal text-tinta-suave" data-sent={total}>
+                Enviado {total} ({gradeText(lot.sent)})
+              </span>
+            )}
           </dd>
         </div>
         <div>
