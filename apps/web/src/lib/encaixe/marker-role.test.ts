@@ -81,7 +81,7 @@ describe("risco do tecido principal", () => {
   });
 
   it("a OP sugere o risco do tecido principal e diz de que é cada um dos outros", () => {
-    const [o] = orderProductOptions([{ id: "p", name: "Saia", reference: null, sealed_at: null, sourcing_mode: "propria" }], [], [...others, principal]);
+    const [o] = orderProductOptions([{ id: "p", name: "Saia", reference: null, status: "aprovado", sealed_at: null, sourcing_mode: "propria" }], [], [...others, principal]);
     expect(o!.markers.map((m) => [m.number, m.role])).toEqual([
       [1, null],
       [5, "todas as matérias-primas"],

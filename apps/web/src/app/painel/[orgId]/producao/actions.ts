@@ -47,7 +47,8 @@ export async function createOrder(orgId: string, _prev: FormState, formData: For
   const dueOn = readDay(formData.get("dueOn"));
   if (dueOn === undefined) return { error: "Data de entrega inválida." };
   const notes = String(formData.get("notes") ?? "").trim().slice(0, 600) || null;
-  // Sem a piloto lacrada, o banco exige o motivo e o registra junto com a OP (Fase 13.4).
+  // Sem a piloto lacrada, o banco exige o motivo e o registra junto com a OP (Fase 13.4). O mesmo pedido passa o
+  // produto para Produção, se ainda não estava, e o motivo vale para os dois (Fase 14.7).
   const { data, error } = await c.supabase.rpc("create_production_order", {
     p_org_id: orgId,
     p_product_id: productId,
@@ -62,8 +63,11 @@ export async function createOrder(orgId: string, _prev: FormState, formData: For
     return { error: dbErrorMessage(error, { noPermission: NO_PERMISSION, fallback: "Não foi possível criar a OP." }) };
   }
   revalidate(orgId, productId);
+  // O banco passou o produto para Produção junto com a OP (Fase 14.7): coleção, quadro e Dossiê mudam.
+  revalidatePath(`/painel/${orgId}/colecoes`, "layout");
   if (formData.get("open") === "1") redirect(`/painel/${orgId}/producao/${data.id}`);
-  return { ok: `OP nº ${data.number} criada: ${grade.total} peças, em Corte.` };
+  const moved = formData.get("toProduction") === "1" ? " O produto passou para Produção." : "";
+  return { ok: `OP nº ${data.number} criada: ${grade.total} peças, em Corte.${moved}` };
 }
 
 /**

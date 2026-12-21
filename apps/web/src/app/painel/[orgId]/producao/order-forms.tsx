@@ -27,7 +27,7 @@ function Feedback({ state }: { state: { error?: string; ok?: string } | undefine
 /**
  * Nova OP. No quadro escolhe o produto; na aba Produção do produto vem um só. A grade começa
  * na da variante escolhida (a pessoa ajusta); o risco começa no mais novo. Sem a piloto lacrada, mostra o
- * que falta e pede o motivo (Fase 13.4).
+ * que falta e pede o motivo (Fase 13.4). Criar a OP passa o produto para Produção, e a tela avisa antes (Fase 14.7).
  */
 export function NewOrderForm({
   orgId,
@@ -127,6 +127,14 @@ export function NewOrderForm({
       </label>
       {/* A chave limpa o motivo ao trocar de produto. */}
       <ProductionGateFields key={`piloto-${product.id}`} gate={product.gate} />
+      {product.toProduction && (
+        <>
+          <input type="hidden" name="toProduction" value="1" />
+          <p className="text-sm text-tinta-suave" data-op-status>
+            Ao criar a OP, o produto passa para Produção.
+          </p>
+        </>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Feedback state={state} />
         <SubmitButton pendingText="Criando…">{product.gate.needsReason ? "Criar mesmo assim" : "Criar OP"}</SubmitButton>

@@ -8,6 +8,7 @@ import {
   nextStageOf,
   orderDaysLate,
   orderGate,
+  orderProductOptions,
   orderHasLaundry,
   orderSizes,
   productHasLaundry,
@@ -102,6 +103,20 @@ describe("Ordem de Produção", () => {
     const p = { sourcing_mode: "propria" as const, colorways: 0, markers: 1 };
     expect(orderGate({ ...p, sealed_at: null })).toEqual({ missing: ["a piloto lacrada", "a variante de cor (com a grade)"], needsReason: true });
     expect(orderGate({ ...p, sealed_at: "2026-12-19T12:00:00Z" })).toEqual({ missing: [], needsReason: false });
+  });
+
+  it("a OP avisa que o produto passa para Produção, menos quando ele já está lá", () => {
+    const base = { name: "Calça", reference: null, sealed_at: "2026-12-19T12:00:00Z", sourcing_mode: "propria" as const };
+    const [aprovada, emProducao] = orderProductOptions(
+      [
+        { ...base, id: "a", status: "aprovado" },
+        { ...base, id: "b", status: "producao" },
+      ],
+      [],
+      [],
+    );
+    expect(aprovada!.toProduction).toBe(true);
+    expect(emProducao!.toProduction).toBe(false);
   });
 
   it("lê a exceção da piloto e ignora o que não conhece", () => {
