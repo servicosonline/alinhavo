@@ -3,6 +3,7 @@
 import { useFormStatus } from "react-dom";
 import { useActionPending } from "./action-form";
 import { ui } from "./ui";
+import { useHydrated } from "./use-hydrated";
 
 export function SubmitButton({
   children,
@@ -28,16 +29,19 @@ export function SubmitButton({
   const status = useFormStatus();
   const fromContext = useActionPending();
   const pending = status.pending || fromContext;
+  // Antes de a página hidratar, o envio não chega à Server Action (no celular
+  // lento a pessoa acharia que enviou): o botão espera, "Carregando…".
+  const ready = useHydrated();
   return (
     <button
       type="submit"
       name={name}
       value={value}
-      disabled={pending || disabled}
-      aria-busy={pending}
+      disabled={!ready || pending || disabled}
+      aria-busy={!ready || pending}
       className={`${variant === "primary" ? ui.buttonPrimary : variant === "accent" ? ui.buttonAccent : ui.buttonGhost}${block ? " w-full" : ""}`}
     >
-      {pending ? pendingText : children}
+      {!ready ? "Carregando…" : pending ? pendingText : children}
     </button>
   );
 }
