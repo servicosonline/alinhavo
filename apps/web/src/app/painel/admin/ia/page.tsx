@@ -49,7 +49,13 @@ async function UsoIa() {
         <Numero label="Tokens" value={tokens} />
         <p className="text-sm text-tinta-suave sm:col-span-4">
           Textos neste ambiente:{" "}
-          {route.claude === "gateway" ? "Claude pelo gateway" : route.claude === "direto" ? "Claude direto" : "Claude não configurado"}
+          {route.claude === "gateway"
+            ? "Claude pelo gateway"
+            : route.claude === "direto"
+              ? "Claude direto"
+              : route.claude === "endereco-invalido"
+                ? "Claude desligado: ANTHROPIC_BASE_URL não é um endereço (https://…)"
+                : "Claude não configurado"}
           {route.openai ? ", com a OpenAI de reserva." : ", sem reserva (OPENAI_TEXT_MODEL não definido)."}
         </p>
       </section>

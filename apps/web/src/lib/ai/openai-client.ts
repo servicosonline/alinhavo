@@ -1,5 +1,6 @@
 import "server-only";
 import OpenAI from "openai";
+import { networkFetch } from "./network-fetch";
 
 /**
  * Cliente da OpenAI (fotos de catálogo), só no servidor. A chave vem de
@@ -9,7 +10,7 @@ import OpenAI from "openai";
 export function getOpenAiClient(): OpenAI | null {
   const key = process.env.OPENAI_API_KEY?.trim();
   if (!key) return null;
-  return new OpenAI({ apiKey: key });
+  return new OpenAI({ apiKey: key, fetch: networkFetch("openai") });
 }
 
 /** A reserva dos textos do produto: a mesma chave e o modelo de OPENAI_TEXT_MODEL. Null sem os dois. */
