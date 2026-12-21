@@ -211,7 +211,44 @@ describe("pirâmide de mix, preço-alvo e teto de custo", () => {
     expect(dossier.overCeilingCount).toBe(1);
     expect(dossier.avgTargetPriceCents).toBe(29900);
     expect(dossier.avgIndustrialCostCents).toBe(4700);
+    expect(dossier.priced).toEqual({ count: 2, of: 2, missing: [] });
     expect(dossier.mix.totalClassified).toBe(2);
+  });
+
+  it("o Dossiê compara custo e alvo dos mesmos produtos e lista o que falta (Fase 14.6)", () => {
+    const base = {
+      status: "aprovado",
+      mix_tier: null,
+      sourcing_mode: "propria",
+      sketch_board_decision: "aprovado",
+      sealed_at: null,
+      reissued_from_product_id: null,
+      cost_ceiling_cents: null,
+    } as const;
+    // Como a Raiz Inverno do teste de 20/12: a calça com custo e alvo, a blusa só com o alvo.
+    const products = [
+      { ...base, id: "1", reference: "CA-01", name: "Calça", target_price_cents: 22990, industrial_cost_cents: 6363 },
+      { ...base, id: "2", reference: "BL-02", name: "Blusa", target_price_cents: 15990, industrial_cost_cents: null },
+      { ...base, id: "3", reference: null, name: "Vestido", target_price_cents: null, industrial_cost_cents: 5000 },
+      { ...base, id: "4", reference: null, name: "Saia", target_price_cents: null, industrial_cost_cents: null },
+    ] as const;
+    const dossier = buildCollectionDossier(products, { basicPct: null, elaboratePct: null, fashionPct: null }, null);
+    expect(dossier.avgIndustrialCostCents).toBe(6363);
+    expect(dossier.avgTargetPriceCents).toBe(22990);
+    expect(dossier.priced).toEqual({
+      count: 1,
+      of: 4,
+      missing: [
+        { id: "2", reference: "BL-02", name: "Blusa", lacks: "custo" },
+        { id: "3", reference: null, name: "Vestido", lacks: "alvo" },
+        { id: "4", reference: null, name: "Saia", lacks: "custo e alvo" },
+      ],
+    });
+
+    const none = buildCollectionDossier(products.slice(1, 2), { basicPct: null, elaboratePct: null, fashionPct: null }, null);
+    expect(none.avgIndustrialCostCents).toBeNull();
+    expect(none.avgTargetPriceCents).toBeNull();
+    expect(none.priced.count).toBe(0);
   });
 
   it("o alto da página e o Dossiê dão o mesmo mix, e o descartado sai de toda a conta (Fase 13.10)", () => {
