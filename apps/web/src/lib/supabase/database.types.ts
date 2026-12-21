@@ -746,6 +746,8 @@ type MarkerRow = {
   width_mm: number;
   /** Largura que as peças ocupam no tecido aberto (Fase 13.5); nula nos riscos antigos (vale a nominal). */
   used_width_mm: number | null;
+  /** Peças a 90° ou 270° no layout (Fase 14.8; coluna gerada, nunca escrita pelo app). */
+  cross_grain_pieces: number;
   /** Tamanho → peças prontas. */
   demand: Json;
   length_mm: number;

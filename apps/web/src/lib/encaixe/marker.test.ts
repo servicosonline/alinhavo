@@ -4,7 +4,7 @@ import { addNotch, pairNotchAcrossSeam } from "@alinhavo/geometry";
 import { buildMarkerLayout, layoutPlacements, markerConflicts, matchGaps, matchStep, moveMatched, movePlacement, nest } from "@alinhavo/nesting";
 import { exampleDocument } from "../examples";
 import { nestSetup } from "./setup";
-import { checkMarkerInput, clothNotes, matchSummary, matchText, pieceMark, queueRefusal, COMMON_GRADE_CURVES, computeMarkerSavings, conflictText, findUnpairedSymmetricPieces, formatDemand, formatEfficiency, formatMeters, formatPerGarment, gradeCurveFor, layoutFromRun, layoutInput, type MarkerInput, markerReference, placementLabel, referenceVerdict, pliesForTargets, readMarkerInput, SPREAD_END_MM, spreadSummary, worseMarkerTips } from "./marker";
+import { checkMarkerInput, clothNotes, CROSS_GRAIN_WHY, ROTATION_MODES, crossGrainPieces, crossGrainText, crossGrainWarning, matchSummary, matchText, pieceMark, queueRefusal, COMMON_GRADE_CURVES, computeMarkerSavings, conflictText, findUnpairedSymmetricPieces, formatDemand, formatEfficiency, formatMeters, formatPerGarment, gradeCurveFor, layoutFromRun, layoutInput, type MarkerInput, markerReference, placementLabel, referenceVerdict, pliesForTargets, readMarkerInput, SPREAD_END_MM, spreadSummary, worseMarkerTips } from "./marker";
 
 const sizes = ["P", "M", "G"];
 const raw = (demand: Record<string, string>, width = "150", gap = "", oneWay = false) => ({ demand, width, gap, oneWay });
@@ -161,6 +161,31 @@ describe("encaixe em metros e reais (Fase 11.5)", () => {
     expect(oneWay.some((t) => t.includes("dois sentidos"))).toBe(true);
     expect(oneWay.some((t) => t.includes("curva maior"))).toBe(true);
     expect(oneWay.some((t) => t.includes("90°"))).toBe(false);
+  });
+
+  it("a dica do 90° diz contrafio e o porquê", () => {
+    const tip = worseMarkerTips({ rotationMode: "two_way", garmentsPerPly: 4, sizesInMarker: 3 }).find((t) => t.includes("90°"))!;
+    expect(tip).toContain("contrafio");
+    expect(tip).toContain(CROSS_GRAIN_WHY);
+    expect(ROTATION_MODES.map((m) => m.label).join()).not.toMatch(/contrafita/);
+  });
+});
+
+describe("peças no contrafio (Fase 14.8)", () => {
+  it("avisa ao liberar 90° em tecido plano ou sem tecido; malha e tubo não", () => {
+    expect(crossGrainWarning("cross_grain", { preset: "tricoline" })).toBe(CROSS_GRAIN_WHY);
+    expect(crossGrainWarning("cross_grain", { preset: null })).toBe(CROSS_GRAIN_WHY);
+    expect(crossGrainWarning("cross_grain", null)).toBe(CROSS_GRAIN_WHY);
+    for (const preset of ["malha", "ribana", "moletom"]) expect(crossGrainWarning("cross_grain", { preset })).toBeNull();
+    expect(crossGrainWarning("cross_grain", { preset: null, tubular: true })).toBeNull();
+    expect(crossGrainWarning("two_way", { preset: "linho" })).toBeNull();
+    expect(crossGrainWarning("one_way", null)).toBeNull();
+  });
+
+  it("conta as peças a 90° e 270° e escreve a marca", () => {
+    const placements = [0, 90, 180, 270].map((rotation) => ({ rotation })) as unknown as Parameters<typeof crossGrainPieces>[0]["placements"];
+    expect(crossGrainPieces({ placements })).toBe(2);
+    expect([crossGrainText(0), crossGrainText(null), crossGrainText(1), crossGrainText(3)]).toEqual([null, null, "1 peça no contrafio", "3 peças no contrafio"]);
   });
 });
 

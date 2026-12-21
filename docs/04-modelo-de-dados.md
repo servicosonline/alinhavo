@@ -118,7 +118,7 @@ Tecido (`fabrics`): além de largura, gramatura e preço, o comportamento na Pro
 
 | Tabela | Campos principais |
 |---|---|
-| `markers` | **(feito)** org_id, product_id, number, pattern_id + pattern_version (versão fixa), fabric_id?, width_mm (nominal, do tecido aberto), used_width_mm? (a que as peças ocupam, copiada do layout por gatilho; nula nos riscos de antes da Fase 13.5), demand (jsonb, tamanho → peças), length_mm, efficiency (0 a 1), layout (jsonb formato 1: peças com contorno e posições) |
+| `markers` | **(feito)** org_id, product_id, number, pattern_id + pattern_version (versão fixa), fabric_id?, width_mm (nominal, do tecido aberto), used_width_mm? (a que as peças ocupam, copiada do layout por gatilho; nula nos riscos de antes da Fase 13.5), cross_grain_pieces (peças a 90° ou 270° no layout, coluna gerada, vale também para os riscos antigos; Fase 14.8), demand (jsonb, tamanho → peças), length_mm, efficiency (0 a 1), layout (jsonb formato 1: peças com contorno e posições) |
 | `nest_jobs` | **(feito)** org_id, product_id, pattern_id + pattern_version, width_mm, gap_mm, one_way, rotation_mode (`two_way`, `one_way`, `cross_grain`), fabric_role (matéria-prima ou `all`), demand, status (`fila`, `rodando`, `pronto`, `erro`), progress, attempts, claimed_by + lease_until (prazo), marker_id, error |
 
 - **Risco (markers):** só nasce por `create_marker` (quem edita moldes, no plano com encaixe: `private.can_nest`), que numera 1, 2, 3… por produto e confere que a versão do molde existe e que o tecido é da organização. Imutável (trigger); quem edita moldes apaga. O encaixe é calculado no navegador; a Server Action confere as posições contra as peças da versão do molde e recalcula comprimento e aproveitamento antes de gravar.

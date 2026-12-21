@@ -11,7 +11,7 @@ import { join } from "node:path";
 
 const MIGRATIONS_DIR = join(import.meta.dirname, "..", "migrations");
 
-const SUPABASE_STUB = /* sql */ `
+export const SUPABASE_STUB = /* sql */ `
   create role anon nologin noinherit;
   create role authenticated nologin noinherit;
   create role service_role nologin noinherit bypassrls;

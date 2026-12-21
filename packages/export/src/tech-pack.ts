@@ -264,7 +264,16 @@ export type TechPackMarker = {
   efficiency: number;
   /** O risco de uma OP, feito noutra largura que a do cadastro do tecido (a do rolo): o número da OP (Fase 13.5). */
   orderNumber?: number;
+  /** Peças a 90° ou 270° no risco, no contrafio (Fase 14.8; `markers.cross_grain_pieces`). Ausente = nenhuma. */
+  crossGrainPieces?: number;
 };
+
+/** A marca do risco com peça no contrafio, na ficha e na Ordem de Corte (Fase 14.8); null sem nenhuma. */
+export function crossGrainNote(marker: Pick<TechPackMarker, "crossGrainPieces"> | null | undefined): string | null {
+  const n = marker?.crossGrainPieces ?? 0;
+  if (!(n > 0)) return null;
+  return `Risco com ${n === 1 ? "1 peça" : `${n} peças`} no contrafio: em tecido plano, cai e encolhe diferente.`;
+}
 
 export type TechPackPiece = {
   name: string;
@@ -425,6 +434,7 @@ export function usableMarker(marker: TechPackMarker | null | undefined, fabricWi
     lengthMm: marker.lengthMm,
     efficiency: marker.efficiency,
     ...(marker.widthMm !== fabricWidthMm ? { orderNumber: marker.orderNumber } : {}),
+    ...(marker.crossGrainPieces && marker.crossGrainPieces > 0 ? { crossGrainPieces: marker.crossGrainPieces } : {}),
   };
 }
 
@@ -769,8 +779,7 @@ export function otherRolesNote(c: Pick<TechPackData["consumption"], "otherRoles"
 
 /** A nota de rodapé do consumo. */
 export function consumptionNote(c: Pick<TechPackData["consumption"], "method" | "marker" | "efficiency" | "otherRoles">): string {
-  const others = otherRolesNote(c);
-  return others ? `${methodNote(c)} ${others}` : methodNote(c);
+  return [methodNote(c), c.method === "nesting" ? crossGrainNote(c.marker) : null, otherRolesNote(c)].filter(Boolean).join(" ");
 }
 
 function methodNote(c: Pick<TechPackData["consumption"], "method" | "marker" | "efficiency">): string {

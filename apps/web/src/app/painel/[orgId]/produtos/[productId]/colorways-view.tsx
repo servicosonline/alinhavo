@@ -96,6 +96,11 @@ export function SpreadPlanBox({ plan }: { plan: SpreadPlan }) {
           {plan.relaxationNotice}
         </p>
       )}
+      {plan.crossGrainNotice && (
+        <p className="font-semibold text-linha" role="status" data-cross-grain-notice>
+          {plan.crossGrainNotice}
+        </p>
+      )}
       {plan.widthMismatchWarning && (
         <p className={`${ui.error} text-xs`} role="alert" data-width-mismatch-warning>
           {plan.widthMismatchWarning}

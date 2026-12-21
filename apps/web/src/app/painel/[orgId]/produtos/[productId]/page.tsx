@@ -67,6 +67,7 @@ import { ProductPhoto } from "./product-photo";
 import { readFlatSketch } from "@alinhavo/export/flat-sketch";
 import {
   consumptionSource,
+  crossGrainNote,
   mainFabricArea,
   otherRolesNote,
   meters,
@@ -302,7 +303,7 @@ async function Produto({
       .order("number", { ascending: false }),
     supabase
       .from("markers")
-      .select(`id, product_id, number, pattern_version, width_mm, used_width_mm, length_mm, efficiency, demand, ${MARKER_ROLE_COLUMN}`)
+      .select(`id, product_id, number, pattern_version, width_mm, used_width_mm, length_mm, efficiency, demand, cross_grain_pieces, ${MARKER_ROLE_COLUMN}`)
       .eq("org_id", orgId)
       .eq("product_id", p.id)
       .order("number", { ascending: false }),
@@ -530,6 +531,7 @@ async function Produto({
           usedWidthMm: cutMarker.used_width_mm,
           lengthMm: Number(cutMarker.length_mm),
           efficiency: Number(cutMarker.efficiency),
+          crossGrainPieces: cutMarker.cross_grain_pieces,
         }
       : null,
     markerDemand: cutMarker ? readSizeCounts(cutMarker.demand) : null,
@@ -1439,6 +1441,11 @@ async function Produto({
                                 {money(d.operations.totalCentsBySize[base!]!)}
                               </>
                             )}
+                          </span>
+                        )}
+                        {d.consumption?.method === "nesting" && crossGrainNote(d.consumption.marker) && (
+                          <span className="block text-xs text-linha" data-pack-cross-grain>
+                            {crossGrainNote(d.consumption.marker)}
                           </span>
                         )}
                         {d.consumption && otherRolesNote(d.consumption) && (
