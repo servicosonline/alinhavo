@@ -1,6 +1,6 @@
 # 17 · Plano: o que o teste de 20/12 deixou (Fase 14, proposta em 20/12/2026)
 
-**Situação:** aprovado pelo Paulo em 20/12/2026, com as cinco decisões como propostas. Nada começado.
+**Situação:** aprovado pelo Paulo em 20/12/2026, com as cinco decisões como propostas. Da 14.1 à 14.10 feitas e publicadas juntas em 21/12/2026 (branch `publicar-fase-14`). Faltam a 14.11 (conferências, com o Paulo) e a 14.12 (fechamento).
 
 Origem: [relatório de 20/12](relatorio-processo-completo-2026-12-20.md), a mesma coleção refeita no app publicado depois da Fase 13. Os 7 graves de 18/12 estão resolvidos. Sobraram a IA do moodboard e 9 achados novos, quase todos pequenos. **O meio de pagamento fica de fora deste plano**, por decisão do Paulo: terá plano próprio.
 
