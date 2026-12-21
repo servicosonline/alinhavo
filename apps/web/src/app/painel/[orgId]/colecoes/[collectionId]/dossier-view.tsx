@@ -84,13 +84,29 @@ export function CollectionDossierView({
           </div>
 
           <div className="rounded-lg border border-tinta/15 bg-papel/50 p-3">
-            <p className="text-xs text-tinta-suave">Custo industrial médio × Preço-alvo</p>
+            <p className="text-xs text-tinta-suave">Custo industrial médio × preço-alvo médio</p>
             <p className="mt-1 font-mono text-base font-semibold text-tinta">
               {d.avgIndustrialCostCents != null ? formatMoney(d.avgIndustrialCostCents) : "—"}{" "}
               <span className="text-xs font-normal text-tinta-suave">
                 / alvo {d.avgTargetPriceCents != null ? formatMoney(d.avgTargetPriceCents) : "—"}
               </span>
             </p>
+            <p className="mt-0.5 text-[11px] text-tinta-suave" data-dossier-priced>
+              {d.priced.count} de {d.priced.of} {d.priced.of === 1 ? "produto" : "produtos"} com custo e alvo
+            </p>
+            {d.priced.missing.length > 0 && (
+              <ul className="mt-1 space-y-0.5 text-[11px] text-tinta-suave" data-dossier-missing-price>
+                {d.priced.missing.map((p) => (
+                  <li key={p.id}>
+                    <Link href={`/painel/${orgId}/produtos/${p.id}?aba=materiais`} className={ui.link}>
+                      {p.reference ? `${p.reference} · ` : ""}
+                      {p.name}
+                    </Link>
+                    : sem {p.lacks}
+                  </li>
+                ))}
+              </ul>
+            )}
             <p className="mt-0.5 text-[11px] text-tinta-suave">
               {costCeilingCents != null ? `Teto coleção ${formatMoney(costCeilingCents)} · ` : ""}
               {d.overCeilingCount > 0 ? `${d.overCeilingCount} acima do teto` : "Todos dentro do teto"}
