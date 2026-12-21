@@ -1,4 +1,4 @@
-import { edgeNames, emptyDocument, type Garment, type PatternDocument, type Piece, type Seam } from "@alinhavo/geometry";
+import { crotchSegments, emptyDocument, type Garment, type PatternDocument, type Piece, type Seam } from "@alinhavo/geometry";
 import type { EaseEdges } from "./ease";
 
 /**
@@ -227,7 +227,7 @@ export function camiseta(): PatternDocument {
 
 /**
  * Bordas da roupa como o Worker monta (`lib/prova/edges.ts`): cada par de vértices da borda e o segmento
- * do molde dono dele (`list`, "parte#segmento"), com as do gancho marcadas pelo nome (`edgeNames`).
+ * do molde dono dele (`list`, "parte#segmento"), com as do gancho marcadas pela costura com o par (`crotchSegments`).
  */
 export function testEaseEdges(
   doc: PatternDocument,
@@ -253,10 +253,10 @@ export function testEaseEdges(
       t.push(o.mirrored ? 1 - t0 : t0, o.mirrored ? 1 - t1 : t1);
     }
   }
-  const names = edgeNames(doc);
+  const crotch = crotchSegments(doc);
   const gancho = list.flatMap((key, i) => {
     const [piece, segment] = key.split("#");
-    return names[piece!]?.[Number(segment)] === "gancho" ? [i] : [];
+    return crotch[piece!]?.[Number(segment)] ? [i] : [];
   });
   return { list, lines, owner, gancho, t };
 }

@@ -1,4 +1,4 @@
-import { edgeNames, garmentAtSize, seamIssuesAcrossSizes, segmentLengths, validatePattern, type PatternDocument } from "@alinhavo/geometry";
+import { crotchSegments, garmentAtSize, seamIssuesAcrossSizes, segmentLengths, validatePattern, type PatternDocument } from "@alinhavo/geometry";
 import { createMannequin, createSimulation, easeMask, FABRICS, floorCollider, meshPiece, pieceHalf, placeGarment, restPositions, waistCrotchReading, type BodyPose } from "@alinhavo/cloth";
 import { describe, expect, it } from "vitest";
 import {
@@ -152,8 +152,8 @@ describe("moldes de exemplo", () => {
     // O gancho até a cintura conta o centro do cós, e o ajuste sobe o alto dele.
     const gancho = (d: PatternDocument, v: typeof antes) => {
       const edges = buildProvaEdges(v.meshes, v.sim.pieceOffset, v.garment);
-      const names = edgeNames(d);
-      const list = edges.list.flatMap((e, i) => (names[e.piece]?.[e.segment] === "gancho" ? [i] : []));
+      const crotch = crotchSegments(d); // como o Worker: o centro do cós se chama "centro", mas é do gancho (14.10)
+      const list = edges.list.flatMap((e, i) => (crotch[e.piece]?.[e.segment] ? [i] : []));
       const mask = easeMask(v.meshes, v.pieces.map((p) => p.placement));
       const reading = waistCrotchReading(v.body, v.sim.positions, restPositions(v.meshes), mask, { ...edges, gancho: list })!;
       return { mm: reading.garment, tops: reading.crossings.map((c) => edges.list[c.edge]!.piece) };

@@ -1,4 +1,4 @@
-import { cutPieces, garmentAtSize, loosePieces, migratePattern, pieceAtSize, seamLengths, segmentLengths } from "@alinhavo/geometry";
+import { crotchSegments, cutPieces, edgeNames, garmentAtSize, loosePieces, migratePattern, pieceAtSize, seamLengths, segmentLengths } from "@alinhavo/geometry";
 import { buildTechPack } from "@alinhavo/export/tech-pack";
 import { describe, expect, it } from "vitest";
 import { exampleFullPants } from "./examples";
@@ -21,6 +21,18 @@ describe("calça completa", () => {
     expect(data.sketch!.views.map((v) => [v.side, v.pieces.length])).toEqual([["frente", 6], ["costas", 4]]);
     expect(data.garmentChart).toBeDefined();
     expect(JSON.stringify(data.garmentChart)).not.toContain("só são medidos");
+  });
+
+  it("nomes das bordas do cós (14.10): o centro é o centro, embaixo a costura da cintura, e o centro continua no gancho", () => {
+    const names = edgeNames(doc);
+    expect(names["cos-frente"]).toEqual(["centro da frente (costura)", "cintura", "lateral", "costura da cintura, trecho 1 de 2", "costura da cintura, trecho 2 de 2"]);
+    expect(names["cos-costas"]).toEqual(["lateral", "cintura", "centro das costas (costura)", "costura da cintura"]);
+    expect(names["calca-frente"]![4]).toBe("gancho");
+    expect(names["calca-costas"]![0]).toBe("gancho");
+    const crotch = crotchSegments(doc);
+    expect(crotch["cos-frente"]![0]).toBe(true);
+    expect(crotch["cos-costas"]![2]).toBe(true);
+    expect(Object.values(crotch).flat().filter(Boolean)).toHaveLength(4);
   });
 
   it("quantidades e matéria-prima do corte", () => {

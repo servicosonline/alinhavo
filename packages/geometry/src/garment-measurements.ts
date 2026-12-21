@@ -1,5 +1,5 @@
 import { scalePieceByGrain } from "./edit";
-import { edgeNames } from "./edge-names";
+import { crotchSegments, edgeNames } from "./edge-names";
 import { segmentPolyline } from "./finishes";
 import { ANTITWIST_HIP_FRACTION, ANTITWIST_KNEE_FROM_CROTCH } from "./notch-pairs";
 import { dartShapes } from "./notches-darts";
@@ -172,6 +172,9 @@ function measureGarment(doc: PatternDocument, pieces: readonly Piece[], size: st
   const values: Partial<Record<GarmentMeasureKey, number>> = {};
   const warnings: string[] = [];
   const allNames = edgeNames(doc);
+  // A costura do gancho pela estrutura: o centro do cós e da pala em parte separada se chama "centro", mas
+  // continua no gancho (13.14, 14.10).
+  const crotch = crotchSegments(doc);
   const isSewn = new Set(doc.seams.flatMap((s) => [`${s.a.piece}:${s.a.segment}`, `${s.b.piece}:${s.b.segment}`]));
 
   const out: string[] = [];
@@ -188,7 +191,7 @@ function measureGarment(doc: PatternDocument, pieces: readonly Piece[], size: st
     parts.push({
       piece,
       side: p.placement.side,
-      names: allNames[p.id]!.map((n) => n?.split(/[,(]/)[0]!.trim() ?? null),
+      names: allNames[p.id]!.map((n, i) => (crotch[p.id]![i] ? "gancho" : (n?.split(/[,(]/)[0]!.trim() ?? null))),
       sewn: p.outline.map((_, i) => isSewn.has(`${p.id}:${i}`)),
       lengths,
     });

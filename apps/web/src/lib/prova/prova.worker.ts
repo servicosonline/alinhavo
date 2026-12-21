@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import { edgeNames, garmentAtSize, migratePattern, validatePattern, type FoldLine, type GarmentFinish, type PatternDocument, type Piece, type Seam } from "@alinhavo/geometry";
+import { crotchSegments, garmentAtSize, migratePattern, validatePattern, type FoldLine, type GarmentFinish, type PatternDocument, type Piece, type Seam } from "@alinhavo/geometry";
 import {
   bodyMisses,
   createMannequin,
@@ -253,9 +253,10 @@ async function build(setup: ProvaSetup, fresh: () => boolean, grade: Grade): Pro
   });
   const mainMeshes = meshes.filter((_, i) => placed[i]!.wear.main);
   const edges = buildProvaEdges(mainMeshes, sim.pieceOffset, main);
-  // As bordas do gancho, pelo nome deduzido no molde (o gancho é medido pela costura dele, Fase 10.5).
-  const names = edgeNames(doc);
-  const gancho = edges.list.flatMap((e, i) => (names[e.piece]?.[e.segment]?.startsWith("gancho") ? [i] : []));
+  // As bordas do gancho, pela costura de cada parte de baixo com o próprio par (o gancho é medido pela costura
+  // dele, Fase 10.5; o centro do cós e da pala entram, 13.14).
+  const crotch = crotchSegments(doc);
+  const gancho = edges.list.flatMap((e, i) => (crotch[e.piece]?.[e.segment] ? [i] : []));
   // Folga por região: em pé (um corte reto em outra pose pega coxa e quadril juntos).
   const ease =
     setup.pose === "em-pe"
@@ -273,7 +274,7 @@ async function build(setup: ProvaSetup, fresh: () => boolean, grade: Grade): Pro
       ? crotchSeam(mainMeshes, sim.pieceOffset, (id, segment) => {
           const from = main.origin[id]?.[segment];
           const piece = main.source[id];
-          return !!from && !!piece && !!names[piece]?.[from.segment]?.startsWith("gancho");
+          return !!from && !!piece && !!crotch[piece]?.[from.segment];
         })
       : null;
   // Folga sentada: a volta do molde, com a roupa posta no corpo em pé, contra a do corpo sentado.
