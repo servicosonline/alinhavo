@@ -448,7 +448,7 @@ export type EaseReading = {
 
 /**
  * Bordas da roupa (pares de vértices, com a borda dona de cada par) para contar os cruzamentos.
- * `gancho`: as bordas (índices dos donos) com esse nome no molde (`edgeNames`); sem elas, o gancho
+ * `gancho`: as bordas (índices dos donos) da costura do gancho no molde (`crotchSegments`); sem elas, o gancho
  * não é medido.
  */
 export type EaseEdges = {
@@ -629,7 +629,7 @@ export function bodyCrotchLength(body: Body, front: { y: number }, back: { y: nu
  * falta até a cintura). `crossings`: as bordas de cima (a cintura da frente e a
  * das costas), uma vez cada: subir cada uma `d` mm alonga o gancho em `d` na
  * frente e `d` nas costas. O cós e a pala em parte separada não vestem a perna,
- * mas o centro deles continua o gancho e entra na conta (Fase 13.14).
+ * mas o centro deles (com o nome "centro", Fase 14.10) entra na conta (Fase 13.14).
  */
 export function waistCrotchReading(
   body: Body,

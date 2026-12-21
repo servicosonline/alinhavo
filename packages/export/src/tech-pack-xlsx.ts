@@ -1,5 +1,5 @@
 import { brDay, brDayOf } from "./dates";
-import { consumptionSource, defaultMeasurementToleranceMm, otherRolesNote, patternShrinkageText, pilotComparison, pilotTitle, sizeChartEstimateNote, SOURCING_MODE_PT, stageMissingText, techPackBlocksText, TECH_PACK_STAGE_PT, type TechPackData, washedNote, wasteAlertText } from "./tech-pack";
+import { consumptionSource, crossGrainNote, defaultMeasurementToleranceMm, otherRolesNote, patternShrinkageText, pilotComparison, pilotTitle, sizeChartEstimateNote, SOURCING_MODE_PT, stageMissingText, techPackBlocksText, techPackStageLabel, type TechPackData, washedNote, wasteAlertText } from "./tech-pack";
 
 // ---------------------------------------------------------------------------
 // Exportação da Ficha Técnica em planilha Excel (.xlsx — OOXML SpreadsheetML)
@@ -181,7 +181,7 @@ export function techPackSheets(data: TechPackData, opts: { number?: number } = {
     ["Campo", "Valor"],
     ["Ficha técnica nº", opts.number ?? null],
     ["Gerada em", brDayOf(data.generatedAt)],
-    ["Estágio da ficha", data.stage ? TECH_PACK_STAGE_PT[data.stage] : "—"],
+    ["Estágio da ficha", data.stage ? techPackStageLabel(data.stage, data.stageUnfitted) : "—"],
     ["Falta para a definitiva", (data.stage === "piloto" && stageMissingText(data.stageMissing ?? [])) || "—"],
     ["Referência", p.reference ?? "—"],
     ["Produto", p.name],
@@ -192,6 +192,7 @@ export function techPackSheets(data: TechPackData, opts: { number?: number } = {
     ["Reedição de", p.reissuedFrom ? `${p.reissuedFrom.reference ? `${p.reissuedFrom.reference} · ` : ""}${p.reissuedFrom.name}` : "—"],
     ["Troca de tecido na reedição", p.reissuedFrom ? (p.reissuedFrom.fabricChanged ? "Sim" : "Não") : "—"],
     ["Consumo que vale no custo", consumptionSource(data.consumption)],
+    ["Peças no contrafio", data.consumption.method === "nesting" ? (crossGrainNote(data.consumption.marker) ?? "Não") : "—"],
     ["Consumo estimado base (m)", data.consumptionStages?.estimatedBaseMeters ?? null],
     ["Consumo medido na piloto (m)", data.consumptionStages?.pilotMeters ?? p.pilotConsumptionM ?? null],
     ["Consumo no encaixe base (m)", data.consumptionStages?.nestingBaseMeters ?? null],

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { edgeNames } from "./edge-names";
+import { crotchSegments, edgeNames } from "./edge-names";
 import type { PatternDocument, Piece, PiecePlacement, Seam } from "./pattern";
 import type { Point } from "./polygon";
 
@@ -78,6 +78,31 @@ describe("nomes das bordas", () => {
     const names = edgeNames(doc([calca, cos], [seam("1", ["cos", 2], ["calca", 0])]));
     expect(names.cos![2]).toBe("costura da cintura");
     expect(names.calca![2]).toBe("barra");
+  });
+
+  it("cós em par (14.10): o centro costurado com o par é o centro, não o gancho, e continua na costura do gancho", () => {
+    const calca = piece("calca", [["A", 0, 0], ["B", 200, 0], ["C", 230, 600], ["G", 30, 600], ["E", -40, 260]], { cutPair: true, placement: at("cintura", "frente", { leg: "esquerda" }) });
+    const cos = piece("cos", [["A", 0, -40], ["B", 200, -40], ["C", 200, 0], ["D", 0, 0]], { cutPair: true, placement: at("cintura", "frente") });
+    const costas = piece("costas", [["A", 300, -40], ["B", 500, -40], ["C", 500, 0], ["D", 300, 0]], { cutPair: true, placement: at("cintura", "costas") });
+    const d = doc([calca, cos, costas], [seam("1", ["cos", 2], ["calca", 0]), seam("2", ["cos", 3], ["cos", 3]), seam("3", ["costas", 1], ["costas", 1]), seam("4", ["calca", 4], ["calca", 4])]);
+    const names = edgeNames(d);
+    expect(names.cos![3]).toBe("centro da frente (costura)");
+    expect(names.cos![2]).toBe("costura da cintura");
+    expect(names.costas![1]).toBe("centro das costas (costura)");
+    expect(crotchSegments(d).cos).toEqual([false, false, false, true]);
+    expect(crotchSegments(d).costas).toEqual([false, true, false, false]);
+  });
+
+  it("calça sem a perna marcada continua com o gancho, pela entrepernas", () => {
+    const frente = piece("frente", [["A", 0, 0], ["B", 190, 0], ["C", 245, 197], ["F", 200, 980], ["G", 5, 980], ["E", -42, 281]], { cutPair: true, placement: at("cintura", "frente") });
+    const costas = piece("costas", [["P", 420, 0], ["Q", 625, -15], ["S", 732, 282], ["V", 672, 980], ["U", 457, 980], ["T", 380, 200]], { cutPair: true, placement: at("cintura", "costas") });
+    const d = doc(
+      [frente, costas],
+      [seam("1", ["frente", 1], ["costas", 5]), seam("2", ["frente", 2], ["costas", 4]), seam("3", ["frente", 4], ["costas", 2]), seam("4", ["frente", 5], ["frente", 5]), seam("5", ["costas", 1], ["costas", 1])],
+    );
+    expect(edgeNames(d).frente![5]).toBe("gancho");
+    expect(edgeNames(d).costas![1]).toBe("gancho");
+    expect(crotchSegments(d).frente![5]).toBe(true);
   });
 
   it("boca do bolso (13.14): a borda costurada no espelho, do mesmo lado do corpo, é o recorte; a lateral continua lateral", () => {

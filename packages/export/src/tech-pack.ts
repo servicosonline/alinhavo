@@ -264,7 +264,16 @@ export type TechPackMarker = {
   efficiency: number;
   /** O risco de uma OP, feito noutra largura que a do cadastro do tecido (a do rolo): o número da OP (Fase 13.5). */
   orderNumber?: number;
+  /** Peças a 90° ou 270° no risco, no contrafio (Fase 14.8; `markers.cross_grain_pieces`). Ausente = nenhuma. */
+  crossGrainPieces?: number;
 };
+
+/** A marca do risco com peça no contrafio, na ficha e na Ordem de Corte (Fase 14.8); null sem nenhuma. */
+export function crossGrainNote(marker: Pick<TechPackMarker, "crossGrainPieces"> | null | undefined): string | null {
+  const n = marker?.crossGrainPieces ?? 0;
+  if (!(n > 0)) return null;
+  return `Risco com ${n === 1 ? "1 peça" : `${n} peças`} no contrafio: em tecido plano, cai e encolhe diferente.`;
+}
 
 export type TechPackPiece = {
   name: string;
@@ -337,6 +346,8 @@ export type TechPackData = {
   stage?: TechPackStage;
   /** O que faltava para a ficha ser definitiva quando foi gerada (opcional: fichas antigas não têm). */
   stageMissing?: string[];
+  /** Em Piloto sem prova física nem lacre, só pelo status (opcional, Fase 14.9). */
+  stageUnfitted?: true;
   /** Comparativo de consumo linear no tamanho-base nos 3 estágios (estimado, piloto e encaixe) com alerta de desperdício > 15%. */
   consumptionStages?: TechPackConsumptionStages;
   /** Sequência operacional de costura com tempo padrão total e custo calculado pelo minuto costurado (opcional). */
@@ -425,6 +436,7 @@ export function usableMarker(marker: TechPackMarker | null | undefined, fabricWi
     lengthMm: marker.lengthMm,
     efficiency: marker.efficiency,
     ...(marker.widthMm !== fabricWidthMm ? { orderNumber: marker.orderNumber } : {}),
+    ...(marker.crossGrainPieces && marker.crossGrainPieces > 0 ? { crossGrainPieces: marker.crossGrainPieces } : {}),
   };
 }
 
@@ -501,6 +513,8 @@ export type TechPackStageInfo = {
   stage: TechPackStage;
   /** O que falta para a ficha virar definitiva (vazio em Desenvolvimento e em Definitiva). */
   missing: string[];
+  /** Em Piloto só pelo status (aprovado ou em produção), sem prova física nem lacre (Fase 14.9). */
+  unfitted?: boolean;
 };
 
 const STAGE_REQUIREMENTS = {
@@ -527,7 +541,8 @@ export function techPackStageInfo(f: TechPackStageFacts): TechPackStageInfo {
   if (!f.markerUsable) missing.push(STAGE_REQUIREMENTS.marker);
   if (!f.cutGrade) missing.push(STAGE_REQUIREMENTS.grade);
   if (missing.length === 0) return { stage: "definitiva", missing: [] };
-  if (sealed || f.fitted || f.status === "prova" || f.status === "aprovado" || f.status === "producao") return { stage: "piloto", missing };
+  if (sealed || f.fitted || f.status === "prova") return { stage: "piloto", missing };
+  if (f.status === "aprovado" || f.status === "producao") return { stage: "piloto", missing, unfitted: true };
   return { stage: "desenvolvimento", missing: [] };
 }
 
@@ -547,6 +562,11 @@ export const TECH_PACK_STAGE_PT: Record<TechPackStage, string> = {
   piloto: "Estágio 2 · Piloto",
   definitiva: "Estágio 3 · Definitiva",
 };
+
+/** O estágio na tela, no PDF e no `.xlsx`: "Estágio 2 · Piloto (sem prova registrada)" quando chegou à Piloto só pelo status. */
+export function techPackStageLabel(stage: TechPackStage, unfitted?: boolean): string {
+  return TECH_PACK_STAGE_PT[stage] + (stage === "piloto" && unfitted ? " (sem prova registrada)" : "");
+}
 
 export function buildTechPack(input: TechPackInput): TechPackData {
   const doc = input.pattern.document;
@@ -665,7 +685,7 @@ export function buildTechPack(input: TechPackInput): TechPackData {
     highWasteAlert,
     ...(referenceEfficiency !== null ? { referenceEfficiency } : {}),
   };
-  const { stage, missing: stageMissing } = techPackStageInfo({
+  const { stage, missing: stageMissing, unfitted: stageUnfitted } = techPackStageInfo({
     status: input.product.status,
     sealedAt: input.product.sealedAt,
     markerUsable: marker !== null,
@@ -714,6 +734,7 @@ export function buildTechPack(input: TechPackInput): TechPackData {
     ...(minSummary ? { minuteCostSummary: minSummary } : {}),
     stage,
     ...(stageMissing.length > 0 ? { stageMissing } : {}),
+    ...(stageUnfitted ? { stageUnfitted: true as const } : {}),
     consumptionStages,
     patternShrinkage: patternShrinkageOf(doc, fabric),
     ...(garmentChart ? { garmentChart } : {}),
@@ -769,8 +790,7 @@ export function otherRolesNote(c: Pick<TechPackData["consumption"], "otherRoles"
 
 /** A nota de rodapé do consumo. */
 export function consumptionNote(c: Pick<TechPackData["consumption"], "method" | "marker" | "efficiency" | "otherRoles">): string {
-  const others = otherRolesNote(c);
-  return others ? `${methodNote(c)} ${others}` : methodNote(c);
+  return [methodNote(c), c.method === "nesting" ? crossGrainNote(c.marker) : null, otherRolesNote(c)].filter(Boolean).join(" ");
 }
 
 function methodNote(c: Pick<TechPackData["consumption"], "method" | "marker" | "efficiency">): string {

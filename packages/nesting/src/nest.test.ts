@@ -152,7 +152,7 @@ describe("nest", () => {
     expect(twoWay.placements.some((p) => p.rotation === 180)).toBe(true);
   });
 
-  it("permite girar 90° na contrafita quando rotationMode = cross_grain", () => {
+  it("permite girar 90° no contrafio quando rotationMode = cross_grain", () => {
     // Peça com 100 mm no fio e 400 mm atravessada só cabe num tecido de 150 mm se girar 90°.
     const pieces: NestPiece[] = [{ id: "forro", outline: rect(100, 400), grain: { x: 1, y: 0 }, quantity: 2 }];
     const normal = nest(pieces, { widthMm: 150, rotationMode: "two_way" });

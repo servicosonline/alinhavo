@@ -67,6 +67,7 @@ import { ProductPhoto } from "./product-photo";
 import { readFlatSketch } from "@alinhavo/export/flat-sketch";
 import {
   consumptionSource,
+  crossGrainNote,
   mainFabricArea,
   otherRolesNote,
   meters,
@@ -74,7 +75,7 @@ import {
   readOperationalSequence,
   readPilotMeasurements,
   summarizeOperationalCost,
-  TECH_PACK_STAGE_PT,
+  techPackStageLabel,
   hasCutGrade,
   stageMissingText,
   patternShrinkageText,
@@ -302,7 +303,7 @@ async function Produto({
       .order("number", { ascending: false }),
     supabase
       .from("markers")
-      .select(`id, product_id, number, pattern_version, width_mm, used_width_mm, length_mm, efficiency, demand, ${MARKER_ROLE_COLUMN}`)
+      .select(`id, product_id, number, pattern_version, width_mm, used_width_mm, length_mm, efficiency, demand, cross_grain_pieces, ${MARKER_ROLE_COLUMN}`)
       .eq("org_id", orgId)
       .eq("product_id", p.id)
       .order("number", { ascending: false }),
@@ -326,7 +327,7 @@ async function Produto({
   const contractorOptions = contractorsRes.data ?? [];
   // Só a informação de que há chave (nunca a chave) vai para a tela.
   const route = aiTextRoute();
-  const aiReady = route.claude !== null || route.openai;
+  const aiReady = (route.claude !== null && route.claude !== "endereco-invalido") || route.openai;
   // O cartão do Encaixe mostra o último de qualquer matéria-prima; a Ordem de Corte usa o do tecido principal.
   const lastMarker = markerList[0] ?? null;
   const cutMarker = lastMainFabricMarker(markerList);
@@ -530,6 +531,7 @@ async function Produto({
           usedWidthMm: cutMarker.used_width_mm,
           lengthMm: Number(cutMarker.length_mm),
           efficiency: Number(cutMarker.efficiency),
+          crossGrainPieces: cutMarker.cross_grain_pieces,
         }
       : null,
     markerDemand: cutMarker ? readSizeCounts(cutMarker.demand) : null,
@@ -1317,7 +1319,7 @@ async function Produto({
                 Ficha técnica
               </h2>
               <span className="rounded bg-tinta/10 px-2 py-0.5 text-xs font-medium" data-tech-pack-stage={stageInfo.stage}>
-                {TECH_PACK_STAGE_PT[stageInfo.stage]}
+                {techPackStageLabel(stageInfo.stage, stageInfo.unfitted)}
               </span>
             </div>
             <p className="text-xs text-tinta-suave">
@@ -1439,6 +1441,11 @@ async function Produto({
                                 {money(d.operations.totalCentsBySize[base!]!)}
                               </>
                             )}
+                          </span>
+                        )}
+                        {d.consumption?.method === "nesting" && crossGrainNote(d.consumption.marker) && (
+                          <span className="block text-xs text-linha" data-pack-cross-grain>
+                            {crossGrainNote(d.consumption.marker)}
                           </span>
                         )}
                         {d.consumption && otherRolesNote(d.consumption) && (

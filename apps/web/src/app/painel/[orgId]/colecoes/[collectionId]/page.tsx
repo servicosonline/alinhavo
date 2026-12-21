@@ -225,7 +225,7 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
   });
 
   const list = (
-    <ul className={ui.list} data-products>
+    <ul className={ui.listOpen} data-products>
       {shown.map((p) => {
         const pattern = patterns.find((m) => m.id === p.pattern_id);
         const approval = latestApproval(p.pattern_id);

@@ -302,7 +302,10 @@ export function PatternCanvas({
                 className={tool !== "select" ? "cursor-crosshair" : readOnly ? "cursor-pointer" : "cursor-move"}
                 data-hit="piece"
                 data-piece={piece.id}
-              />
+              >
+                {/* O nome ao parar o mouse: no zoom pequeno, a parte estreita fica sem a etiqueta (label-layer.tsx). */}
+                <title>{piece.name}</title>
+              </path>
               {/* Dobra: traço-ponto, a convenção do molde para "cortar na dobra" */}
               {piece.fold !== undefined && piece.outline[piece.fold] && (
                 <g className="pointer-events-none" data-fold={piece.fold}>

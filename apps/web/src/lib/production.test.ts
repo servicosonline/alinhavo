@@ -8,6 +8,7 @@ import {
   nextStageOf,
   orderDaysLate,
   orderGate,
+  orderProductOptions,
   orderHasLaundry,
   orderSizes,
   productHasLaundry,
@@ -22,6 +23,7 @@ import {
   sumCounts,
   reopenStage,
   type ProductionStage,
+  daysText,
 } from "./production";
 
 describe("Ordem de Produção", () => {
@@ -104,6 +106,20 @@ describe("Ordem de Produção", () => {
     expect(orderGate({ ...p, sealed_at: "2026-12-19T12:00:00Z" })).toEqual({ missing: [], needsReason: false });
   });
 
+  it("a OP avisa que o produto passa para Produção, menos quando ele já está lá", () => {
+    const base = { name: "Calça", reference: null, sealed_at: "2026-12-19T12:00:00Z", sourcing_mode: "propria" as const };
+    const [aprovada, emProducao] = orderProductOptions(
+      [
+        { ...base, id: "a", status: "aprovado" },
+        { ...base, id: "b", status: "producao" },
+      ],
+      [],
+      [],
+    );
+    expect(aprovada!.toProduction).toBe(true);
+    expect(emProducao!.toProduction).toBe(false);
+  });
+
   it("lê a exceção da piloto e ignora o que não conhece", () => {
     expect(readPilotOverride({ numero: 3, falta: ["piloto", "risco", "toString", 1] })).toEqual({ orderNumber: 3, alsoMissing: ["o risco do encaixe"] });
     expect(readPilotOverride(null)).toEqual({ orderNumber: null, alsoMissing: [] });
@@ -174,5 +190,13 @@ describe("reopenStage", () => {
     expect(reopenStage([{ stage: "corte" }, { stage: "faccao" }, { stage: "acabamento" }, { stage: "pronto" }])).toBe("acabamento");
     expect(reopenStage([{ stage: "corte" }, { stage: "pronto" }, { stage: "cancelada" }])).toBe("corte");
     expect(reopenStage([])).toBe("corte");
+  });
+});
+
+describe("daysText", () => {
+  it("nunca diz 0 dias", () => {
+    expect(daysText(0)).toBe("menos de 1 dia");
+    expect(daysText(1)).toBe("1 dia");
+    expect(daysText(3)).toBe("3 dias");
   });
 });

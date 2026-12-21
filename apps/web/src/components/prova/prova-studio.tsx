@@ -39,7 +39,7 @@ import type { EditorFabric } from "@/lib/editor/shrinkage";
 import { easeNoteFrom, type VirtualFittingSetup } from "@/lib/prova/virtual-fitting";
 import { VideoPanel, type VideoPanelHandle } from "./video-panel";
 import { ApprovalKit } from "./approval-kit";
-import { KIT_ANGLES, kitCaptures, type KitResult } from "@/lib/prova/kit";
+import { captureViewWarning, KIT_ANGLES, KIT_VIEW, kitCaptures, VIEW_NAME, type KitResult, type ProvaView } from "@/lib/prova/kit";
 import { VIDEO_BITRATE, VIDEO_FPS, VIDEO_HEIGHT, VIDEO_SECONDS, VIDEO_WIDTH, videoFileName } from "@/lib/prova/video";
 import { GradeView } from "./grade-view";
 import { FABRIC_NAME, LookPanel } from "./look-panel";
@@ -72,19 +72,14 @@ const useDeviceQuality = () =>
 type BodyBySize = { size: string; overrides: BodyOverrides; approx: BodyOverrides; type: BodyTypeId | "" };
 
 /** "fio": grade de 5 cm desenhada no tecido plano (UV do molde), só em "Um tamanho". */
-type View = "tecido" | "pressao" | "folga" | "fio";
+type View = ProvaView;
 /** Um tamanho (com ajuste, captura e aprovação) ou a grade inteira lado a lado (só ver). */
 type Mode = "um" | "grade";
 const MODES: { id: Mode; name: string }[] = [
   { id: "um", name: "Um tamanho" },
   { id: "grade", name: "Grade inteira" },
 ];
-const VIEWS: { id: View; name: string }[] = [
-  { id: "tecido", name: "Tecido" },
-  { id: "pressao", name: "Pressão" },
-  { id: "folga", name: "Folga" },
-  { id: "fio", name: "Fio" },
-];
+const VIEWS: { id: View; name: string }[] = (["tecido", "pressao", "folga", "fio"] as const).map((id) => ({ id, name: VIEW_NAME[id] }));
 
 /** Barra com a escala de cores e o que cada ponta significa. */
 function Legend({ view, fabricLimit }: { view: "pressao" | "folga"; fabricLimit: number }) {
@@ -324,6 +319,8 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
   const preparingRef = useRef<MotionId | null>(null);
   const [notes, setNotes] = useState<{ skipped: string[]; misses: BodyMiss[] }>({ skipped: [], misses: [] });
   const [view, setView] = useState<View>("tecido");
+  /** O kit de aprovação está capturando e gravando no Tecido: trocar a vista no meio estragaria o vídeo. */
+  const [kitBusy, setKitBusy] = useState(false);
   const [maps, setMaps] = useState<{ summary: MapSummary; fabricLimit: number; ease: EaseReading[]; crotch: CrotchReading | null } | null>(null);
   /** Folga sentada, pelo molde (só na pose sentada). */
   const [sit, setSit] = useState<SitReading | null>(null);
@@ -548,15 +545,30 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
   const approvalRef = useRef<HTMLDivElement>(null);
 
   /** Kit de aprovação: frente, costas e lado (no lugar das capturas de antes) e o vídeo 360°. */
+  // Sempre na vista Tecido (com a lavagem): é o que a cliente vê. A pintura é síncrona e a captura
+  // desenha na hora, então não há quadro a esperar; durante o vídeo, os quadros novos pintam pela
+  // vista do ref, que fica no Tecido até o fim. Depois, a vista de antes volta.
   const buildKit = async (): Promise<KitResult | null> => {
     const scene = sceneRef.current;
     if (!scene) return null;
-    const { list, dropped } = kitCaptures(KIT_ANGLES.map((angle) => ({ angle, dataUrl: scene.capture(angle) })));
-    setCaptures(list);
-    setCaptureNote(null);
-    const panel = videoPanelRef.current;
-    const video = !panel?.supported ? "sem-suporte" : (await panel.record()) ? "ok" : "erro";
-    return { captured: list.length, dropped, video };
+    const before = viewModeRef.current;
+    setKitBusy(true);
+    if (before !== KIT_VIEW) {
+      viewModeRef.current = KIT_VIEW;
+      paint(scene);
+      setView(KIT_VIEW);
+    }
+    try {
+      const { list, dropped } = kitCaptures(KIT_ANGLES.map((angle) => ({ angle, dataUrl: scene.capture(angle) })));
+      setCaptures(list);
+      setCaptureNote(null);
+      const panel = videoPanelRef.current;
+      const video = !panel?.supported ? "sem-suporte" : (await panel.record()) ? "ok" : "erro";
+      return { captured: list.length, dropped, video };
+    } finally {
+      if (before !== KIT_VIEW) setView(before);
+      setKitBusy(false);
+    }
   };
 
   /** Kit pronto: o "Gerar link" vem para a tela, com o foco nele. */
@@ -1091,7 +1103,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
           )}
           {zippers.length > 0 && (
             <fieldset className="space-y-1 text-xs" data-zippers>
-              <legend className="font-medium">Zíper</legend>
+              <legend className="font-medium">Abrir o zíper</legend>
               {zippers.map((z) => (
                 <label key={z.id} className="flex items-center gap-2">
                   <input
@@ -1100,7 +1112,10 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
                     onChange={(e) => setOpenChosen((prev) => (e.target.checked ? [...prev, z.id] : prev.filter((id) => id !== z.id)))}
                     data-zipper-open={z.id}
                   />
-                  <span>{z.label}: aberto</span>
+                  {/* O estado ao lado diz o que a caixa diz: desmarcada é fechado. */}
+                  <span>
+                    {z.label} <span className="text-tinta-suave">· {openZippers.includes(z.id) ? "aberto" : "fechado"}</span>
+                  </span>
                 </label>
               ))}
             </fieldset>
@@ -1203,6 +1218,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
             library={bodyLibrary}
             onLoadSaved={loadSavedBody}
             disabled={status.kind === "loading"}
+            kind={bodyKind}
           />
         )}
 
@@ -1221,8 +1237,9 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
                   role="radio"
                   aria-checked={view === v.id}
                   data-view={v.id}
-                  className={`rounded-md border px-2 py-1.5 text-sm ${view === v.id ? "border-tinta bg-tinta text-papel" : "border-tinta/20 hover:bg-papel-escuro"}`}
+                  className={`rounded-md border px-2 py-1.5 text-sm disabled:opacity-60 ${view === v.id ? "border-tinta bg-tinta text-papel" : "border-tinta/20 hover:bg-papel-escuro"}`}
                   onClick={() => setView(v.id)}
+                  disabled={kitBusy}
                 >
                   {v.name}
                 </button>
@@ -1301,6 +1318,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
           }}
           disabled={status.kind !== "running" && status.kind !== "paused"}
           note={captureNote}
+          viewWarning={captureViewWarning(view)}
         >
           {approvalNow && !approvalNow.blocked && (
             // Chaves distintas entre irmãos: com a mesma chave (a do vídeo) no kit e no registro da prova virtual,
@@ -1314,7 +1332,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
           )}
           {approvalNow && (
             <div ref={approvalRef}>
-              <ApprovalRequest requester={approvalNow} settings={{ size, fabric: resolved.name, pose, ...(doc.shrinkage ? { cloth } : {}) }} captures={captures} video={video} />
+              <ApprovalRequest requester={approvalNow} settings={{ size, fabric: resolved.name, pose, ...(doc.shrinkage ? { cloth } : {}), ...(washable(fabric) && !photo ? { wash } : {}) }} captures={captures} video={video} />
             </div>
           )}
           {catalogPhoto && <CatalogPhotoRequest requester={catalogPhoto} captures={captures} />}

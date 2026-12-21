@@ -377,7 +377,7 @@ export async function generateTechPack(orgId: string, productId: string): Promis
   const [{ data: markerRows, error: markerError }, { data: orderRows, error: orderError }] = await Promise.all([
     c.supabase
       .from("markers")
-      .select(`id, number, pattern_version, width_mm, length_mm, efficiency, ${MARKER_ROLE_COLUMN}`)
+      .select(`id, number, pattern_version, width_mm, length_mm, efficiency, cross_grain_pieces, ${MARKER_ROLE_COLUMN}`)
       .eq("product_id", productId)
       .eq("org_id", orgId)
       .eq("pattern_version", pattern.current_version),
@@ -435,6 +435,7 @@ export async function generateTechPack(orgId: string, productId: string): Promis
           lengthMm: Number(markerRow.length_mm),
           efficiency: Number(markerRow.efficiency),
           orderNumber: chosen?.orderNumber,
+          crossGrainPieces: markerRow.cross_grain_pieces,
         }
       : null,
     technicalDescription: product.technical_description,

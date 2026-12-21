@@ -31,6 +31,8 @@ export const ui = {
   link: "text-costura underline decoration-costura/40 underline-offset-4 hover:decoration-costura",
   /** Lista em cartão (moldes, coleções, tecidos…) e a linha clicável dela. */
   list: "divide-y divide-tinta/10 overflow-hidden rounded-2xl border border-tinta/10 bg-white",
+  /** A mesma lista, sem cortar o que sai dela (menu ⋯ nas linhas de baixo). */
+  listOpen: "divide-y divide-tinta/10 rounded-2xl border border-tinta/10 bg-white",
   row: "flex items-center justify-between gap-4 px-5 py-4 transition hover:bg-papel",
   /** Etiqueta pequena (status, contagem). */
   tag: "inline-flex items-center rounded-full border border-tinta/20 px-2.5 py-0.5 font-mono text-[11px] text-tinta-suave",

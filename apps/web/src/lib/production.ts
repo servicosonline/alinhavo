@@ -199,6 +199,12 @@ export function daysAtStage(
 }
 
 /** Há quantos dias a OP está na etapa de agora (pela última entrada). */
+/** Tempo em dias inteiros para a tela: "menos de 1 dia", "1 dia", "3 dias" (nunca "0 dias"). */
+export function daysText(days: number): string {
+  if (days < 1) return "menos de 1 dia";
+  return `${days} dia${days === 1 ? "" : "s"}`;
+}
+
 export function daysInStage(enteredAt: string | null, now: Date = new Date()): number | null {
   if (!enteredAt) return null;
   return Math.max(0, Math.floor((now.getTime() - Date.parse(enteredAt)) / DAY_MS));
@@ -305,11 +311,13 @@ export type OrderProductOption = {
   markers: { id: string; number: number; role: string | null }[];
   /** O que a pessoa confirma antes de criar a OP (Fase 13.4). */
   gate: ProductionGate;
+  /** Criar a OP passa o produto para Produção (o banco faz, na mesma operação; Fase 14.7). */
+  toProduction: boolean;
 };
 
 /** As opções do formulário de OP, a partir das linhas do banco. */
 export function orderProductOptions(
-  products: { id: string; name: string; reference: string | null; sealed_at: string | null; sourcing_mode: ProductSourcingMode }[],
+  products: { id: string; name: string; reference: string | null; status: string; sealed_at: string | null; sourcing_mode: ProductSourcingMode }[],
   colorways: { id: string; product_id: string; name: string; quantities: unknown }[],
   markers: { id: string; product_id: string; number: number; demand: unknown; fabric_role: string | null }[],
   sizesFor: (productId: string) => string[] | null = () => null,
@@ -329,6 +337,7 @@ export function orderProductOptions(
       colorways: cws,
       markers: mks.map((m) => ({ id: m.id, number: m.number, role: markerRoleLabel(m) })),
       gate: orderGate({ ...p, colorways: cws.length, markers: mks.filter(isMainFabricMarker).length }),
+      toProduction: p.status !== "producao",
     };
   });
 }

@@ -335,9 +335,20 @@ export type CollectionDossier = {
   sealedCount: number;
   carryoverCount: number;
   overCeilingCount: number;
+  /** Médias só dos produtos ativos com custo e alvo (Fase 14.6): os dois números falam das mesmas peças. */
   avgTargetPriceCents: number | null;
   avgIndustrialCostCents: number | null;
+  /** Quantos ativos entram nas médias, de quantos, e os que ficaram de fora (o que falta em cada um). */
+  priced: { count: number; of: number; missing: DossierMissingPrice[] };
   mix: MixSummary;
+};
+
+export type DossierMissingPrice = {
+  id: string;
+  reference: string | null;
+  name: string;
+  /** O que falta para entrar na comparação. */
+  lacks: "custo" | "alvo" | "custo e alvo";
 };
 
 export function buildCollectionDossier(
@@ -353,6 +364,7 @@ export function buildCollectionDossier(
   let overCeilingCount = 0;
   const prices: number[] = [];
   const costs: number[] = [];
+  const missing: DossierMissingPrice[] = [];
 
   for (const p of products) sketchBoard[p.sketch_board_decision] = (sketchBoard[p.sketch_board_decision] ?? 0) + 1;
 
@@ -365,8 +377,15 @@ export function buildCollectionDossier(
     if (costCeilingExcessCents(p.industrial_cost_cents, p.cost_ceiling_cents, collectionCeilingCents) !== null) {
       overCeilingCount += 1;
     }
-    if (p.target_price_cents != null) prices.push(p.target_price_cents);
-    if (p.industrial_cost_cents != null) costs.push(p.industrial_cost_cents);
+    const hasTarget = p.target_price_cents != null;
+    const hasCost = p.industrial_cost_cents != null;
+    if (hasTarget && hasCost) {
+      prices.push(p.target_price_cents as number);
+      costs.push(p.industrial_cost_cents as number);
+    } else {
+      const lacks = !hasTarget && !hasCost ? "custo e alvo" : hasCost ? "alvo" : "custo";
+      missing.push({ id: p.id, reference: p.reference, name: p.name, lacks });
+    }
   }
 
   const avg = (arr: number[]) => (arr.length > 0 ? Math.round(arr.reduce((a, b) => a + b, 0) / arr.length) : null);
@@ -382,6 +401,7 @@ export function buildCollectionDossier(
     overCeilingCount,
     avgTargetPriceCents: avg(prices),
     avgIndustrialCostCents: avg(costs),
+    priced: { count: prices.length, of: active.length, missing },
     mix: summarizeCollectionMix(
       active.map((p) => p.mix_tier),
       mixTarget,

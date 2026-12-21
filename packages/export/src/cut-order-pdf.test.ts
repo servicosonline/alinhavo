@@ -156,6 +156,9 @@ describe("exportCutOrderPdf", () => {
       ],
     };
     const plan = computeSpreadPlan(input, 40)!;
+    expect(plan.crossGrainNotice).toBeNull();
+    // Fase 14.8: o risco com peça a 90° avisa a sala de corte.
+    expect(computeSpreadPlan({ ...input, marker: { ...input.marker!, crossGrainPieces: 3 } }, 40)!.crossGrainNotice).toMatch(/3 peças no contrafio/);
     expect(plan.plies).toBe(10);
     expect(plan.overcut).toEqual({ G: 10 });
     expect(plan.missingSizes).toEqual([]);

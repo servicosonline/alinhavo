@@ -1,6 +1,6 @@
 # 16 · Plano: correções do processo completo (Fase 13, proposta em 19/12/2026)
 
-**Situação:** em execução. Da 13.1 à 13.15 o código está feito e publicado (20/12/2026); falta conferir com login no app publicado o que cada etapa diz, e a 13.16 e a 13.17.
+**Situação:** em execução. Da 13.1 à 13.15 o código está feito e publicado (20/12/2026). A 13.17 foi feita em 20/12/2026 no app publicado: os 7 graves de 18/12 estão resolvidos, a IA do moodboard (13.13) ficou parcial e há 9 achados novos ([relatório de 20/12](relatorio-processo-completo-2026-12-20.md)). Falta a 13.16.
 
 Origem: `docs/relatorio-processo-completo-2026-12-18.md`, uma coleção levada do início à produção no app publicado. A função já existe. O que falta é **trava** (o app deixa cortar errado) e **confiança** (números que se contradizem).
 

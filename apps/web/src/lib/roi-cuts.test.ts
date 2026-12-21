@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { roiMonth, type RoiBaseline } from "./roi";
-import { cutSummary, roiForecast, roiOrders, savedFabricMm, type RoiOrderRow } from "./roi-cuts";
+import { spreadSummary } from "./encaixe/marker";
+import { cutSummary, orderSaving, roiForecast, roiOrders, savedFabricMm, type RoiOrderRow } from "./roi-cuts";
 
 const baseline: RoiBaseline = {
   pilotsPerMonth: 8,
@@ -75,10 +76,11 @@ describe("o que foi cortado nas OPs", () => {
 
   it("dezembro mostra a economia da calça mesmo com o risco de teste da blusa salvo", () => {
     const orders = roiOrders([calca()]);
-    const s = cutSummary(orders);
-    const month = roiMonth(baseline, { pilotsCut: null, cutFabricMm: s.fabricMm, avgEfficiency: s.avgEfficiency });
+    const s = cutSummary(orders, baseline);
+    const month = roiMonth(baseline, { pilotsCut: null, cutFabricMm: s.fabricMm, avgEfficiency: s.avgEfficiency, nesting: s });
     expect(month.empty).toBe(false);
-    expect(month.nestingCents).toBe(Math.round(60 * (0.84 / 0.78 - 1) * 3200)); // R$ 147,69
+    // Como a página: a conta do encaixe, 4,56 m pelo preço de antes (sem preço no tecido) = R$ 145,92.
+    expect(month.nestingCents).toBe(14_592);
     const blusa = { product_id: "blusa", number: 1, efficiency: 0.682, fabric_role: null };
     expect(roiForecast(baseline, orders, [blusa])).toBeNull();
   });
@@ -89,12 +91,16 @@ describe("economia prevista, ainda não cortada", () => {
 
   it("as OPs no corte, pelos metros do enfesto; as já cortadas não", () => {
     const waiting = calca({ id: "op2", number: 2, stage: "corte", events: [ev("corte", "2026-12-18")] });
+    // A conta do encaixe: (2970 × 0,84 ÷ 0,78 arredondado − 2970) × 20 folhas = 4,56 m, pelo preço de antes.
     expect(roiForecast(baseline, roiOrders([calca(), waiting]), [marker("x", 1, 0.9)])).toEqual({
-      fabricMm: savedFabricMm(60_000, 0.84, 78),
-      cents: Math.round(60 * (0.84 / 0.78 - 1) * 3200),
+      fabricMm: 4560,
+      cents: Math.round(4.56 * 3200),
       basis: "ops",
       count: 1,
     });
+    // Com preço no tecido do risco, o previsto vai por ele.
+    const priced = calca({ id: "op3", number: 3, stage: "corte", events: [ev("corte", "2026-12-18")], marker: { ...calca().marker!, fabrics: { price_cents: 4200 } } });
+    expect(roiForecast(baseline, roiOrders([priced]), [])!.cents).toBe(Math.round(4.56 * 4200));
   });
 
   it("sem OP (teste grátis): o risco mais novo de cada produto, no tecido do mês", () => {
@@ -107,5 +113,59 @@ describe("economia prevista, ainda não cortada", () => {
     expect(roiForecast(baseline, [], [marker("a", 1, 0.7)])).toBeNull();
     expect(roiForecast({ ...baseline, efficiencyPct: null }, [], [marker("a", 1, 0.9)])).toBeNull();
     expect(roiForecast(baseline, [], [])).toBeNull();
+  });
+});
+
+describe("um preço só para a economia (Fase 14.5)", () => {
+  const priced = (price: number | null, product: number | null = null) =>
+    one({ marker: { ...calca().marker!, fabrics: { price_cents: price } }, productFabricPriceCents: product })!;
+
+  it("o preço do tecido do risco; sem ele, o do produto; sem preço, o de antes", () => {
+    expect(orderSaving(priced(4200), baseline)).toMatchObject({ priceCents: 4200, priceSource: "tecido" });
+    expect(orderSaving(one({ productFabricPriceCents: 3900 })!, baseline)).toMatchObject({ priceCents: 3900, priceSource: "tecido" });
+    // O risco guardou o tecido, mas ele não tem preço: vai o de antes, não o do produto.
+    expect(orderSaving(priced(null, 3900), baseline)).toMatchObject({ priceCents: 3200, priceSource: "antes" });
+    expect(orderSaving(one()!, baseline)).toMatchObject({ priceCents: 3200, priceSource: "antes" });
+    expect(orderSaving(one()!, { ...baseline, efficiencyPct: null })).toBeNull();
+    expect(orderSaving(one({ marker: null })!, baseline)).toBeNull();
+  });
+
+  it("o mesmo risco dá os mesmos reais no encaixe e em Resultados", () => {
+    const o = priced(4200);
+    const layout = { lengthMm: 2970, efficiency: 0.84, demand: { P: 1, M: 2, G: 1 }, widthMm: 1500, lay: undefined, selvageMm: undefined };
+    const encaixe = spreadSummary(layout, { plies: o.plies, priceCentsPerMeter: 4200, referenceEfficiency: 0.78 });
+    expect(o.plies).toBe(20);
+    expect(orderSaving(o, baseline)!.cents).toBe(encaixe.savedCents);
+    expect(orderSaving(o, baseline)!.savedMm / 1000).toBeCloseTo(encaixe.savedMeters, 2);
+    // Os metros cortados mostram as pontas (60 m); a economia não as conta, como no encaixe.
+    expect(o.fabricMm).toBe(60_000);
+  });
+
+  it("pelos rolos, os metros confirmados; eles não batem com o encaixe, que não sabe o que saiu do rolo", () => {
+    const o = one({ rolls: [{ used_m: 62.5, confirmed_at: "2026-12-12T13:00:00Z" }], marker: { ...calca().marker!, fabrics: { price_cents: 4200 } } })!;
+    const s = orderSaving(o, baseline)!;
+    expect(s.savedMm).toBeCloseTo(savedFabricMm(62_500, 0.84, 78), 6);
+    expect(s.cents).toBe(Math.round((s.savedMm / 1000) * 4200));
+  });
+
+  it("o mês soma cada OP pelo seu preço e diz quantos metros foram pelo de antes", () => {
+    const a = priced(4200);
+    const b = roiOrders([calca({ id: "op2", number: 2, quantities: { M: 4 } })])[0]!; // sem preço: 2 folhas, 6 m
+    const s = cutSummary([a, b], baseline);
+    expect(s.savedCents).toBe(orderSaving(a, baseline)!.cents + orderSaving(b, baseline)!.cents);
+    expect(s.oldPriceFabricMm).toBe(6000);
+    const month = roiMonth(baseline, { pilotsCut: null, cutFabricMm: s.fabricMm, avgEfficiency: s.avgEfficiency, nesting: { savedMm: s.savedMm, savedCents: s.savedCents } });
+    expect(month.nestingCents).toBe(s.savedCents);
+    expect(month.nestingFabricMm).toBe(s.savedMm);
+  });
+
+  it("pior que antes não vira prejuízo, nos metros e nos reais, cada um por si", () => {
+    const month = roiMonth(baseline, { pilotsCut: null, cutFabricMm: 60_000, avgEfficiency: 0.84, nesting: { savedMm: 1200, savedCents: -500 } });
+    expect(month).toMatchObject({ nestingFabricMm: 1200, nestingCents: 0 });
+    expect(roiMonth(baseline, { pilotsCut: null, cutFabricMm: 60_000, avgEfficiency: 0.7, nesting: { savedMm: -800, savedCents: -3000 } })).toMatchObject({
+      nestingFabricMm: 0,
+      nestingCents: 0,
+      empty: false,
+    });
   });
 });

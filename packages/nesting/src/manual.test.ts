@@ -109,7 +109,7 @@ describe("mover e girar", () => {
     expect(() => buildMarkerLayout(pieces, layoutPlacements(twice), settings)).not.toThrow();
   });
 
-  it("90° só na contrafita e só se couber na largura; tecido com sentido não gira", () => {
+  it("90° só no contrafio e só se couber na largura; tecido com sentido não gira", () => {
     const boxes = [{ w: 1200, h: 100, x: 0, y: 0 }, { w: 300, h: 100, x: 0, y: 100 }];
     const two = bench(boxes).layout;
     expect(rotatePlacement(two, 1, 90)).toBe(two);

@@ -10,8 +10,8 @@ import { formatMoney } from "@/lib/money";
 import { getMyRole } from "@/lib/org-access";
 import { planName } from "@/lib/account";
 import { MARKER_ROLE_COLUMN } from "@/lib/encaixe/marker-role";
-import { lastMonths, monthKey, monthLabel, roiFee, roiMonth, roiYearProjection, type RoiBaseline, type RoiMonth } from "@/lib/roi";
-import { cutSummary, roiForecast, roiOrders, savedFabricMm, type RoiForecast } from "@/lib/roi-cuts";
+import { lastMonths, monthKey, monthLabel, pilotsOutlier, pilotsOutlierText, roiFee, roiMonth, roiYearProjection, type RoiBaseline, type RoiMonth } from "@/lib/roi";
+import { cutSummary, orderSaving, roiForecast, roiOrders, type RoiForecast } from "@/lib/roi-cuts";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import { BaselineForm, PilotsCutForm, type BaselineValues } from "./forms";
@@ -60,7 +60,7 @@ async function Resultados({ params }: { params: PageProps<"/painel/[orgId]/resul
     supabase
       .from("production_orders")
       .select(
-        `id, number, stage, quantities, products(name, reference), markers(number, length_mm, efficiency, demand, ${MARKER_ROLE_COLUMN}), production_order_events(stage, entered_at), fabric_roll_reservations(used_m, confirmed_at)`,
+        `id, number, stage, quantities, products(name, reference, fabrics(price_cents)), markers(number, length_mm, efficiency, demand, ${MARKER_ROLE_COLUMN}, layout_length:layout->lengthMm, layout_efficiency:layout->efficiency, fabrics(price_cents)), production_order_events(stage, entered_at), fabric_roll_reservations(used_m, confirmed_at)`,
       )
       .eq("org_id", orgId)
       .neq("stage", "cancelada")
@@ -97,14 +97,23 @@ async function Resultados({ params }: { params: PageProps<"/painel/[orgId]/resul
       label: o.products?.reference ? `${o.products.reference} · ${o.products.name}` : (o.products?.name ?? "Produto"),
       stage: o.stage,
       quantities: o.quantities,
-      marker: o.markers,
+      // Comprimento e aproveitamento do layout, como o encaixe os usa: as colunas guardam arredondado (0,1 mm e
+      // 5 casas), e 1 mm por folha a mais mudaria os centavos de uma OP grande.
+      marker: o.markers && {
+        ...o.markers,
+        length_mm: Number(o.markers.layout_length) || o.markers.length_mm,
+        efficiency: Number(o.markers.layout_efficiency) || o.markers.efficiency,
+      },
+      productFabricPriceCents: o.products?.fabrics?.price_cents ?? null,
       events: o.production_order_events,
       rolls: o.fabric_roll_reservations,
     })),
   );
   const rows = months.map((m) => {
     const cutOrders = orders.filter((o) => inMonth(o.cutAt, m));
-    const { fabricMm: cutFabricMm, avgEfficiency } = cutSummary(cutOrders);
+    // Cada OP pelo preço do seu tecido (Fase 14.5); sem "Como era antes", só os metros.
+    const cut = baseline ? cutSummary(cutOrders, baseline) : { ...cutSummary(cutOrders), savedMm: 0, savedCents: 0, oldPriceFabricMm: 0 };
+    const { fabricMm: cutFabricMm, avgEfficiency } = cut;
     const pilotsCut = (monthRes.data ?? []).find((x) => x.month === m)?.pilots_cut ?? null;
     return {
       month: m,
@@ -112,9 +121,19 @@ async function Resultados({ params }: { params: PageProps<"/painel/[orgId]/resul
       provaAdjustments: (verRes.data ?? []).filter((x) => inMonth(x.created_at, m)).length,
       approvals: (apRes.data ?? []).filter((x) => inMonth(x.decided_at, m)).length,
       cutOrders,
+      oldPriceFabricMm: cut.oldPriceFabricMm,
       cutFabricMm,
       avgEfficiency,
-      roi: baseline ? roiMonth(baseline, { pilotsCut, cutFabricMm, avgEfficiency, feeCents: fee.cents, feeCharged: fee.charging }) : null,
+      roi: baseline
+        ? roiMonth(baseline, {
+            pilotsCut,
+            cutFabricMm,
+            avgEfficiency,
+            nesting: { savedMm: cut.savedMm, savedCents: cut.savedCents },
+            feeCents: fee.cents,
+            feeCharged: fee.charging,
+          })
+        : null,
     };
   });
   const now = rows[0]!;
@@ -131,6 +150,9 @@ async function Resultados({ params }: { params: PageProps<"/painel/[orgId]/resul
     roi.feeCents === null ? "—" : roi.feeDeducted ? `− ${money0(roi.feeCents)}` : `${money0(roi.feeCents)} ao assinar`;
 
   const fmt = (n: number | null | undefined, digits = 2) => (n ? br(n, digits) : "");
+  // Pilotos do mês fora do normal (mais de 3 vezes os de antes): marcados, sem bloquear (Fase 14.5).
+  const outlierOf = (r: { month: string; pilotsCut: number | null }) =>
+    baseline && pilotsOutlier(r.pilotsCut, baseline.pilotsPerMonth) ? pilotsOutlierText(r.pilotsCut!, baseline.pilotsPerMonth, r.month) : null;
   const values: BaselineValues = {
     pilots: s ? String(s.pilots_per_month) : "",
     fabric: fmt(s && s.fabric_per_pilot_mm / 1000),
@@ -174,7 +196,7 @@ async function Resultados({ params }: { params: PageProps<"/painel/[orgId]/resul
                     "O dono ou um admin informa os pilotos do mês. Com eles, ou com uma OP cortada com o risco do encaixe, o Alinhavo calcula a economia."
                   )}
                 </p>
-                <Forecast forecast={forecast} />
+                <Forecast forecast={forecast} oldPrice={baseline.pricePerMeterCents} />
                 <dl className="mt-5 grid grid-cols-2 gap-4 rounded-xl bg-papel/5 p-4 text-sm" data-mensalidade>
                   <div>
                     <dt className="text-xs text-papel/60">{lastWithData ? `Economia em ${monthLabel(lastWithData.month)}` : "Meses anteriores"}</dt>
@@ -245,7 +267,7 @@ async function Resultados({ params }: { params: PageProps<"/painel/[orgId]/resul
                     <dd className="font-display text-2xl font-semibold">{br(now.roi!.nestingFabricMm / 1000)} m</dd>
                   </div>
                 </dl>
-                <Forecast forecast={forecast} />
+                <Forecast forecast={forecast} oldPrice={baseline.pricePerMeterCents} />
                 {now.pilotsCut === null && <p className="mt-4 text-sm text-papel/70">Informe os pilotos cortados neste mês para contar a economia dos pilotos.</p>}
               </>
             )}
@@ -297,9 +319,7 @@ async function Resultados({ params }: { params: PageProps<"/painel/[orgId]/resul
                               <span className="font-mono">{br(o.efficiency * 100)}%</span>
                               <span className="block text-xs text-tinta-suave">risco nº {o.markerNumber}</span>
                             </td>
-                            <td className="py-2.5 font-mono">
-                              {baseline?.efficiencyPct ? `${br(savedFabricMm(o.fabricMm, o.efficiency, baseline.efficiencyPct) / 1000)} m` : "—"}
-                            </td>
+                            <SavingCell saving={baseline ? orderSaving(o, baseline) : null} />
                           </>
                         )}
                       </tr>
@@ -310,7 +330,7 @@ async function Resultados({ params }: { params: PageProps<"/painel/[orgId]/resul
             )}
             <p className="text-xs text-tinta-suave">
               {baseline?.efficiencyPct
-                ? `Comparado com os ${br(baseline.efficiencyPct)}% de antes. Número negativo é OP que gastou mais que antes: ela desconta das outras do mês, e o mês nunca fica abaixo de zero. Risco salvo sem OP e OP cancelada não entram.`
+                ? `Comparado com os ${br(baseline.efficiencyPct)}% de antes. Cada OP vale pelo preço do tecido do risco, o mesmo do encaixe; tecido sem preço vai pelo preço de antes (${formatMoney(baseline.pricePerMeterCents)}).${now.oldPriceFabricMm > 0 ? ` Neste mês, ${br(now.oldPriceFabricMm / 1000)} m de ${br(now.cutFabricMm / 1000)} m foram pelo preço de antes.` : ""} Número negativo é OP que gastou mais que antes: ela desconta das outras do mês, e o mês nunca fica abaixo de zero. Risco salvo sem OP e OP cancelada não entram.`
                 : "Informe o aproveitamento do risco em “Como era antes” para calcular o tecido poupado."}
             </p>
           </section>
@@ -336,7 +356,14 @@ async function Resultados({ params }: { params: PageProps<"/painel/[orgId]/resul
                   {rows.map((r) => (
                     <tr key={r.month}>
                       <td className="py-2.5 pr-3 capitalize">{monthLabel(r.month)}</td>
-                      <td className="py-2.5 pr-3 font-mono">{r.pilotsCut ?? "—"}</td>
+                      <td className="py-2.5 pr-3 font-mono">
+                        {r.pilotsCut ?? "—"}
+                        {outlierOf(r) && (
+                          <span className="ml-1.5 font-sans text-xs text-linha" title={outlierOf(r)!} data-pilotos-fora>
+                            fora do normal
+                          </span>
+                        )}
+                      </td>
                       <td className="py-2.5 pr-3 font-mono">{r.provaAdjustments}</td>
                       <td className="py-2.5 pr-3 font-mono">{r.approvals}</td>
                       <td className="py-2.5 pr-3 font-mono">{r.cutFabricMm > 0 ? `${br(r.cutFabricMm / 1000)} m` : "—"}</td>
@@ -361,7 +388,7 @@ async function Resultados({ params }: { params: PageProps<"/painel/[orgId]/resul
               <h2 id="pilotos-mes" className={ui.eyebrow}>
                 Este mês
               </h2>
-              <PilotsCutForm orgId={orgId} month={now.month} label={monthLabel(now.month)} value={now.pilotsCut} />
+              <PilotsCutForm orgId={orgId} month={now.month} label={monthLabel(now.month)} value={now.pilotsCut} outlier={outlierOf(now)} />
               {rows[1] && rows[1].pilotsCut === null && (
                 <PilotsCutForm orgId={orgId} month={rows[1].month} label={monthLabel(rows[1].month)} value={null} />
               )}
@@ -381,8 +408,23 @@ async function Resultados({ params }: { params: PageProps<"/painel/[orgId]/resul
   );
 }
 
+/** Tecido poupado de uma OP: metros, reais e o preço que valeu ("× R$ 42,00/m, preço do tecido"). */
+function SavingCell({ saving }: { saving: ReturnType<typeof orderSaving> }) {
+  if (!saving) return <td className="py-2.5 font-mono">—</td>;
+  return (
+    <td className="py-2.5" data-preco={saving.priceSource}>
+      <span className="font-mono">
+        {br(saving.savedMm / 1000, 2)} m · {formatMoney(saving.cents)}
+      </span>
+      <span className="block text-xs text-tinta-suave">
+        × {formatMoney(saving.priceCents)}/m, {saving.priceSource === "tecido" ? "preço do tecido" : "preço de antes (tecido sem preço)"}
+      </span>
+    </td>
+  );
+}
+
 /** O que ainda não foi cortado: à parte, fora do total, da meta e da projeção (Fase 13.11). */
-function Forecast({ forecast }: { forecast: RoiForecast | null }) {
+function Forecast({ forecast, oldPrice }: { forecast: RoiForecast | null; oldPrice: number }) {
   if (!forecast) return null;
   const n = forecast.count;
   return (
@@ -393,8 +435,8 @@ function Forecast({ forecast }: { forecast: RoiForecast | null }) {
       </p>
       <p className="mt-1 text-xs text-papel/60">
         {forecast.basis === "ops"
-          ? `Se ${n === 1 ? "a OP que está" : `as ${n} OPs que estão`} no corte ${n === 1 ? "sair" : "saírem"} com o risco escolhido. `
-          : `Se todo o tecido de um mês sair com o aproveitamento ${n === 1 ? "do risco salvo" : `dos riscos salvos de ${n} produtos`} neste mês. `}
+          ? `Se ${n === 1 ? "a OP que está" : `as ${n} OPs que estão`} no corte ${n === 1 ? "sair" : "saírem"} com o risco escolhido, cada uma pelo preço do seu tecido. `
+          : `Se todo o tecido de um mês sair com o aproveitamento ${n === 1 ? "do risco salvo" : `dos riscos salvos de ${n} produtos`} neste mês, pelo preço de antes (${formatMoney(oldPrice)}/m). `}
         Não entra no total.
       </p>
     </div>

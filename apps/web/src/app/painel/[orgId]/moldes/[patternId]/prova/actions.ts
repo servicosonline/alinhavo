@@ -5,7 +5,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { dbErrorMessage } from "@/lib/db-error";
 import { isUuid } from "@/lib/ids";
 import { getOrigin } from "@/lib/origin";
-import { APPROVAL_DAYS, approvalErrorMessage, approvalLink, type ApprovalSettings } from "@/lib/prova/approval";
+import { APPROVAL_DAYS, approvalErrorMessage, approvalLink, readWash, type ApprovalSettings } from "@/lib/prova/approval";
 import { readClothState } from "@/lib/prova/cloth-state";
 import { base64Bytes, dataUrlBase64, MAX_CAPTURE_BYTES, MAX_CAPTURES, type Capture } from "@/lib/prova/captures";
 import { APPROVAL_VIDEO_BUCKET } from "@/lib/prova/approval-video";
@@ -79,11 +79,12 @@ export async function requestApproval(
   if (!user) return { ok: false, error: "Sua sessão expirou. Entre de novo." };
 
   const cloth = readClothState(settings.cloth);
+  const wash = readWash(settings.wash);
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("create_approval", {
     p_pattern_id: patternId,
     p_version: version,
-    p_settings: { size: settings.size, fabric: settings.fabric, pose: settings.pose, ...(cloth ? { cloth } : {}) },
+    p_settings: { size: settings.size, fabric: settings.fabric, pose: settings.pose, ...(cloth ? { cloth } : {}), ...(wash ? { wash } : {}) },
     p_images: images,
     p_days: days,
   });
@@ -95,6 +96,28 @@ export async function requestApproval(
 }
 
 /** Revoga um link (apaga a aprovação). A RLS só deixa quem edita moldes. */
+/** A lista das aprovações aparece na página do molde e na do produto ligado: as duas mudam. */
+function revalidateApprovals(orgId: string, patternId: string) {
+  revalidatePath(`/painel/${orgId}/moldes/${patternId}`);
+  revalidatePath(`/painel/${orgId}/produtos/[productId]`, "page");
+}
+
+/**
+ * Encerra o link (Fase 14.3): a aprovação, as imagens, o vídeo e a resposta
+ * ficam; o link passa a dizer que foi encerrado. Quem confere é o banco.
+ */
+export async function closeApproval(formData: FormData) {
+  const orgId = formData.get("orgId");
+  const patternId = formData.get("patternId");
+  const approvalId = formData.get("approvalId");
+  if (!getSupabaseConfig() || !isUuid(orgId) || !isUuid(patternId) || !isUuid(approvalId)) return;
+  if (!(await getCurrentUser())) return;
+  const supabase = await createClient();
+  await supabase.rpc("close_approval", { p_approval_id: approvalId });
+  revalidateApprovals(orgId, patternId);
+}
+
+/** Apaga a aprovação de vez (menu ⋯, com confirmação): imagens, vídeo e resposta somem. */
 export async function revokeApproval(formData: FormData) {
   const orgId = formData.get("orgId");
   const patternId = formData.get("patternId");
@@ -106,7 +129,7 @@ export async function revokeApproval(formData: FormData) {
   const { data: approval } = await supabase.from("approvals").select("video_path").eq("id", approvalId).eq("org_id", orgId).maybeSingle();
   if (approval?.video_path) await supabase.storage.from(APPROVAL_VIDEO_BUCKET).remove([approval.video_path]);
   await supabase.from("approvals").delete().eq("id", approvalId).eq("org_id", orgId);
-  revalidatePath(`/painel/${orgId}/moldes/${patternId}`);
+  revalidateApprovals(orgId, patternId);
 }
 
 /**

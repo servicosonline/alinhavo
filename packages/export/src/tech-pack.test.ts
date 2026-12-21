@@ -1,7 +1,7 @@
 import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { saia } from "./fixture";
-import { buildTechPack, consumptionNote, consumptionSource, ESTIMATED_EFFICIENCY, hasCutGrade, meters, money, otherRolesNote, patternShrinkageText, sizeChartEstimateNote, stageMissingText, techPackBlocksText, techPackStageInfo, type TechPackColorway, type TechPackInput, wasteAlertText } from "./tech-pack";
+import { buildTechPack, consumptionNote, crossGrainNote, consumptionSource, ESTIMATED_EFFICIENCY, hasCutGrade, meters, money, otherRolesNote, patternShrinkageText, sizeChartEstimateNote, stageMissingText, techPackBlocksText, techPackStageInfo, techPackStageLabel, type TechPackColorway, type TechPackInput, wasteAlertText } from "./tech-pack";
 import { exportTechPackPdf, winAnsiSafe } from "./tech-pack-pdf";
 
 function input(overrides: Partial<TechPackInput> = {}): TechPackInput {
@@ -84,6 +84,17 @@ describe("ficha técnica", () => {
     expect(m.meters!).toBeLessThan(buildTechPack(input()).consumption.bySize.M!.meters!);
     expect(consumptionSource(data.consumption)).toBe("pelo encaixe nº 3");
     expect(consumptionNote(data.consumption)).toMatch(/risco nº 3.*86,0%.*150 cm/);
+  });
+
+  it("risco com peças no contrafio: a ficha guarda e avisa no consumo (Fase 14.8)", () => {
+    const data = buildTechPack(input({ marker: { number: 4, widthMm: 1500, lengthMm: 2400, efficiency: 0.86, crossGrainPieces: 2 } }));
+    expect(data.consumption.marker?.crossGrainPieces).toBe(2);
+    expect(consumptionNote(data.consumption)).toMatch(/2 peças no contrafio/);
+    // Sem peça a 90°, nada muda.
+    const zero = buildTechPack(input({ marker: { number: 4, widthMm: 1500, lengthMm: 2400, efficiency: 0.86, crossGrainPieces: 0 } }));
+    expect(zero.consumption.marker).toEqual({ number: 4, widthMm: 1500, lengthMm: 2400, efficiency: 0.86 });
+    expect(consumptionNote(zero.consumption)).not.toMatch(/contrafio/);
+    expect([crossGrainNote(null), crossGrainNote({ crossGrainPieces: 1 })]).toEqual([null, "Risco com 1 peça no contrafio: em tecido plano, cai e encolhe diferente."]);
   });
 
   it("PDF da ficha pelo encaixe também abre", async () => {
@@ -425,6 +436,17 @@ describe("ficha técnica", () => {
       expect(techPackStageInfo({ status: "aprovado" }).stage).toBe("piloto");
       // Lacrado ainda em modelagem (reedição) é Piloto.
       expect(techPackStageInfo({ status: "modelagem", sealedAt: "2026-12-01" }).stage).toBe("piloto");
+    });
+
+    it("em Produção sem prova nem lacre diz que não há prova registrada (Fase 14.9)", () => {
+      const info = techPackStageInfo({ status: "producao" });
+      expect(info.unfitted).toBe(true);
+      expect(techPackStageLabel(info.stage, info.unfitted)).toBe("Estágio 2 · Piloto (sem prova registrada)");
+      expect(techPackStageInfo({ status: "producao", fitted: true }).unfitted).toBeUndefined();
+      expect(techPackStageInfo({ status: "prova" }).unfitted).toBeUndefined();
+      expect(techPackStageLabel("piloto")).toBe("Estágio 2 · Piloto");
+      const product = { reference: null, name: "Blusa", status: "producao", collection: null, sealedAt: null };
+      expect(buildTechPack(input({ product })).stageUnfitted).toBe(true);
     });
 
     it("prova física registrada leva a Piloto, mesmo com o status atrasado (Fase 13.6)", () => {

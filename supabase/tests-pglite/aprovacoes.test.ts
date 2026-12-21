@@ -188,3 +188,79 @@ describe("parte pública", () => {
     expect((await ver(token))!.status).toBe("ajustes");
   });
 });
+
+async function encerrar(user: User | null, id: string): Promise<string> {
+  return as(db, user, async (q) => (await q.query<{ t: string }>("select public.close_approval($1) as t", [id])).rows[0]!.t);
+}
+
+describe("encerrar o link (Fase 14.3)", () => {
+  it("quem edita moldes encerra; o link passa a dizer só que foi encerrado, sem imagens", async () => {
+    const c = await cenario();
+    const { id, token } = await criar(c.modelista, c.patternId);
+    const quando = await encerrar(c.modelista, id);
+    expect(quando).toBeTruthy();
+    expect(await ver(token)).toEqual({ closed: true, pattern_name: "Saia" });
+    // A aprovação continua, com as imagens, para a equipe.
+    expect(await contar(db, c.leitura, "select 1 from public.approvals where id = $1 and closed_at is not null", [id])).toBe(1);
+    expect(await contar(db, c.leitura, "select 1 from public.approval_images where approval_id = $1", [id])).toBe(2);
+    const row = await as(db, c.dono, async (q) =>
+      (await q.query<{ closed_by: string }>("select closed_by from public.approvals where id = $1", [id])).rows[0]!,
+    );
+    expect(row.closed_by).toBe(c.modelista.id);
+  });
+
+  it("encerrado não aceita resposta, mesmo pendente", async () => {
+    const c = await cenario();
+    const { id, token } = await criar(c.modelista, c.patternId);
+    await encerrar(c.dono, id);
+    await expect(responder(token, "aprovado", "Ana")).rejects.toThrow(/encerrado pela confecção/);
+    expect(await contar(db, c.dono, "select 1 from public.approvals where id = $1 and status = 'pendente'", [id])).toBe(1);
+  });
+
+  it("o aprovado e encerrado guarda status, resposta e data (continua contando em Resultados)", async () => {
+    const c = await cenario();
+    const { id, token } = await criar(c.modelista, c.patternId);
+    await responder(token, "aprovado", "Ana");
+    await encerrar(c.modelista, id);
+    const row = await as(db, c.leitura, async (q) =>
+      (await q.query<{ status: string; reviewer_name: string; decided_at: string | null }>(
+        "select status, reviewer_name, decided_at from public.approvals where id = $1",
+        [id],
+      )).rows[0]!,
+    );
+    expect(row).toMatchObject({ status: "aprovado", reviewer_name: "Ana" });
+    expect(row.decided_at).not.toBeNull();
+    expect(JSON.stringify(await ver(token))).not.toContain("Ana");
+  });
+
+  it("encerrar de novo mantém a primeira data; encerrado e vencido continua dizendo encerrado", async () => {
+    const c = await cenario();
+    const { id, token } = await criar(c.modelista, c.patternId);
+    const primeira = await encerrar(c.modelista, id);
+    expect(await encerrar(c.dono, id)).toEqual(primeira);
+    await db.query("update public.approvals set expires_at = now() - interval '1 minute' where id = $1", [id]);
+    expect(await ver(token)).toEqual({ closed: true, pattern_name: "Saia" });
+  });
+
+  it("só-leitura, quem é de fora e visitante não encerram; ninguém grava closed_at direto", async () => {
+    const c = await cenario();
+    const { id } = await criar(c.modelista, c.patternId);
+    for (const u of [c.leitura, c.fora]) await expect(encerrar(u, id)).rejects.toThrow(/sem permissão/);
+    await expect(encerrar(null, id)).rejects.toThrow(/permission denied/);
+    await expect(
+      as(db, c.dono, (q) => q.query("update public.approvals set closed_at = now() where id = $1", [id])),
+    ).rejects.toThrow(/permission denied/);
+    expect(await contar(db, c.dono, "select 1 from public.approvals where id = $1 and closed_at is null", [id])).toBe(1);
+  });
+
+  it("organização com o teste vencido (Grátis) ainda encerra os links", async () => {
+    const c = await cenario();
+    const { id } = await criar(c.modelista, c.patternId);
+    await db.query("update public.org_subscriptions set trial_ends_at = now() - interval '1 day' where org_id = $1", [c.orgId]);
+    // O plano barra pedir aprovação nova…
+    await expect(criar(c.modelista, c.patternId)).rejects.toThrow();
+    // …mas não fechar a que já existe.
+    await encerrar(c.modelista, id);
+    expect(await contar(db, c.dono, "select 1 from public.approvals where id = $1 and closed_at is not null", [id])).toBe(1);
+  });
+});

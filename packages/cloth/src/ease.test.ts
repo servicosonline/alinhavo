@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { edgeNames, garmentAtSize, moveEdgesAt, segmentLengths, type PatternDocument } from "@alinhavo/geometry";
+import { crotchSegments, garmentAtSize, moveEdgesAt, segmentLengths, type PatternDocument } from "@alinhavo/geometry";
 import { createMannequin } from "./body/mannequin";
 import { floorCollider } from "./collider";
 import { crotchReading, crotchSeam, crotchSection } from "./crotch";
@@ -174,10 +174,10 @@ describe("folga por região", () => {
     }
 
     // Gancho: a costura da frente (~29 cm) mais a das costas (~34 cm) contra a volta do corpo entre os mesmos pontos.
-    const names = edgeNames(calca());
+    const crotch = crotchSegments(calca());
     const isCrotch = (id: string, segment: number) => {
       const o = garment.origin[id]![segment]!;
-      return names[garment.source[id]!]![o.segment]?.startsWith("gancho") ?? false;
+      return crotch[garment.source[id]!]![o.segment] ?? false;
     };
     const seam = crotchSeam(meshes, sim.pieceOffset, isCrotch)!;
     const gancho = crotchReading(seam, crotchSection(body), body, sim.positions)!;

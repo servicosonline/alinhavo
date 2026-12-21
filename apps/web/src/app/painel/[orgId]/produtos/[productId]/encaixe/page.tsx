@@ -14,7 +14,7 @@ import { Loading, NotConfigured, PageHeader } from "@/components/page-shell";
 import { SubmitButton } from "@/components/submit-button";
 import { ui } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
-import { clothNotes, DEFAULT_WIDTH_MM, formatDemand, formatEfficiency, formatMeters, formatPerGarment, markerReference } from "@/lib/encaixe/marker";
+import { clothNotes, crossGrainText, DEFAULT_WIDTH_MM, formatDemand, formatEfficiency, formatMeters, formatPerGarment, markerReference } from "@/lib/encaixe/marker";
 import { isUuid } from "@/lib/ids";
 import { PlanLock } from "@/components/plan-lock";
 import { canNest, getMyRole, getOrgPlan } from "@/lib/org-access";
@@ -63,11 +63,11 @@ async function Encaixe({ params, searchParams }: Pick<Props, "params" | "searchP
       ? supabase.from("patterns").select("id, name, current_version").eq("id", p.pattern_id).eq("org_id", orgId).maybeSingle()
       : Promise.resolve({ data: null }),
     p.fabric_id
-      ? supabase.from("fabrics").select("name, width_mm, price_cents, weight_gsm, rapport_warp_mm, rapport_weft_mm, selvage_mm, tubular").eq("id", p.fabric_id).eq("org_id", orgId).maybeSingle()
+      ? supabase.from("fabrics").select("name, preset, width_mm, price_cents, weight_gsm, rapport_warp_mm, rapport_weft_mm, selvage_mm, tubular").eq("id", p.fabric_id).eq("org_id", orgId).maybeSingle()
       : Promise.resolve({ data: null }),
     supabase
       .from("markers")
-      .select("id, number, pattern_version, block_version, width_mm, demand, length_mm, efficiency, created_at")
+      .select("id, number, pattern_version, block_version, width_mm, demand, length_mm, efficiency, cross_grain_pieces, created_at")
       .eq("product_id", p.id)
       .eq("org_id", orgId)
       .order("number", { ascending: false })
@@ -106,8 +106,10 @@ async function Encaixe({ params, searchParams }: Pick<Props, "params" | "searchP
   const block = doc && pattern ? await otherBlockDocument(supabase, orgId, pattern.id) : null;
 
   const chosen = selected !== null ? markers.find((m) => m.number === selected) : undefined;
-  const { data: chosenRow } = chosen ? await supabase.from("markers").select("layout").eq("id", chosen.id).maybeSingle() : { data: null };
+  const { data: chosenRow } = chosen ? await supabase.from("markers").select("layout, fabric_id, fabrics(price_cents)").eq("id", chosen.id).maybeSingle() : { data: null };
   const chosenLayout = readMarkerLayout(chosenRow?.layout);
+  // O preço do risco salvo é o do tecido dele, como em Resultados (Fase 14.5); sem tecido guardado, o do produto.
+  const chosenPriceCents = chosenRow?.fabric_id ? (chosenRow.fabrics?.price_cents ?? null) : (fabric?.price_cents ?? null);
   // Mexer à mão só vale na versão atual: o servidor confere as peças contra ela.
   const outdated =
     !!chosen &&
@@ -171,6 +173,7 @@ async function Encaixe({ params, searchParams }: Pick<Props, "params" | "searchP
             fabric
               ? {
                   tubular: fabric.tubular,
+                  preset: fabric.preset,
                   rapportWarpMm: fabric.rapport_warp_mm == null ? null : Number(fabric.rapport_warp_mm),
                   rapportWeftMm: fabric.rapport_weft_mm == null ? null : Number(fabric.rapport_weft_mm),
                   selvageMm: fabric.selvage_mm == null ? null : Number(fabric.selvage_mm),
@@ -208,7 +211,7 @@ async function Encaixe({ params, searchParams }: Pick<Props, "params" | "searchP
             sizes={sizesFor(chosenLayout.demand)}
             canEdit={canEdit}
             lockedReason={lockedReason}
-            priceCentsPerMeter={fabric?.price_cents ?? null}
+            priceCentsPerMeter={chosenPriceCents}
             weightGsm={fabric?.weight_gsm ?? null}
             reference={reference}
           />
@@ -237,6 +240,11 @@ async function Encaixe({ params, searchParams }: Pick<Props, "params" | "searchP
                       Nº {m.number}
                     </Link>{" "}
                     · {formatMeters(Number(m.length_mm))} · {formatEfficiency(Number(m.efficiency))} · {formatCm(m.width_mm)} cm
+                    {crossGrainText(m.cross_grain_pieces) && (
+                      <span className={`${ui.tagAlert} ml-2`} data-cross-grain>
+                        {crossGrainText(m.cross_grain_pieces)}
+                      </span>
+                    )}
                     <span className="block text-xs text-tinta-suave">
                       {formatDemand(sizesFor(demand), demand)} · {formatPerGarment(Number(m.length_mm), demand)} por peça · molde versão{" "}
                       {m.pattern_version}

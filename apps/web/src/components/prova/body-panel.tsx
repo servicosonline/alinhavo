@@ -1,6 +1,6 @@
 "use client";
 
-import { BELLY_RANGE, LIMB_IDS, LIMB_WHOLE, type BodyConditions, type BodyOverrides, type MeasurementKey } from "@alinhavo/cloth";
+import { BELLY_RANGE, LIMB_IDS, LIMB_WHOLE, type BodyConditions, type BodyKind, type BodyOverrides, type MeasurementKey } from "@alinhavo/cloth";
 import { useEffect, useMemo, useState } from "react";
 import {
   BODY_GROUPS,
@@ -22,6 +22,7 @@ import {
   suggestedBelly,
   type BodyTypeId,
 } from "@/lib/prova/body";
+import { bodyPanelTitle } from "@/lib/prova/body-kind";
 import { applySavedBody, type SavedBodyLibrary } from "@/lib/prova/saved-bodies";
 import { formatCm } from "@/lib/units";
 import { SavedBodiesSection } from "./saved-bodies-section";
@@ -52,6 +53,8 @@ type Props = {
   library?: SavedBodyLibrary;
   onLoadSaved?: (loaded: ReturnType<typeof applySavedBody>) => void;
   disabled?: boolean;
+  /** Corpo escolhido na Prova: dá o título do painel. */
+  kind?: BodyKind;
 };
 
 /** Rascunho que a tela muda na hora e só entrega depois de uma pausa (a Prova remonta a cada entrega). */
@@ -71,11 +74,11 @@ function useDraft<T>(value: T, commit: (v: T) => void) {
 }
 
 /**
- * Corpo do manequim: tipo de corpo pronto, condições (gestante, membro
+ * Painel do corpo (manequim ou realista): tipo de corpo pronto, condições (gestante, membro
  * cortado) e cada medida que o corpo usa, preenchida pela tabela (ou
  * estimada), com controle para trocar. Nada disso muda a tabela de medidas.
  */
-export function BodyPanel({ table, overrides, onChange, bodyType, onBodyType, approx, tableEstimated, conditions, onConditions, heel = 0, library, onLoadSaved, disabled }: Props) {
+export function BodyPanel({ table, overrides, onChange, bodyType, onBodyType, approx, tableEstimated, conditions, onConditions, heel = 0, library, onLoadSaved, disabled, kind = "manequim" }: Props) {
   const [draft, setDraft] = useDraft(overrides, onChange);
   const [cond, setCond] = useDraft(conditions, onConditions);
 
@@ -89,7 +92,7 @@ export function BodyPanel({ table, overrides, onChange, bodyType, onBodyType, ap
     <details className={`${ui.card} p-4`} data-body-panel>
       <summary className="cursor-pointer list-none text-xs">
         <span className="flex items-center justify-between gap-2">
-          <span className="font-medium">Corpo do manequim</span>
+          <span className="font-medium">{bodyPanelTitle(kind)}</span>
           <span className={changedAny ? "text-linha" : "text-tinta-suave"} data-body-summary={summary}>
             {summary}
           </span>

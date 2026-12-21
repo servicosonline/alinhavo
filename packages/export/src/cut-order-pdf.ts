@@ -2,7 +2,7 @@ import { PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from "pdf
 import { brDayOf } from "./dates";
 import { winAnsiSafe } from "./tech-pack-pdf";
 import { sortSizes } from "./sizes";
-import { HOMOLOGATION_STATUS_PT, type TechPackColorway, type TechPackMarker } from "./tech-pack";
+import { crossGrainNote, HOMOLOGATION_STATUS_PT, type TechPackColorway, type TechPackMarker } from "./tech-pack";
 import { pliesByColor, sheetLengthMm as sheetLength, spreadKg, spreadMeters } from "./spread";
 
 // A conta das folhas mora em `spread.ts` (a mesma do encaixe); reexportada para quem já importava daqui.
@@ -125,6 +125,8 @@ export type SpreadPlan = {
   widthMismatchWarning: string | null;
   /** Prescrição de descanso de malha/elastano (24h–48h) antes do corte. */
   relaxationNotice: string | null;
+  /** Risco com peça a 90° (no contrafio, Fase 14.8): o aviso para a sala de corte; null sem nenhuma. */
+  crossGrainNotice?: string | null;
 };
 
 /**
@@ -208,6 +210,7 @@ export function computeSpreadPlan(input: CutOrderInput, totalGarments: number): 
     totalKg,
     widthMismatchWarning,
     relaxationNotice,
+    crossGrainNotice: crossGrainNote(m),
   };
 }
 
@@ -317,6 +320,9 @@ export async function exportCutOrderPdf(input: CutOrderInput): Promise<Uint8Arra
     }
     if (spreadPlan.widthMismatchWarning) {
       drawLine(ctx, spreadPlan.widthMismatchWarning, { size: 8.5, bold: true, color: WARN_TEXT });
+    }
+    if (spreadPlan.crossGrainNotice) {
+      drawLine(ctx, spreadPlan.crossGrainNotice, { size: 8.5, bold: true, color: WARN_TEXT });
     }
   }
   ctx.y -= 6;

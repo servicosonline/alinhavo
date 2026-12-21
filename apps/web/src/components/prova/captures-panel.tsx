@@ -10,12 +10,14 @@ type Props = {
   disabled: boolean;
   /** Aviso curto (ex.: limite atingido). */
   note: string | null;
+  /** Aviso da vista aberta quando não é a Tecido (a captura sai com as cores do mapa). */
+  viewWarning?: string | null;
   /** Ação seguinte com as capturas (no painel: pedir aprovação). */
   children?: React.ReactNode;
 };
 
 /** Imagens da Prova para mandar à aprovação: o ângulo da tela ou frente, costas e lado. */
-export function CapturesPanel({ captures, onCapture, onRemove, disabled, note, children }: Props) {
+export function CapturesPanel({ captures, onCapture, onRemove, disabled, note, viewWarning, children }: Props) {
   const full = captures.length >= MAX_CAPTURES;
   return (
     <div className={`${ui.card} space-y-3 p-4`} data-captures>
@@ -39,6 +41,11 @@ export function CapturesPanel({ captures, onCapture, onRemove, disabled, note, c
           Frente, costas e lado
         </button>
       </div>
+      {viewWarning && (
+        <p className="text-[11px] text-tinta-suave" role="status" data-capture-view-warning>
+          {viewWarning}
+        </p>
+      )}
       {captures.length > 0 ? (
         <ul className="grid grid-cols-4 gap-1.5" aria-label="Imagens capturadas">
           {captures.map((c, i) => (
