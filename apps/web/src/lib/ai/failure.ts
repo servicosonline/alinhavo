@@ -53,9 +53,10 @@ export const aiReason = (provider: AiProvider, kind: AiFailureKind, status?: unk
 /** Classifica o erro da chamada e o deixa no log do servidor (sem a chave), com o id do pedido no provedor. */
 export function aiCallFailure(provider: AiProvider, err: unknown): { kind: AiFailureKind; reason: string } {
   const kind = aiFailureKind(provider, err);
-  const e = (err ?? {}) as { status?: unknown; requestID?: unknown; message?: unknown };
+  const e = (err ?? {}) as { status?: unknown; requestID?: unknown; message?: unknown; cause?: { message?: unknown } };
   const reason = aiReason(provider, kind, e.status);
-  const message = String(e.message ?? "")
+  // Erro de conexão: o SDK diz só "Connection error."; a causa (o endereço e o código) vem do networkFetch.
+  const message = [e.message, e.cause?.message].filter(Boolean).join(" · ")
     .replace(/\bsk-[\w*.-]+/gi, "[chave]")
     .slice(0, 300);
   console.error("[ia] falha", { reason, requestId: e.requestID ?? null, message });

@@ -326,7 +326,7 @@ async function Produto({
   const contractorOptions = contractorsRes.data ?? [];
   // Só a informação de que há chave (nunca a chave) vai para a tela.
   const route = aiTextRoute();
-  const aiReady = route.claude !== null || route.openai;
+  const aiReady = (route.claude !== null && route.claude !== "endereco-invalido") || route.openai;
   // O cartão do Encaixe mostra o último de qualquer matéria-prima; a Ordem de Corte usa o do tecido principal.
   const lastMarker = markerList[0] ?? null;
   const cutMarker = lastMainFabricMarker(markerList);
