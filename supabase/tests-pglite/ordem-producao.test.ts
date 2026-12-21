@@ -194,3 +194,45 @@ describe("Fase 11.8 · Ordem de Produção", () => {
     }
   });
 });
+
+describe("Fase 14.7 · o produto vai para Produção com a OP", () => {
+  const criarOp = (c: Ctx, productId: string, who: User) =>
+    as(db, who, async (q) =>
+      (
+        await q.query<{ number: number }>(
+          "select * from public.create_production_order(p_org_id => $1, p_product_id => $2, p_quantities => '{\"M\": 10}')",
+          [c.orgId, productId],
+        )
+      ).rows[0]!,
+    );
+  const statusDe = async (productId: string) =>
+    (await db.query<{ status: string }>("select status from public.products where id = $1", [productId])).rows[0]!.status;
+  const entradas = async (productId: string) =>
+    (await db.query<{ status: string }>("select status from public.product_status_events where product_id = $1 order by id", [productId])).rows.map(
+      (r) => r.status,
+    );
+
+  it("a primeira OP passa o produto aprovado para Produção, com a entrada no tempo de produção", async () => {
+    const c = await cenario();
+    const calca = await c.produto("Calça");
+    await as(db, c.dono, (q) => q.query("select public.set_product_status($1, 'aprovado')", [calca]));
+    await lacrarPiloto(db, calca);
+    expect((await criarOp(c, calca, c.estilista)).number).toBe(1);
+    expect(await statusDe(calca)).toBe("producao");
+    expect(await entradas(calca)).toEqual(["ideia", "aprovado", "producao"]);
+    // A segunda OP não mexe em quem já está em Produção.
+    expect((await criarOp(c, calca, c.estilista)).number).toBe(2);
+    expect(await entradas(calca)).toEqual(["ideia", "aprovado", "producao"]);
+  });
+
+  it("vale de qualquer estágio e para o comprado pronto; o insert direto não muda o status", async () => {
+    const c = await cenario();
+    const blusa = await c.produto("Blusa");
+    await as(db, c.dono, (q) => q.query("update public.products set sourcing_mode = 'private_label' where id = $1", [blusa]));
+    await criarOp(c, blusa, c.dono);
+    expect(await statusDe(blusa)).toBe("producao");
+    const saia = await c.produto("Saia");
+    await novaOp(c, saia);
+    expect(await statusDe(saia)).toBe("ideia");
+  });
+});

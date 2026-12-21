@@ -57,7 +57,7 @@ async function Producao({ params }: { params: PageProps<"/painel/[orgId]/produca
       .order("number", { ascending: false }),
     supabase.from("production_order_events").select("order_id, stage, entered_at").eq("org_id", orgId),
     supabase.from("product_subcontract_lots").select(`${CONTRACTOR_LOT_COLUMNS}, order_id`).eq("org_id", orgId).not("order_id", "is", null),
-    supabase.from("products").select("id, name, reference, sealed_at, sourcing_mode, laundry_briefing, laundry_cents").eq("org_id", orgId).order("name"),
+    supabase.from("products").select("id, name, reference, status, sealed_at, sourcing_mode, laundry_briefing, laundry_cents").eq("org_id", orgId).order("name"),
     supabase.from("product_colorways").select("id, product_id, name, quantities").eq("org_id", orgId).order("position").order("created_at"),
     supabase.from("markers").select(`id, product_id, number, demand, ${MARKER_ROLE_COLUMN}`).eq("org_id", orgId),
   ]);

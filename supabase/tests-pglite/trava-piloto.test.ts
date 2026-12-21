@@ -46,7 +46,7 @@ const excecoes = async (c: Cenario) =>
   (
     await as(db, c.leitura, (q) =>
       q.query<{ kind: string; order_id: string | null; reason: string; details: unknown; created_by: string }>(
-        "select kind, order_id, reason, details, created_by from public.process_overrides where product_id = $1 order by created_at",
+        "select kind, order_id, reason, details, created_by from public.process_overrides where product_id = $1 order by created_at, kind",
         [c.productId],
       ),
     )
@@ -128,12 +128,16 @@ describe("criar OP", () => {
       direto(c, "insert into public.production_orders (org_id, product_id, quantities) values ($1, $2, '{\"M\": 1}')", [c.orgId, c.productId]),
     ).rejects.toThrow(/piloto não está lacrada/);
     expect(await contar(db, c.dono, "select 1 from public.production_orders where product_id = $1", [c.productId])).toBe(0);
+    expect(await statusDe(c)).toBe("ideia");
     const op = await criarOp(c.estilista, c, "cliente aceitou sem piloto");
     expect(op).toMatchObject({ number: 1, notes: "loja" });
+    // O mesmo motivo vale para a OP e para o produto ir para Produção (Fase 14.7): uma linha para cada ação.
+    expect(await statusDe(c)).toBe("producao");
     const linha = { kind: "op_sem_piloto", reason: "cliente aceitou sem piloto", details: { numero: 1, falta: ["piloto", "cor", "risco"] }, created_by: c.estilista.id };
-    expect(await excecoes(c)).toEqual([{ ...linha, order_id: op.id }]);
+    const status = { kind: "producao_sem_piloto", order_id: null, reason: "cliente aceitou sem piloto", details: { falta: ["piloto", "cor", "risco"] }, created_by: c.estilista.id };
+    expect(await excecoes(c)).toEqual([{ ...linha, order_id: op.id }, status]);
     await direto(c, "delete from public.production_orders where id = $1", [op.id]);
-    expect(await excecoes(c)).toEqual([{ ...linha, order_id: null }]);
+    expect(await excecoes(c)).toEqual([{ ...linha, order_id: null }, status]);
   });
 
   it("cada OP pede o seu motivo; com a piloto lacrada, nenhuma", async () => {
@@ -142,7 +146,18 @@ describe("criar OP", () => {
     await expect(criarOp(c.dono, c)).rejects.toThrow(/informe o motivo/);
     await lacrarPiloto(db, c.productId);
     expect((await criarOp(c.dono, c)).number).toBe(2);
-    expect(await excecoes(c)).toHaveLength(1);
+    expect((await excecoes(c)).map((e) => e.kind)).toEqual(["op_sem_piloto", "producao_sem_piloto"]);
+  });
+
+  it("a OP recusada não muda o status, e o produto que já está em Produção não gera outra exceção", async () => {
+    const c = await cenario();
+    await mudar(c.dono, c, "aprovado");
+    await expect(criarOp(c.dono, c)).rejects.toThrow(/informe o motivo/);
+    expect(await statusDe(c)).toBe("aprovado");
+    await mudar(c.dono, c, "producao", "prazo da loja");
+    await criarOp(c.dono, c, "segundo lote");
+    expect(await statusDe(c)).toBe("producao");
+    expect((await excecoes(c)).map((e) => e.kind)).toEqual(["producao_sem_piloto", "op_sem_piloto"]);
   });
 
   it("o motivo não passa por cima do papel nem do plano", async () => {
@@ -151,13 +166,15 @@ describe("criar OP", () => {
     await db.query("update public.org_subscriptions set plan_id = 'modelista', status = 'ativa' where org_id = $1", [c.orgId]);
     await expect(criarOp(c.dono, c, "quero assim")).rejects.toThrow(/row-level security/);
     expect(await excecoes(c)).toEqual([]);
+    expect(await statusDe(c)).toBe("ideia");
   });
 });
 
 it("vai para a atividade com o número da OP e sem o motivo", async () => {
   const c = await cenario();
+  // A OP já leva o produto para Produção (Fase 14.7); mudar de novo para Produção não registra outra.
   await criarOp(c.dono, c, "prazo da loja");
-  await mudar(c.dono, c, "producao", "prazo da loja");
+  await mudar(c.dono, c, "producao");
   const { rows } = await db.query<{ meta: unknown }>("select meta from public.activity_log where action = 'excecao_registrada' and org_id = $1 order by id", [c.orgId]);
   expect(rows.map((r) => r.meta)).toEqual([{ tipo: "op_sem_piloto", numero: 1 }, { tipo: "producao_sem_piloto" }]);
 });
