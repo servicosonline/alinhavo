@@ -1,10 +1,20 @@
 import { SubmitButton } from "@/components/submit-button";
 import { ui } from "@/components/ui";
 import { getOrigin } from "@/lib/origin";
-import { approvalLink, formatDate, readSettings, settingsLabel, STATUS_LABEL } from "@/lib/prova/approval";
+import { MoreMenu } from "@/components/more-menu";
+import {
+  approvalLink,
+  approvalLinkState,
+  deleteApprovalConfirm,
+  formatDate,
+  readSettings,
+  settingsLabel,
+  STATUS_LABEL,
+} from "@/lib/prova/approval";
 import type { createClient } from "@/lib/supabase/server";
 import { CopyLink } from "../../copy-link";
-import { revokeApproval } from "./prova/actions";
+import { DeleteApprovalButton } from "./delete-approval";
+import { closeApproval } from "./prova/actions";
 
 type Client = Awaited<ReturnType<typeof createClient>>;
 
@@ -14,7 +24,10 @@ const STATUS_STYLE = {
   ajustes: "bg-linha/10 text-linha",
 } as const;
 
-/** Aprovações pedidas pela Prova: status, quem respondeu e o link (enquanto valer). */
+/**
+ * Aprovações pedidas pela Prova: status, quem respondeu e o link (enquanto valer).
+ * "Encerrar link" fecha o link e guarda tudo (Fase 14.3); apagar fica no ⋯, com confirmação.
+ */
 export async function ApprovalsList({
   supabase,
   orgId,
@@ -28,7 +41,7 @@ export async function ApprovalsList({
 }) {
   const { data } = await supabase
     .from("approvals")
-    .select("id, version_number, token, settings, status, reviewer_name, reviewer_comment, decided_at, expires_at, created_at")
+    .select("id, version_number, token, settings, status, reviewer_name, reviewer_comment, decided_at, expires_at, created_at, closed_at, video_path")
     .eq("pattern_id", patternId)
     .eq("org_id", orgId)
     .order("created_at", { ascending: false })
@@ -46,13 +59,14 @@ export async function ApprovalsList({
       </h2>
       <ul className="divide-y divide-tinta/10">
         {rows.map((a) => {
-          const expired = a.expires_at <= now;
+          const link = approvalLinkState(a, now);
+          const open = link === "aberto";
           const details = settingsLabel(readSettings(a.settings));
           return (
             <li key={a.id} className="space-y-2 py-3" data-approval-row={a.status}>
               <div className="flex flex-wrap items-center gap-2 text-sm">
                 <span className={`rounded px-2 py-0.5 text-xs font-medium ${STATUS_STYLE[a.status]}`}>
-                  {a.status === "pendente" && expired ? "Venceu sem resposta" : STATUS_LABEL[a.status]}
+                  {a.status === "pendente" && link === "vencido" ? "Venceu sem resposta" : STATUS_LABEL[a.status]}
                 </span>
                 <span>
                   Versão {a.version_number}
@@ -60,7 +74,8 @@ export async function ApprovalsList({
                 </span>
                 <span className="text-xs text-tinta-suave">
                   pedida em {formatDate(a.created_at)}
-                  {a.status === "pendente" && !expired && ` · vale até ${formatDate(a.expires_at)}`}
+                  {open && ` · vale até ${formatDate(a.expires_at)}`}
+                  {a.closed_at && ` · link encerrado em ${formatDate(a.closed_at)}`}
                 </span>
               </div>
               {a.status !== "pendente" && (
@@ -70,16 +85,23 @@ export async function ApprovalsList({
                   {a.reviewer_comment && <span className="block whitespace-pre-line text-tinta-suave">“{a.reviewer_comment}”</span>}
                 </p>
               )}
-              {a.status === "pendente" && !expired && <CopyLink link={approvalLink(origin, a.token)} label="Link de aprovação" />}
+              {open && <CopyLink link={approvalLink(origin, a.token)} label="Link de aprovação" />}
               {canEdit && (
-                <form action={revokeApproval}>
-                  <input type="hidden" name="orgId" value={orgId} />
-                  <input type="hidden" name="patternId" value={patternId} />
-                  <input type="hidden" name="approvalId" value={a.id} />
-                  <SubmitButton variant="ghost" pendingText="Apagando…">
-                    {a.status === "pendente" && !expired ? "Cancelar link" : "Apagar"}
-                  </SubmitButton>
-                </form>
+                <div className="flex flex-wrap items-center gap-2">
+                  {open && (
+                    <form action={closeApproval}>
+                      <input type="hidden" name="orgId" value={orgId} />
+                      <input type="hidden" name="patternId" value={patternId} />
+                      <input type="hidden" name="approvalId" value={a.id} />
+                      <SubmitButton variant="ghost" pendingText="Encerrando…">
+                        Encerrar link
+                      </SubmitButton>
+                    </form>
+                  )}
+                  <MoreMenu label={`Ações da aprovação da versão ${a.version_number}`}>
+                    <DeleteApprovalButton orgId={orgId} patternId={patternId} approvalId={a.id} confirmText={deleteApprovalConfirm(a)} />
+                  </MoreMenu>
+                </div>
               )}
             </li>
           );

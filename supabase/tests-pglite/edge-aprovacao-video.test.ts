@@ -41,6 +41,22 @@ describe("Edge Function aprovacao-video", () => {
     expect(d.asked).toEqual(["00000000-0000-4000-8000-000000000000"]);
   });
 
+  it("link encerrado pela confecção (o banco devolve caminho nulo): o mesmo 404, sem assinar", async () => {
+    let signed = false;
+    const res = await handle(
+      get(`?token=${TOKEN}`),
+      deps({
+        videoPath: async () => null,
+        signUrl: async () => {
+          signed = true;
+          return "https://exemplo/nao";
+        },
+      }),
+    );
+    expect(res.status).toBe(404);
+    expect(signed).toBe(false);
+  });
+
   it("não conseguiu assinar: 404; banco fora do ar: 500 sem detalhe", async () => {
     expect((await handle(get(`?token=${TOKEN}`), deps({ signUrl: async () => null }))).status).toBe(404);
     const res = await handle(

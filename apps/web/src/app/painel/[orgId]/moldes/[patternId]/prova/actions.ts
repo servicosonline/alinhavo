@@ -95,6 +95,28 @@ export async function requestApproval(
 }
 
 /** Revoga um link (apaga a aprovação). A RLS só deixa quem edita moldes. */
+/** A lista das aprovações aparece na página do molde e na do produto ligado: as duas mudam. */
+function revalidateApprovals(orgId: string, patternId: string) {
+  revalidatePath(`/painel/${orgId}/moldes/${patternId}`);
+  revalidatePath(`/painel/${orgId}/produtos/[productId]`, "page");
+}
+
+/**
+ * Encerra o link (Fase 14.3): a aprovação, as imagens, o vídeo e a resposta
+ * ficam; o link passa a dizer que foi encerrado. Quem confere é o banco.
+ */
+export async function closeApproval(formData: FormData) {
+  const orgId = formData.get("orgId");
+  const patternId = formData.get("patternId");
+  const approvalId = formData.get("approvalId");
+  if (!getSupabaseConfig() || !isUuid(orgId) || !isUuid(patternId) || !isUuid(approvalId)) return;
+  if (!(await getCurrentUser())) return;
+  const supabase = await createClient();
+  await supabase.rpc("close_approval", { p_approval_id: approvalId });
+  revalidateApprovals(orgId, patternId);
+}
+
+/** Apaga a aprovação de vez (menu ⋯, com confirmação): imagens, vídeo e resposta somem. */
 export async function revokeApproval(formData: FormData) {
   const orgId = formData.get("orgId");
   const patternId = formData.get("patternId");
@@ -106,7 +128,7 @@ export async function revokeApproval(formData: FormData) {
   const { data: approval } = await supabase.from("approvals").select("video_path").eq("id", approvalId).eq("org_id", orgId).maybeSingle();
   if (approval?.video_path) await supabase.storage.from(APPROVAL_VIDEO_BUCKET).remove([approval.video_path]);
   await supabase.from("approvals").delete().eq("id", approvalId).eq("org_id", orgId);
-  revalidatePath(`/painel/${orgId}/moldes/${patternId}`);
+  revalidateApprovals(orgId, patternId);
 }
 
 /**

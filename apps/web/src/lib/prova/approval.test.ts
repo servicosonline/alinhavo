@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { approvalErrorMessage, approvalLink, formatDate, readSettings, settingsLabel } from "./approval";
+import {
+  approvalErrorMessage,
+  approvalLink,
+  approvalLinkState,
+  deleteApprovalConfirm,
+  formatDate,
+  readSettings,
+  settingsLabel,
+} from "./approval";
 
 describe("aprovação", () => {
   it("lê as configurações guardadas sem confiar no formato", () => {
@@ -42,5 +50,28 @@ describe("aprovação", () => {
   it("formata a data no fuso de São Paulo", () => {
     expect(formatDate("2026-11-15T02:00:00Z")).toBe("14/11/2026");
     expect(formatDate("lixo")).toBe("");
+  });
+
+  it("link encerrado: a mensagem do banco chega à cliente", () => {
+    expect(approvalErrorMessage({ code: "22023", message: "Este link foi encerrado pela confecção." })).toBe(
+      "Este link foi encerrado pela confecção.",
+    );
+  });
+
+  it("situação do link: encerrado vence o prazo", () => {
+    const now = "2026-12-20T12:00:00Z";
+    expect(approvalLinkState({ expires_at: "2026-12-30T00:00:00Z", closed_at: null }, now)).toBe("aberto");
+    expect(approvalLinkState({ expires_at: "2026-12-01T00:00:00Z", closed_at: null }, now)).toBe("vencido");
+    expect(approvalLinkState({ expires_at: "2026-12-01T00:00:00Z", closed_at: "2026-11-30T00:00:00Z" }, now)).toBe("encerrado");
+  });
+
+  it("confirmação de apagar diz o que some", () => {
+    const pend = deleteApprovalConfirm({ status: "pendente", video_path: null });
+    expect(pend).toContain("Somem as imagens,");
+    expect(pend).not.toMatch(/vídeo|Resultados|resposta/);
+    const aprov = deleteApprovalConfirm({ status: "aprovado", video_path: "o/a/video.mp4" });
+    expect(aprov).toContain("as imagens, o vídeo 360° e a resposta da cliente");
+    expect(aprov).toContain("Resultados");
+    expect(deleteApprovalConfirm({ status: "ajustes", video_path: null })).not.toContain("Resultados");
   });
 });

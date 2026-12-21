@@ -10,7 +10,7 @@ import { formatDate, readSettings, settingsLabel, STATUS_LABEL } from "@/lib/pro
 import { fetchApprovalVideoUrl } from "@/lib/prova/approval-video";
 import { ANGLE_LABEL, type CaptureAngle } from "@/lib/prova/captures";
 import { getSupabaseConfig } from "@/lib/supabase/config";
-import type { PublicApproval } from "@/lib/supabase/database.types";
+import type { PublicApproval, PublicApprovalOpen } from "@/lib/supabase/database.types";
 import { createClient } from "@/lib/supabase/server";
 import { DecisionForm } from "./decision-form";
 
@@ -60,6 +60,18 @@ function Invalido() {
   );
 }
 
+/** Link encerrado pela confecção (Fase 14.3): só o aviso, sem imagens nem vídeo. */
+function Encerrado({ patternName }: { patternName: string }) {
+  return (
+    <div className="mx-auto max-w-md py-10 text-center" data-approval-closed>
+      <BrandSymbol className="mx-auto size-14" />
+      <p className="mt-6 font-mono text-[12px] tracking-[0.14em] text-linha uppercase">{patternName}</p>
+      <h1 className={`${ui.h1} mt-2`}>Link encerrado</h1>
+      <p className={`mt-3 ${ui.muted}`}>Este link foi encerrado pela confecção. Se ainda precisa ver a peça, peça um novo para quem enviou.</p>
+    </div>
+  );
+}
+
 async function Aprovacao({ params }: { params: PageProps<"/aprovar/[token]">["params"] }) {
   const { token } = await params;
   if (!isUuid(token)) return <Invalido />;
@@ -67,6 +79,7 @@ async function Aprovacao({ params }: { params: PageProps<"/aprovar/[token]">["pa
   const { data } = await supabase.rpc("public_approval", { p_token: token });
   const a = data as PublicApproval | null;
   if (!a) return <Invalido />;
+  if (a.closed) return <Encerrado patternName={a.pattern_name} />;
   // Vídeo 360°: endereço assinado (curta duração) pela Edge Function; sem ele, a página segue com as imagens.
   const config = getSupabaseConfig();
   const videoUrl = a.has_video && config ? await fetchApprovalVideoUrl(config, token) : null;
@@ -155,7 +168,7 @@ function Decidido({
   when,
   comment,
 }: {
-  status: PublicApproval["status"];
+  status: PublicApprovalOpen["status"];
   name: string | null;
   when: string | null;
   comment: string | null;

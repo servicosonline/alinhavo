@@ -154,4 +154,22 @@ describe("approval_video_path (para a Edge Function)", () => {
     await db.query("update public.approvals set expires_at = now() - interval '1 day' where id = $1", [c.approvalId]);
     expect(await servico(c.token)).toBeNull(); // vencido responde igual a token errado
   });
+
+  it("link encerrado não entrega o vídeo pelo link, mas a equipe ainda o lê (Fase 14.3)", async () => {
+    const c = await cenario();
+    await enviar(c.modelista, caminho(c));
+    await ligar(c.modelista, c.approvalId, caminho(c));
+    await as(db, c.modelista, (q) => q.query("select public.close_approval($1)", [c.approvalId]));
+    await db.exec("set role service_role");
+    try {
+      expect((await db.query<{ p: string | null }>("select public.approval_video_path($1) as p", [c.token])).rows[0]!.p).toBeNull();
+    } finally {
+      await db.exec("reset role");
+    }
+    const publica = (await as(db, null, (q) => q.query<{ j: Record<string, unknown> }>("select public.public_approval($1) as j", [c.token]))).rows[0]!.j;
+    expect(publica).not.toHaveProperty("has_video");
+    // O arquivo e o caminho continuam: a equipe vê pelo painel.
+    expect(await contar(db, c.leitura, "select 1 from storage.objects where name = $1", [caminho(c)])).toBe(1);
+    expect(await contar(db, c.leitura, "select 1 from public.approvals where id = $1 and video_path is not null", [c.approvalId])).toBe(1);
+  });
 });
