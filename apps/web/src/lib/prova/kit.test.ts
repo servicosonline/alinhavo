@@ -1,10 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { MAX_CAPTURE_BYTES, type Capture } from "./captures";
-import { KIT_ANGLES, kitCaptures, kitMessage } from "./kit";
+import { captureViewWarning, KIT_ANGLES, KIT_VIEW, kitCaptures, kitMessage } from "./kit";
 
 const jpeg = (b64 = "/9j/4AAQ") => `data:image/jpeg;base64,${b64}`;
 
 describe("kit de aprovação", () => {
+  it("sai sempre na vista Tecido; a captura avulsa em outra vista avisa", () => {
+    expect(KIT_VIEW).toBe("tecido");
+    expect(captureViewWarning("tecido")).toBeNull();
+    expect(captureViewWarning("pressao")).toMatch(/^Capturando a vista Pressão/);
+    expect(captureViewWarning("folga")).toMatch(/^Capturando a vista Folga/);
+    expect(captureViewWarning("fio")).toMatch(/^Capturando a vista Fio/);
+  });
+
   it("captura frente, costas e lado, nessa ordem", () => {
     expect(KIT_ANGLES).toEqual(["frente", "costas", "lado"]);
   });

@@ -25,6 +25,12 @@ describe("aprovação", () => {
     expect(readSettings({ cloth: "outra" }).cloth).toBeUndefined();
   });
 
+  it("diz a lavagem do jeans que as imagens mostram (14.2)", () => {
+    expect(settingsLabel(readSettings({ size: "40", fabric: "Jeans", wash: "escura" }))).toBe("Tamanho 40 · Jeans · lavagem escura");
+    expect(readSettings({ wash: "rasgada" }).wash).toBeUndefined();
+    expect(readSettings({ wash: "crua" }).wash).toBe("crua");
+  });
+
   it("monta o link sem barra dobrada", () => {
     expect(approvalLink("https://app.com/", "abc")).toBe("https://app.com/aprovar/abc");
   });

@@ -75,6 +75,10 @@ Branch: `fase-14-2-kit-tecido`.
 
 **Pronto quando:** com a vista Pressão aberta, o kit sai com o tecido. Teste em `lib/prova/kit.test.ts` para a regra de qual vista vale.
 
+**Feito (branch `fase-14-2-kit-tecido`, 20/12/2026):** `buildKit` (`prova-studio.tsx`) troca para `KIT_VIEW` e pinta antes de capturar (a pintura e a captura são síncronas, então não há quadro a esperar), grava o vídeo com a vista presa no Tecido (botões de vista travados) e devolve a vista de antes. A lavagem já entra nas imagens pela vista Tecido e agora vai também para a aprovação (`ApprovalSettings.wash`, "lavagem escura" no link). O painel de Capturas avisa fora do Tecido (`captureViewWarning`). Testes em `kit.test.ts` e `approval.test.ts`.
+
+**Falta conferir em produção:** o kit só aparece na Prova do painel (com login), então o caminho inteiro (vista Pressão aberta → kit → imagens e vídeo com o tecido → vista de volta) ainda não rodou num navegador. Ficou de fora, de propósito: a captura avulsa e o botão do Vídeo 360° continuam usando a vista aberta (só a avulsa avisa), e os dois alimentam o "Gerar link".
+
 ### 14.3 Encerrar o link sem apagar (Opus no banco, Sonnet na tela; médio, decisão 3)
 Branch: `fase-14-3-encerrar-link`.
 

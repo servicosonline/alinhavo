@@ -12,6 +12,26 @@ export const KIT_ANGLES = ["frente", "costas", "lado"] as const satisfies readon
  * As capturas do kit **substituem** as que havia: o kit é sempre o mesmo conjunto
  * (montar de novo não acumula frentes repetidas).
  */
+/** As vistas da Prova. */
+export type ProvaView = "tecido" | "pressao" | "folga" | "fio";
+
+export const VIEW_NAME: Record<ProvaView, string> = { tecido: "Tecido", pressao: "Pressão", folga: "Folga", fio: "Fio" };
+
+/**
+ * O kit vai para a cliente: sai sempre na vista Tecido (com a lavagem escolhida),
+ * qualquer que seja a vista aberta. Quem chama troca a vista, captura, grava o
+ * vídeo e devolve a vista de antes.
+ */
+export const KIT_VIEW: ProvaView = "tecido";
+
+/**
+ * Aviso da captura avulsa fora da vista Tecido (vale, serve para a modelista, mas
+ * a imagem sai com as cores do mapa). Na vista Tecido, nada.
+ */
+export function captureViewWarning(view: ProvaView): string | null {
+  return view === KIT_VIEW ? null : `Capturando a vista ${VIEW_NAME[view]}: a imagem sai com as cores dessa vista. O kit de aprovação sai sempre no Tecido.`;
+}
+
 export function kitCaptures(shots: readonly Capture[]): { list: Capture[]; dropped: number } {
   return addCaptures([], shots);
 }

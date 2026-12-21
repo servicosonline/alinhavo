@@ -6,12 +6,21 @@
 import { FABRIC_PRESETS, FABRICS } from "@alinhavo/cloth";
 import { clothStateText, readClothState, type ClothState } from "./cloth-state";
 import { POSE_NAME as POSE_LABELS } from "./poses";
+import { WASHES, type WashId } from "./wash";
 
 export const APPROVAL_DAYS = [7, 14, 30] as const;
 export type ApprovalDays = (typeof APPROVAL_DAYS)[number];
 
-/** `cloth`: peça antes ou depois de lavar (Fase 13.7); só com o encolhimento aplicado no molde. */
-export type ApprovalSettings = { size?: string; fabric?: string; pose?: string; cloth?: ClothState };
+/**
+ * `cloth`: peça antes ou depois de lavar (Fase 13.7); só com o encolhimento aplicado no molde.
+ * `wash`: a lavagem do jeans nas imagens (Fase 14.2); só com jeans e sem a foto do tecido.
+ */
+export type ApprovalSettings = { size?: string; fabric?: string; pose?: string; cloth?: ClothState; wash?: WashId };
+
+/** A lavagem guardada, só se for uma das conhecidas. */
+export function readWash(raw: unknown): WashId | undefined {
+  return WASHES.find((w) => w.id === raw)?.id;
+}
 
 const FABRIC_NAME: Record<string, string> = Object.fromEntries(FABRIC_PRESETS.map((id) => [id, FABRICS[id].name]));
 const POSE_NAME: Record<string, string> = POSE_LABELS;
@@ -23,7 +32,8 @@ export function readSettings(raw: unknown): ApprovalSettings {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
   const r = raw as Record<string, unknown>;
   const text = (v: unknown) => (typeof v === "string" && v.length > 0 && v.length <= 40 ? v : undefined);
-  return { size: text(r.size), fabric: text(r.fabric), pose: text(r.pose), cloth: readClothState(r.cloth) };
+  const wash = readWash(r.wash);
+  return { size: text(r.size), fabric: text(r.fabric), pose: text(r.pose), cloth: readClothState(r.cloth), ...(wash ? { wash } : {}) };
 }
 
 /** "Tamanho M · Plano leve · Em pé" (o que faltar fica de fora). */
@@ -33,6 +43,7 @@ export function settingsLabel(settings: ApprovalSettings): string {
     settings.fabric && (FABRIC_NAME[settings.fabric] ?? settings.fabric),
     settings.pose && (POSE_NAME[settings.pose] ?? settings.pose),
     settings.cloth && clothStateText(settings.cloth),
+    settings.wash && `lavagem ${(WASHES.find((w) => w.id === settings.wash)?.name ?? settings.wash).toLowerCase()}`,
   ]
     .filter(Boolean)
     .join(" · ");
