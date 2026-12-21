@@ -87,7 +87,7 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
     // Os riscos do produto: o da OP e os que podem entrar no lugar dele (Fase 13.5).
     supabase
       .from("markers")
-      .select(`id, number, pattern_version, width_mm, used_width_mm, length_mm, efficiency, demand, ${MARKER_ROLE_COLUMN}`)
+      .select(`id, number, pattern_version, width_mm, used_width_mm, length_mm, efficiency, demand, cross_grain_pieces, ${MARKER_ROLE_COLUMN}`)
       .eq("org_id", orgId)
       .eq("product_id", o.product_id)
       .order("number", { ascending: false }),
@@ -182,7 +182,7 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
           shrinkageWeftPct: fabric.shrinkage_weft_pct != null ? Number(fabric.shrinkage_weft_pct) : null,
         }
       : null,
-    marker: marker ? { number: marker.number, widthMm: marker.width_mm, usedWidthMm: marker.used_width_mm, lengthMm: Number(marker.length_mm), efficiency: Number(marker.efficiency) } : null,
+    marker: marker ? { number: marker.number, widthMm: marker.width_mm, usedWidthMm: marker.used_width_mm, lengthMm: Number(marker.length_mm), efficiency: Number(marker.efficiency), crossGrainPieces: marker.cross_grain_pieces } : null,
     markerDemand,
     orderNumber: o.number,
     colorways: [

@@ -24,8 +24,35 @@ export const DEFAULT_WIDTH_MM = 1500;
 export const ROTATION_MODES: readonly { value: NestRotationMode; label: string }[] = [
   { value: "two_way", label: "Fio nos dois sentidos (0° e 180°)" },
   { value: "one_way", label: "Tecido com sentido/pé (só 0°, não gira peças)" },
-  { value: "cross_grain", label: "Permitir 90° na contrafita (0°, 90°, 180° e 270°)" },
+  { value: "cross_grain", label: "Permitir 90° no contrafio (0°, 90°, 180° e 270°)" },
 ];
+
+/** Presets de malha (`packages/cloth`): nela a peça a 90° não muda o caimento como no tecido plano. */
+const KNIT_PRESETS: ReadonlySet<string> = new Set(["malha", "ribana", "moletom"]);
+
+/** Por que a peça no contrafio pede cuidado em tecido plano (a dica e o aviso da opção). */
+export const CROSS_GRAIN_WHY = "Em tecido plano, peça no contrafio cai e encolhe diferente. Decisão da modelista.";
+
+/**
+ * Aviso ao lado da opção de giro (Fase 14.8): 90° liberado em tecido que não é
+ * malha. Sem tecido ligado ao produto, avisa também (não dá para saber). Não
+ * bloqueia: a decisão é da modelista.
+ */
+export function crossGrainWarning(mode: NestRotationMode, fabric: { preset?: string | null; tubular?: boolean } | null): string | null {
+  if (mode !== "cross_grain") return null;
+  if (fabric && (fabric.tubular || (fabric.preset != null && KNIT_PRESETS.has(fabric.preset)))) return null;
+  return CROSS_GRAIN_WHY;
+}
+
+/** Peças a 90° ou 270° no risco: a mesma conta da coluna `markers.cross_grain_pieces`. */
+export const crossGrainPieces = (layout: Pick<MarkerLayout, "placements">): number =>
+  layout.placements.filter((p) => p.rotation === 90 || p.rotation === 270).length;
+
+/** A marca do risco com peça no contrafio, na lista, na ficha e na Ordem de Corte; null sem nenhuma. */
+export function crossGrainText(pieces: number | null | undefined): string | null {
+  if (!pieces || pieces <= 0) return null;
+  return pieces === 1 ? "1 peça no contrafio" : `${pieces} peças no contrafio`;
+}
 
 export function isRotationMode(v: unknown): v is NestRotationMode {
   return v === "two_way" || v === "one_way" || v === "cross_grain";
@@ -202,9 +229,10 @@ export const pieceMark = (piece: Pick<MarkerPiece, "size" | "layers">) =>
   piece.layers === "par" || piece.layers === "dupla" ? `${piece.size} ×2` : piece.layers === "dobra" ? `${piece.size} dobra` : piece.size;
 
 /** O tecido do risco em poucas palavras, para a linha de resumo; [] no tecido aberto e liso. */
-export function clothNotes(layout: Pick<MarkerLayout, "lay" | "widthMm" | "selvageMm" | "repeat">): string[] {
+export function clothNotes(layout: Pick<MarkerLayout, "lay" | "widthMm" | "selvageMm" | "repeat" | "placements">): string[] {
   const r = layout.repeat;
   return [
+    crossGrainText(crossGrainPieces(layout)),
     layout.lay === "tube" && `malha em tubo, ${formatCm(layout.widthMm)} cm na mesa`,
     r && hasRepeat(r) && `listra casada (${[r.warpMm > 0 && `${formatCmFine(r.warpMm)} cm no comprimento`, r.weftMm > 0 && `${formatCmFine(r.weftMm)} cm na largura`].filter(Boolean).join(", ")})`,
     layout.selvageMm && `ourela de ${formatCm(layout.selvageMm)} cm de cada lado`,
@@ -456,7 +484,7 @@ export function worseMarkerTips(opts: { rotationMode: NestRotationMode | null; g
   const tips: string[] = [];
   if (opts.striped) tips.push("Casar a listra gasta mais tecido que o liso: a referência não conta esse casamento.");
   if (!opts.striped && opts.rotationMode !== "cross_grain" && opts.rotationMode !== "one_way")
-    tips.push("Se o tecido não tem sentido nem listra, tente permitir 90° na contrafita.");
+    tips.push(`Se o tecido não tem sentido nem listra, tente permitir 90° no contrafio. ${CROSS_GRAIN_WHY}`);
   if (opts.rotationMode === "one_way") tips.push("Se o tecido aceita, tente o fio nos dois sentidos (0° e 180°).");
   if (opts.garmentsPerPly < 4 || opts.sizesInMarker < 3)
     tips.push("Junte mais tamanhos no mesmo risco (uma curva maior): peças grandes e pequenas juntas deixam menos buraco.");

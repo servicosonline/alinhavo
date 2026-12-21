@@ -38,7 +38,7 @@ describe("qualidade do encaixe nos exemplos", { timeout: 60_000 }, () => {
  * sobrepunha a frente e as costas em ~12 mm com o 90° liberado. O risco do motor passa na conferência do servidor.
  */
 describe("o risco do motor nunca sobrepõe", { timeout: 60_000 }, () => {
-  it.each(["blusa", "camiseta"] as const)("%s na contrafita, P1 M2 G1", (id) => {
+  it.each(["blusa", "camiseta"] as const)("%s no contrafio, P1 M2 G1", (id) => {
     const demand = { P: 1, M: 2, G: 1 };
     const pieces = patternNestPieces(exampleDocument(id), demand);
     const settings = { widthMm: 1500, gapMm: 0, oneWay: false, rotationMode: "cross_grain" as const, demand };

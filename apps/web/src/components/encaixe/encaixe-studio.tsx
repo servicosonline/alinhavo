@@ -19,6 +19,7 @@ import {
   layoutFromRun,
   piecesPerGarment,
   queueRefusal,
+  crossGrainWarning,
   readMarkerInput,
   ROTATION_MODES,
   type MarkerInput,
@@ -41,7 +42,14 @@ const SEARCH_SECONDS = 20;
 export type EncaixeBlock = { doc: PatternDocument; version: number; label: "regular" | "plus" };
 
 /** O que o cadastro do tecido já diz ao Encaixe (listra, ourela, tubo), mm. */
-export type FabricCloth = { tubular: boolean; rapportWarpMm: number | null; rapportWeftMm: number | null; selvageMm: number | null };
+export type FabricCloth = {
+  tubular: boolean;
+  rapportWarpMm: number | null;
+  rapportWeftMm: number | null;
+  selvageMm: number | null;
+  /** Preset da Prova do tecido (malha, tricoline…): decide o aviso do 90° (Fase 14.8). */
+  preset?: string | null;
+};
 
 type Status =
   | { kind: "idle" }
@@ -147,6 +155,8 @@ export function EncaixeStudio({
   const unpairedSymmetricNames = useMemo(() => findUnpairedSymmetricPieces(doc.pieces), [doc]);
   const typedWidthMm = parseCmToMm(width);
   const chosenRoll = rolls.find((r) => r.id === rollId) ?? null;
+  // Fase 14.8: 90° em tecido plano pode, com aviso (malha em tubo não avisa).
+  const crossWarning = striped ? null : crossGrainWarning(rotationMode, tube ? { tubular: true } : fabricCloth);
   const rollWidthWarning = widthWarningFor({ widthMm: typedWidthMm, widthText: width, chosenRoll, availableRolls: rolls, fabricWidthMm });
 
   useEffect(() => {
@@ -434,6 +444,11 @@ export function EncaixeStudio({
                 </option>
               ))}
             </select>
+            {crossWarning && (
+              <span className="mt-1 block text-xs text-linha" role="status" data-cross-grain-warning>
+                {crossWarning}
+              </span>
+            )}
           </label>
           <div className="grid gap-3 sm:col-span-3 sm:grid-cols-2 lg:grid-cols-4" data-cloth-fields>
             <label className="block">

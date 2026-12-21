@@ -70,7 +70,7 @@ export type NestOptions = {
    * Modo explícito de giro no risco:
    * - "two_way" (padrão): 0° e 180° (fio longitudinal nos dois sentidos).
    * - "one_way": apenas 0° (tecido com sentido/pé, veludo, estampa direcional).
-   * - "cross_grain": 0°, 90°, 180° e 270° (permite 90° na contrafita para entretela/forro sem sentido).
+   * - "cross_grain": 0°, 90°, 180° e 270° (permite 90° no contrafio: malha, entretela, forro; em tecido plano a tela avisa).
    */
   rotationMode?: NestRotationMode;
   /**
