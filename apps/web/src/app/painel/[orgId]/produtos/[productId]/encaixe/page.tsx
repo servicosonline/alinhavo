@@ -106,8 +106,10 @@ async function Encaixe({ params, searchParams }: Pick<Props, "params" | "searchP
   const block = doc && pattern ? await otherBlockDocument(supabase, orgId, pattern.id) : null;
 
   const chosen = selected !== null ? markers.find((m) => m.number === selected) : undefined;
-  const { data: chosenRow } = chosen ? await supabase.from("markers").select("layout").eq("id", chosen.id).maybeSingle() : { data: null };
+  const { data: chosenRow } = chosen ? await supabase.from("markers").select("layout, fabric_id, fabrics(price_cents)").eq("id", chosen.id).maybeSingle() : { data: null };
   const chosenLayout = readMarkerLayout(chosenRow?.layout);
+  // O preço do risco salvo é o do tecido dele, como em Resultados (Fase 14.5); sem tecido guardado, o do produto.
+  const chosenPriceCents = chosenRow?.fabric_id ? (chosenRow.fabrics?.price_cents ?? null) : (fabric?.price_cents ?? null);
   // Mexer à mão só vale na versão atual: o servidor confere as peças contra ela.
   const outdated =
     !!chosen &&
@@ -208,7 +210,7 @@ async function Encaixe({ params, searchParams }: Pick<Props, "params" | "searchP
             sizes={sizesFor(chosenLayout.demand)}
             canEdit={canEdit}
             lockedReason={lockedReason}
-            priceCentsPerMeter={fabric?.price_cents ?? null}
+            priceCentsPerMeter={chosenPriceCents}
             weightGsm={fabric?.weight_gsm ?? null}
             reference={reference}
           />

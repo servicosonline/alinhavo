@@ -4,7 +4,7 @@ import { useActionState, useId } from "react";
 import { ActionForm } from "@/components/action-form";
 import { SubmitButton } from "@/components/submit-button";
 import { ui, type FormState } from "@/components/ui";
-import { savePilotsCut, saveRoiSettings } from "./actions";
+import { savePilotsCut, saveRoiSettings, type PilotsCutState } from "./actions";
 
 function Message({ state }: { state: FormState }) {
   if (state?.error)
@@ -70,9 +70,25 @@ export function BaselineForm({ orgId, v, readOnly }: { orgId: string; v: Baselin
   );
 }
 
-/** Pilotos cortados num mês (a pessoa informa). */
-export function PilotsCutForm({ orgId, month, label, value }: { orgId: string; month: string; label: string; value: number | null }) {
-  const [state, action, pending] = useActionState(savePilotsCut.bind(null, orgId), undefined);
+/**
+ * Pilotos cortados num mês (a pessoa informa). Número acima de 3 vezes os de antes volta com a pergunta e o
+ * botão de confirmar; o já salvo fora do normal fica marcado (`outlier`).
+ */
+export function PilotsCutForm({
+  orgId,
+  month,
+  label,
+  value,
+  outlier,
+}: {
+  orgId: string;
+  month: string;
+  label: string;
+  value: number | null;
+  /** O número salvo está fora do normal: o texto da marca. */
+  outlier?: string | null;
+}) {
+  const [state, action, pending] = useActionState<PilotsCutState, FormData>(savePilotsCut.bind(null, orgId), undefined);
   const id = useId();
   return (
     <ActionForm action={action} state={state} pending={pending} resetOnOk={false} className="space-y-2">
@@ -86,7 +102,21 @@ export function PilotsCutForm({ orgId, month, label, value }: { orgId: string; m
           Salvar
         </SubmitButton>
       </div>
-      <Message state={state} />
+      {state?.confirm ? (
+        <div className="space-y-2 rounded-lg border border-linha/40 bg-linha/5 p-3 text-sm" role="alert" data-pilotos-confirmar>
+          <p>{state.confirm.text} Confira o número antes de salvar.</p>
+          <SubmitButton variant="ghost" name="confirmar" value={state.confirm.value} pendingText="Salvando…">
+            Sim, salvar {state.confirm.value}
+          </SubmitButton>
+        </div>
+      ) : (
+        <Message state={state} />
+      )}
+      {outlier && !state?.confirm && (
+        <p className="text-xs text-tinta-suave" data-pilotos-fora>
+          {outlier} Se não for, corrija aqui.
+        </p>
+      )}
     </ActionForm>
   );
 }

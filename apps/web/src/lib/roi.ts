@@ -29,6 +29,11 @@ export interface RoiMonthInput {
   cutFabricMm: number;
   /** Aproveitamento dos riscos dessas OPs, pesado pelos metros (0..1); null = nada cortado com risco. */
   avgEfficiency: number | null;
+  /**
+   * A economia do encaixe já somada OP por OP, cada uma pelo preço do seu tecido (`cutSummary(ops, antes)`,
+   * Fase 14.5). Sem ela, o tecido poupado sai do aproveitamento médio, pelo preço de antes.
+   */
+  nesting?: { savedMm: number; savedCents: number };
   /** Mensalidade do Alinhavo no mês, em centavos; null = plano sem preço (a conta fica só bruta). */
   feeCents?: number | null;
   /**
@@ -66,7 +71,9 @@ export interface RoiMonth {
  * - pilotos: (pilotos de antes − pilotos cortados) × (tecido + horas de cada piloto);
  * - mensalidade: a líquida desconta o que a organização paga pelo Alinhavo no mês;
  * - encaixe: só o tecido cortado nas OPs do mês (Fase 13.11). Com o aproveitamento de antes, as mesmas
- *   peças gastariam mais: tecido economizado = cortado × (agora ÷ antes − 1). Pior que antes não vira prejuízo.
+ *   peças gastariam mais: tecido economizado = cortado × (agora ÷ antes − 1). Pior que antes não vira prejuízo:
+ *   o piso de zero vale para os metros e para os reais, cada um por si (com preços diferentes por OP, a soma
+ *   dos reais pode ficar negativa com a dos metros positiva).
  */
 export function roiMonth(b: RoiBaseline, m: RoiMonthInput): RoiMonth {
   const avoided = m.pilotsCut === null ? null : Math.max(0, b.pilotsPerMonth - m.pilotsCut);
@@ -78,8 +85,12 @@ export function roiMonth(b: RoiBaseline, m: RoiMonthInput): RoiMonth {
     hoursPerPilot: b.hoursPerPilot,
     hourRateCents: b.hourRateCents,
   });
-  const nestingFabricMm = m.avgEfficiency ? Math.max(0, savedFabricMm(m.cutFabricMm, m.avgEfficiency, b.efficiencyPct)) : 0;
-  const nestingCents = Math.round((nestingFabricMm / 1000) * b.pricePerMeterCents);
+  const nestingFabricMm = m.nesting
+    ? Math.max(0, m.nesting.savedMm)
+    : m.avgEfficiency
+      ? Math.max(0, savedFabricMm(m.cutFabricMm, m.avgEfficiency, b.efficiencyPct))
+      : 0;
+  const nestingCents = m.nesting ? Math.max(0, m.nesting.savedCents) : Math.round((nestingFabricMm / 1000) * b.pricePerMeterCents);
   const totalCents = p.monthlyCents + nestingCents;
   const feeCents = m.feeCents ?? null;
   const feeDeducted = feeCents !== null && m.feeCharged !== false;
@@ -99,6 +110,23 @@ export function roiMonth(b: RoiBaseline, m: RoiMonthInput): RoiMonth {
     paybackMultiple: feeCents ? totalCents / feeCents : null,
     goalProgress: b.goalMonthlyCents ? Math.max(0, netCents) / b.goalMonthlyCents : null,
   };
+}
+
+/** Acima de quantas vezes os pilotos de antes o número do mês pede confirmação. */
+export const PILOTS_OUTLIER_FACTOR = 3;
+
+/**
+ * Pilotos do mês fora do normal (Fase 14.5): mais de 3 vezes os de antes. Não bloqueia; a tela pergunta e marca.
+ * Sem os pilotos de antes (0), nada é estranho.
+ */
+export function pilotsOutlier(value: number | null, pilotsPerMonth: number | null | undefined): boolean {
+  return value !== null && !!pilotsPerMonth && pilotsPerMonth > 0 && value > PILOTS_OUTLIER_FACTOR * pilotsPerMonth;
+}
+
+/** "80 pilotos em dezembro? Antes eram 6 por mês." */
+export function pilotsOutlierText(value: number, pilotsPerMonth: number, monthKeyValue: string): string {
+  const month = monthLabel(monthKeyValue).split(" ")[0];
+  return `${value} pilotos em ${month}? Antes eram ${pilotsPerMonth} por mês.`;
 }
 
 /**

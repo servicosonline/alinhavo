@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lastMonths, monthKey, monthLabel, roiFee, roiMonth, roiYearProjection, type RoiBaseline } from "./roi";
+import { lastMonths, monthKey, monthLabel, pilotsOutlier, pilotsOutlierText, roiFee, roiMonth, roiYearProjection, type RoiBaseline } from "./roi";
 
 const base: RoiBaseline = {
   pilotsPerMonth: 8,
@@ -113,5 +113,20 @@ describe("mês vazio e mensalidade em teste (Fase 11.3)", () => {
     const a = roiMonth(base, { pilotsCut: 5, cutFabricMm: 0, avgEfficiency: null, feeCents: 59_400, feeCharged: true });
     const b = roiMonth(base, { pilotsCut: 2, cutFabricMm: 0, avgEfficiency: null, feeCents: 59_400, feeCharged: true });
     expect(roiYearProjection([vazio, a, b])).toBe(Math.round(((a.netCents + b.netCents) / 2) * 12));
+  });
+});
+
+describe("pilotos fora do normal (Fase 14.5)", () => {
+  it("acima de 3 vezes os de antes pede confirmação; sem os de antes, nada é estranho", () => {
+    expect(pilotsOutlier(80, 6)).toBe(true);
+    expect(pilotsOutlier(18, 6)).toBe(false);
+    expect(pilotsOutlier(19, 6)).toBe(true);
+    expect(pilotsOutlier(null, 6)).toBe(false);
+    expect(pilotsOutlier(80, 0)).toBe(false);
+    expect(pilotsOutlier(80, null)).toBe(false);
+  });
+
+  it("a pergunta diz o mês e o normal", () => {
+    expect(pilotsOutlierText(80, 6, "2026-12-01")).toBe("80 pilotos em dezembro? Antes eram 6 por mês.");
   });
 });
