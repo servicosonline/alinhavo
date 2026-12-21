@@ -337,6 +337,8 @@ export type TechPackData = {
   stage?: TechPackStage;
   /** O que faltava para a ficha ser definitiva quando foi gerada (opcional: fichas antigas não têm). */
   stageMissing?: string[];
+  /** Em Piloto sem prova física nem lacre, só pelo status (opcional, Fase 14.9). */
+  stageUnfitted?: true;
   /** Comparativo de consumo linear no tamanho-base nos 3 estágios (estimado, piloto e encaixe) com alerta de desperdício > 15%. */
   consumptionStages?: TechPackConsumptionStages;
   /** Sequência operacional de costura com tempo padrão total e custo calculado pelo minuto costurado (opcional). */
@@ -501,6 +503,8 @@ export type TechPackStageInfo = {
   stage: TechPackStage;
   /** O que falta para a ficha virar definitiva (vazio em Desenvolvimento e em Definitiva). */
   missing: string[];
+  /** Em Piloto só pelo status (aprovado ou em produção), sem prova física nem lacre (Fase 14.9). */
+  unfitted?: boolean;
 };
 
 const STAGE_REQUIREMENTS = {
@@ -527,7 +531,8 @@ export function techPackStageInfo(f: TechPackStageFacts): TechPackStageInfo {
   if (!f.markerUsable) missing.push(STAGE_REQUIREMENTS.marker);
   if (!f.cutGrade) missing.push(STAGE_REQUIREMENTS.grade);
   if (missing.length === 0) return { stage: "definitiva", missing: [] };
-  if (sealed || f.fitted || f.status === "prova" || f.status === "aprovado" || f.status === "producao") return { stage: "piloto", missing };
+  if (sealed || f.fitted || f.status === "prova") return { stage: "piloto", missing };
+  if (f.status === "aprovado" || f.status === "producao") return { stage: "piloto", missing, unfitted: true };
   return { stage: "desenvolvimento", missing: [] };
 }
 
@@ -547,6 +552,11 @@ export const TECH_PACK_STAGE_PT: Record<TechPackStage, string> = {
   piloto: "Estágio 2 · Piloto",
   definitiva: "Estágio 3 · Definitiva",
 };
+
+/** O estágio na tela, no PDF e no `.xlsx`: "Estágio 2 · Piloto (sem prova registrada)" quando chegou à Piloto só pelo status. */
+export function techPackStageLabel(stage: TechPackStage, unfitted?: boolean): string {
+  return TECH_PACK_STAGE_PT[stage] + (stage === "piloto" && unfitted ? " (sem prova registrada)" : "");
+}
 
 export function buildTechPack(input: TechPackInput): TechPackData {
   const doc = input.pattern.document;
@@ -665,7 +675,7 @@ export function buildTechPack(input: TechPackInput): TechPackData {
     highWasteAlert,
     ...(referenceEfficiency !== null ? { referenceEfficiency } : {}),
   };
-  const { stage, missing: stageMissing } = techPackStageInfo({
+  const { stage, missing: stageMissing, unfitted: stageUnfitted } = techPackStageInfo({
     status: input.product.status,
     sealedAt: input.product.sealedAt,
     markerUsable: marker !== null,
@@ -714,6 +724,7 @@ export function buildTechPack(input: TechPackInput): TechPackData {
     ...(minSummary ? { minuteCostSummary: minSummary } : {}),
     stage,
     ...(stageMissing.length > 0 ? { stageMissing } : {}),
+    ...(stageUnfitted ? { stageUnfitted: true as const } : {}),
     consumptionStages,
     patternShrinkage: patternShrinkageOf(doc, fabric),
     ...(garmentChart ? { garmentChart } : {}),

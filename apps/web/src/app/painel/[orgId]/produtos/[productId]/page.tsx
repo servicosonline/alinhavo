@@ -74,7 +74,7 @@ import {
   readOperationalSequence,
   readPilotMeasurements,
   summarizeOperationalCost,
-  TECH_PACK_STAGE_PT,
+  techPackStageLabel,
   hasCutGrade,
   stageMissingText,
   patternShrinkageText,
@@ -1317,7 +1317,7 @@ async function Produto({
                 Ficha técnica
               </h2>
               <span className="rounded bg-tinta/10 px-2 py-0.5 text-xs font-medium" data-tech-pack-stage={stageInfo.stage}>
-                {TECH_PACK_STAGE_PT[stageInfo.stage]}
+                {techPackStageLabel(stageInfo.stage, stageInfo.unfitted)}
               </span>
             </div>
             <p className="text-xs text-tinta-suave">

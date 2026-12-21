@@ -1091,7 +1091,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
           )}
           {zippers.length > 0 && (
             <fieldset className="space-y-1 text-xs" data-zippers>
-              <legend className="font-medium">Zíper</legend>
+              <legend className="font-medium">Abrir o zíper</legend>
               {zippers.map((z) => (
                 <label key={z.id} className="flex items-center gap-2">
                   <input
@@ -1100,7 +1100,10 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
                     onChange={(e) => setOpenChosen((prev) => (e.target.checked ? [...prev, z.id] : prev.filter((id) => id !== z.id)))}
                     data-zipper-open={z.id}
                   />
-                  <span>{z.label}: aberto</span>
+                  {/* O estado ao lado diz o que a caixa diz: desmarcada é fechado. */}
+                  <span>
+                    {z.label} <span className="text-tinta-suave">· {openZippers.includes(z.id) ? "aberto" : "fechado"}</span>
+                  </span>
                 </label>
               ))}
             </fieldset>
@@ -1203,6 +1206,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
             library={bodyLibrary}
             onLoadSaved={loadSavedBody}
             disabled={status.kind === "loading"}
+            kind={bodyKind}
           />
         )}
 

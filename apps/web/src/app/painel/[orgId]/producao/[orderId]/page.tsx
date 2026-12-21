@@ -31,6 +31,7 @@ import {
   productHasLaundry,
   readSizeCounts,
   remainingToSend,
+  daysText,
   reopenStage,
   stagesFor,
   sumCounts,
@@ -208,6 +209,8 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
     quantities,
     lotStates.map(({ l, sent }) => ({ status: l.status, sent })),
   );
+  // Grade inteira já em remessas (as canceladas não contam): o formulário sai e fica o aviso.
+  const allSent = sumCounts(quantities) > 0 && sumCounts(remaining) === 0;
   const events = eventRes.data ?? [];
   const late = orderDaysLate({ stage: o.stage, dueOn: o.due_on }, today);
   const canEdit = canManageProduction(role, plan);
@@ -297,7 +300,8 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
           {o.stage === "cancelada" && <li className="rounded-full bg-linha/10 px-3 py-1 text-linha">Cancelada</li>}
         </ol>
         <p className="text-sm text-tinta-suave">
-          {inStage != null && `Nesta etapa há ${inStage} dia${inStage === 1 ? "" : "s"}.`}
+          {/* Na lavanderia, o tempo fica numa frase só, a da seção Lavanderia. */}
+          {inStage != null && !(o.stage === "lavanderia" && hasLaundry && laundryDays != null) && `Nesta etapa há ${daysText(inStage)}.`}
           {late > 0 && <strong className="ml-2 text-linha">{late} dia{late === 1 ? "" : "s"} de atraso.</strong>}
         </p>
         {canEdit && (
@@ -522,7 +526,12 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
           </Link>
           .
         </p>
-        {canEdit && isOpenStage(o.stage) && (
+        {canEdit && isOpenStage(o.stage) && allSent && (
+          <p className="text-sm text-tinta-suave" data-all-sent>
+            Tudo já foi enviado para a facção.
+          </p>
+        )}
+        {canEdit && isOpenStage(o.stage) && !allSent && (
           <NewSubcontractLotForm
             orgId={orgId}
             productId={p.id}
@@ -545,7 +554,7 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
           {laundryDays != null && (
             <p className="text-sm" data-laundry-days={laundryDays}>
               {o.stage === "lavanderia" ? "Na lavanderia há" : "Ficou na lavanderia"}{" "}
-              <strong>{laundryDays === 0 ? "menos de 1 dia" : `${laundryDays} dia${laundryDays === 1 ? "" : "s"}`}</strong>.
+              <strong>{daysText(laundryDays)}</strong>.
             </p>
           )}
           {laundryLate > 0 && (
