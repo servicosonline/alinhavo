@@ -13,6 +13,11 @@ export const useActionPending = () => useContext(ActionPending);
  * de cada envio, até quando dá erro, e a pessoa teria de digitar tudo de
  * novo. Aqui os campos ficam quando há erro e são limpos só depois do
  * sucesso (`resetOnOk`).
+ *
+ * `method="post"`: antes de hidratar, o navegador enviaria sozinho por GET,
+ * com os campos no endereço (histórico, log da Vercel) e sem gravar nada.
+ * O SubmitButton fica desligado até lá; o POST é a segunda trava (a tecla
+ * Enter, um botão comum).
  */
 export function ActionForm({
   action,
@@ -35,6 +40,7 @@ export function ActionForm({
   return (
     <form
       ref={ref}
+      method="post"
       {...rest}
       onSubmit={(e) => {
         e.preventDefault();
