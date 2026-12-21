@@ -290,7 +290,8 @@ describe("nestSearch (Fase 11.6)", () => {
       expect(r.unplaced).toEqual([]);
       expect(r.lengthMm).toBeLessThanOrEqual(once.lengthMm + 1e-6);
     }
-  });
+    // Três buscas de 40 tentativas: ~5 s na máquina do CI, acima do limite padrão.
+  }, 30_000);
 
   it("a saia: a busca encurta o risco que a passada deixa com uma coluna quase vazia", () => {
     const pieces = patternNestPieces(saia(), { P: 2, M: 2, G: 2 });
