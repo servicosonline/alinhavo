@@ -1467,7 +1467,10 @@ export type Database = {
         Row: MarkerRow;
         Insert: never;
         Update: never;
-        Relationships: [OrgFk<"markers_product_id_org_id_fkey", "product_id", "products">];
+        Relationships: [
+          OrgFk<"markers_product_id_org_id_fkey", "product_id", "products">,
+          OrgFk<"markers_fabric_id_org_id_fkey", "fabric_id", "fabrics">,
+        ];
       };
       nest_jobs: {
         Row: NestJobRow;

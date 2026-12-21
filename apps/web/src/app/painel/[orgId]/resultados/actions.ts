@@ -6,6 +6,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { dbErrorMessage } from "@/lib/db-error";
 import { isUuid } from "@/lib/ids";
 import { parseBrNumber } from "@/lib/landing/savings";
+import { pilotsOutlier, pilotsOutlierText } from "@/lib/roi";
 import { createClient } from "@/lib/supabase/server";
 
 // Permissão de verdade: RLS (dono e admin escrevem). Aqui: login, leitura dos números e mensagens.
@@ -43,8 +44,14 @@ export async function saveRoiSettings(orgId: string, _prev: FormState, formData:
   return { ok: "Números salvos." };
 }
 
-/** Pilotos cortados num mês (AAAA-MM-01). */
-export async function savePilotsCut(orgId: string, _prev: FormState, formData: FormData): Promise<FormState> {
+/** O estado do formulário dos pilotos: `confirm` pergunta antes de salvar um número fora do normal. */
+export type PilotsCutState = (FormState & { confirm?: { text: string; value: string } }) | undefined;
+
+/**
+ * Pilotos cortados num mês (AAAA-MM-01). Mais de 3 vezes os de antes pede confirmação (Fase 14.5): a primeira vez
+ * volta com a pergunta, sem gravar; o botão de confirmar manda o mesmo número em `confirmar`. Nunca bloqueia.
+ */
+export async function savePilotsCut(orgId: string, _prev: PilotsCutState, formData: FormData): Promise<PilotsCutState> {
   if (!(await getCurrentUser())) return { error: "Entre de novo para continuar." };
   const month = String(formData.get("month") ?? "");
   const raw = String(formData.get("pilots_cut") ?? "").trim();
@@ -52,6 +59,11 @@ export async function savePilotsCut(orgId: string, _prev: FormState, formData: F
   if (!/^\d{1,4}$/.test(raw) || Number(raw) > 2000) return { error: "Digite quantos pilotos foram cortados (0 a 2.000)." };
 
   const supabase = await createClient();
+  if (String(formData.get("confirmar") ?? "") !== raw) {
+    const { data: before } = await supabase.from("roi_settings").select("pilots_per_month").eq("org_id", orgId).maybeSingle();
+    if (before && pilotsOutlier(Number(raw), before.pilots_per_month))
+      return { confirm: { text: pilotsOutlierText(Number(raw), before.pilots_per_month, month), value: raw } };
+  }
   const { error } = await supabase.from("roi_months").upsert({ org_id: orgId, month, pilots_cut: Number(raw) }, { onConflict: "org_id,month" });
   if (error) return { error: dbErrorMessage(error, TEXTS) };
   revalidatePath(`/painel/${orgId}/resultados`);
