@@ -11,7 +11,8 @@ import type { Point } from "./polygon";
  *
  * Regras, nesta ordem:
  * 1. a dobra é o centro (da frente ou das costas);
- * 2. costura de um segmento com o mesmo segmento do par é o gancho (em cima, a costura do centro);
+ * 2. costura de um segmento com o mesmo segmento do par é o gancho (em cima, a costura do centro); na parte de
+ *    baixo que não veste a perna (cós, pala, saia em par), também o centro (Fase 14.10: antes saía "gancho");
  * 3. costura entre manga e corpo: cabeça da manga do lado da manga, cava do lado do corpo;
  *    costura da manga com ela mesma (ou com o par) é a costura da manga;
  * 4. borda deitada no alto da parte: cintura (parte de baixo do corpo) ou ombro
@@ -38,6 +39,31 @@ function chords(piece: Piece): { a: Point; b: Point; mid: Point }[] {
 
 const LOWER_ANCHORS = new Set(["cintura", "quadril"]);
 
+/** A parte de baixo do corpo (cintura ou quadril, não a manga). */
+function isLower(piece: Piece): boolean {
+  return LOWER_ANCHORS.has(piece.placement?.anchor ?? "") && !piece.placement?.arm;
+}
+
+/**
+ * As bordas da costura do gancho: cada segmento de uma parte de baixo costurado com o mesmo segmento do par,
+ * na perna e também no centro do cós e da pala em parte separada (13.14: eles sobem o gancho até a cintura).
+ * É a conta da Prova e da tabela da peça pronta, pela estrutura e não pelo nome: o nome do centro do cós é
+ * "centro", não "gancho" (Fase 14.10).
+ */
+export function crotchSegments(doc: PatternDocument): Record<string, boolean[]> {
+  const out: Record<string, boolean[]> = {};
+  for (const piece of doc.pieces) {
+    const flags = piece.outline.map(() => false);
+    if (!piece.internal && isLower(piece)) {
+      for (const s of doc.seams) {
+        if (s.a.piece === piece.id && s.b.piece === piece.id && s.a.segment === s.b.segment && s.a.segment < flags.length) flags[s.a.segment] = true;
+      }
+    }
+    out[piece.id] = flags;
+  }
+  return out;
+}
+
 export function edgeNames(doc: PatternDocument): Record<string, EdgeName[]> {
   const byId = new Map(doc.pieces.map((p) => [p.id, p]));
   const isArm = (id: string) => !!byId.get(id)?.placement?.arm;
@@ -56,7 +82,7 @@ export function edgeNames(doc: PatternDocument): Record<string, EdgeName[]> {
     const height = Math.max(1, bottom - top);
     const lens = segmentLengths(piece);
     const arm = !!piece.placement?.arm;
-    const lower = LOWER_ANCHORS.has(piece.placement?.anchor ?? "") && !arm;
+    const lower = isLower(piece);
     // Com quem cada segmento é costurado.
     const partners: { piece: string; segment: number }[][] = Array.from({ length: n }, () => []);
     for (const s of doc.seams) {
@@ -162,6 +188,11 @@ export function edgeNames(doc: PatternDocument): Record<string, EdgeName[]> {
       }
     }
     for (let i = 0; i < n; i++) if (long(i)) names[i] = "lateral";
+    // O centro do cós, da pala ou da saia em par: o segmento com o par sem a perna embaixo. Pela entrepernas e
+    // não só por `placement.leg`, porque calça antiga pode não ter a perna marcada.
+    if (crotch >= 0 && !piece.placement?.leg && !names.includes("entrepernas")) {
+      for (let i = 0; i < n; i++) if (names[i] === "gancho") names[i] = `centro ${center} (costura)`;
+    }
     // Cós: a borda de baixo, deitada e costurada em outra parte do mesmo lado do corpo.
     for (let i = 0; i < n; i++) {
       if (names[i] || !lower || !flat(i) || !sewn(i) || (c[i]!.mid.y - top) / height < 0.5) continue;

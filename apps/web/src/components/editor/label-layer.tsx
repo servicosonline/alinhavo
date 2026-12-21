@@ -5,29 +5,30 @@ import { useMemo } from "react";
 
 /** Altura da letra da etiqueta na tela, em px: a normal e a menor que ainda se lê. */
 const LABEL_PX = [11, 9] as const;
+/** Só o nome, quando a etiqueta inteira não cabe: até um pouco menor, e nunca para fora da parte. */
+const NAME_PX = [11, 9, 8] as const;
 
 /**
  * A seta do fio e a etiqueta do molde (a mesma do PDF e do DXF), no tamanho de letra da tela.
- * Quando a parte está pequena demais na tela, fica só o nome dela.
+ * Quando a parte está pequena demais na tela, fica só o nome dela, também dentro dela (deitado ou de pé);
+ * se nem o nome cabe, ele some nesse zoom e volta ao aproximar. Assim o texto de uma parte nunca passa
+ * por cima da vizinha (Fase 14.10: no zoom padrão da calça completa, os nomes do cós e da vista se cruzavam).
  */
 export function LabelLayer({ piece, size, info, scale }: { piece: Piece; size: string; info?: LabelInfo; scale: number }) {
   // O lugar só é refeito quando o zoom muda de degrau, não a cada passo da roda.
   const step = 2 ** (Math.round(Math.log2(scale) * 4) / 4);
   const lines = useMemo(() => pieceLabel(piece, [size], info), [piece, size, info]);
-  const spot = useMemo(
-    () =>
-      labelSpot(
-        flattenOutline(piece, 1).polygon,
-        lines,
-        labelObstacles(piece),
-        LABEL_PX.map((h) => h / step),
-      ),
-    [piece, lines, step],
+  const polygon = useMemo(() => flattenOutline(piece, 1).polygon, [piece]);
+  const obstacles = useMemo(() => labelObstacles(piece), [piece]);
+  const full = useMemo(() => labelSpot(polygon, lines, obstacles, LABEL_PX.map((h) => h / step)), [polygon, lines, obstacles, step]);
+  const name = useMemo(
+    () => (full.fits ? null : labelSpot(polygon, [piece.name], obstacles, NAME_PX.map((h) => h / step))),
+    [full.fits, polygon, piece.name, obstacles, step],
   );
-  const shown = spot.fits ? lines : [piece.name];
-  const height = spot.fits ? spot.height : 13 / step;
+  const spot = full.fits ? full : name?.fits ? name : null;
+  const shown = full.fits ? lines : name?.fits ? [piece.name] : [];
   return (
-    <g className="pointer-events-none" data-etiqueta={spot.fits ? "completa" : "nome"}>
+    <g className="pointer-events-none" data-etiqueta={full.fits ? "completa" : spot ? "nome" : "nenhuma"}>
       {piece.grainline && (
         <path
           d={`${arrow(piece.grainline.from, piece.grainline.to, 8 / scale)}${arrow(piece.grainline.to, piece.grainline.from, 8 / scale)}`}
@@ -38,22 +39,23 @@ export function LabelLayer({ piece, size, info, scale }: { piece: Piece; size: s
           data-fio
         />
       )}
-      {shown.map((text, i) => {
-        const c = spot.fits ? labelLineCenter(spot, i, shown.length) : spot.center;
-        return (
-          <text
-            key={i}
-            transform={`translate(${c.x} ${c.y})${spot.fits && spot.angle ? " rotate(-90)" : ""}`}
-            y={height * 0.35}
-            textAnchor="middle"
-            fontSize={height}
-            fontWeight={text === piece.name ? 600 : 400}
-            fill="var(--tinta-suave)"
-          >
-            {text}
-          </text>
-        );
-      })}
+      {spot &&
+        shown.map((text, i) => {
+          const c = labelLineCenter(spot, i, shown.length);
+          return (
+            <text
+              key={i}
+              transform={`translate(${c.x} ${c.y})${spot.angle ? " rotate(-90)" : ""}`}
+              y={spot.height * 0.35}
+              textAnchor="middle"
+              fontSize={spot.height}
+              fontWeight={text === piece.name ? 600 : 400}
+              fill="var(--tinta-suave)"
+            >
+              {text}
+            </text>
+          );
+        })}
     </g>
   );
 }
