@@ -81,3 +81,22 @@ export function formatDate(iso: string): string {
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
 }
+
+/** Situação do link para quem tem conta: aberto, vencido ou encerrado pela confecção (Fase 14.3). */
+export type ApprovalLinkState = "aberto" | "vencido" | "encerrado";
+
+export function approvalLinkState(a: { expires_at: string; closed_at: string | null }, nowIso: string): ApprovalLinkState {
+  if (a.closed_at) return "encerrado";
+  return a.expires_at <= nowIso ? "vencido" : "aberto";
+}
+
+/**
+ * Confirmação de "Apagar": diz o que some. O vídeo só se houver; Resultados só
+ * no aprovado (é o que conta lá). Encerrar o link não apaga nada disso.
+ */
+export function deleteApprovalConfirm(a: { status: keyof typeof STATUS_LABEL; video_path: string | null }): string {
+  const what = ["as imagens", a.video_path ? "o vídeo 360°" : null, a.status !== "pendente" ? "a resposta da cliente" : null].filter(Boolean);
+  const list = what.length > 1 ? `${what.slice(0, -1).join(", ")} e ${what[what.length - 1]}` : what[0];
+  const results = a.status === "aprovado" ? " A aprovação sai da conta de Resultados." : "";
+  return `Apagar esta aprovação? Somem ${list}, e não dá para desfazer.${results} Para só fechar o link, use "Encerrar link".`;
+}

@@ -210,6 +210,9 @@ type ApprovalRow = {
   created_at: string;
   /** Vídeo 360° no Storage (bucket aprovacoes), ligado por attach_approval_video. */
   video_path: string | null;
+  /** Link encerrado pela confecção (close_approval, Fase 14.3); a aprovação fica. */
+  closed_at: string | null;
+  closed_by: string | null;
 };
 type ApprovalImageRow = {
   id: string;
@@ -221,8 +224,11 @@ type ApprovalImageRow = {
   /** bytea: o PostgREST devolve como texto hexadecimal ("\x..."). */
   data: string;
 };
-/** O que public_approval devolve (null se o token não vale). */
-export type PublicApproval = {
+/** O que public_approval devolve (null se o token não vale); encerrado só diz que foi encerrado. */
+export type PublicApproval = PublicApprovalOpen | PublicApprovalClosed;
+export type PublicApprovalClosed = { closed: true; pattern_name: string };
+export type PublicApprovalOpen = {
+  closed: false;
   pattern_name: string;
   version: number;
   settings: Json;
@@ -1830,6 +1836,7 @@ export type Database = {
       release_nest_job: { Args: { p_job_id: string }; Returns: boolean };
       retry_nest_job: { Args: { p_job_id: string }; Returns: NestJobRow };
       public_approval: { Args: { p_token: string }; Returns: PublicApproval | null };
+      close_approval: { Args: { p_approval_id: string }; Returns: string };
       attach_approval_video: { Args: { p_approval_id: string; p_path: string | null }; Returns: undefined };
       attach_virtual_fitting_video: { Args: { p_fitting_id: string; p_path: string | null }; Returns: undefined };
       decide_approval: {
