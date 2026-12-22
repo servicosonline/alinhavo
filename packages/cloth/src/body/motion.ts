@@ -2,13 +2,14 @@ import type { Collider, Vec3 } from "../collider";
 import { CAPTURE_HZ, CAPTURED } from "./motion-data";
 import { buildMannequin, poseAngles, type ArmPose, type BodyConditions, type BodyOverrides, type LegPose, type PoseAngles } from "./mannequin";
 import type { Body } from "./types";
+import { WALK_FRAMES, WALK_HZ, walkPose } from "./walk-cycle";
 
 /**
  * Movimento na Prova (Fase 7): o corpo anda, corre, dança, acena, senta,
  * agacha e deita. Cada movimento é um clipe de quadros-chave (ângulos das
  * articulações e o giro do corpo inteiro). Desde o M3, andar, correr,
  * dançar, acenar e agachar vêm de captura de movimento da CMU
- * (`motion-data.ts`, gerado por `scripts/cmu-convert.mts`); sentar e deitar
+ * (`motion-data.ts`, gerado por `scripts/cmu-convert.mts`; o andar é uma passada periódica, `walk-cycle.ts`); sentar e deitar
  * continuam escritos aqui (o sentar capturado é num banquinho alto, com os
  * pés embaixo do assento; no deitar a pessoa ajoelha e dobra a cintura, e o
  * nosso tronco é uma peça só). Todo clipe
@@ -47,6 +48,14 @@ export type MotionClip = {
    * a cada passo, e o tronco subindo e descendo chacoalhava a roupa para baixo.
    */
   inPlace?: boolean;
+  /**
+   * O trecho (s) que toca em volta: a pose em `to` é a mesma de `from`. O que
+   * vem antes (sair de em pé e as passadas em que a roupa entra no ritmo) e
+   * depois (voltar a em pé) é simulado, mas não aparece no looping. Antes de
+   * `from` há pelo menos um ciclo igual, de onde sai a emenda da roupa.
+   * Sem ele, toca o clipe inteiro.
+   */
+  loop?: { from: number; to: number };
 };
 
 const ROOT: RootPose = { yaw: 0, pitch: 0, roll: 0, x: 0, z: 0 };
@@ -88,13 +97,38 @@ function captured(id: MotionId): { t: number; pose: MotionPose }[] {
   return out;
 }
 
+/** Passadas do andar: as primeiras põem a roupa no ritmo, a última é a que toca em volta. */
+const WALK_CYCLES = 3;
+/** Quadro da passada em que o andar começa: o mais perto da pose em pé (pernas e braços). */
+const WALK_START = (() => {
+  const far = (i: number) => {
+    const { left, right } = walkPose(i);
+    return [left, right].reduce((acc, s) => acc + s.leg.flexion ** 2 + s.leg.knee ** 2 + s.arm.flexion ** 2, 0);
+  };
+  let best = 0;
+  for (let i = 1; i < WALK_FRAMES; i++) if (far(i) < far(best)) best = i;
+  return best;
+})();
+
+function walking(): { keys: { t: number; pose: MotionPose }[]; loop: { from: number; to: number } } {
+  const keys: { t: number; pose: MotionPose }[] = [{ t: 0, pose: pose() }];
+  const time = (i: number) => CAPTURE_BLEND + i / WALK_HZ;
+  const total = WALK_CYCLES * WALK_FRAMES;
+  for (let i = 0; i <= total; i++) {
+    const { left, right } = walkPose(WALK_START + i);
+    keys.push({ t: time(i), pose: pose({ arms: [left.arm, right.arm], legs: [left.leg, right.leg] }) });
+  }
+  keys.push({ t: time(total) + CAPTURE_BLEND, pose: pose() });
+  return { keys, loop: { from: time(total - WALK_FRAMES), to: time(total) } };
+}
+
 // Escritos à mão. Sentar numa cadeira (quadril e joelho a 90°) e deitar (inclina para trás com o corpo inteiro reto).
 const seated = pose({ arms: [arm(14, 35, 60), arm(14, 35, 60)], legs: [leg(4, 90, 90), leg(4, 90, 90)] });
 const lying = pose({ arms: [arm(12, 0, 10), arm(12, 0, 10)], root: { pitch: 90 } });
 
 export const MOTIONS: readonly MotionClip[] = [
   // A passada capturada dobra o joelho mais rápido que a escrita à mão: com os subpassos de sempre a barra atravessava a canela.
-  { id: "andar", name: "Andar", hint: "Caminha no lugar: a roupa na passada", keys: captured("andar"), fast: true, inPlace: true },
+  { id: "andar", name: "Andar", hint: "Caminha no lugar: a roupa na passada", ...walking(), fast: true, inPlace: true },
   { id: "correr", name: "Correr", hint: "Corre no lugar: passadas grandes", keys: captured("correr"), fast: true, inPlace: true },
   { id: "dancar", name: "Dançar", hint: "Gira o quadril e mexe os braços", keys: captured("dancar"), fast: true, inPlace: true },
   { id: "acenar", name: "Acenar", hint: "O braço direito para cima, acenando", keys: captured("acenar"), inPlace: true },

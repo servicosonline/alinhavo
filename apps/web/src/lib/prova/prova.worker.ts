@@ -69,7 +69,7 @@ import {
 } from "./protocol";
 import { buildProvaEdges } from "./edges";
 import { lookSize, prefixPieces } from "./look";
-import { MOTION_FPS, packFrames } from "./motion";
+import { MOTION_FPS, loopFrames, packFrames } from "./motion";
 import { workerFailure } from "./worker-watch";
 
 /**
@@ -457,9 +457,11 @@ function motionTick() {
     timer = setTimeout(motionTick, 0);
     return;
   }
-  const garment = packFrames(job.garment);
-  const body = packFrames(job.body);
-  const ready: MotionReadyMessage = { type: "motion-ready", motion: job.motion, fps: MOTION_FPS, frames: job.garment.length, garment, body, seat: job.run.seat };
+  // Com trecho de looping (andar), só a passada que toca em volta vai para a tela.
+  const played = loopFrames(job.garment, job.body, job.run.clip.loop, MOTION_FPS);
+  const garment = packFrames(played.garment);
+  const body = packFrames(played.body);
+  const ready: MotionReadyMessage = { type: "motion-ready", motion: job.motion, fps: MOTION_FPS, frames: played.garment.length, garment, body, seat: job.run.seat };
   motionJob = null;
   // O movimento termina em pé: a roupa continua no corpo parado.
   current.sim.setColliders(current.colliders, Infinity);
