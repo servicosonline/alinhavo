@@ -29,7 +29,7 @@ export async function saveProfile(_prev: FormState, formData: FormData): Promise
       first_name: first.value,
       last_name: last.value,
       document_type: doc.value?.type ?? null,
-      document: doc.value?.digits ?? null,
+      document: doc.value?.code ?? null,
     },
     { onConflict: "user_id" },
   );

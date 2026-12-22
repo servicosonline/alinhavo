@@ -173,6 +173,7 @@ describe("Fase 11.7 · facções", () => {
     // CPF/CNPJ só válido.
     await expect(as(db, c.modelista, (q) => q.query("update public.contractors set document = '12345678900' where id = $1", [f]))).rejects.toThrow();
     await as(db, c.modelista, (q) => q.query("update public.contractors set document = '11222333000181' where id = $1", [f]));
+    await as(db, c.modelista, (q) => q.query("update public.contractors set document = '12ABC34501DE35' where id = $1", [f]));
     // Ninguém apaga uma facção (desativa).
     await expect(as(db, c.dono, (q) => q.query("delete from public.contractors where id = $1", [f]))).rejects.toThrow();
     // Desativar vale.

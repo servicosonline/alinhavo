@@ -47,7 +47,7 @@ export function ProfileForm({ firstName, lastName, document }: { firstName: stri
         <label htmlFor={`${id}-doc`} className={ui.label}>
           CPF ou CNPJ <span className="font-normal text-tinta-suave">(opcional)</span>
         </label>
-        <input id={`${id}-doc`} name="document" defaultValue={document} inputMode="numeric" maxLength={18} className={`${ui.input} font-mono`} />
+        <input id={`${id}-doc`} name="document" defaultValue={document} autoCapitalize="characters" maxLength={30} className={`${ui.input} font-mono`} />
         <p className="mt-1 text-xs text-tinta-suave">Só você vê. Vai servir para a nota fiscal quando a assinatura chegar.</p>
       </div>
       <div className="flex flex-wrap items-center gap-3">
