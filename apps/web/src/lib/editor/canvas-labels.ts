@@ -58,10 +58,48 @@ export function internalLineText(l: ReturnType<typeof internalLineShapes>[number
   return { text: l.label, x: mid.x, y: mid.y - px(4), size: px(10), anchor: "middle" };
 }
 
-/** O nome do pique, acima da ponta dele. */
-export function notchText(m: ReturnType<typeof notchMarks>[number], px: Px): CanvasText | null {
+/** Os lugares do nome do pique em volta da ponta, em px, do preferido ao último: em cima, embaixo e dos lados, cada vez mais longe. */
+const NOTCH_SPOTS = [0, 11, 20].flatMap((d) => [
+  { dx: 0, dy: -3 - d, anchor: "middle" as const },
+  { dx: 0, dy: 11 + d, anchor: "middle" as const },
+  { dx: 4 + d, dy: 3, anchor: "start" as const },
+  { dx: -4 - d, dy: 3, anchor: "end" as const },
+]);
+
+/** O nome do pique, num dos lugares em volta da ponta dele (`notchSpots`; 0 = em cima). */
+export function notchText(m: ReturnType<typeof notchMarks>[number], px: Px, spot = 0): CanvasText | null {
   const tip = m.ticks[0]?.[1];
-  return m.label && tip ? { text: m.label, x: tip.x, y: tip.y - px(3), size: px(9), anchor: "middle" } : null;
+  const at = NOTCH_SPOTS[spot] ?? NOTCH_SPOTS[0]!;
+  return m.label && tip ? { text: m.label, x: tip.x + px(at.dx), y: tip.y + px(at.dy), size: px(9), anchor: at.anchor } : null;
+}
+
+export const notchKey = (piece: string, notch: string) => `${piece}:${notch}`;
+
+const overlap = (a: Box, b: Box) =>
+  Math.max(0, a.hw + b.hw - Math.abs(a.center.x - b.center.x)) * Math.max(0, a.hh + b.hh - Math.abs(a.center.y - b.center.y));
+
+/**
+ * O lugar do nome de cada pique no degrau de zoom: o primeiro livre dos números das costuras, dos outros textos
+ * e dos nomes já postos; sem lugar livre, o que menos encosta. Vale para o degrau inteiro, como a etiqueta.
+ */
+export function notchSpots(doc: PatternDocument, step: number): Map<string, number> {
+  const { far, near } = stepPx(step);
+  const fixed = canvasBoxes(doc, far, null);
+  const taken = canvasBoxes(doc, near, null).map((b, i) => union(fixed[i]!, b));
+  const out = new Map<string, number>();
+  for (const piece of doc.pieces)
+    for (const m of notchMarks(piece)) {
+      if (!notchText(m, far)) continue;
+      let best = { spot: 0, cost: Infinity, box: null as Box | null };
+      for (let spot = 0; spot < NOTCH_SPOTS.length && best.cost > 0; spot++) {
+        const box = union(textBox(notchText(m, far, spot)!), textBox(notchText(m, near, spot)!));
+        const cost = taken.reduce((sum, b) => sum + overlap(box, b), 0);
+        if (cost < best.cost) best = { spot, cost, box };
+      }
+      out.set(notchKey(piece.id, m.id), best.spot);
+      taken.push(best.box!);
+    }
+  return out;
 }
 
 /** O texto da etiqueta de acabamento, a partir do centro dela (gira com ela). */
@@ -84,15 +122,15 @@ function textBox(t: CanvasText): Box {
   return { center: { x, y: t.y + ((DESCENT - ASCENT) / 2) * t.size }, hw: w / 2, hh: ((ASCENT + DESCENT) / 2) * t.size, angle: 0 };
 }
 
-/** Os textos e marcas de todas as partes que a etiqueta não deve cobrir, num zoom. */
-function canvasBoxes(doc: PatternDocument, px: Px): Box[] {
+/** Os textos e marcas de todas as partes que a etiqueta não deve cobrir, num zoom (`spots` nulo: sem os nomes dos piques). */
+function canvasBoxes(doc: PatternDocument, px: Px, spots: Map<string, number> | null): Box[] {
   const out: Box[] = [];
   const add = (t: CanvasText | null) => t && out.push(textBox(t));
   const square = (center: Point, r: number) => out.push({ center, hw: r, hh: r, angle: 0 });
   for (const piece of doc.pieces) {
     if (piece.fold !== undefined && piece.outline[piece.fold]) add(foldText(piece, piece.fold, px));
     for (const l of internalLineShapes(piece)) add(internalLineText(l, px));
-    for (const m of notchMarks(piece)) add(notchText(m, px));
+    if (spots) for (const m of notchMarks(piece)) add(notchText(m, px, spots.get(notchKey(piece.id, m.id))));
     for (const h of holeShapes(piece)) square(h.center, 2 * holeRadius(h.diameter, px));
     for (const s of finishShapes(piece)) {
       if (s.kind !== "etiqueta") continue;
@@ -110,6 +148,8 @@ function canvasBoxes(doc: PatternDocument, px: Px): Box[] {
 /** O lugar da etiqueta só é refeito quando o zoom muda de degrau (um quarto de oitava), não a cada passo da roda. */
 export const labelStep = (scale: number) => 2 ** (Math.round(Math.log2(scale) * 4) / 4);
 const HALF_STEP = 2 ** (1 / 8);
+/** As duas pontas do degrau, em mm por pixel. */
+const stepPx = (step: number) => ({ far: (n: number) => (n * HALF_STEP) / step, near: (n: number) => n / (step * HALF_STEP) });
 
 /** Altura da letra da etiqueta na tela, em px: a normal e a menor que ainda se lê. */
 const LABEL_PX = [11, 9] as const;
@@ -121,9 +161,10 @@ const NAME_PX = [11, 9, 8] as const;
  * os das vizinhas que passam por cima dela. Vale para o degrau de zoom inteiro: em mm, o texto muda de tamanho
  * dentro dele, e a caixa cobre as duas pontas (as posições são lineares em px, então o meio fica dentro).
  */
-export function canvasTextObstacles(doc: PatternDocument, step: number): Map<string, Segment[]> {
-  const far = canvasBoxes(doc, (n) => (n * HALF_STEP) / step);
-  const near = canvasBoxes(doc, (n) => n / (step * HALF_STEP));
+export function canvasTextObstacles(doc: PatternDocument, step: number, spots = notchSpots(doc, step)): Map<string, Segment[]> {
+  const px = stepPx(step);
+  const far = canvasBoxes(doc, px.far, spots);
+  const near = canvasBoxes(doc, px.near, spots);
   // Nenhuma etiqueta passa entre duas linhas da caixa: elas ficam mais perto que a menor letra.
   const gap = NAME_PX.at(-1)! / step;
   const boxes = far.map((b, i) => rows(union(b, near[i]!), gap));

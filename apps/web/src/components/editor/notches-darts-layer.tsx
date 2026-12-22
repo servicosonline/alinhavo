@@ -1,18 +1,18 @@
 import { dartShapes, notchMarks, type Piece } from "@alinhavo/geometry";
-import { notchText } from "@/lib/editor/canvas-labels";
+import { notchKey, notchText } from "@/lib/editor/canvas-labels";
 
 /**
  * Desenha os piques (traços de 5 mm para dentro, simples ou duplos) e as
  * pences (cunha em V do segmento até o ápice) no molde em vista.
  */
-export function NotchesAndDartsLayer({ piece, px }: { piece: Piece; px: (n: number) => number }) {
+export function NotchesAndDartsLayer({ piece, px, spots }: { piece: Piece; px: (n: number) => number; spots: ReadonlyMap<string, number> }) {
   const notches = notchMarks(piece);
   const darts = dartShapes(piece);
   if (notches.length === 0 && darts.length === 0) return null;
   return (
     <g className="pointer-events-none" data-notches-darts={piece.id}>
       {notches.map((m) => {
-        const label = notchText(m, px);
+        const label = notchText(m, px, spots.get(notchKey(piece.id, m.id)));
         return (
           <g key={m.id} data-notch={m.id} data-notch-count={m.count}>
             {m.ticks.map(([a, b], k) => (

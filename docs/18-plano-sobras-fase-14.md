@@ -149,11 +149,12 @@ Publicar e refazer só estes pontos em produção, no computador e no tamanho de
 3. **Ombro da blusa na Prova:** o corpo do manequim aparece junto da costura do ombro na Prévia, em "Alta" e em "Leve", também nas capturas. Não se sabe desde quando.
 4. **Números das costuras no editor** encostam no nome de alguns piques.
 
-**Corrigidos (22/12/2026), branch `fase-15-7-cores-e-sino`:**
+**Corrigidos (22/12/2026), branch `correcoes-fase-15`:**
 - **Achado 1:** `readHexColor` lê o HEX sem "#", curto, com transparência ou com texto em volta. O que não der para ler fica vazio: a tela pede a cor, a cartela não salva sem ela, e o log da Vercel diz o formato que veio (`[ia] moodboard: HEX não reconhecido`). Falta repetir o moodboard em produção.
 - **Achado 2:** no celular, o quadro do sino ocupa a largura da tela. No `/painel`, os cartões "Continuar de onde parou" com nome longo alargavam a página (506 px em 375 px), e isso também saiu.
 
-Os achados 3 e 4 continuam abertos.
+- **Achado 3:** os triângulos do tecido (30 mm) entravam até 6 mm no corpo na beira do ombro. O corpo é desenhado 1 cm mais ao fundo, só na profundidade (`body-shader.ts`); a simulação e os mapas não mudam. Conferido no manequim em pé, de frente, de lado e de costas. Falta olhar o corpo realista e o movimento.
+- **Achado 4:** o nome do pique procura lugar livre em volta da ponta (`notchSpots`), com teste em todos os exemplos. Os números das costuras ainda se encostam entre si em partes muito pequenas, como o cós.
 
 ---
 

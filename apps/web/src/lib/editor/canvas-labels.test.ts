@@ -13,7 +13,7 @@ import {
 } from "@alinhavo/geometry";
 import { describe, expect, it } from "vitest";
 import { exampleDocument, exampleFullPants, EXAMPLES, exampleWideSkirt } from "../examples";
-import { canvasTextObstacles, finishText, foldText, internalLineText, labelStep, notchText, screenLabel, seamRadius, segmentMid, type CanvasText } from "./canvas-labels";
+import { canvasTextObstacles, finishText, foldText, internalLineText, labelStep, notchKey, notchSpots, notchText, screenLabel, seamRadius, segmentMid, type CanvasText } from "./canvas-labels";
 
 type Rect = { what: string; x0: number; x1: number; y0: number; y1: number };
 
@@ -34,12 +34,13 @@ function draw(doc: PatternDocument, scale: number, info?: LabelInfo) {
   const px = (n: number) => n / scale;
   const step = labelStep(scale);
   const texts = canvasTextObstacles(doc, step);
+  const spots = notchSpots(doc, step);
   const others: Rect[] = [];
   const add = (t: CanvasText | null, at?: Point) => t && others.push(rect(t, at));
   for (const p of doc.pieces) {
     if (p.fold !== undefined) add(foldText(p, p.fold, px));
     for (const l of internalLineShapes(p)) add(internalLineText(l, px));
-    for (const m of notchMarks(p)) add(notchText(m, px));
+    for (const m of notchMarks(p)) add(notchText(m, px, spots.get(notchKey(p.id, m.id))));
     for (const s of finishShapes(p)) if (s.kind === "etiqueta") add(finishText("100% algodão", s.height, px), s.center);
     for (const s of doc.seams)
       for (const e of [s.a, s.b]) {
@@ -81,6 +82,25 @@ describe("etiqueta do molde no canvas", () => {
       expect(draw(exampleFullPants(), scale, info).crossed).toEqual([]);
     });
   }
+
+  it.each(EXAMPLES.map((e) => e.id))("exemplo %s: o nome do pique não encosta nos números das costuras nem em outro nome", (id) => {
+    const doc = exampleDocument(id);
+    for (const scale of SCALES.filter((s) => s >= 0.45)) {
+      const px = (n: number) => n / scale;
+      const spots = notchSpots(doc, labelStep(scale));
+      const names = doc.pieces.flatMap((p) => notchMarks(p).flatMap((m) => {
+        const t = notchText(m, px, spots.get(notchKey(p.id, m.id)));
+        return t ? [rect(t)] : [];
+      }));
+      const numbers = doc.seams.flatMap((s) => [s.a, s.b]).map((e) => {
+        const { x, y } = segmentMid(doc.pieces.find((p) => p.id === e.piece)!, e.segment);
+        const r = seamRadius(px);
+        return { what: "número", x0: x - r, x1: x + r, y0: y - r, y1: y + r };
+      });
+      const crossed = names.flatMap((n, i) => [...numbers, ...names.slice(i + 1)].filter((o) => meet(n, o)).map((o) => `${scale}: ${n.what} × ${o.what}`));
+      expect(crossed).toEqual([]);
+    }
+  });
 
   it("a frente e as costas: etiqueta inteira a 46%; com as cinco linhas do produto, só o nome até aproximar", () => {
     const legs = (scale: number, info?: LabelInfo) => {

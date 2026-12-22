@@ -10,7 +10,7 @@ import {
   type Point,
 } from "@alinhavo/geometry";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { canvasTextObstacles, foldText, labelStep, seamRadius, segmentMid } from "@/lib/editor/canvas-labels";
+import { canvasTextObstacles, foldText, labelStep, notchSpots, seamRadius, segmentMid } from "@/lib/editor/canvas-labels";
 import { formatCm } from "@/lib/units";
 import { piecePath, polygonPath, segmentPath } from "./svg-path";
 import { FinishesLayer } from "./finishes-layer";
@@ -254,7 +254,8 @@ export function PatternCanvas({
 
   const px = (n: number) => n / vp.scale; // n pixels de tela em mm
   const step = labelStep(vp.scale);
-  const texts = useMemo(() => canvasTextObstacles(doc, step), [doc, step]);
+  const spots = useMemo(() => notchSpots(doc, step), [doc, step]);
+  const texts = useMemo(() => canvasTextObstacles(doc, step, spots), [doc, step, spots]);
 
   return (
     <div ref={wrapRef} className="relative h-full w-full overflow-hidden bg-white">
@@ -342,7 +343,7 @@ export function PatternCanvas({
               )}
               <FinishesLayer piece={piece} px={px} />
               <InternalsLayer piece={piece} px={px} />
-              <NotchesAndDartsLayer piece={piece} px={px} />
+              <NotchesAndDartsLayer piece={piece} px={px} spots={spots} />
               {/* Faixa larga e invisível em cada segmento, para clicar com folga */}
               {piece.outline.map((_, i) => (
                 <path
