@@ -1604,6 +1604,11 @@ export type Database = {
         Args: { p_org_id: string; p_livemode: boolean };
         Returns: { customer_id: string; subscription_id: string; provider_status: string; alive: boolean }[];
       };
+      billing_founder: {
+        Args: { p_org_id: string; p_livemode: boolean };
+        Returns: { founder_number: number | null; founder_until: string | null; founder_price: boolean }[];
+      };
+      platform_founders: { Args: Record<never, never>; Returns: { founder_number: number; org_id: string | null; founder_until: string }[] };
       swap_checkout: { Args: { p_org_id: string; p_session_id: string }; Returns: string | null };
       create_tracking_link: {
         Args: { p_kind: "produto" | "colecao"; p_target: string; p_show: TrackingShow; p_days?: number | null };

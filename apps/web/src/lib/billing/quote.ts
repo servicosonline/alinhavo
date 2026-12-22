@@ -3,7 +3,7 @@
  * equipe de agora. Puro: a tela mostra e o servidor recalcula; o navegador só diz o plano e o ciclo.
  */
 import { teamSeats, type TeamRole } from "../invite-price";
-import { ANNUAL_MONTHS, SEAT_LIMIT, clampSeats, hasPrice, planById, publishedPlans, type Billing, type PlanId } from "../plans";
+import { ANNUAL_MONTHS, SEAT_LIMIT, clampSeats, founderPlan, hasPrice, planById, publishedPlans, type Billing, type PlanId } from "../plans";
 
 export type PaidPlanId = "modelista" | "confeccao";
 
@@ -28,8 +28,14 @@ export function paidPlans(): PaidPlanId[] {
     .filter(isPaidPlan);
 }
 
-export function quoteFor(planId: PaidPlanId, billing: Billing, roles: readonly TeamRole[]): { ok: true; quote: Quote } | { ok: false; error: string } {
-  const plan = planById(planId);
+/** `founder`: a organização tem o preço de lançamento garantido (o banco diz, por billing_founder). */
+export function quoteFor(
+  planId: PaidPlanId,
+  billing: Billing,
+  roles: readonly TeamRole[],
+  founder = false,
+): { ok: true; quote: Quote } | { ok: false; error: string } {
+  const plan = founder ? founderPlan(planById(planId)) : planById(planId);
   if (!paidPlans().includes(planId) || !hasPrice(plan)) return { ok: false, error: "Esse plano não está à venda." };
   const { full, stylists } = teamSeats(plan, roles);
   // `clampSeats` pararia em 50 e cobraria a menos.

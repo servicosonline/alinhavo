@@ -8,7 +8,9 @@
  *     menos 1 cheio; Leitura grátis e ilimitado.
  *   - Anual = 10× o mensal (2 meses grátis). Os 10 primeiros clientes mantêm o preço por 12 meses.
  *   - Estilista avulso: não lançar por enquanto (fica `publicado: false`).
- * Ainda é hipótese a validar com os primeiros compradores. Mudou o preço? Mude só aqui.
+ * Ainda é hipótese a validar com os primeiros compradores. Mudou o preço? Mude só aqui, em PLANS, e em
+ * STYLIST_CENTS da função stripe-assentos (um teste cobra). `FOUNDER.precos` NÃO muda: é o que os fundadores
+ * têm garantido. Quem já assina não muda de preço sozinho no Stripe, fundador ou não.
  * `precoPorUsuarioCents: null` volta o cartão para "Em breve" (sem seletor nem totais).
  */
 
@@ -43,8 +45,16 @@ export const TRIAL_DAYS = 15;
 /** Anual = 10 mensalidades (2 meses grátis). */
 export const ANNUAL_MONTHS = 10;
 
-/** Preço fundador: os primeiros clientes mantêm o preço de lançamento por um ano. */
-export const FOUNDER = { clientes: 10, meses: 12 } as const;
+/**
+ * Preço fundador: os primeiros clientes mantêm o preço de lançamento (de 15/11/2026) por um ano. Quem tem
+ * direito é o banco que diz (migração 20261223130000_preco_fundador.sql, com os mesmos 10 e 12).
+ */
+export const FOUNDER = {
+  clientes: 10,
+  meses: 12,
+  /** Por mês, em centavos. Ficam parados quando o preço de tabela subir. */
+  precos: { modelista: 6900, confeccao: 11900, estilista: 5900 },
+} as const;
 
 /** Até onde o seletor de usuários vai na página; acima disso, conversa direta. */
 export const SEAT_LIMIT = 50;
@@ -106,6 +116,16 @@ export function planById(id: PlanId): Plan {
   const plan = PLANS.find((p) => p.id === id);
   if (!plan) throw new Error(`Plano desconhecido: ${id}`);
   return plan;
+}
+
+/** O plano pelo preço de lançamento. Se a tabela baixar, vale o menor. */
+export function founderPlan(plan: Plan): Plan {
+  if (!hasPrice(plan) || (plan.id !== "modelista" && plan.id !== "confeccao")) return plan;
+  return {
+    ...plan,
+    precoPorUsuarioCents: Math.min(plan.precoPorUsuarioCents, FOUNDER.precos[plan.id]),
+    ...(plan.precoEstilistaCents === undefined ? {} : { precoEstilistaCents: Math.min(plan.precoEstilistaCents, FOUNDER.precos.estilista) }),
+  };
 }
 
 /** Os planos que aparecem na página, na ordem. */

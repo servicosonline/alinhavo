@@ -22,6 +22,7 @@ export function Manage({
   dueAt,
   onFree,
   roles,
+  founderNote,
   changedTo,
 }: {
   orgId: string;
@@ -36,6 +37,7 @@ export function Manage({
   /** Passou da tolerância (ou o Stripe desistiu de cobrar): vale o Grátis. */
   onFree: boolean;
   roles: TeamRole[];
+  founderNote: React.ReactNode;
   changedTo: string | null;
 }) {
   const others = paidPlans().filter((id) => id !== planId);
@@ -86,6 +88,7 @@ export function Manage({
               ? ", e a diferença entra na última cobrança."
               : ", e a diferença entra na próxima fatura, também se você cancelar antes dela."}
         </p>
+        {founderNote}
         <PortalButton orgId={orgId} overdue={overdue} />
       </section>
       {!overdue && !ending && others.map((id) => <ChangePlan key={id} orgId={orgId} to={id} loses={loses[id]} />)}
