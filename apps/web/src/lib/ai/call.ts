@@ -1,5 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
-import { AI_TEXT_MAX_TOKENS, AI_TEXT_REQUEST, aiCallFailure, aiReason } from "./failure";
+import { AI_OUT_OF_CREDIT, AI_TEXT_MAX_TOKENS, AI_TEXT_REQUEST, aiCallFailure, aiReason } from "./failure";
 import {
   AI_TEXT_MODEL,
   PRODUCT_TEXT_SCHEMA,
@@ -52,6 +52,7 @@ export async function callProductTexts(client: AiClient, facts: ProductFacts): P
     );
   } catch (err) {
     const { kind, reason } = aiCallFailure("claude", err);
+    if (kind === "credito") return FAIL(AI_OUT_OF_CREDIT, { reason });
     if (kind === "chave" || kind === "permissao") return FAIL("A chave da IA não foi aceita. Confira ANTHROPIC_API_KEY (ou a do gateway) no servidor.", { reason });
     if (kind === "muitos_pedidos") return FAIL("A IA está com muitos pedidos agora. Tente de novo em um minuto.", { reason });
     if (kind === "pedido_invalido") return FAIL("A IA recusou o pedido. Tente de novo ou avise o suporte.", { reason });

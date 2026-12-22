@@ -30,11 +30,17 @@ export type AiProvider = "claude" | "openai";
 export const AI_TEXT_MAX_TOKENS = 16_000;
 export const AI_TEXT_REQUEST = { timeout: 60_000, maxRetries: 1 };
 
+/**
+ * Crédito ou cota esgotada é da conta do Alinhavo: a cliente não tem como resolver, então a mensagem não fala
+ * dele. O motivo exato fica no Superadmin › IA.
+ */
+export const AI_OUT_OF_CREDIT = "A IA está fora do ar no momento. Já registramos a falha; tente mais tarde.";
+
 export function aiFailureKind(provider: AiProvider, err: unknown): AiFailureKind {
   const sdk = provider === "claude" ? Anthropic : OpenAI;
   const { status, code, type } = (err ?? {}) as { status?: unknown; code?: unknown; type?: unknown };
   // Crédito acabado vem com status diferente em cada provedor: olha o código antes da classe.
-  if (status === 402 || type === "billing_error" || code === "insufficient_quota" || type === "insufficient_quota") return "credito";
+  if (status === 402 || type === "billing_error" || code === "insufficient_quota" || type === "insufficient_quota" || code === "billing_hard_limit_reached") return "credito";
   // A Anthropic pode devolver a falta de crédito como pedido inválido, e só o texto diz.
   if (err instanceof sdk.BadRequestError) return /credit balance/i.test(err.message) ? "credito" : "pedido_invalido";
   if (err instanceof sdk.AuthenticationError) return "chave";
@@ -66,25 +72,26 @@ export function aiCallFailure(provider: AiProvider, err: unknown): { kind: AiFai
 type Attempt = { ok: boolean; model: string | null; inputTokens: number; outputTokens: number; reason?: string; refused?: boolean };
 
 /**
- * Primeiro o Claude, depois a reserva (OpenAI); null sem nenhum dos dois. Recusa do Claude não vai para a
- * reserva: seria driblar o filtro de segurança. Os tokens das duas tentativas somam; `failures` junta os
+ * Primeiro um provedor, depois a reserva; null sem nenhum dos dois. Textos do produto: Claude e depois OpenAI;
+ * moodboard: OpenAI e depois Claude. Recusa do primeiro (`refused`) não vai para a reserva: seria driblar o
+ * filtro de segurança. Os tokens das duas tentativas somam; `failures` junta os
  * motivos, também quando a reserva salva.
  */
 export async function withReserve<R extends Attempt>(
-  claude: (() => Promise<R>) | null,
-  openai: { run: () => Promise<R>; model: string } | null,
+  primary: (() => Promise<R>) | null,
+  reserve: { run: () => Promise<R>; model: string } | null,
 ): Promise<(R & { usedFallback: boolean; failures: string | null }) | null> {
   let first: R | null = null;
-  if (claude) {
-    first = await claude();
-    if (first.ok || first.refused || !openai) return { ...first, usedFallback: false, failures: first.reason ?? null };
+  if (primary) {
+    first = await primary();
+    if (first.ok || first.refused || !reserve) return { ...first, usedFallback: false, failures: first.reason ?? null };
   }
-  if (!openai) return null;
-  const second = await openai.run();
+  if (!reserve) return null;
+  const second = await reserve.run();
   return {
     ...second,
     // Sem resposta da reserva, fica o nome configurado: o registro sempre diz por onde passou.
-    model: second.model ?? openai.model,
+    model: second.model ?? reserve.model,
     inputTokens: second.inputTokens + (first?.inputTokens ?? 0),
     outputTokens: second.outputTokens + (first?.outputTokens ?? 0),
     usedFallback: first !== null,

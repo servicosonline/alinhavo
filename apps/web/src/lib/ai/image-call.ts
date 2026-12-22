@@ -1,5 +1,5 @@
 import OpenAI, { toFile } from "openai";
-import { aiCallFailure, aiReason } from "./failure";
+import { AI_OUT_OF_CREDIT, aiCallFailure, aiReason } from "./failure";
 import { CATALOG_PHOTO_MODEL, CATALOG_PHOTO_SIZE, type PhotoQuality } from "./catalog-photo";
 
 /**
@@ -65,11 +65,12 @@ export async function callCatalogPhoto(client: ImageClient, req: ImageRequest): 
     const blocked = err instanceof OpenAI.BadRequestError && err.code === "moderation_blocked";
     const reason = blocked ? aiReason("openai", "recusa", err.status) : call.reason;
     // Do mais específico ao mais geral.
+    if (call.kind === "credito") return FAIL(AI_OUT_OF_CREDIT, { reason });
     if (err instanceof OpenAI.AuthenticationError) return FAIL("A chave da OpenAI não foi aceita. Confira OPENAI_API_KEY no servidor.", { reason });
     if (err instanceof OpenAI.PermissionDeniedError) {
       return FAIL("A OpenAI não liberou a geração de imagens para esta conta (pode faltar verificar a organização na OpenAI).", { reason });
     }
-    if (err instanceof OpenAI.RateLimitError) return FAIL("A OpenAI está com muitos pedidos (ou o crédito acabou). Tente de novo em alguns minutos.", { reason });
+    if (err instanceof OpenAI.RateLimitError) return FAIL("A OpenAI está com muitos pedidos agora. Tente de novo em alguns minutos.", { reason });
     if (err instanceof OpenAI.BadRequestError) {
       if (blocked)
         return FAIL("O filtro de segurança da OpenAI recusou esta imagem. Tente outra captura ou outra observação.", { reason });

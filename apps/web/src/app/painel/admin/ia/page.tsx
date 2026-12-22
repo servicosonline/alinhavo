@@ -22,7 +22,7 @@ export default function AdminIaPage() {
 const num = new Intl.NumberFormat("pt-BR");
 const when = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" });
 
-/** Uso de IA do mês por cliente: quem está perto do limite, quanto passou pela reserva (OpenAI) e os erros. */
+/** Uso de IA do mês por cliente: quem está perto do limite, quanto passou pela OpenAI e os erros. */
 async function UsoIa() {
   const { supabase } = await requirePlatform("/painel/admin/ia");
   const [{ data, error }, failures] = await Promise.all([
@@ -44,11 +44,11 @@ async function UsoIa() {
       />
       <section className={`${ui.card} grid gap-4 sm:grid-cols-4`} aria-label="Resumo">
         <Numero label="Gerações" value={total("used")} />
-        <Numero label="Pela reserva (OpenAI)" value={total("by_openai")} hint="textos e fotos" />
+        <Numero label="Pela OpenAI" value={total("by_openai")} hint="moodboard, fotos e reserva dos textos" />
         <Numero label="Erros" value={total("errors")} />
         <Numero label="Tokens" value={tokens} />
         <p className="text-sm text-tinta-suave sm:col-span-4">
-          Textos neste ambiente:{" "}
+          Textos do produto neste ambiente:{" "}
           {route.claude === "gateway"
             ? "Claude pelo gateway"
             : route.claude === "direto"
@@ -56,7 +56,9 @@ async function UsoIa() {
               : route.claude === "endereco-invalido"
                 ? "Claude desligado: ANTHROPIC_BASE_URL não é um endereço (https://…)"
                 : "Claude não configurado"}
-          {route.openai ? ", com a OpenAI de reserva." : ", sem reserva (OPENAI_TEXT_MODEL não definido)."}
+          {route.openai ? ", com a OpenAI de reserva." : ", sem reserva (OPENAI_TEXT_MODEL não definido)."}{" "}
+          Moodboard:{" "}
+          {route.moodboard === "openai" ? "OpenAI, com a chave das fotos." : route.moodboard === "claude" ? "Claude (OPENAI_API_KEY não definida)." : "não configurado."}
         </p>
       </section>
       {error && (

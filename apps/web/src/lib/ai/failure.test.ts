@@ -26,6 +26,7 @@ describe("motivo da falha da IA", () => {
     expect(aiFailureKind("claude", new Anthropic.APIConnectionTimeoutError())).toBe("tempo");
     expect(aiFailureKind("claude", new Anthropic.APIConnectionError({ message: "x" }))).toBe("conexao");
     expect(aiFailureKind("openai", openaiError(429, "insufficient_quota"))).toBe("credito");
+    expect(aiFailureKind("openai", openaiError(400, "billing_hard_limit_reached"))).toBe("credito");
     expect(aiFailureKind("openai", openaiError(429, "rate_limit_exceeded"))).toBe("muitos_pedidos");
     expect(aiFailureKind("openai", new OpenAI.APIConnectionTimeoutError())).toBe("tempo");
     expect(aiFailureKind("claude", new Error("x"))).toBe("desconhecido");
