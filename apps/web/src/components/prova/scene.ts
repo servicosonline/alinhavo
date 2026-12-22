@@ -302,9 +302,6 @@ export class ProvaScene {
     }
     const camPos = this.camera.position.clone();
     const target = this.controls.target.clone();
-    const aspect = this.camera.aspect;
-    const size = this.renderer.getSize(new THREE.Vector2());
-    const pixelRatio = this.renderer.getPixelRatio();
     const highlightVisible = this.highlight?.visible ?? false;
     const restore = () => {
       this.stage.beforeRender = null;
@@ -312,10 +309,7 @@ export class ProvaScene {
       this.camera.position.copy(camPos);
       this.controls.target.copy(target);
       this.camera.lookAt(target);
-      this.camera.aspect = aspect;
-      this.camera.updateProjectionMatrix();
-      this.renderer.setPixelRatio(pixelRatio);
-      this.renderer.setSize(size.x, size.y, false);
+      this.stage.releaseSize();
       this.controls.enabled = true;
       this.controls.update();
     };
@@ -324,10 +318,7 @@ export class ProvaScene {
       try {
         if (this.highlight) this.highlight.visible = false;
         this.controls.enabled = false;
-        this.renderer.setPixelRatio(1);
-        this.renderer.setSize(opts.width, opts.height, false);
-        this.camera.aspect = opts.width / opts.height;
-        this.camera.updateProjectionMatrix();
+        this.stage.holdSize(opts.width, opts.height);
         const look = new THREE.Vector3(0, 0.95, 0);
         this.controls.target.copy(look);
 

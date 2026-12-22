@@ -48,6 +48,8 @@ export class Stage {
   private key: THREE.DirectionalLight;
   private environment: THREE.Texture;
   private frame = 0;
+  /** O tamanho do desenho está preso (`holdSize`). */
+  private held = false;
   private resize: ResizeObserver;
   private home = { position: new THREE.Vector3(), target: new THREE.Vector3() };
 
@@ -188,7 +190,7 @@ export class Stage {
     const alta = quality === "alta";
     this.renderer.shadowMap.enabled = alta;
     this.key.castShadow = alta;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, alta ? 2 : 1.25));
+    if (!this.held) this.applyPixelRatio();
     // Ligar ou desligar a sombra muda os shaders de todos os materiais.
     this.scene.traverse((obj) => {
       const material = (obj as THREE.Mesh).material;
@@ -203,7 +205,33 @@ export class Stage {
     return this.camera.aspect;
   }
 
+  /**
+   * Prende o desenho num tamanho em pixels (a gravação do vídeo), inteiro e na proporção certa dentro da
+   * área (`contain`). Até `releaseSize`, a área mudar de tamanho na tela não mexe no que está sendo gravado.
+   */
+  holdSize(width: number, height: number) {
+    this.held = true;
+    this.renderer.setPixelRatio(1);
+    this.renderer.setSize(width, height, false);
+    this.renderer.domElement.style.objectFit = "contain";
+    this.camera.aspect = width / height;
+    this.camera.updateProjectionMatrix();
+  }
+
+  /** Volta a ocupar a área inteira, no tamanho que ela tem agora. */
+  releaseSize() {
+    this.held = false;
+    this.renderer.domElement.style.objectFit = "";
+    this.applyPixelRatio();
+    this.fit();
+  }
+
+  private applyPixelRatio() {
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, this.quality === "alta" ? 2 : 1.25));
+  }
+
   private fit() {
+    if (this.held) return;
     const w = Math.max(1, this.container.clientWidth);
     const h = Math.max(1, this.container.clientHeight);
     this.renderer.setSize(w, h, false);

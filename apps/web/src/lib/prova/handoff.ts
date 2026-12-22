@@ -1,4 +1,5 @@
 import { migratePattern, validatePattern, type PatternDocument } from "@alinhavo/geometry";
+import { sameValue } from "../same-value";
 
 /**
  * Leva o molde do editor para a Prova pela memória da aba (sessionStorage):
@@ -57,15 +58,7 @@ export function unsavedForProva(raw: string | null, version: number, saved: Patt
  * (jsonb) vem com as chaves em outra ordem, e campo `undefined` é campo ausente.
  */
 export function sameDocument(a: PatternDocument, b: PatternDocument): boolean {
-  return a === b || canonical(a) === canonical(b);
-}
-
-function canonical(doc: PatternDocument): string {
-  return JSON.stringify(doc, (_key, value: unknown) =>
-    value && typeof value === "object" && !Array.isArray(value)
-      ? Object.fromEntries(Object.entries(value).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0)))
-      : value,
-  );
+  return sameValue(a, b);
 }
 
 function readStored(raw: string | null, version: number): PatternDocument | null {

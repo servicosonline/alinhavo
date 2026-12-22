@@ -78,6 +78,10 @@ Branch: `fase-15-3-acabado-fica`. Vai no Opus porque mexe no efeito que monta a 
 
 **Pronto quando:** o Acabado continua na tela depois de gerar link com vídeo, registrar prova virtual com vídeo e salvar um manequim. Trocar tamanho, tecido ou pose **ainda** o descarta. A cena não estica durante a gravação, e o vídeo sai em 720 × 960.
 
+**Feito (21/12/2026):** reproduzido na blusa de teste, com a mesma atualização da página que a ação provoca (`router.refresh()`), e **mesmo sem look**: a lista de outras roupas voltava vazia, mas nova. A comparação é `sameValue`/`keepSame` (`lib/same-value.ts`, com testes), usada por `useKept` (`lib/use-kept.ts`) nas medidas, no ajuste do tecido escolhido e nas outras roupas já escolhidas no look. Assim, mexer num tecido ou num molde que não está na Prova também não a remonta. No vídeo, `Stage.holdSize`/`releaseSize` prendem o tamanho: antes, a área mudar de largura no meio da gravação também mudava o tamanho do vídeo.
+
+Medido na tela: depois da atualização, o Acabado fica e a Prévia não recomeça, com e sem look; a Grade inteira com look segue de onde estava; trocar o tamanho descarta o Acabado, e pose e tecido remontam a Prova; durante a gravação a cena fica em 720 × 960 com `contain`, volta ao normal no fim, e o vídeo sai em 720 × 960. **Falta conferir** com as ações de verdade (gerar o link com vídeo, registrar a prova virtual com vídeo e salvar um manequim), que gravam no banco de produção: fica para o Paulo autorizar ou para a 15.7.
+
 ---
 
 ## Onda 2 · Depois

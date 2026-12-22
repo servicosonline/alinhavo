@@ -22,6 +22,7 @@ import { WASHES, washable, type WashId } from "@/lib/prova/wash";
 import { FABRIC_COLOR, garmentPaint } from "@/lib/prova/paint";
 import { defaultQuality, deviceHints, QUALITIES, type RenderQuality } from "@/lib/prova/quality";
 import { formatCm } from "@/lib/units";
+import { useKept } from "@/lib/use-kept";
 import { ui } from "../ui";
 import { addCaptures, type Capture } from "@/lib/prova/captures";
 import { AdjustPanel, type AdjustPreset, type ProvaSaveMode } from "./adjust-panel";
@@ -179,8 +180,13 @@ function writeStoredTargets(key: string, targets: EaseTargets): boolean {
   }
 }
 
-export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySize, saveMode, approval, catalogPhoto, virtualFitting, lookOptions = NO_LOOK, controlsTarget, fabricOptions = NO_FABRICS, defaultFabricId = null, productFabric, loadFabricPhoto, bodyLibrary, easeKey }: Props) {
+export function ProvaStudio({ doc: sourceDoc, measurementsBySize: measurementsProp, estimatedBySize, saveMode, approval, catalogPhoto, virtualFitting, lookOptions = NO_LOOK, controlsTarget, fabricOptions = NO_FABRICS, defaultFabricId = null, productFabric, loadFabricPhoto, bodyLibrary, easeKey }: Props) {
   const split = controlsTarget !== undefined;
+  // Ação do painel que revalida a rota (gerar o link, por exemplo) atualiza a página, e os mesmos dados
+  // voltam em objetos novos. O que entra na montagem da Prova é comparado pelo conteúdo (`useKept`: as
+  // medidas, o ajuste do tecido e as outras roupas do look): sem isso, o Acabado se perdia e a Prévia
+  // recomeçava.
+  const measurementsBySize = useKept(measurementsProp);
   // Molde em prova: começa no que veio da página e muda a cada ajuste aplicado.
   // Se a página mandar outro molde (versão nova salva), recomeça dele.
   const [work, setWork] = useState({ source: sourceDoc, doc: sourceDoc });
@@ -249,7 +255,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
   );
   const resolved = useMemo(() => resolveFabric(fabricChoice, fabricOptions), [fabricChoice, fabricOptions]);
   const fabric = resolved.preset;
-  const fabricTuning = resolved.tuning;
+  const fabricTuning = useKept(resolved.tuning);
   // Fotos buscadas ao escolher o tecido (id → foto; null = não tinha ou falhou).
   const [photos, setPhotos] = useState<Record<string, FabricPhoto | null>>({});
   const pendingId = resolved.photoPending && resolved.optionId && !(resolved.optionId in photos) ? resolved.optionId : null;
@@ -333,10 +339,11 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
   const [lookNotes, setLookNotes] = useState<string[]>([]);
   // Camada do molde em prova e as outras roupas, para o Worker (estável entre renders).
   // As outras roupas vão no mesmo estado do molde em prova: a ampliada pelo encolhimento também é lavada.
-  const { layer, extras } = useMemo(() => {
+  const lookNow = useMemo(() => {
     const setup = lookSetup(look, lookOptions);
     return { layer: setup.layer, extras: setup.extras.map((e) => ({ ...e, doc: wornDocument(e.doc, cloth) })) };
   }, [look, lookOptions, cloth]);
+  const { layer, extras } = useKept(lookNow);
   // Com a foto do tecido, a cor vem dela (o material fica branco para não tingir).
   const color = photo ? "#ffffff" : FABRIC_COLOR[fabric];
   const colorRef = useRef(color);
