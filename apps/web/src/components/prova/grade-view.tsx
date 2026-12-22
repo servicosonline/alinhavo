@@ -82,6 +82,7 @@ export function GradeView({ doc, cloth, measurementsBySize, estimatedBySize, fab
     const scene = sceneRef.current;
     if (!scene) return;
     const { parts, vertices } = partsRef.current[i] ?? { parts: [], vertices: 0 };
+    scene.setArtVisible(viewModeRef.current === "tecido");
     scene.setMapColors(i, garmentPaint(viewModeRef.current, mapsRef.current[i] ?? null, parts, vertices), colorRef.current);
   }, []);
 
@@ -141,7 +142,7 @@ export function GradeView({ doc, cloth, measurementsBySize, estimatedBySize, fab
         watch.alive();
         if (msg.type === "ready") {
           scene.setBody(i, msg.body.positions, msg.body.indices, msg.seat ?? null, msg.body.cover);
-          scene.setGarment(i, msg.garment.positions, msg.garment.indices, colorRef.current, msg.decals, msg.garment.uv, msg.parts, msg.garment.trim);
+          scene.setGarment(i, msg.garment.positions, msg.garment.indices, colorRef.current, msg.decals, msg.garment.uv, msg.parts, msg.garment.trim, msg.art);
           partsRef.current[i] = { parts: msg.parts, vertices: msg.garment.positions.length / 3 };
           setFabricLimit(msg.fabricLimit);
           paint(i);

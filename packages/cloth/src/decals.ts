@@ -7,15 +7,15 @@ import type { PieceMesh } from "./mesh";
  * acabamento (mm, nas coordenadas da peça) é preso a um triângulo da malha
  * por coordenadas baricêntricas. A posição 3D sai da simulação a cada quadro:
  * soma dos três vértices pelos pesos. Ponto fora da malha (rente à borda) vai
- * para o ponto mais perto dela.
+ * para o ponto mais perto dela. A estampa não é decalque: vai impressa no tecido (`garmentArt`).
  */
 
 /** Distância máxima entre pontos de uma linha ou faixa, em mm: abaixo da malha (30 mm), para seguir a curva do tecido. */
 export const DECAL_STEP = 12;
-/** Divisões da grade de uma etiqueta ou estampa em cada direção. */
+/** Divisões da grade de uma etiqueta ou bordado em cada direção. */
 export const DECAL_GRID = 10;
 
-export type DecalKind = "pesponto" | "ziper" | "ziper-dentes" | "ziper-invisivel" | "etiqueta" | "estampa" | "bordado" | "pedraria";
+export type DecalKind = "pesponto" | "ziper" | "ziper-dentes" | "ziper-invisivel" | "etiqueta" | "bordado" | "pedraria";
 
 export type Decal = {
   kind: DecalKind;
@@ -29,11 +29,11 @@ export type Decal = {
   /** Três pesos por ponto (somam 1). */
   weights: Float32Array;
   indices?: Uint32Array;
-  /** u, v por ponto (etiqueta e estampa; v = 1 no alto da imagem). */
+  /** u, v por ponto (etiqueta e bordado; v = 1 no alto da imagem). */
   uv?: Float32Array;
   image?: string;
   text?: string;
-  /** Etiqueta ou estampa: largura ÷ altura do retângulo (para o texto ou a imagem não deformar). */
+  /** Etiqueta ou bordado: largura ÷ altura do retângulo (para o texto ou a imagem não deformar). */
   aspect?: number;
   /** Pedraria: cor (#rrggbb) e diâmetro da pedra em mm. */
   color?: string;
@@ -162,7 +162,7 @@ export function garmentDecals(finishes: readonly GarmentFinish[], meshes: readon
     } else if (s.kind === "pedraria") {
       if (s.stones.length === 0) continue;
       out.push({ ...base, kind: "pedraria", mode: "points", ...embedPoints(mesh, s.stones, offset), color: s.color, size: s.radius * 2 });
-    } else {
+    } else if (s.kind !== "estampa") {
       const [c0, c1, , c3] = s.corners;
       const pts: Point[] = [];
       const uv: number[] = [];

@@ -1,6 +1,7 @@
 import * as THREE from "three";
-import type { GarmentTrim, Seat } from "@alinhavo/cloth";
+import type { GarmentArt, GarmentTrim, Seat } from "@alinhavo/cloth";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { artLayout, artUv, type ArtLayout } from "@/lib/prova/art-sheet";
 import { clampLook } from "@/lib/prova/camera";
 import { hexToLinearRgb } from "@/lib/prova/colors";
 import { BACKING_MM, buildRim, RIM_ROWS, rimThickness, rimUv, seamStrength, updateRim, weld, weldScratch, type Rim, type WeldScratch } from "@/lib/prova/garment-edges";
@@ -10,8 +11,9 @@ import type { RenderQuality } from "@/lib/prova/quality";
 import { foldOcclusion, heatherOffsets, orientOutward, pieceComponents, vertexAdjacency, type Adjacency } from "@/lib/prova/shading";
 import { coverRepeat, shownWrinkles, type StudioSettings } from "@/lib/prova/studio";
 import { backdropTexture, studioEnvironment } from "./studio-light";
-import { FabricLibrary, setSheenColor, setTrimMap, trimTexture, WEAVE_MAP_KEY } from "./fabric-materials";
-import { CLOTH_UV, TRIM_UV } from "./fabric-shader";
+import { paintArtSheet, type ArtSheet } from "./art-sheet";
+import { FabricLibrary, setArtSheet, setSheenColor, setTrimMap, trimTexture, WEAVE_MAP_KEY } from "./fabric-materials";
+import { ART_UV, CLOTH_UV, FOLD_SHADE, TRIM_UV } from "./fabric-shader";
 
 /** Quanto a roupa é desenhada para fora da superfície dela, em mm (só visual). */
 const GARMENT_LIFT = 4;
@@ -413,6 +415,10 @@ export function disposeMesh(mesh: THREE.Mesh | null) {
   const shading = shadingOf(mesh);
   shading?.rims.forEach((r) => r.mesh.geometry.dispose());
   shading?.trimMap?.dispose();
+  if (shading?.art) {
+    shading.art.job++;
+    shading.art.sheet?.texture.dispose();
+  }
   const material = mesh.material;
   for (const m of Array.isArray(material) ? material : [material]) m.dispose();
 }
@@ -485,13 +491,15 @@ export function garmentGroups(
 /**
  * Sombreado guardado na malha da roupa: a oclusão das dobras (só na
  * qualidade "alta"), as cores do mapa por cima das quais ela vai e os
- * vizinhos de cada vértice; e as bordas (`garmentTrim`): as emendas a fechar, a tira das bordas livres
- * e o mapa de distâncias.
+ * vizinhos de cada vértice; as bordas (`garmentTrim`): as emendas a fechar, a tira das bordas livres
+ * e o mapa de distâncias; e as estampas (`paintArt`).
  */
 type GarmentShading = { adjacency: Adjacency; ao: Float32Array | null; scratch: Float32Array; base: Float32Array | null; textured: boolean;
   seams: { trim: GarmentTrim; strength: Float32Array; scratch: WeldScratch } | null;
   rims: GarmentRim[];
   trimMap: THREE.DataTexture | null;
+  /** `job`: a pintura em andamento (a que chegar atrasada é descartada). Null sem estampa. */
+  art: { prints: GarmentArt["prints"]; layout: ArtLayout; sheet: ArtSheet | null; job: number } | null;
 };
 
 /** Tira que acompanha a borda: a das bordas livres ou a margem sob a emenda (`backing`). */
@@ -509,7 +517,8 @@ function shadingOf(mesh: THREE.Mesh): GarmentShading | undefined {
  * Cada roupa do look é um grupo de triângulos com o material do seu tecido.
  * Os triângulos de cada parte são virados para fora (`orientOutward`), o
  * mesclado ganha o segundo UV (deslocado por parte) e a qualidade decide a
- * sombra recebida e a oclusão das dobras (`setGarmentQuality`).
+ * sombra recebida e a oclusão das dobras (`setGarmentQuality`). As estampas (`art`) aparecem depois de
+ * `paintArt`, que abre as imagens.
  */
 export function garmentMesh(
   positions: Float32Array,
@@ -518,6 +527,7 @@ export function garmentMesh(
   uv: Float32Array | undefined,
   quality: RenderQuality,
   trim?: GarmentTrim,
+  art?: GarmentArt,
 ): THREE.Mesh {
   const geometry = new THREE.BufferGeometry();
   const vertexCount = positions.length / 3;
@@ -534,6 +544,9 @@ export function garmentMesh(
   }
   // O shader do tecido sempre lê o lugar no mapa das bordas; sem ele, o ponto "longe de tudo".
   geometry.setAttribute(TRIM_UV, new THREE.BufferAttribute(trim?.uv.length === vertexCount * 2 ? trim.uv : new Float32Array(vertexCount * 2), 2));
+  const layout = art && uv ? artLayout(art, uv) : null;
+  geometry.setAttribute(ART_UV, new THREE.BufferAttribute(artUv(uv ?? new Float32Array(vertexCount * 2), art ?? { parts: [], prints: [] }, layout), 2));
+  geometry.setAttribute(FOLD_SHADE, new THREE.BufferAttribute(new Float32Array(vertexCount).fill(1), 1));
   groups.forEach((g, i) => geometry.addGroup(g.triStart * 3, g.triCount * 3, i));
   const mesh = new THREE.Mesh(
     geometry,
@@ -549,12 +562,36 @@ export function garmentMesh(
     seams: trim ? { trim, strength: new Float32Array(trim.linkWeight.length), scratch: weldScratch(vertexCount) } : null,
     rims: trim ? garmentRims(geometry, trim, groups, oriented) : [],
     trimMap: trim ? trimTexture(trim.map) : null,
+    art: art && layout ? { prints: art.prints, layout, sheet: null, job: 0 } : null,
   };
   mesh.userData[SHADING_KEY] = shading;
   for (const r of shading.rims) mesh.add(r.mesh);
   setGarmentQuality(mesh, quality);
   liftGarment(mesh, positions);
   return mesh;
+}
+
+/**
+ * Pinta as estampas da roupa numa folha de até `side` pontos e a liga aos materiais quando as imagens
+ * abrem; até lá fica a folha de antes. Chame ao montar a malha e ao trocar a qualidade.
+ */
+export function paintArt(mesh: THREE.Mesh, stage: Stage, side: number) {
+  const art = shadingOf(mesh)?.art;
+  if (!art) return;
+  const job = ++art.job;
+  const { maxTextureSize } = stage.renderer.capabilities;
+  void paintArtSheet(art.layout, art.prints, stage.fabrics.artImages, Math.min(side, maxTextureSize), stage.renderer.capabilities.getMaxAnisotropy()).then((sheet) => {
+    if (!sheet) return;
+    if (art.job !== job) return sheet.texture.dispose();
+    art.sheet?.texture.dispose();
+    art.sheet = sheet;
+    linkArt(mesh);
+  });
+}
+
+function linkArt(mesh: THREE.Mesh) {
+  const sheet = shadingOf(mesh)?.art?.sheet;
+  if (sheet) for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) setArtSheet(m, sheet);
 }
 
 /** As tiras das bordas: malhas filhas da roupa, com os mesmos materiais e o tecido seguindo pela borda. */
@@ -579,9 +616,10 @@ function rimMesh(garment: THREE.BufferGeometry, rim: Rim, groups: readonly Garme
   geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(count * 3), 3));
   geometry.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(count * 3), 3));
   geometry.setAttribute("color", new THREE.BufferAttribute(new Float32Array(count * 3).fill(1), 3));
+  geometry.setAttribute(FOLD_SHADE, new THREE.BufferAttribute(new Float32Array(count).fill(1), 1));
   geometry.setIndex(new THREE.BufferAttribute(rim.indices, 1));
   const flat = garment.getAttribute("uv") as THREE.BufferAttribute | undefined;
-  for (const name of ["uv", "uv1", CLOTH_UV, TRIM_UV]) {
+  for (const name of ["uv", "uv1", CLOTH_UV, TRIM_UV, ART_UV]) {
     const attr = garment.getAttribute(name) as THREE.BufferAttribute | undefined;
     if (attr && flat) geometry.setAttribute(name, new THREE.BufferAttribute(rimUv(rim, attr.array, name !== TRIM_UV, flat.array, triangles), 2));
   }
@@ -614,6 +652,7 @@ export function setGarmentQuality(mesh: THREE.Mesh, quality: RenderQuality) {
   shading.ao = alta ? (shading.ao ?? new Float32Array(n).fill(1)) : null;
   if (alta) updateOcclusion(mesh);
   if (shading.trimMap) for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) setTrimMap(m, shading.trimMap);
+  linkArt(mesh);
   for (const { mesh: strip } of shading.rims) {
     strip.material = mesh.material;
     strip.receiveShadow = alta;
@@ -657,6 +696,11 @@ function writeColors(mesh: THREE.Mesh) {
       for (let c = 0; c < 3; c++) out[i * 3 + c] = (base ? base[i * 3 + c]! : 1) * a;
     }
     attr.needsUpdate = true;
+    const fold = geometry.getAttribute(FOLD_SHADE) as THREE.BufferAttribute;
+    if (ao && shading.art) {
+      (fold.array as Float32Array).set(ao);
+      fold.needsUpdate = true;
+    }
     for (const { rim, mesh: strip } of shading.rims) {
       const color = strip.geometry.getAttribute("color") as THREE.BufferAttribute;
       const to = color.array as Float32Array;
@@ -665,6 +709,10 @@ function writeColors(mesh: THREE.Mesh) {
         for (let r = 0; r < RIM_ROWS; r++) for (let c = 0; c < 3; c++) to[(i * RIM_ROWS + r) * 3 + c] = out[v + c]!;
       }
       color.needsUpdate = true;
+      if (!ao || !shading.art) continue;
+      const shade = strip.geometry.getAttribute(FOLD_SHADE) as THREE.BufferAttribute;
+      for (let i = 0; i < rim.vertex.length; i++) (shade.array as Float32Array).fill(ao[rim.vertex[i]!]!, i * RIM_ROWS, (i + 1) * RIM_ROWS);
+      shade.needsUpdate = true;
     }
   }
   const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];

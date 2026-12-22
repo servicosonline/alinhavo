@@ -371,6 +371,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize: measurementsPr
     const { maps: m, parts, vertices } = lastMapsRef.current;
     const v = viewModeRef.current;
     scene.setStudio(v === "tecido" ? studioRef.current : null);
+    scene.setArtVisible(v === "tecido");
     scene.setMapColors(v === "fio" ? null : garmentPaint(v, m, parts, vertices, washRef.current), colorRef.current, v === "fio");
   }, []);
 
@@ -378,7 +379,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize: measurementsPr
   const show = useCallback(
     (scene: ProvaScene, msg: ReadyMessage | FinishReadyMessage) => {
       scene.setBody(msg.body.positions, msg.body.indices, msg.seat ?? null, msg.body.cover);
-      scene.setGarment(msg.garment.positions, msg.garment.indices, colorRef.current, msg.decals, msg.garment.uv, msg.parts, msg.garment.trim);
+      scene.setGarment(msg.garment.positions, msg.garment.indices, colorRef.current, msg.decals, msg.garment.uv, msg.parts, msg.garment.trim, msg.art);
       scene.setEdges(msg.edges.lines, msg.edges.owner);
       paint(scene);
     },

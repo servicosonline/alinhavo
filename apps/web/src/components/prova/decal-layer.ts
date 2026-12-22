@@ -5,7 +5,7 @@ import { decalPositions, type Decal } from "@alinhavo/cloth";
 const DECAL_LIFT = 1.5;
 /** Cor da linha do pesponto (linha de pesponto contrastante, como no jeans). */
 const STITCH_COLOR = 0xd9b45a;
-/** O bordado fica mais alto que a estampa (a linha tem volume), em mm. */
+/** O bordado fica mais alto que os outros (a linha tem volume), em mm. */
 const EMBROIDERY_LIFT = 2.5;
 /** O mundo da Prova tem escala 0,001 (mm → m): o tamanho do ponto no three é em metros. */
 const MM_TO_WORLD = 0.001;
@@ -84,7 +84,7 @@ type Item = { decal: Decal; object: THREE.Line | THREE.Mesh | THREE.Points; posi
 
 /**
  * Acabamentos desenhados sobre a roupa: linhas (pesponto, dentes do zíper),
- * malhas (faixa do zíper, etiqueta, estampa, bordado com relevo) e pontos (pedras) cujos pontos seguem a roupa
+ * malhas (faixa do zíper, etiqueta, bordado com relevo) e pontos (pedras) cujos pontos seguem a roupa
  * desenhada (`update`, a cada quadro). Mesmo grupo de coordenadas da roupa (mm).
  */
 export class DecalLayer {
@@ -137,19 +137,17 @@ export class DecalLayer {
           const texture = labelTexture(decal.text || "Etiqueta", decal.aspect ?? 2);
           this.textures.push(texture);
           material.map = texture;
-        } else if ((decal.kind === "estampa" || decal.kind === "bordado") && decal.image) {
+        } else if (decal.kind === "bordado" && decal.image) {
           const texture = new THREE.TextureLoader().load(decal.image);
           texture.colorSpace = THREE.SRGBColorSpace;
           this.textures.push(texture);
           material.map = texture;
           material.transparent = true;
           material.alphaTest = 0.05;
-          if (decal.kind === "bordado") {
-            // Relevo pelo próprio desenho (o claro sobe) e o brilho da linha de bordar.
-            material.bumpMap = texture;
-            material.bumpScale = 3;
-            material.roughness = 0.45;
-          }
+          // Relevo pelo próprio desenho (o claro sobe) e o brilho da linha de bordar.
+          material.bumpMap = texture;
+          material.bumpScale = 3;
+          material.roughness = 0.45;
         }
         object = new THREE.Mesh(geometry, material);
       }
