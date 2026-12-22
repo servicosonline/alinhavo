@@ -13,11 +13,12 @@ import { isUuid } from "@/lib/ids";
 import { parseMoneyToCents } from "@/lib/money";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
+import { noAccessText } from "@/lib/member-access";
 
 // Permissão de verdade: RLS (owner, admin, modelista e estilista editam). Aqui, validação e mensagens.
 
 const NO_CONFIG = "O Supabase ainda não foi configurado neste ambiente.";
-const NO_PERMISSION = "Só donos, admins, modelistas e estilistas editam coleções e produtos.";
+const NO_PERMISSION = noAccessText("colecao");
 
 async function ready(path: string) {
   if (!getSupabaseConfig()) return null;
@@ -299,10 +300,12 @@ export async function updateCollectionMoodboardAndPalette(
   const pantones = formData.getAll("color_pantone");
   const rawColors = names.map((n, i) => ({
     name: String(n ?? ""),
-    hex: String(hexes[i] ?? "#1B2A4A"),
+    hex: String(hexes[i] ?? ""),
     pantone: String(pantones[i] ?? ""),
   }));
   const colorPalette = normalizeColorPalette(rawColors);
+  const withoutHex = colorPalette.find((c) => !c.hex);
+  if (withoutHex) return { error: `A cor "${withoutHex.name}" está sem um código válido. Escolha a cor ou escreva o HEX, como #C85A32.` };
 
   const fabricIds = formData
     .getAll("fabric_palette_id")

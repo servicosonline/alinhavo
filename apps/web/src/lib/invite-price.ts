@@ -3,11 +3,11 @@
  * (a fonte única). Assento cheio: dono, admin e modelista (editam molde). Estilista: o assento dela, onde o
  * plano tem esse preço (no plano sem ele, conta como cheio). Leitura: grátis. Puro.
  *
- * Ainda não há cobrança (sem meio de pagamento): a conta só aparece na tela, para o dono saber antes de
- * convidar. No teste grátis e na cortesia nada é cobrado, mas o valor de quando assinar aparece igual.
+ * Quem ajusta a cobrança de verdade é a Edge Function `stripe-assentos`, quando a pessoa entra na equipe; aqui
+ * a conta aparece antes, para o dono saber. No teste grátis e na cortesia nada é cobrado, mas o valor de quando assinar aparece igual.
  */
 import type { SubscriptionStatus } from "./account";
-import { clampSeats, hasPrice, planById, type Plan, type PlanId } from "./plans";
+import { ANNUAL_MONTHS, clampSeats, hasPrice, planById, type Billing, type Plan, type PlanId } from "./plans";
 
 export type TeamRole = "owner" | "admin" | "modelista" | "estilista" | "leitura";
 export type SeatKind = "cheio" | "estilista" | "leitura";
@@ -37,10 +37,8 @@ export function rolePriceCents(planId: string | null | undefined, role: TeamRole
   return plan.precoPorUsuarioCents;
 }
 
-/** Mensalidade da equipe (o mínimo de assentos cheios do plano vale); null sem preço. */
-export function teamMonthlyCents(planId: string | null | undefined, roles: readonly TeamRole[]): number | null {
-  const plan = planOrNull(planId);
-  if (!plan || !hasPrice(plan)) return null;
+/** Assentos que a equipe ocupa num plano: no plano sem assento de estilista, ela conta como cheio; leitura não ocupa. */
+export function teamSeats(plan: Plan, roles: readonly TeamRole[]): { full: number; stylists: number } {
   const hasStylistSeat = plan.precoEstilistaCents !== undefined;
   let full = 0;
   let stylists = 0;
@@ -49,11 +47,19 @@ export function teamMonthlyCents(planId: string | null | undefined, roles: reado
     if (k === "cheio" || (k === "estilista" && !hasStylistSeat)) full++;
     else if (k === "estilista") stylists++;
   }
+  return { full, stylists };
+}
+
+/** Mensalidade da equipe (o mínimo de assentos cheios do plano vale); null sem preço. */
+export function teamMonthlyCents(planId: string | null | undefined, roles: readonly TeamRole[]): number | null {
+  const plan = planOrNull(planId);
+  if (!plan || !hasPrice(plan)) return null;
+  const { full, stylists } = teamSeats(plan, roles);
   return plan.precoPorUsuarioCents * clampSeats(plan, full) + (plan.precoEstilistaCents ?? 0) * stylists;
 }
 
 export type InviteQuote = {
-  /** Preço do papel convidado, por mês. */
+  /** Preço do papel convidado, por mês (no anual, por ano, como os outros valores). */
   roleCents: number;
   /** Mensalidade com quem já está na equipe e os convites ainda não aceitos. */
   beforeCents: number;
@@ -63,6 +69,8 @@ export type InviteQuote = {
   deltaCents: number;
   /** Cobrado agora (plano ativo) ou só quando assinar (teste, cortesia, vencida). */
   charging: boolean;
+  /** O período dos valores: o da assinatura que está sendo cobrada; sem ela, por mês. */
+  per: "mês" | "ano";
 };
 
 /** A conta do convite; null se o plano não tem preço decidido (a tela não mostra valor). */
@@ -72,11 +80,15 @@ export function inviteQuote(input: {
   members: readonly TeamRole[];
   pending: readonly TeamRole[];
   role: TeamRole;
+  billing?: Billing | null;
 }): InviteQuote | null {
+  const charging = input.status === "ativa";
+  const yearly = charging && input.billing === "anual";
+  const x = yearly ? ANNUAL_MONTHS : 1;
   const roleCents = rolePriceCents(input.planId, input.role);
   const team = [...input.members, ...input.pending];
   const beforeCents = teamMonthlyCents(input.planId, team);
   const afterCents = teamMonthlyCents(input.planId, [...team, input.role]);
   if (roleCents === null || beforeCents === null || afterCents === null) return null;
-  return { roleCents, beforeCents, afterCents, deltaCents: afterCents - beforeCents, charging: input.status === "ativa" };
+  return { roleCents: roleCents * x, beforeCents: beforeCents * x, afterCents: afterCents * x, deltaCents: (afterCents - beforeCents) * x, charging, per: yearly ? "ano" : "mês" };
 }

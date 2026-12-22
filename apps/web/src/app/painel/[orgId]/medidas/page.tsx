@@ -5,7 +5,7 @@ import { EmptyState, Loading, NotConfigured, PageHeader } from "@/components/pag
 import { ui } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { isUuid } from "@/lib/ids";
-import { canEditPatterns, getMyRole } from "@/lib/org-access";
+import { canEditPatterns, getMember } from "@/lib/org-access";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import { CreateSizeChartForm } from "./forms";
@@ -25,9 +25,9 @@ async function Tabelas({ params }: { params: PageProps<"/painel/[orgId]/medidas"
   const user = await requireUser(`/painel/${orgId}/medidas`);
   const supabase = await createClient();
 
-  const [orgRes, role, chartsRes] = await Promise.all([
+  const [orgRes, member, chartsRes] = await Promise.all([
     supabase.from("orgs").select("name").eq("id", orgId).maybeSingle(),
-    getMyRole(supabase, orgId, user.id),
+    getMember(supabase, orgId, user.id),
     supabase.from("size_charts").select("id, name, sizes(label, position)").eq("org_id", orgId).order("name"),
   ]);
   if (!orgRes.data) notFound();
@@ -40,7 +40,7 @@ async function Tabelas({ params }: { params: PageProps<"/painel/[orgId]/medidas"
         description="Uma por público ou por cliente. Os moldes usam a grade de tamanhos daqui."
       />
 
-      {canEditPatterns(role) && (
+      {canEditPatterns(member) && (
         <section className={ui.card} aria-label="Nova tabela">
           <h2 className={`${ui.eyebrow} mb-4`}>Nova tabela</h2>
           <CreateSizeChartForm orgId={orgId} />

@@ -1,37 +1,53 @@
 "use client";
 
 import { useActionState, useState } from "react";
+import { ActionForm } from "@/components/action-form";
 import { SubmitButton } from "@/components/submit-button";
 import { ROLE_LABEL, ui } from "@/components/ui";
 import type { SubscriptionStatus } from "@/lib/account";
+import { accessKeysFor, accessSummary, type AccessDiff } from "@/lib/member-access";
+import type { Billing, PlanId } from "@/lib/plans";
 import { inviteQuote, rolePriceCents, type TeamRole } from "@/lib/invite-price";
 import { formatMoney } from "@/lib/money";
+import { AccessFields } from "./access-fields";
 import { createInvite } from "./actions";
 import { CopyLink } from "./copy-link";
 
 const ROLES = ["modelista", "estilista", "leitura", "admin"] as const;
 
 /**
- * Convidar pessoa: e-mail, papel (com o preço do assento ao lado), se ela pode criar organizações próprias
+ * Convidar pessoa: e-mail, papel (com o preço do assento ao lado), o que ela pode fazer (recolhido, no padrão do papel), se ela pode criar organizações próprias
  * (começa desmarcado) e, antes de enviar, a mensalidade de hoje e a com este convite. No teste e na cortesia
  * nada é cobrado, mas o valor de quando assinar aparece igual.
  */
 export function InviteForm({
   orgId,
+  plan,
   planId,
   status,
+  billing,
   members,
   pending,
 }: {
   orgId: string;
+  /** O plano que vale agora: decide quais acessos aparecem. */
+  plan: PlanId;
   planId: string | null;
   status: SubscriptionStatus | null;
+  /** O ciclo da assinatura cobrada; null sem assinatura. */
+  billing: Billing | null;
   members: TeamRole[];
   pending: TeamRole[];
 }) {
-  const [state, action] = useActionState(createInvite.bind(null, orgId), undefined);
+  const [state, action, sending] = useActionState(createInvite.bind(null, orgId), undefined);
   const [role, setRole] = useState<(typeof ROLES)[number]>("modelista");
-  const quote = inviteQuote({ planId, status, members, pending, role });
+  const [access, setAccess] = useState<AccessDiff>({});
+  // Trocar o papel volta as caixas ao padrão dele.
+  const pickRole = (r: (typeof ROLES)[number]) => {
+    setRole(r);
+    setAccess({});
+  };
+  const quote = inviteQuote({ planId, status, billing, members, pending, role });
   const priceLabel = (r: TeamRole) => {
     const c = rolePriceCents(planId, r);
     if (c === null) return "";
@@ -40,7 +56,8 @@ export function InviteForm({
 
   return (
     <div className="space-y-4">
-      <form action={action} className="space-y-4">
+      {/* Depois do envio certo o formulário volta ao começo; o papel e os acessos (estado) voltam junto, senão ficam os do anterior. */}
+      <ActionForm action={action} state={state} pending={sending} onReset={() => pickRole("modelista")} className="space-y-4">
         <div className="grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end">
           <div>
             <label htmlFor="invite-email" className={ui.label}>
@@ -56,7 +73,7 @@ export function InviteForm({
               id="invite-role"
               name="role"
               value={role}
-              onChange={(e) => setRole(e.target.value as (typeof ROLES)[number])}
+              onChange={(e) => pickRole(e.target.value as (typeof ROLES)[number])}
               className={ui.input}
               data-invite-role
             >
@@ -69,6 +86,25 @@ export function InviteForm({
             </select>
           </div>
         </div>
+
+        <input type="hidden" name="access" value={JSON.stringify(access)} />
+        <details className="group rounded-lg border border-tinta/10 px-4 py-3" data-invite-access>
+          <summary className="flex cursor-pointer list-none items-start justify-between gap-3 text-sm [&::-webkit-details-marker]:hidden">
+            <span>
+              <span className="font-medium">O que esta pessoa pode fazer</span>
+              <span className="block text-xs text-tinta-suave" data-access-summary>
+                {role === "admin" ? "Tudo, inclusive cuidar da equipe" : accessSummary(role, access, accessKeysFor(plan))}
+              </span>
+            </span>
+            <span className={`${ui.link} shrink-0`}>
+              <span className="group-open:hidden">Personalizar</span>
+              <span className="hidden group-open:inline">Recolher</span>
+            </span>
+          </summary>
+          <div className="pt-4">
+            <AccessFields id="convite" role={role} access={access} onChange={setAccess} onPickRole={pickRole} plan={plan} planId={planId} />
+          </div>
+        </details>
 
         <label className="flex items-start gap-2 text-sm">
           <input type="checkbox" name="can_create_orgs" className="mt-0.5" data-invite-can-create />
@@ -83,10 +119,10 @@ export function InviteForm({
         {quote && (
           <div className="rounded-lg border border-tinta/10 bg-papel px-4 py-3 text-sm" data-invite-quote aria-live="polite">
             <p>
-              {ROLE_LABEL[role]}: <b>{quote.roleCents === 0 ? "grátis" : `${formatMoney(quote.roleCents)}/mês`}</b>
+              {ROLE_LABEL[role]}: <b>{quote.roleCents === 0 ? "grátis" : `${formatMoney(quote.roleCents)}/${quote.per}`}</b>
             </p>
             <p className="mt-1 text-tinta-suave">
-              {quote.charging ? "Mensalidade hoje" : "Ao assinar, a mensalidade"}: {formatMoney(quote.beforeCents)}
+              {quote.charging ? quote.per === "ano" ? "Anuidade hoje" : "Mensalidade hoje" : "Ao assinar, a mensalidade"}: {formatMoney(quote.beforeCents)}
               {" → "}
               <b className="text-tinta">com este convite, {formatMoney(quote.afterCents)}</b>
               {quote.deltaCents > 0 && ` (+${formatMoney(quote.deltaCents)})`}
@@ -96,14 +132,20 @@ export function InviteForm({
                 Já conta {pending.length === 1 ? "o convite pendente" : `os ${pending.length} convites pendentes`}.
               </p>
             )}
+            {quote.charging && quote.deltaCents > 0 && (
+              <p className="mt-1 text-xs text-tinta-suave">
+                A cobrança só muda quando a pessoa aceitar, proporcional aos dias que faltam
+                {quote.per === "ano" ? ", e sai no cartão na hora." : ", e a diferença entra na próxima fatura."}
+              </p>
+            )}
             {!quote.charging && <p className="mt-1 text-xs text-tinta-suave">Durante o teste grátis ou a cortesia, nada é cobrado.</p>}
           </div>
         )}
 
         <SubmitButton pendingText="Criando…">
-          {quote && quote.deltaCents > 0 ? `Convidar (+${formatMoney(quote.deltaCents)}/mês)` : "Convidar"}
+          {quote && quote.deltaCents > 0 ? `Convidar (+${formatMoney(quote.deltaCents)}/${quote.per})` : "Convidar"}
         </SubmitButton>
-      </form>
+      </ActionForm>
       {state?.error && (
         <p className={ui.error} role="alert">
           {state.error}

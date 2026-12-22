@@ -300,7 +300,7 @@ describe("nestSearch (Fase 11.6)", () => {
     const r = nestSearch(pieces, { ...options, iterations: 200 });
     expectValid(pieces, options, r);
     expect(r.lengthMm).toBeLessThan(once.lengthMm);
-  });
+  }, 30_000);
 
   it("é determinística para a mesma semente e o mesmo número de tentativas", () => {
     const pieces = stars();

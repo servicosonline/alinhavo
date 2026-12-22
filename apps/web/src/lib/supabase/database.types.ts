@@ -6,6 +6,9 @@
  *   npx supabase gen types typescript --project-id <id> > apps/web/src/lib/supabase/database.types.ts
  * Até lá, toda migração nova precisa atualizar este arquivo.
  */
+import type { InvoiceCustomer, InvoiceFilter } from "../billing/invoices";
+
+import type { AccessDiff } from "../member-access";
 
 export type OrgRole = "owner" | "admin" | "modelista" | "estilista" | "leitura";
 
@@ -53,7 +56,14 @@ type OrgSubscriptionRow = {
   plan_id: string;
   status: SubscriptionStatus;
   trial_ends_at: string | null;
+  /** Assentos cheios. */
   seats: number;
+  stylist_seats: number;
+  billing: "mensal" | "anual" | null;
+  currency: string | null;
+  current_period_end: string | null;
+  cancel_at_period_end: boolean;
+  // As colunas do provedor (provider_*, past_due_since, seat_sync_*) existem no banco, mas o app não pode ler.
   created_at: string;
   updated_at: string;
 };
@@ -111,6 +121,8 @@ type OrgMemberRow = {
   role: OrgRole;
   /** Pode criar organizações próprias (vem do convite; dono e admin mudam). */
   can_create_orgs: boolean;
+  /** Acessos que fogem do padrão do papel (`lib/member-access.ts`); só `set_member_access` escreve. */
+  access: AccessDiff;
   created_at: string;
   updated_at: string;
 };
@@ -127,8 +139,29 @@ type InviteRow = {
   accepted_by: string | null;
   /** A pessoa convidada pode criar organizações próprias. */
   can_create_orgs: boolean;
+  /** Acessos que fogem do padrão do papel (`lib/member-access.ts`). */
+  access: AccessDiff;
   created_at: string;
   updated_at: string;
+};
+
+/** Uma cobrança paga na lista de notas fiscais (platform_invoices). */
+export type PlatformInvoiceRow = {
+  id: string;
+  org_id: string | null;
+  org_name: string | null;
+  receipt_number: string | null;
+  amount_cents: number;
+  currency: string;
+  reason: string | null;
+  livemode: boolean;
+  paid_at: string;
+  customer: InvoiceCustomer | null;
+  nf_series: string | null;
+  nf_number: string | null;
+  nf_issued_on: string | null;
+  skip_reason: string | null;
+  resolved_at: string | null;
 };
 
 /** Desconto da indicação: percentual (0–100) ou valor fixo em centavos. */
@@ -862,7 +895,7 @@ export type Database = {
       };
       invites: {
         Row: InviteRow;
-        Insert: { org_id: string; email: string; role: OrgRole; created_by?: string; expires_at?: string; can_create_orgs?: boolean };
+        Insert: { org_id: string; email: string; role: OrgRole; created_by?: string; expires_at?: string; can_create_orgs?: boolean; access?: AccessDiff };
         Update: never;
         Relationships: [
           {
@@ -1057,6 +1090,28 @@ export type Database = {
         Insert: never;
         Update: never;
         Relationships: [Fk<"org_subscriptions_org_id_fkey", "org_id", "orgs">];
+      };
+      org_billing_details: {
+        Row: {
+          org_id: string;
+          country: string;
+          legal_name: string;
+          document_type: "cpf" | "cnpj";
+          document: string;
+          postal_code: string;
+          street: string;
+          number: string;
+          complement: string | null;
+          district: string;
+          city: string;
+          state: string;
+          updated_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [Fk<"org_billing_details_org_id_fkey", "org_id", "orgs">];
       };
       activity_log: {
         Row: ActivityLogRow;
@@ -1526,10 +1581,40 @@ export type Database = {
     Functions: {
       create_org: { Args: { p_name: string }; Returns: OrgRow };
       accept_invite: { Args: { p_token: string }; Returns: OrgMemberRow };
+      public_invite: {
+        Args: { p_token: string };
+        Returns: { state: "aberto" | "usado" | "vencido"; org_name: string | null; email: string | null; role: OrgMemberRow["role"] | null; has_account: boolean | null; access: AccessDiff | null }[];
+      };
+      set_member_access: {
+        Args: { p_org_id: string; p_user_id: string; p_role: OrgRole; p_access?: AccessDiff; p_can_create_orgs?: boolean | null };
+        Returns: OrgMemberRow;
+      };
       org_plan_status: {
         Args: { p_org_id: string };
-        Returns: { plan_id: string; status: SubscriptionStatus; trial_ends_at: string | null; days_left: number | null; seats: number }[];
+        Returns: { plan_id: string; status: SubscriptionStatus; trial_ends_at: string | null; days_left: number | null; seats: number; payment_due_at: string | null; billing: "mensal" | "anual" | null }[];
       };
+      save_billing_details: {
+        Args: {
+          p_org_id: string;
+          p_country: string;
+          p_legal_name: string;
+          p_document: string;
+          p_postal_code: string;
+          p_street: string;
+          p_number: string;
+          p_complement: string | null;
+          p_district: string;
+          p_city: string;
+          p_state: string;
+        };
+        Returns: undefined;
+      };
+      begin_checkout: { Args: { p_org_id: string; p_livemode: boolean }; Returns: { customer_id: string | null; session_id: string | null }[] };
+      billing_account: {
+        Args: { p_org_id: string; p_livemode: boolean };
+        Returns: { customer_id: string; subscription_id: string; provider_status: string; alive: boolean }[];
+      };
+      swap_checkout: { Args: { p_org_id: string; p_session_id: string }; Returns: string | null };
       create_tracking_link: {
         Args: { p_kind: "produto" | "colecao"; p_target: string; p_show: TrackingShow; p_days?: number | null };
         Returns: { id: string; token: string }[];
@@ -1761,6 +1846,12 @@ export type Database = {
         Args: Record<string, never>;
         Returns: { id: string; email_hint: string; status: ReferralStatus; created_at: string; paid_at: string | null; reward_status: string | null }[];
       };
+      platform_invoices: { Args: { p_filter: InvoiceFilter }; Returns: PlatformInvoiceRow[] };
+      platform_resolve_invoice: {
+        Args: { p_id: string; p_series: string | null; p_number: string | null; p_issued_on: string | null; p_skip_reason: string | null };
+        Returns: undefined;
+      };
+      platform_reopen_invoice: { Args: { p_id: string }; Returns: undefined };
       platform_set_referral_settings: {
         Args: {
           p_enabled: boolean;

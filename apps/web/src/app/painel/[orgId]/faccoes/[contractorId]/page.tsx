@@ -14,7 +14,7 @@ import { formatDocument } from "@/lib/document";
 import { isUuid } from "@/lib/ids";
 import { readReturnBySize, returnBySizeText, returnLimits, sizesText } from "@/lib/lot-return";
 import { formatMoney } from "@/lib/money";
-import { canManageContractors, canPayContractors, canSeeContractorMoney, getMyRole, getOrgPlan } from "@/lib/org-access";
+import { canManageContractors, canPayContractors, canSeeContractorMoney, getMember, getOrgPlan } from "@/lib/org-access";
 import { planAllows } from "@/lib/plans";
 import { getOrigin } from "@/lib/origin";
 import { readReceivedCounts, readSizeCounts } from "@/lib/production";
@@ -40,9 +40,9 @@ async function Faccao({ params }: { params: PageProps<"/painel/[orgId]/faccoes/[
   if (!isUuid(orgId) || !isUuid(contractorId)) notFound();
   const user = await requireUser(`/painel/${orgId}/faccoes/${contractorId}`);
   const supabase = await createClient();
-  const [conRes, role, plan, lotRes, payRes, linkRes, orgRes] = await Promise.all([
+  const [conRes, member, plan, lotRes, payRes, linkRes, orgRes] = await Promise.all([
     supabase.from("contractors").select("id, name, contact, document, second_quality_pct, active, notes").eq("org_id", orgId).eq("id", contractorId).maybeSingle(),
-    getMyRole(supabase, orgId, user.id),
+    getMember(supabase, orgId, user.id),
     getOrgPlan(supabase, orgId),
     supabase
       .from("product_subcontract_lots")
@@ -85,9 +85,9 @@ async function Faccao({ params }: { params: PageProps<"/painel/[orgId]/faccoes/[
     payments.map((p) => ({ contractorId: c.id, amountCents: p.amount_cents })),
     today,
   ).get(c.id)!;
-  const showMoney = canSeeContractorMoney(role);
-  const canManage = canManageContractors(role, plan);
-  const canPay = canPayContractors(role, plan);
+  const showMoney = canSeeContractorMoney(member);
+  const canManage = canManageContractors(member, plan);
+  const canPay = canPayContractors(member, plan);
   const link = linkRes.data && (!linkRes.data.expires_at || linkRes.data.expires_at > new Date().toISOString()) ? linkRes.data : null;
   const linkUrl = link ? `${await getOrigin()}/faccao/${link.token}` : null;
   const toCheck = lots.filter((l) => returnToCheck({ declaredAt: l.declared_at, checkedAt: l.return_checked_at, status: l.status }));

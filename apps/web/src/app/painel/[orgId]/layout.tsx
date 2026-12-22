@@ -2,7 +2,10 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { Container } from "@/components/page-shell";
 import { trialNotice } from "@/lib/account";
+import { getCurrentUser } from "@/lib/auth";
+import { billingOpen } from "@/lib/billing/server";
 import { isUuid } from "@/lib/ids";
+import { getMyRole } from "@/lib/org-access";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import { ModuleNav } from "./module-nav";
@@ -32,6 +35,13 @@ async function OrgBar({ params }: { params: LayoutProps<"/painel/[orgId]">["para
   ]);
   const notice = trialNotice(plan?.[0] ?? null);
   if (!data) return null;
+  // Quem pode assinar (o dono, com o pagamento aberto) vai direto; os outros, para a conta.
+  const user = notice ? await getCurrentUser() : null;
+  const role = user ? await getMyRole(supabase, orgId, user.id) : null;
+  const canSubscribe = role === "owner" && (await billingOpen(supabase)) !== null;
+  const overdue = Boolean(plan?.[0]?.payment_due_at);
+  // Na tolerância nada mudou para a equipe: só quem administra vê que o pagamento falhou.
+  const showNotice = notice !== null && !(overdue && plan?.[0]?.status === "ativa" && role !== "owner" && role !== "admin");
   return (
     <div className="border-b border-tinta/10 bg-papel">
       <div className="flex w-full flex-col gap-x-6 px-4 sm:flex-row sm:items-center sm:px-6 lg:px-10">
@@ -47,13 +57,14 @@ async function OrgBar({ params }: { params: LayoutProps<"/painel/[orgId]">["para
           </Link>
         </div>
         <ModuleNav orgId={orgId} />
-        {notice && (
+        {showNotice && (
           <Link
-            href="/painel/conta"
+            href={canSubscribe ? `/painel/${orgId}/assinar` : "/painel/conta"}
             className={`mb-3 self-start rounded-full px-3 py-1 font-mono text-[11px] whitespace-nowrap sm:mb-0 sm:ml-auto sm:self-center ${notice.tone === "alerta" ? "bg-linha/10 text-linha" : "border border-tinta/15 text-tinta-suave hover:text-tinta"}`}
             data-trial
           >
             {notice.text}
+            {canSubscribe && <strong className="font-semibold underline underline-offset-2"> {overdue ? "Acertar" : "Assinar"}</strong>}
           </Link>
         )}
       </div>

@@ -1,6 +1,6 @@
 # 18 · Plano: as sobras do teste de 21/12 (Fase 15, proposta em 21/12/2026)
 
-**Situação:** aprovado pelo Paulo em 21/12/2026, com as quatro decisões como propostas. A 15.1 está feita (branch `fase-15-1-custo-completo`), conferida na tela com login. A 15.2 está feita (branch `fase-15-2-quadros`, em pilha sobre a 15.1), medida na tela com login. A 15.3 está feita, conferida na tela com login, menos as três ações que gravam no banco (ver a etapa). A 15.4 está feita, medida na tela do `/experimentar`. A 15.5 e a 15.6 estão feitas (22/12/2026), cada uma com o que falta conferir na sua etapa. Da 15.2 à 15.6, tudo foi juntado na branch `publicar-fase-15`, com a qualidade 3D da Prova e o andar em looping, que correram à parte. A 15.7 não começou.
+**Situação:** aprovado pelo Paulo em 21/12/2026, com as quatro decisões como propostas. A 15.1 está feita (branch `fase-15-1-custo-completo`), conferida na tela com login. A 15.2 está feita (branch `fase-15-2-quadros`, em pilha sobre a 15.1), medida na tela com login. A 15.3 está feita, conferida na tela com login, menos as três ações que gravam no banco (ver a etapa). A 15.4 está feita, medida na tela do `/experimentar`. A 15.5 e a 15.6 estão feitas (22/12/2026), cada uma com o que falta conferir na sua etapa. Da 15.2 à 15.6, tudo foi juntado na branch `publicar-fase-15`, com a qualidade 3D da Prova e o andar em looping, que correram à parte. A fase foi publicada em 22/12/2026 (PR 87) e conferida em produção: os pontos das etapas passaram, menos o HEX das cores do moodboard (ver a 15.7).
 
 Origem: [relatório de 21/12](relatorio-processo-completo-2026-12-21.md). Só os pontos que o Paulo escolheu, na ordem dele: Dossiê (achado 1), quadros cortados (achado 2) e Acabado perdido (achado 3); depois as etiquetas do editor (achado 4), o aviso do rolo mais largo (achado 5) e os menores (achado 7).
 
@@ -134,6 +134,27 @@ Branch: `fase-15-6-mensagem-ia`.
 
 ### 15.7 Fechamento
 Publicar e refazer só estes pontos em produção, no computador e no tamanho de celular. Atualizar o plano 17 (14.6, 14.9 e 14.10) e o `CLAUDE.md`.
+
+**Feito (22/12/2026)**, em produção, no Ateliê Ponto Firme, com dados marcados "teste Claude":
+- **15.1:** o Dossiê deixa o produto sem ficha fora da média e o lista.
+- **15.2:** em 375 px, os formulários e menus da coleção cabem na tela.
+- **15.3:** com o Acabado na tela (2 min 27 s de cálculo), gerar o link com vídeo, registrar a prova virtual com vídeo e salvar um manequim não o descartam nem remontam a Prova. O vídeo sai em 720 × 960 e toca no link, em 375 px.
+- **15.4:** na calça com produto ligado, no zoom de abertura, nenhuma etiqueta de parte cruza outro texto.
+- **15.5:** na OP, o rolo de 152 cm com o risco que ocupa 139,8 cm mostra a sobra como nota, sem vermelho. O PDF não foi reaberto em produção.
+- **15.6:** o moodboard respondeu com a chamada de verdade. A mensagem de crédito esgotado continua conferida só com cliente falso.
+
+**Achados:**
+1. **Cores do moodboard todas com o mesmo HEX:** as cinco cores vieram com `#1B2A4A`. É o valor que `normalizeColorPalette` põe, calada, quando não reconhece o HEX recebido (só aceita `#RRGGBB`). A resposta crua não fica guardada, então o formato que veio não é conhecido.
+2. **Notificações no celular:** em 375 px, o quadro do sino sai 62 px pela esquerda. É anterior à Fase 15.
+3. **Ombro da blusa na Prova:** o corpo do manequim aparece junto da costura do ombro na Prévia, em "Alta" e em "Leve", também nas capturas. Não se sabe desde quando.
+4. **Números das costuras no editor** encostam no nome de alguns piques.
+
+**Corrigidos (22/12/2026), branch `correcoes-fase-15`:**
+- **Achado 1:** `readHexColor` lê o HEX sem "#", curto, com transparência ou com texto em volta. O que não der para ler fica vazio: a tela pede a cor, a cartela não salva sem ela, e o log da Vercel diz o formato que veio (`[ia] moodboard: HEX não reconhecido`). Falta repetir o moodboard em produção.
+- **Achado 2:** no celular, o quadro do sino ocupa a largura da tela. No `/painel`, os cartões "Continuar de onde parou" com nome longo alargavam a página (506 px em 375 px), e isso também saiu.
+
+- **Achado 3:** os triângulos do tecido (30 mm) entravam até 6 mm no corpo na beira do ombro. O corpo é desenhado 1 cm mais ao fundo, só na profundidade (`body-shader.ts`); a simulação e os mapas não mudam. Conferido no manequim em pé, de frente, de lado e de costas. Falta olhar o corpo realista e o movimento.
+- **Achado 4:** o nome do pique procura lugar livre em volta da ponta (`notchSpots`), com teste em todos os exemplos. Os números das costuras ainda se encostam entre si em partes muito pequenas, como o cós.
 
 ---
 

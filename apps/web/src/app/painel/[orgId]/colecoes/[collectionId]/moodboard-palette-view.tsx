@@ -5,7 +5,7 @@ import { useActionState, useState, useTransition } from "react";
 import { ActionForm } from "@/components/action-form";
 import { SubmitButton } from "@/components/submit-button";
 import { ui } from "@/components/ui";
-import type { CollectionPaletteColor } from "@/lib/collection";
+import { readHexColor, type CollectionPaletteColor } from "@/lib/collection";
 import { suggestCollectionMoodboardAndPalette, updateCollectionMoodboardAndPalette } from "../actions";
 
 type FabricOption = {
@@ -215,18 +215,21 @@ export function MoodboardPaletteView({
                         <input
                           type="color"
                           aria-label={`Seletor de cor ${i + 1}`}
-                          value={/^#[0-9A-Fa-f]{6}$/.test(c.hex) ? c.hex : "#1B2A4A"}
+                          value={readHexColor(c.hex) ?? "#FFFFFF"}
                           onChange={(e) => setColors((prev) => prev.map((item, idx) => (idx === i ? { ...item, hex: e.target.value.toUpperCase() } : item)))}
                           className="h-9 w-10 cursor-pointer rounded border border-tinta/25 bg-white p-0.5"
                         />
                         <input
                           name="color_hex"
                           value={c.hex}
-                          maxLength={7}
+                          maxLength={9}
+                          placeholder="#C85A32"
+                          aria-invalid={!readHexColor(c.hex)}
                           onChange={(e) => setColors((prev) => prev.map((item, idx) => (idx === i ? { ...item, hex: e.target.value.toUpperCase() } : item)))}
                           className={ui.input}
                         />
                       </div>
+                      {!readHexColor(c.hex) && <span className="mt-1 block text-xs text-linha">Escolha a cor ou escreva o código, como #C85A32.</span>}
                     </label>
                     <label className="block">
                       <span className="text-xs text-tinta-suave">Pantone / Referência</span>

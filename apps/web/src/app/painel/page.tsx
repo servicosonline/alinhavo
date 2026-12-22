@@ -115,7 +115,7 @@ async function Organizacoes() {
           </h2>
           <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             {recent.map((p) => (
-              <li key={p.id}>
+              <li key={p.id} className="min-w-0">
                 <Link
                   href={`/painel/${p.org_id}/moldes/${p.id}`}
                   className="group flex h-full items-center gap-4 rounded-2xl border border-tinta/10 bg-white p-4 transition hover:border-tinta/30"

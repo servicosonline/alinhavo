@@ -97,6 +97,7 @@ A partir daí:
 | `ANTHROPIC_AUTH_TOKEN` | Token do gateway (vai como `Authorization: Bearer`), quando o gateway pede token em vez de chave | Production |
 | `OPENAI_TEXT_MODEL` | Modelo da OpenAI que escreve os textos do produto quando o Claude ou o gateway falha (usa a `OPENAI_API_KEY`; sem ele, não há reserva). O moodboard não precisa dele (usa `gpt-6.1-terra`; este valor, se existir, troca o modelo). Recusa do Claude não vai para a reserva | Production |
 | `OPENAI_API_KEY` | Chave da API da OpenAI (fotos de catálogo e moodboard da coleção por IA; opcional). A OpenAI pode exigir a **verificação da organização** (em platform.openai.com → Settings → Organization) antes de liberar os modelos de imagem. Cada foto custa uns US$ 0,05 (rascunho) a US$ 0,20 (final), estimativa; limite de 30 por organização por mês | Production (e Preview, se quiser testar) |
+| `STRIPE_SECRET_KEY` | Chave do Stripe (assinatura; opcional, sem ela o botão Assinar não aparece). Ver "Assinatura pelo Stripe" | **Chave de testes só em Preview; em Production, só a chave real** |
 
 4. **Deploy**. Cada PR ganha uma URL de prévia; a `main` vai para produção.
 
@@ -135,6 +136,56 @@ select cron.schedule(
 5. Teste: cadastre um webhook no painel (para uma URL de teste, como um endereço do webhook.site) e clique em "Mandar teste"; em até um minuto ele aparece como "Entregue" em "Últimos envios".
 
 Para trocar o segredo: atualize os dois (`WEBHOOK_DISPATCH_SECRET` e `vault.update_secret`). Para parar os envios: `select cron.unschedule('webhooks-dispatch');` (os avisos esperam na fila).
+
+### Assinatura pelo Stripe
+
+O app abre a página de pagamento, e a Edge Function `stripe-webhook` (publicada pelo workflow) recebe os avisos e libera o plano. As chaves são configuradas à mão, por quem tem acesso ao Stripe, e nunca vão para o git nem para uma conversa.
+
+1. **Chave do app.** No Stripe, em *Developers → API keys*, crie uma chave **restrita** com escrita em *Checkout Sessions*, *Customer Portal*, *Invoices* (a prévia da troca de plano), *Products* e *Subscriptions*. Na Vercel, guarde em `STRIPE_SECRET_KEY`.
+2. **Chave das funções.** Crie outra chave restrita, só com **escrita** em *Subscriptions* (a `stripe-assentos` muda a quantidade; a `stripe-webhook` só lê). No Supabase, em *Edge Functions → Secrets*, guarde em `STRIPE_SECRET_KEY`.
+3. **Endereço dos avisos.** No Stripe, em *Developers → Webhooks*, crie um destino para `https://SEU-REF.supabase.co/functions/v1/stripe-webhook` com os eventos `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted` e `invoice.paid`. **O `invoice.paid` só entra depois de a função com a lista de notas (Fase 16.6) estar publicada, e antes da primeira venda:** a função antiga respondia que recebeu e ignorava, e o Stripe não manda de novo; sem o evento, a cobrança não aparece na lista de notas a emitir. Copie o segredo (`whsec_…`) para `STRIPE_WEBHOOK_SECRET`, também nos *Secrets* do Supabase. Sem ele, a função recusa tudo.
+4. As três coisas precisam ser do **mesmo modo** (testes ou real) e da mesma conta.
+5. **Novas tentativas no cartão.** No Stripe, em *Recuperação de receitas → Novas tentativas*, o prazo precisa passar dos **15 dias** de tolerância do app (ex.: 3 semanas) e, no fim, **cancelar a assinatura**. Com prazo menor, o Stripe cancela antes, e o cliente perde os dias prometidos. Vale para cada conta: repita na de produção.
+6. **Assentos.** A função `stripe-assentos` (publicada pelo workflow) acerta a cobrança quando a equipe muda. Ela usa o segredo que a `webhooks-dispatch` já tem; falta só agendar, uma vez, no *SQL Editor* (troque `SEU-REF`):
+
+```sql
+select cron.schedule(
+  'stripe-assentos',
+  '* * * * *',
+  $$
+  select net.http_post(
+    url := 'https://SEU-REF.supabase.co/functions/v1/stripe-assentos',
+    headers := jsonb_build_object(
+      'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'webhook_dispatch_secret')
+    ),
+    timeout_milliseconds := 60000
+  );
+  $$
+);
+```
+
+Sem o agendamento, quem entra na equipe não muda a cobrança. Depois de 5 falhas seguidas, os donos da plataforma são avisados pelo sino.
+
+As permissões das chaves restritas ainda não foram testadas de verdade. Se faltar alguma, o Stripe responde 403, e o registro do pedido em *Developers → Logs* diz qual.
+
+**Chave de testes nunca na produção da Vercel.** O cartão de teste é público. O app só mostra o pagamento de teste para a equipe da plataforma (`platform_admins`), mas a regra é não depender disso. A função do Supabase é uma só: enquanto ela estiver com as chaves de teste, os avisos reais são recusados, e vice-versa.
+
+**Teste do começo ao fim** (modo de teste, com a conta de um admin da plataforma, numa **organização criada só para o teste**: cancelar a deixa no Grátis e o teste grátis dela se perde).
+Antes, o Supabase que o app usa precisa ter as migrações e a função `stripe-webhook`, que só chegam pelo workflow, na `main`. Se o Preview da Vercel aponta para o Supabase de produção, o teste grava lá.
+
+1. Em *Configurações*, clique em **Assinar**, preencha os dados da nota e siga para o Stripe.
+2. Pague com o cartão de teste `4242 4242 4242 4242`, qualquer validade futura e CVC. O plano deve entrar em segundos.
+3. No Stripe, cancele a assinatura na hora: a organização volta para o Grátis.
+4. Repita com `4000 0000 0000 0002` (recusado): o plano não muda.
+5. Escolha "Outro país" no formulário: o botão desliga.
+6. Com o plano ativo, aceite um convite de Estilista: em até um minuto a assinatura no Stripe ganha o assento, com a diferença proporcional na próxima fatura.
+7. Em *Assinatura*, veja o valor da troca de plano, confira com a fatura de prévia do Stripe e confirme.
+8. Pagamento que falha: numa organização com plano **anual**, troque o cartão no portal por `4000 0000 0000 0341` (guarda, mas recusa a cobrança) e aceite um convite. A diferença é cobrada na hora, falha, e aparece o aviso com o prazo de 15 dias. Troque pelo 4242 e pague a fatura no portal: o aviso some. (O relógio de teste do Stripe não serve aqui: só vale para clientes criados dentro dele.)
+9. Cancele pelo portal: a página diz a data em que termina, e o plano continua até lá. No mensal, se alguém entrou na equipe depois do último pagamento, ela mostra também o valor da última cobrança.
+
+10. Em *Superadmin → Notas*, aba **Teste**: cada cobrança paga nos passos acima aparece com o valor e os dados do cliente. Não emita nota para elas.
+
+Aviso que falha aparece em *Developers → Webhooks* no Stripe, com o botão de reenviar, e em *Edge Functions → Logs* no Supabase. Assinatura paga que não mudou nenhum plano (cobrança em dobro, cortesia, sem organização) avisa os donos da plataforma pelo sino.
 
 ### Superadmin da plataforma
 

@@ -14,10 +14,11 @@ import { parseMoneyToCents } from "@/lib/money";
 import { sumCounts } from "@/lib/production";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
+import { noAccessText } from "@/lib/member-access";
 
 const EXPIRED = "Sua sessão expirou ou o pedido é inválido.";
-const NO_PERMISSION = "Só donos, admins, modelistas e estilistas cadastram facções.";
-const NO_PAY_PERMISSION = "Só o dono e os admins registram pagamentos às facções.";
+const NO_PERMISSION = noAccessText("producao");
+const NO_PAY_PERMISSION = noAccessText("pagamentos");
 
 async function ctx(orgId: unknown) {
   if (!getSupabaseConfig() || !isUuid(orgId)) return null;
@@ -42,7 +43,7 @@ function readContractor(formData: FormData):
   const pct = parsePercent(formData.get("secondQualityPct"));
   if (pct === undefined) return { error: "A % da 2ª escolha vai de 0 a 100." };
   const notes = String(formData.get("notes") ?? "").trim().slice(0, 600) || null;
-  return { fields: { name, contact, document: doc.value?.digits ?? null, second_quality_pct: pct, notes } };
+  return { fields: { name, contact, document: doc.value?.code ?? null, second_quality_pct: pct, notes } };
 }
 
 const duplicateName = (code: string | undefined) => code === "23505";

@@ -34,7 +34,7 @@ export type ClientFilter = "todos" | "trial" | "vencida" | "ativa" | "cortesia" 
 export const CLIENT_FILTERS: { id: ClientFilter; label: string }[] = [
   { id: "todos", label: "Todos" },
   { id: "trial", label: "Em teste" },
-  { id: "vencida", label: "Teste encerrado" },
+  { id: "vencida", label: "Vencidos" },
   { id: "ativa", label: "Pagantes" },
   { id: "cortesia", label: "Cortesia" },
   { id: "parados", label: "Sem uso há 14 dias" },
@@ -62,7 +62,7 @@ export interface ClientDetail {
   name: string;
   createdAt: string;
   thumbnailPath: string | null;
-  plan: { planId: string; status: SubscriptionStatus; trialEndsAt: string | null } | null;
+  plan: { planId: string; status: SubscriptionStatus; trialEndsAt: string | null; paymentDueAt: string | null } | null;
   members: ClientMember[];
   usage: Record<string, number>;
   ai: Record<string, { n: number; inputTokens: number; outputTokens: number }>;
@@ -84,7 +84,7 @@ export function readClientDetail(raw: unknown): ClientDetail | null {
     name: s(r.name),
     createdAt: s(r.created_at),
     thumbnailPath: s(r.thumbnail_path) || null,
-    plan: s(plan.plan_id) ? { planId: s(plan.plan_id), status: s(plan.status) as SubscriptionStatus, trialEndsAt: s(plan.trial_ends_at) || null } : null,
+    plan: s(plan.plan_id) ? { planId: s(plan.plan_id), status: s(plan.status) as SubscriptionStatus, trialEndsAt: s(plan.trial_ends_at) || null, paymentDueAt: s(plan.payment_due_at) || null } : null,
     members: arr(r.members).map((m) => ({
       userId: s(m.user_id),
       email: s(m.email),
@@ -133,6 +133,12 @@ export function auditText(action: string, meta: Record<string, unknown>): string
       return `adicionou um ajudante (${String(meta.papel ?? "")})`;
     case "admin_removido":
       return "tirou um ajudante";
+    case "nota_anotada":
+      return `anotou a nota fiscal ${String(meta.numero ?? "")} (série ${String(meta.serie ?? "")})`;
+    case "nota_dispensada":
+      return "tirou uma cobrança da lista de notas, sem nota";
+    case "nota_reaberta":
+      return meta.numero ? `devolveu à lista a cobrança da nota ${String(meta.numero)} (série ${String(meta.serie ?? "")})` : "devolveu uma cobrança à lista de notas";
     default:
       return action.replace(/_/g, " ");
   }

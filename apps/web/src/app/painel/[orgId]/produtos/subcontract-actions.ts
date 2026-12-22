@@ -11,8 +11,9 @@ import { parseMoneyToCents } from "@/lib/money";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import type { Json, SubcontractLotStatus } from "@/lib/supabase/database.types";
 import { createClient } from "@/lib/supabase/server";
+import { noAccessText } from "@/lib/member-access";
 
-const NO_PERMISSION = "Só donos, admins, modelistas e estilistas gerenciam romaneios de facção.";
+const NO_PERMISSION = noAccessText("producao");
 const VALID_STATUSES: SubcontractLotStatus[] = ["enviado", "parcial", "concluido", "cancelado"];
 
 async function ctx(orgId: unknown, productId: unknown) {

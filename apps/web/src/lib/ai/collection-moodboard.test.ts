@@ -30,6 +30,14 @@ describe("IA no Gate 2 · Moodboard e Cartela de Cores", () => {
     expect(readCollectionMoodboardSuggestion(JSON.stringify({ moodboard: "", cartela: [] }))).toBeNull();
   });
 
+  it("HEX que não dá para ler fica vazio, com o formato no log", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const res = readCollectionMoodboardSuggestion(JSON.stringify({ moodboard: "Inverno", cartela: [{ name: "Índigo", hex: "1b2a4b", pantone: "" }, { name: "Musgo", hex: "verde", pantone: "" }] }));
+    expect(res?.colors.map((c) => c.hex)).toEqual(["#1B2A4B", ""]);
+    expect(warn).toHaveBeenCalledWith("[ia] moodboard: HEX não reconhecido", ["1b2a4b", "verde"]);
+    warn.mockRestore();
+  });
+
   it("a mensagem leva os fatos da coleção", () => {
     expect(collectionMoodboardUserMessage({ colecao: { nome: "Verão Solar", temporada: null, rascunhoAtual: null }, tecidos: [] })).toContain("Verão Solar");
   });

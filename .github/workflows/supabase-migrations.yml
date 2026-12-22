@@ -64,3 +64,8 @@ jobs:
       # função recusa sem ele); por isso também sem verificação de JWT. O segredo é
       # configurado à mão (docs/07-deploy.md), não pelo CI.
       - run: supabase functions deploy webhooks-dispatch --project-ref "${{ vars.SUPABASE_PROJECT_ID }}" --use-api --no-verify-jwt --yes
+      # Avisos do Stripe: a função confere a assinatura de cada aviso (STRIPE_WEBHOOK_SECRET) e recusa
+      # tudo sem o segredo; o Stripe não manda JWT. Segredos configurados à mão (docs/07-deploy.md).
+      - run: supabase functions deploy stripe-webhook --project-ref "${{ vars.SUPABASE_PROJECT_ID }}" --use-api --no-verify-jwt --yes
+      # Assentos que acompanham a equipe: chamada pelo Cron, com o mesmo segredo da webhooks-dispatch.
+      - run: supabase functions deploy stripe-assentos --project-ref "${{ vars.SUPABASE_PROJECT_ID }}" --use-api --no-verify-jwt --yes

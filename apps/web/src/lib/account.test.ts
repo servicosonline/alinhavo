@@ -27,6 +27,14 @@ describe("aviso do teste grátis", () => {
     expect(trialNotice({ plan_id: "confeccao", status: "vencida", days_left: 0 })?.text).toMatch(/terminou/);
   });
 
+  it("pagamento atrasado: até quando o plano vale e, depois, o Grátis (sem falar em teste)", () => {
+    const due = "2027-01-06T02:00:00Z"; // 23h do dia 5 em Brasília
+    expect(trialNotice({ plan_id: "confeccao", status: "ativa", days_left: null, payment_due_at: due })).toEqual({ tone: "alerta", text: "O pagamento não passou: o plano vale até 05/01." });
+    const depois = trialNotice({ plan_id: "confeccao", status: "vencida", days_left: null, trial_ends_at: null, payment_due_at: due })!;
+    expect(depois.text).toMatch(/pagamento não entrou.*Grátis/);
+    expect(depois.text).not.toMatch(/teste/i);
+  });
+
   it("plano em dia ou cortesia não aparece", () => {
     expect(trialNotice({ plan_id: "confeccao", status: "ativa", days_left: null })).toBeNull();
     expect(trialNotice({ plan_id: "confeccao", status: "cortesia", days_left: null })).toBeNull();

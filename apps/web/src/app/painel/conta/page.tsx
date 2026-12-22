@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Suspense } from "react";
 import { Avatar } from "@/components/account/avatar";
 import { AvatarCropper } from "@/components/account/avatar-cropper";
@@ -6,6 +7,7 @@ import { Container, Loading, NotConfigured, PageHeader } from "@/components/page
 import { ROLE_LABEL, ui } from "@/components/ui";
 import { STATUS_LABEL, displayName, planName, type SubscriptionStatus } from "@/lib/account";
 import { requireUser } from "@/lib/auth";
+import { billingOpen } from "@/lib/billing/server";
 import { formatDocument } from "@/lib/document";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
@@ -44,6 +46,7 @@ async function Conta({ searchParams }: { searchParams: PageProps<"/painel/conta"
       return { org: m.orgs, role: m.role, plan: data?.[0] ?? null };
     }),
   );
+  const paymentOpen = (await billingOpen(supabase)) !== null;
   const name = displayName(profile, user.email);
 
   return (
@@ -102,24 +105,32 @@ async function Conta({ searchParams }: { searchParams: PageProps<"/painel/conta"
                       </p>
                     </div>
                     {plan && (
-                      <span className={plan.status === "vencida" || plan.status === "cancelada" ? ui.tagAlert : ui.tag}>
-                        {STATUS_LABEL[plan.status as SubscriptionStatus]}
-                        {plan.status === "trial" && plan.days_left !== null && ` · ${plan.days_left} ${plan.days_left === 1 ? "dia" : "dias"}`}
+                      <span className="flex flex-wrap items-center gap-2">
+                        <span className={plan.status === "vencida" || plan.status === "cancelada" ? ui.tagAlert : ui.tag}>
+                          {STATUS_LABEL[plan.status as SubscriptionStatus]}
+                          {plan.status === "trial" && plan.days_left !== null && ` · ${plan.days_left} ${plan.days_left === 1 ? "dia" : "dias"}`}
+                        </span>
+                        {role === "owner" && (plan.status === "ativa" || plan.payment_due_at) && (
+                          <Link href={`/painel/${org.id}/assinar`} className={ui.buttonGhost}>
+                            Ver a assinatura
+                          </Link>
+                        )}
+                        {paymentOpen && role === "owner" && !plan.payment_due_at && plan.status !== "ativa" && plan.status !== "cortesia" && (
+                          <Link href={`/painel/${org.id}/assinar`} className={ui.buttonGhost}>
+                            Assinar
+                          </Link>
+                        )}
                       </span>
                     )}
                   </li>
                 ))}
               </ul>
             )}
-            <div className="flex flex-wrap gap-2 border-t border-tinta/10 pt-4">
-              <button type="button" disabled className={ui.buttonGhost} title="Em breve">
-                Forma de pagamento
-              </button>
-              <button type="button" disabled className={ui.buttonGhost} title="Em breve">
-                Cancelar plano
-              </button>
-              <span className="self-center font-mono text-[11px] text-tinta-suave uppercase">Em breve</span>
-            </div>
+            <p className={`${ui.muted} border-t border-tinta/10 pt-4`}>
+              {paymentOpen
+                ? "Cartão, recibos, troca de plano e cancelamento ficam na página da assinatura de cada organização, só para o dono."
+                : "A assinatura chega em breve."}
+            </p>
           </section>
           <ReferralSection cardClass={card} />
         </div>

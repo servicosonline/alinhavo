@@ -7,8 +7,8 @@ Rascunho para orientar a Fase 0. Toda tabela de negócio tem `org_id`, `created_
 | Tabela | Campos principais |
 |---|---|
 | `orgs` | id, nome, plano |
-| `org_members` | org_id, user_id, papel (`owner`, `admin`, `modelista`, `estilista`, `leitura`) |
-| `invites` | org_id, e-mail, papel, token, expira_em |
+| `org_members` | org_id, user_id, papel (`owner`, `admin`, `modelista`, `estilista`, `leitura`), acessos que fogem do papel (`access`) |
+| `invites` | org_id, e-mail, papel, acessos (`access`), token, expira_em |
 
 **Implementado** em `supabase/migrations/20261113000000_orgs_membros_convites.sql`:
 
@@ -25,18 +25,41 @@ Rascunho para orientar a Fase 0. Toda tabela de negócio tem `org_id`, `created_
 | admin | sim | sim | sim | menos owner | não |
 | modelista, estilista, leitura | sim | não | não | não | não |
 
+**Acessos por pessoa** (Fase 18.1, migração `20261223125000_acessos_por_pessoa.sql`, testes em `tests-pglite/acessos.test.ts`). O papel dá o mínimo e o padrão; `access` guarda só a diferença (`{}` = igual ao papel):
+
+| Acesso (chave) | owner, admin | modelista | estilista | leitura | Função |
+|---|---|---|---|---|---|
+| `moldes` | mínimo | mínimo | bloqueado | bloqueado | `private.can_edit_patterns` |
+| `colecao` | mínimo | ligado | mínimo | bloqueado | `private.can_edit_products` |
+| `aprovacao` | mínimo | ligado | desligado | bloqueado | `private.can_request_approval` |
+| `encaixe` | mínimo | ligado | desligado | bloqueado | `private.can_nest` |
+| `producao` (pede `colecao`) | mínimo | ligado | ligado | bloqueado | `private.can_manage_production`, `can_manage_contractors`; o romaneio pede este acesso com `can_edit_products` (o plano Estilista também tem romaneio) |
+| `pagamentos` (pede `producao`) | mínimo | desligado | desligado | bloqueado | `private.can_pay_contractors` |
+
+- A regra está em `private.access_rule` e, igual, em `apps/web/src/lib/member-access.ts`. Quem confere é `private.has_access(org, acesso)`; o plano vale por cima.
+- Escrever: no convite, o gatilho confere e recusa o que o papel não permite; na equipe, só por `set_member_access(org, pessoa, papel, acessos, pode_criar_orgs)` (dono e admin). Trocar o papel limpa os acessos. `accept_invite` copia, descartando o que a regra não permite mais.
+- Os assentos da cobrança seguem só o papel. Toda mudança vai para a atividade (`acessos_mudaram`).
+- Onde as seções abaixo dizem "quem edita moldes" ou "quem edita produtos" para encaixe, aprovação, produção e pagamentos, vale esta tabela.
+
 ## Conta, plano e atividade
 
 **Implementado** em `20261115110000_conta_e_trial.sql` e `20261115120000_registro_atividade.sql` (testes em `tests-pglite/conta-trial.test.ts` e `atividade.test.ts`):
 
 | Tabela | Campos principais |
 |---|---|
-| `profiles` | user_id, nome, sobrenome, tipo e número do documento (CPF/CNPJ só dígitos), foto, boas-vindas vistas, primeiros passos fechados |
+| `profiles` | user_id, nome, sobrenome, tipo e número do documento (CPF/CNPJ sem pontuação, letras do CNPJ em maiúsculas), foto, boas-vindas vistas, primeiros passos fechados |
 | `org_subscriptions` | org_id, plano (ids de `apps/web/src/lib/plans.ts`), status (`trial`, `ativa`, `vencida`, `cancelada`, `cortesia`), fim do teste, usuários |
+| `billing_events` | id do aviso no Stripe, org_id (null = sem organização nossa), assinatura, resultado, quando. Sem leitura pelo app |
+| `org_billing_details` | org_id, país, nome ou razão social, CPF/CNPJ, endereço (dados da nota) |
+| `billing_invoices` | cobrança paga no Stripe (id da fatura, org_id, valor, moeda, dia, teste ou real), cópia dos dados da nota e, depois, série, número e dia da nota fiscal ou o motivo de não ter. Só o dono da plataforma lê, por `platform_invoices` |
+| `org_checkouts` | org_id, a página de pagamento aberta agora. Sem leitura pelo app |
 | `activity_log` | org_id, user_id (null = cliente sem conta), ação, entidade, id, meta (sem dado pessoal), quando |
 
-- **Perfil:** só a própria pessoa lê e escreve. CPF e CNPJ conferidos pelo dígito verificador (`private.valid_cpf`, `private.valid_cnpj`). Dado pessoal (LGPD): não vai para a equipe nem para o registro.
-- **Plano:** toda organização nova nasce em teste de 15 dias (gatilho `orgs_trial`; as que já existiam viraram `cortesia`). Ninguém escreve pelo app; membros leem. `org_plan_status(org)` devolve o status de agora (teste vencido = `vencida`) e os dias que faltam. O plano bloqueia desde 17/11/2026 (`private.org_plan`, `private.plan_allows`; teste vencido ou cancelado = Grátis; ver a migração `20261117040000_bloqueio_por_plano.sql`). Ler nunca é bloqueado.
+- **Convite sem login** (migração `20261223110000_convite_com_email.sql`, testes em `convite-publico.test.ts`): `public_invite(token)` devolve organização, e-mail, papel e se já existe conta, só do convite aberto; usado ou vencido devolve só o estado. Aceitar continua só por `accept_invite`, logado.
+- **Perfil:** só a própria pessoa lê e escreve. CPF e CNPJ conferidos pelo dígito verificador (`private.valid_cpf`, `private.valid_cnpj`; o CNPJ com letras vale desde `20261222120000_cnpj_com_letras.sql`). Dado pessoal (LGPD): não vai para a equipe nem para o registro.
+- **Plano:** toda organização nova nasce em teste de 15 dias (gatilho `orgs_trial`; as que já existiam viraram `cortesia`). Ninguém escreve pelo app; membros leem. `org_plan_status(org)` devolve o status de agora (teste vencido, ou pagamento atrasado além da tolerância = `vencida`) e os dias que faltam. O plano bloqueia desde 17/11/2026 (`private.org_plan`, `private.plan_allows`; teste vencido ou cancelado = Grátis; ver a migração `20261117040000_bloqueio_por_plano.sql`). Ler nunca é bloqueado.
+- **Assinatura** (migrações `20261222100000_assinatura.sql` e `20261222110000_assinar.sql`, testes em `edge-stripe.test.ts` e `assinar.test.ts`): `org_subscriptions` guarda também assentos Estilista (`seats` = cheios), ciclo, moeda, fim do período, cancelamento marcado e os ids do Stripe (`provider_*`, que o app não lê). Só `apply_billing_subscription` (chave de serviço) muda o plano: cada aviso vale uma vez, leitura mais velha não vale, cortesia nunca muda e a segunda assinatura viva não substitui a primeira. Os dados da nota são só do dono (`save_billing_details`); `begin_checkout` recusa sem eles, fora do Brasil, na cortesia e com plano ativo. Organização com assinatura viva não se apaga.
+- **Vida da assinatura** (Fase 16.3, migração `20261223100000_vida_da_assinatura.sql`, testes em `vida-assinatura.test.ts`): `past_due_since` guarda o primeiro atraso; com 15 dias (`private.payment_grace`) o status de agora vira `vencida` e vale o Grátis, até o pagamento entrar. O **status de agora** sai sempre de `private.subscription_status_now`. `org_plan_status` devolve também `payment_due_at` (fim da tolerância) e o ciclo. `claim_seat_syncs`/`finish_seat_sync` (chave de serviço) entregam à função `stripe-assentos` as assinaturas em dia cujos assentos não batem com a equipe (`private.team_seats`). `billing_account` devolve os ids do Stripe só ao dono.
 - **Medidas da piloto** (migração `20261218100000_medidas_peca_pronta.sql`, testes em `medidas-piloto.test.ts`): `products.pilot_measurements`, `{ size, washed, values }` em mm, um tamanho só, conferido por `private.valid_pilot_measurements`; quem edita produtos grava, e o lacre da piloto trava.
 - **Lacre com ficha e motivos** (Fase 13.3, migração `20261219100000_lacre_com_ficha_e_motivos.sql`, testes em `lacre-ficha-motivos.test.ts`): `product_seals` ganhou `pattern_version` (a versão do molde no lacre), e `tech_pack_id` entra depois, uma vez, por `attach_seal_tech_pack(produto, ficha)`. `seal_product(produto, medidas_fora, motivo)` recusa a lista de medidas fora da tolerância sem o motivo. `process_overrides` (org_id, kind, product_id, order_id, reason, details, created_by, created_at): registro único de exceções, imutável, lido por todo membro e gravado só pelas funções. Quem compara a piloto com o molde é o servidor do app; o banco confia na lista que recebe dele.
 - **Trava da piloto** (Fase 13.4, migração `20261219110000_trava_da_piloto.sql`, testes em `trava-piloto.test.ts`): `process_overrides` ganhou os tipos `producao_sem_piloto` e `op_sem_piloto` (`details`: `falta` e, na OP, `numero`). Os gatilhos `products_trava_piloto` e `production_orders_trava_piloto` recusam, sem motivo, produto próprio que entra em `producao` e OP nova com a piloto não lacrada. O motivo só chega por `set_product_status(produto, status, motivo)` e `create_production_order(...)`, que rodam com a permissão de quem chama. Isentos: `private_label`, o que já estava em produção e gravação sem pessoa logada. **Desde a 14.7** (`20261221100000_status_com_op.sql`), `create_production_order` também passa o produto para `producao` quando ele ainda não está, no mesmo pedido e com o motivo ainda valendo: o motivo dado na OP serve para os dois e cada ação ganha a sua linha (`op_sem_piloto` e `producao_sem_piloto`). O insert direto em `production_orders` não muda o status.
@@ -128,7 +151,7 @@ Tecido (`fabrics`): além de largura, gramatura e preço, o comportamento na Pro
 
 | Tabela | Campos principais |
 |---|---|
-| `contractors` | **(feito)** org_id, name (único por organização, sem diferença de maiúsculas), contact, document (só dígitos, CPF ou CNPJ válido), second_quality_pct (0 a 100, padrão 0), active, notes |
+| `contractors` | **(feito)** org_id, name (único por organização, sem diferença de maiúsculas), contact, document (sem pontuação, CPF ou CNPJ válido), second_quality_pct (0 a 100, padrão 0), active, notes |
 | `product_subcontract_lots` | **(feito)** o romaneio (Fase 9.5) ganhou contractor_id e second_quality_pct (foto da % da facção na remessa) |
 | `contractor_payments` | **(feito)** org_id, contractor_id, paid_on, amount_cents, lot_id? (a remessa, da mesma facção), note, created_by |
 
