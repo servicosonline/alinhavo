@@ -1,0 +1,79 @@
+import * as THREE from "three";
+import { TRIM_TEXEL_MM } from "@alinhavo/cloth";
+import { WRINKLE_MM } from "../../lib/prova/wrinkles";
+
+/** Atributo da malha com o lugar no tecido, em mm, deslocado por parte (o das rugas). */
+export const CLOTH_UV = "clothUv";
+
+/** Atributo da malha com o lugar no mapa de distâncias da parte (`garmentTrim`). */
+export const TRIM_UV = "trimUv";
+
+/**
+ * O sulco da costura e o degrau da barra dobrada, em mm no tecido (valores de olho). `clothTrim` lê a
+ * distância no mapa e dá a inclinação do relevo e o quanto escurece. Quando o detalhe fica menor que um
+ * pixel (`pixel`, em mm no tecido), ele alarga e enfraquece na mesma medida: some sem cintilar. O lugar
+ * no mapa é lido dentro do triângulo (`centroid`), senão a silhueta leria a parte vizinha.
+ */
+const TRIM_FUNCTION = `
+uniform sampler2D trimMap;
+uniform vec2 trimTexel;
+centroid varying vec2 vTrimUv;
+vec3 clothTrim() {
+  vec2 at = texture2D( trimMap, vTrimUv ).xy;
+  vec2 fw = fwidth( vWrinkleUv ) * ${WRINKLE_MM.toFixed(1)};
+  float pixel = max( fw.x, fw.y );
+  vec2 du = texture2D( trimMap, vTrimUv + vec2( trimTexel.x * 0.5, 0.0 ) ).xy - texture2D( trimMap, vTrimUv - vec2( trimTexel.x * 0.5, 0.0 ) ).xy;
+  vec2 dv = texture2D( trimMap, vTrimUv + vec2( 0.0, trimTexel.y * 0.5 ) ).xy - texture2D( trimMap, vTrimUv - vec2( 0.0, trimTexel.y * 0.5 ) ).xy;
+  vec2 seamDir = vec2( du.x, dv.x ) / ${TRIM_TEXEL_MM.toFixed(1)};
+  vec2 hemDir = vec2( du.y, dv.y ) / ${TRIM_TEXEL_MM.toFixed(1)};
+  float seamWide = max( 1.8, pixel );
+  float seam = at.x / seamWide;
+  float groove = exp( - seam * seam ) * 1.8 / seamWide;
+  float hemWide = max( 1.6, pixel );
+  float hem = at.y / hemWide;
+  float ledge = exp( - hem * hem ) * 1.6 / hemWide;
+  float below = ( at.y - 1.2 ) / hemWide;
+  vec2 slope = seamDir * ( 0.9 * seam * groove ) - hemDir * ( 0.35 * ledge );
+  float shade = 1.0 - 0.4 * groove - 0.22 * exp( - below * below ) * 1.6 / hemWide;
+  return vec3( slope, shade );
+}`;
+
+const replaceOnce = (source: string, from: string, to: string) => {
+  if (source.split(from).length !== 2) throw new Error(`O shader do three mudou: não achei "${from}".`);
+  return source.replace(from, () => to);
+};
+
+/**
+ * A normal lida dentro do triângulo: na borda arredondada ela gira meia-volta em menos de um pixel, e o
+ * antisserrilhado a extrapolaria para fora (pontos claros e escuros ao longo da barra).
+ */
+const centroidNormal = (chunk: string) => replaceOnce(chunk, "varying vec3 vNormal;", "centroid varying vec3 vNormal;");
+
+/**
+ * Junta ao shader do three as rugas (somadas ao relevo da trama: o three só aceita um mapa de
+ * normais), o tom da trama (canal alfa do mapa dela) e as bordas (`clothTrim`: emenda e barra). `weaveTone` 0 apaga tudo: nas
+ * vistas de mapa a cor é lida contra a legenda, sem sombra de fio por cima.
+ */
+export function patchFabricShader(shader: { vertexShader: string; fragmentShader: string }) {
+  shader.vertexShader = replaceOnce(
+    replaceOnce(replaceOnce(shader.vertexShader, "#include <normal_pars_vertex>", centroidNormal(THREE.ShaderChunk.normal_pars_vertex)), "#include <common>", `#include <common>\nattribute vec2 ${CLOTH_UV};\nvarying vec2 vWrinkleUv;\nattribute vec2 ${TRIM_UV};\ncentroid varying vec2 vTrimUv;`),
+    "#include <uv_vertex>",
+    `#include <uv_vertex>\nvWrinkleUv = ${CLOTH_UV} / ${WRINKLE_MM.toFixed(1)};\nvTrimUv = ${TRIM_UV};`,
+  );
+  const normal = replaceOnce(
+    THREE.ShaderChunk.normal_fragment_maps,
+    "mapN.xy *= normalScale;",
+    "mapN.xy *= normalScale * weaveTone;\n\tmapN.xy += ( wrinkle.xy / wrinkle.z ) * wrinkleAmount;\n\tmapN.xy -= trim.xy * weaveTone;",
+  );
+  let fragment = replaceOnce(
+    replaceOnce(shader.fragmentShader, "#include <normal_pars_fragment>", centroidNormal(THREE.ShaderChunk.normal_pars_fragment)),
+    "#include <common>",
+    `#include <common>\nuniform sampler2D wrinkleMap;\nuniform float wrinkleAmount;\nuniform float weaveTone;\nuniform float weaveDetail;\nvarying vec2 vWrinkleUv;${TRIM_FUNCTION}`,
+  );
+  fragment = replaceOnce(
+    fragment,
+    "#include <color_fragment>",
+    "#include <color_fragment>\nvec3 wrinkle = texture2D( wrinkleMap, vWrinkleUv ).xyz * 2.0 - 1.0;\ndiffuseColor.rgb *= 1.0 + weaveTone * weaveDetail * ( texture2D( normalMap, vNormalMapUv ).a * 2.0 - 1.0 );\nvec3 trim = clothTrim();\ndiffuseColor.rgb *= mix( 1.0, trim.z, weaveTone );",
+  );
+  shader.fragmentShader = replaceOnce(fragment, "#include <normal_fragment_maps>", normal);
+}

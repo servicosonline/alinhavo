@@ -1,10 +1,11 @@
 import * as THREE from "three";
-import type { Decal, Seat } from "@alinhavo/cloth";
+import type { Decal, GarmentTrim, Seat } from "@alinhavo/cloth";
 import { frontmostLine, nearestLine } from "@/lib/prova/edges";
 import { frameAt, frameOf } from "@/lib/prova/motion";
 import type { ProvaPart } from "@/lib/prova/protocol";
 import type { RenderQuality } from "@/lib/prova/quality";
 import { turntableAngle, turntablePosition } from "@/lib/prova/video";
+import { frameDistance, type StudioSettings } from "@/lib/prova/studio";
 import { DecalLayer } from "./decal-layer";
 import { grainGridTexture } from "./grain-texture";
 import { bodyMesh, disposeMesh, garmentGroups, garmentMesh, liftGarment, paintGarment, seatMesh, setGarmentQuality, Stage } from "./stage";
@@ -59,6 +60,8 @@ export class ProvaScene {
   private lastPaint: { colors: Float32Array | null; grain: boolean } = { colors: null, grain: false };
   /** Foto do tecido pedida (para ignorar uma carga que chegou atrasada). */
   private photoKey = "";
+  /** "Só a peça": o corpo e o banco não são desenhados. */
+  private garmentOnly = false;
 
   constructor(container: HTMLElement) {
     this.stage = new Stage(container, "Prova 3D: a roupa no manequim", { lockHorizontal: true });
@@ -85,7 +88,53 @@ export class ProvaScene {
 
   /** Volta a câmera ao enquadramento inicial (depois de mover com o dedo para o lado). */
   resetView() {
-    this.stage.resetView();
+    if (this.garmentOnly && this.garment) this.frameGarment();
+    else this.stage.resetView();
+  }
+
+  /** Estúdio da vista Tecido (fundo, luz e "só a peça"); null = luz neutra e o corpo à vista. */
+  setStudio(settings: StudioSettings | null) {
+    this.stage.setStudio(settings);
+    const only = settings?.garmentOnly ?? false;
+    if (only === this.garmentOnly) return;
+    this.garmentOnly = only;
+    this.showBody();
+    this.resetView();
+  }
+
+  private showBody() {
+    if (this.body) this.body.visible = !this.garmentOnly;
+    if (this.seat) this.seat.visible = !this.garmentOnly;
+  }
+
+  /** O meio da roupa e a distância em que ela cabe inteira, em metros, de qualquer lado. */
+  private garmentFrame(aspect: number) {
+    if (!this.garment) return null;
+    this.world.updateMatrixWorld();
+    this.garment.geometry.computeBoundingBox();
+    const box = this.garment.geometry.boundingBox!.clone().applyMatrix4(this.garment.matrixWorld);
+    const size = box.getSize(new THREE.Vector3());
+    const radius = Math.max(size.x, size.z) / 2;
+    return { look: box.getCenter(new THREE.Vector3()), distance: frameDistance(radius, size.y / 2, this.camera.fov, aspect) };
+  }
+
+  private frameGarment() {
+    const frame = this.garmentFrame(this.camera.aspect);
+    if (!frame) return;
+    // Mantém o lado de onde se olha.
+    const angle = Math.atan2(this.camera.position.x - this.controls.target.x, this.camera.position.z - this.controls.target.z);
+    this.controls.target.copy(frame.look);
+    this.camera.position.set(frame.look.x + Math.sin(angle) * frame.distance, frame.look.y + 0.12, frame.look.z + Math.cos(angle) * frame.distance);
+    this.controls.update();
+  }
+
+  /** Enquadramento das capturas e do vídeo: o corpo inteiro ou, em "só a peça", a roupa. */
+  private shotFrame(aspect: number): { look: THREE.Vector3; distance: number; height: number } {
+    const frame = this.garmentOnly ? this.garmentFrame(aspect) : null;
+    if (!frame) return { look: new THREE.Vector3(0, 0.95, 0), distance: 3.1, height: 1.15 };
+    frame.look.x = 0;
+    frame.look.z = 0;
+    return { ...frame, height: frame.look.y + 0.12 };
   }
 
   private showSeat(seat: Seat | null) {
@@ -96,6 +145,7 @@ export class ProvaScene {
     }
     if (seat) {
       this.seat = seatMesh(seat);
+      this.seat.visible = !this.garmentOnly;
       this.world.add(this.seat);
     }
   }
@@ -105,6 +155,7 @@ export class ProvaScene {
     this.restSeat = seat;
     this.showSeat(seat);
     this.body = this.replace(this.body, bodyMesh(positions, indices, cover));
+    this.showBody();
   }
 
   /**
@@ -191,12 +242,13 @@ export class ProvaScene {
    * `uv`: lugar de cada vértice no tecido plano, em mm; `parts`: as roupas
    * (cada uma com o material do seu tecido). Os dois vêm do Worker.
    */
-  setGarment(positions: Float32Array, indices: Uint32Array, color: string, decals: readonly Decal[], uv: Float32Array, parts: readonly ProvaPart[]) {
+  setGarment(positions: Float32Array, indices: Uint32Array, color: string, decals: readonly Decal[], uv: Float32Array, parts: readonly ProvaPart[], trim?: GarmentTrim) {
     this.stopMotion(false);
     this.parts = parts;
     this.color = color;
+    const first = !this.garment;
     const groups = garmentGroups(this.stage.fabrics, parts, indices.length / 3, color, this.quality);
-    this.garment = this.replace(this.garment, garmentMesh(positions, indices, groups, uv, this.quality));
+    this.garment = this.replace(this.garment, garmentMesh(positions, indices, groups, uv, this.quality, trim));
     if (this.decals) {
       this.world.remove(this.decals.group);
       this.decals.dispose();
@@ -206,6 +258,7 @@ export class ProvaScene {
     this.decals.update(this.garment);
     this.raw = positions;
     this.updateHighlight();
+    if (first && this.garmentOnly) this.frameGarment();
   }
 
   /**
@@ -303,7 +356,9 @@ export class ProvaScene {
     const camPos = this.camera.position.clone();
     const target = this.controls.target.clone();
     const highlightVisible = this.highlight?.visible ?? false;
+    const endShot = this.stage.startShot();
     const restore = () => {
+      endShot();
       this.stage.beforeRender = null;
       if (this.highlight) this.highlight.visible = highlightVisible;
       this.camera.position.copy(camPos);
@@ -319,7 +374,7 @@ export class ProvaScene {
         if (this.highlight) this.highlight.visible = false;
         this.controls.enabled = false;
         this.stage.holdSize(opts.width, opts.height);
-        const look = new THREE.Vector3(0, 0.95, 0);
+        const { look, distance, height } = this.shotFrame(opts.width / opts.height);
         this.controls.target.copy(look);
 
         const recorder = new MediaRecorder(canvas.captureStream(opts.fps), { mimeType: opts.type, videoBitsPerSecond: opts.bitrate });
@@ -341,7 +396,7 @@ export class ProvaScene {
           const now = performance.now();
           if (start < 0) start = now;
           const t = (now - start) / 1000;
-          const p = turntablePosition(turntableAngle(t, opts.seconds), 3.1, 1.15);
+          const p = turntablePosition(turntableAngle(t, opts.seconds), distance, height);
           this.camera.position.set(p.x, p.y, p.z);
           this.camera.lookAt(look);
           opts.onProgress?.(Math.min(1, t / opts.seconds));
@@ -368,23 +423,25 @@ export class ProvaScene {
     const size = this.renderer.getSize(new THREE.Vector2());
     const pixelRatio = this.renderer.getPixelRatio();
     const highlightVisible = this.highlight?.visible ?? false;
+    const endShot = this.stage.startShot();
     try {
       if (this.highlight) this.highlight.visible = false;
       if (angle !== "atual") {
-        const d = 3.1;
-        this.controls.target.set(0, 0.95, 0);
-        if (angle === "frente") this.camera.position.set(0, 1.15, d);
-        else if (angle === "costas") this.camera.position.set(0, 1.15, -d);
-        else this.camera.position.set(d, 1.15, 0);
+        const { look, distance: d, height } = this.shotFrame(W / H);
+        this.controls.target.copy(look);
+        if (angle === "frente") this.camera.position.set(0, height, d);
+        else if (angle === "costas") this.camera.position.set(0, height, -d);
+        else this.camera.position.set(d, height, 0);
         this.camera.lookAt(this.controls.target);
       }
       this.renderer.setPixelRatio(1);
       this.renderer.setSize(W, H, false);
       this.camera.aspect = W / H;
       this.camera.updateProjectionMatrix();
-      this.renderer.render(this.scene, this.camera);
+      this.stage.render();
       return this.renderer.domElement.toDataURL("image/jpeg", 0.85);
     } finally {
+      endShot();
       if (this.highlight) this.highlight.visible = highlightVisible;
       this.camera.position.copy(camPos);
       this.controls.target.copy(target);
@@ -472,7 +529,7 @@ export class ProvaScene {
     const rect = this.renderer.domElement.getBoundingClientRect();
     const ndc = new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
     this.raycaster.setFromCamera(ndc, this.camera);
-    const bodyHit = this.body ? this.raycaster.intersectObject(this.body, false)[0] : undefined;
+    const bodyHit = this.body && !this.garmentOnly ? this.raycaster.intersectObject(this.body, false)[0] : undefined;
     const clothHit = this.raycaster.intersectObject(this.garment, false)[0];
     // Tecido atrás do corpo não está à vista: o clique foi no corpo.
     const hit = clothHit && (!bodyHit || clothHit.distance <= bodyHit.distance) ? clothHit : undefined;

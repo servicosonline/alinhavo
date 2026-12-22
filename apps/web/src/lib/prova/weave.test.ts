@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { FABRIC_LOOK, heatherColor, heightToNormal, SHEEN_GAIN, sheenTint, weaveTile, type WeaveKind } from "./weave";
+import { FABRIC_LOOK, heatherColor, heightToNormal, SHEEN_GAIN, sheenTint, weaveStrength, weaveTile, writeWeaveTone, type WeaveKind } from "./weave";
 
 const SIZE = 64;
-const KINDS: WeaveKind[] = ["tela", "sarja", "jersey"];
+const KINDS: WeaveKind[] = ["tela", "sarja", "jersey", "canelado"];
 
 describe("weaveTile", () => {
   it.each(KINDS)("%s repete sem emenda (a borda continua do outro lado)", (kind) => {
@@ -50,12 +50,48 @@ describe("heightToNormal", () => {
     expect(n[i + 2]!).toBeGreaterThan(128);
   });
 
+  it("rampa subindo com o v inclina a normal para baixo (verde abaixo de 128): a linha cresce com o v", () => {
+    const h = new Float32Array(SIZE * SIZE);
+    for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) h[y * SIZE + x] = Math.sin((y / SIZE) * Math.PI * 2);
+    const n = heightToNormal(h, SIZE, 4);
+    expect(n[(2 * SIZE + 5) * 4 + 1]!).toBeLessThan(128);
+  });
+
   it("normais com comprimento 1", () => {
     const { height } = weaveTile("jersey", 4, SIZE);
     const n = heightToNormal(height, SIZE, 6);
     for (let i = 0; i < n.length; i += 4) {
       const v = [n[i]!, n[i + 1]!, n[i + 2]!].map((c) => (c / 255) * 2 - 1);
       expect(Math.hypot(v[0]!, v[1]!, v[2]!)).toBeCloseTo(1, 1);
+    }
+  });
+});
+
+describe("trama no tamanho de verdade", () => {
+  it("o fio de cada tecido tem de 0,25 a 1 mm, e o ladrilho fecha o desenho", () => {
+    for (const look of Object.values(FABRIC_LOOK)) {
+      const mm = look.tileMm / look.threads;
+      expect(mm).toBeGreaterThanOrEqual(0.25);
+      expect(mm).toBeLessThanOrEqual(1);
+      expect(look.threads % (look.weave === "sarja" ? 4 : 2)).toBe(0);
+    }
+  });
+
+  it("fio irregular também repete sem emenda (na malha, a coluna segue contínua ao longo do fio)", () => {
+    const { height } = weaveTile("jersey", 8, SIZE, 0.9);
+    let inner = 0;
+    for (let y = 0; y < SIZE - 1; y++) for (let x = 0; x < SIZE; x++) inner = Math.max(inner, Math.abs(height[(y + 1) * SIZE + x]! - height[y * SIZE + x]!));
+    for (let x = 0; x < SIZE; x++) expect(Math.abs(height[x]! - height[(SIZE - 1) * SIZE + x]!)).toBeLessThanOrEqual(inner + 1e-6);
+  });
+
+  it("o tom da trama não muda a cor média (128 = a cor do tecido)", () => {
+    for (const look of Object.values(FABRIC_LOOK)) {
+      const tile = weaveTile(look.weave, look.threads, 256, look.irregular);
+      const n = heightToNormal(tile.height, 256, weaveStrength(look.threads, 256));
+      writeWeaveTone(n, tile, look.weftTone);
+      let sum = 0;
+      for (let i = 3; i < n.length; i += 4) sum += n[i]!;
+      expect(Math.abs(sum / (256 * 256) - 127.5)).toBeLessThan(1);
     }
   });
 });

@@ -1,19 +1,31 @@
 import * as THREE from "three";
-import type { Seat } from "@alinhavo/cloth";
+import type { GarmentTrim, Seat } from "@alinhavo/cloth";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { clampLook } from "@/lib/prova/camera";
 import { hexToLinearRgb } from "@/lib/prova/colors";
+import { BACKING_MM, buildRim, RIM_ROWS, rimThickness, rimUv, seamStrength, updateRim, weld, weldScratch, type Rim, type WeldScratch } from "@/lib/prova/garment-edges";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import type { ProvaPart } from "@/lib/prova/protocol";
 import type { RenderQuality } from "@/lib/prova/quality";
 import { foldOcclusion, heatherOffsets, orientOutward, pieceComponents, vertexAdjacency, type Adjacency } from "@/lib/prova/shading";
-import { FabricLibrary, setSheenColor, WEAVE_MAP_KEY } from "./fabric-materials";
+import { coverRepeat, shownWrinkles, type StudioSettings } from "@/lib/prova/studio";
+import { backdropTexture, studioEnvironment } from "./studio-light";
+import { FabricLibrary, setSheenColor, setTrimMap, trimTexture, WEAVE_MAP_KEY } from "./fabric-materials";
+import { CLOTH_UV, TRIM_UV } from "./fabric-shader";
 
 /** Quanto a roupa é desenhada para fora da superfície dela, em mm (só visual). */
 const GARMENT_LIFT = 4;
 
 /** Força da luz de ambiente (reflexo da sala); o resto vem da luz principal. */
 const ENVIRONMENT_INTENSITY = 0.4;
+
+/** Luzes do estúdio (`setStudio`): valores de olho, como os do tecido. */
+const STUDIO_KEY = 2.5;
+const STUDIO_RIM = 1.1;
+const STUDIO_TOP = 0.4;
+const STUDIO_ENVIRONMENT = 0.45;
+/** Altura da luz principal do estúdio, em graus acima do horizonte. */
+const STUDIO_KEY_HEIGHT = 32;
 
 /** Folga da caixa de sombra da luz principal além do chão, em metros. */
 const SHADOW_MARGIN = 0.4;
@@ -46,6 +58,16 @@ export class Stage {
   private quality: RenderQuality = "alta";
   private floor: THREE.Mesh;
   private key: THREE.DirectionalLight;
+  private rim: THREE.DirectionalLight;
+  /** Luz de cima do estúdio: assenta os pés no chão com uma sombra logo embaixo. */
+  private top: THREE.DirectionalLight;
+  private plainFloor: THREE.Material;
+  /** O estúdio ligado (null = luz neutra e fundo liso, das vistas de mapa e da grade). */
+  private studio: StudioSettings | null = null;
+  /** Tirando captura ou gravando vídeo: as rugas só entram se a pessoa pediu. */
+  private shooting = false;
+  private studioEnv: THREE.Texture | null = null;
+  private studioFloor: THREE.ShadowMaterial | null = null;
   private environment: THREE.Texture;
   private frame = 0;
   /** O tamanho do desenho está preso (`holdSize`). */
@@ -87,11 +109,8 @@ export class Stage {
     this.environment = pmrem.fromScene(room, 0.04).texture;
     room.dispose();
     pmrem.dispose();
-    this.scene.environment = this.environment;
-    this.scene.environmentIntensity = ENVIRONMENT_INTENSITY;
 
-    this.key = new THREE.DirectionalLight(0xfff6ea, 2.6);
-    this.key.position.set(1.2, 3, 2);
+    this.key = new THREE.DirectionalLight(0xfff6ea);
     this.key.castShadow = true;
     this.key.shadow.mapSize.set(2048, 2048);
     this.key.shadow.bias = -0.0004;
@@ -101,11 +120,23 @@ export class Stage {
     this.key.shadow.camera.far = 7;
     this.scene.add(this.key);
     this.scene.add(this.key.target);
-    const rim = new THREE.DirectionalLight(0xffffff, 0.8);
-    rim.position.set(-2, 2.2, -2.2);
-    this.scene.add(rim);
+    this.rim = new THREE.DirectionalLight(0xffffff, 0.8);
+    this.scene.add(this.rim);
+    this.top = new THREE.DirectionalLight(0xffffff, STUDIO_TOP);
+    this.top.position.set(0, 3.5, 0);
+    this.top.shadow.mapSize.set(1024, 1024);
+    this.top.shadow.bias = -0.0004;
+    this.top.shadow.normalBias = SHADOW_NORMAL_BIAS;
+    this.top.shadow.radius = 8;
+    this.top.shadow.camera.near = 0.5;
+    this.top.shadow.camera.far = 5;
+    Object.assign(this.top.shadow.camera, { left: -1.2, right: 1.2, top: 1.2, bottom: -1.2 });
+    this.top.visible = false;
+    this.scene.add(this.top);
+    this.neutralLights();
 
-    this.floor = new THREE.Mesh(new THREE.CircleGeometry(1, 64), new THREE.MeshStandardMaterial({ color: 0xebe3d3, roughness: 1 }));
+    this.plainFloor = new THREE.MeshStandardMaterial({ color: 0xebe3d3, roughness: 1 });
+    this.floor = new THREE.Mesh(new THREE.CircleGeometry(1, 64), this.plainFloor);
     this.floor.rotation.x = -Math.PI / 2;
     this.floor.receiveShadow = true;
     this.setFloor(0.9, 0.9);
@@ -115,7 +146,7 @@ export class Stage {
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.target.set(0, 0.95, 0);
     this.controls.enableDamping = true;
-    this.controls.minDistance = 0.6;
+    this.controls.minDistance = 0.4;
     this.controls.maxDistance = 6;
     this.controls.maxPolarAngle = Math.PI * 0.55;
     // Botão do meio move a câmera (o padrão do three é aproximar, que já é da roda).
@@ -150,9 +181,98 @@ export class Stage {
       this.controls.update();
       this.animate?.();
       this.beforeRender?.();
-      this.renderer.render(this.scene, this.camera);
+      this.render();
     };
     loop();
+  }
+
+  /** Desenha um quadro com a câmera de agora (também a captura): a luz e o fundo do estúdio seguem a câmera. */
+  render() {
+    this.aimStudio();
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  /** A luz de sempre: principal quase de frente, contraluz fraca e sala clara. */
+  private neutralLights() {
+    this.key.intensity = 2.6;
+    this.key.position.set(1.2, 3, 2);
+    this.key.target.position.set(0, 0, 0);
+    this.rim.intensity = 0.8;
+    this.rim.position.set(-2, 2.2, -2.2);
+    this.scene.environment = this.environment;
+    this.scene.environmentIntensity = ENVIRONMENT_INTENSITY;
+    this.scene.environmentRotation.set(0, 0, 0);
+    this.scene.background = null;
+  }
+
+  /**
+   * Estúdio (vista Tecido): fundo com sombra projetada, luz de lado e o chão só com a sombra.
+   * null volta à luz neutra, onde as cores dos mapas são lidas.
+   */
+  setStudio(settings: StudioSettings | null) {
+    const before = this.studio;
+    this.studio = settings;
+    this.syncSurface();
+    if (!settings) {
+      if (!before) return;
+      (this.scene.background as THREE.Texture | null)?.dispose();
+      this.neutralLights();
+      this.top.visible = false;
+      this.floor.material = this.plainFloor;
+      this.floor.visible = true;
+      return;
+    }
+    this.studioEnv ??= studioEnvironment(this.renderer);
+    this.studioFloor ??= new THREE.ShadowMaterial({ opacity: 0.32 });
+    this.scene.environment = this.studioEnv;
+    this.scene.environmentIntensity = STUDIO_ENVIRONMENT;
+    this.key.intensity = STUDIO_KEY;
+    this.rim.intensity = STUDIO_RIM;
+    this.top.visible = true;
+    this.top.castShadow = this.quality === "alta";
+    this.floor.material = this.studioFloor;
+    // Sem o corpo a peça fica no ar: a sombra no chão, lá embaixo, só confundiria.
+    this.floor.visible = !settings.garmentOnly;
+    const same = before && before.backdrop === settings.backdrop && before.tone === settings.tone && before.lightSide === settings.lightSide;
+    if (!same) {
+      (this.scene.background as THREE.Texture | null)?.dispose();
+      this.scene.background = backdropTexture(settings);
+    }
+  }
+
+  /** A trama com tom e as rugas são da vista Tecido: nas vistas de mapa a cor é lida lisa. */
+  private syncSurface() {
+    this.fabrics.setSurface(this.studio !== null, shownWrinkles(this.studio, this.shooting));
+  }
+
+  /** Começa uma captura ou um vídeo; devolve o que fazer no fim (também se falhar). */
+  startShot(): () => void {
+    const before = this.shooting;
+    this.shooting = true;
+    this.syncSurface();
+    return () => {
+      this.shooting = before;
+      this.syncSurface();
+    };
+  }
+
+  /** O estúdio gira com a câmera (como a peça girando na frente da parede): toda vista tem a luz de lado. */
+  private aimStudio() {
+    if (!this.studio) return;
+    const { x, z } = this.controls.target;
+    const camera = Math.atan2(this.camera.position.x - x, this.camera.position.z - z);
+    const azimuth = camera + THREE.MathUtils.degToRad(this.studio.lightSide);
+    const height = THREE.MathUtils.degToRad(STUDIO_KEY_HEIGHT);
+    this.key.target.position.set(0, 0.9, 0);
+    this.key.position.set(Math.sin(azimuth) * Math.cos(height) * 3.8, 0.9 + Math.sin(height) * 3.8, Math.cos(azimuth) * Math.cos(height) * 3.8);
+    // A contraluz vem de trás, do lado oposto ao da luz principal.
+    const back = camera + Math.PI - THREE.MathUtils.degToRad(Math.sign(this.studio.lightSide || -1) * -35);
+    this.rim.position.set(Math.sin(back) * 3, 2.2, Math.cos(back) * 3);
+    this.scene.environmentRotation.y = azimuth;
+    const background = this.scene.background as THREE.Texture;
+    const repeat = coverRepeat(this.camera.aspect);
+    background.repeat.set(repeat.x, repeat.y);
+    background.offset.set((1 - repeat.x) / 2, (1 - repeat.y) / 2);
   }
 
   /** Guarda a câmera de agora como o enquadramento inicial (o que "Centralizar" devolve). */
@@ -191,6 +311,7 @@ export class Stage {
     this.renderer.shadowMap.enabled = alta;
     this.key.castShadow = alta;
     if (!this.held) this.applyPixelRatio();
+    this.top.castShadow = alta;
     // Ligar ou desligar a sombra muda os shaders de todos os materiais.
     this.scene.traverse((obj) => {
       const material = (obj as THREE.Mesh).material;
@@ -255,8 +376,12 @@ export class Stage {
     this.resize.disconnect();
     this.controls.dispose();
     this.floor.geometry.dispose();
-    (this.floor.material as THREE.Material).dispose();
+    this.plainFloor.dispose();
+    this.studioFloor?.dispose();
+    (this.scene.background as THREE.Texture | null)?.dispose();
+    this.studioEnv?.dispose();
     this.key.shadow.dispose();
+    this.top.shadow.dispose();
     this.environment.dispose();
     this.fabrics.dispose();
     this.renderer.dispose();
@@ -264,10 +389,13 @@ export class Stage {
   }
 }
 
-/** Libera a geometria e o material de uma malha. */
+/** Libera a geometria e o material de uma malha (na roupa, também a tira das bordas, que usa os mesmos materiais). */
 export function disposeMesh(mesh: THREE.Mesh | null) {
   if (!mesh) return;
   mesh.geometry.dispose();
+  const shading = shadingOf(mesh);
+  shading?.rims.forEach((r) => r.mesh.geometry.dispose());
+  shading?.trimMap?.dispose();
   const material = mesh.material;
   for (const m of Array.isArray(material) ? material : [material]) m.dispose();
 }
@@ -320,7 +448,7 @@ export function seatMesh(seat: Seat): THREE.Mesh {
 }
 
 /** Os triângulos de uma roupa do look (do `ProvaPart`) e o material dela. */
-export type GarmentGroup = { triStart: number; triCount: number; material: THREE.Material };
+export type GarmentGroup = { triStart: number; triCount: number; material: THREE.Material; /** Espessura do tecido, em mm. */ thickness: number };
 
 /**
  * Um grupo por roupa, com o material do tecido dela. Sem roupas (não
@@ -328,21 +456,29 @@ export type GarmentGroup = { triStart: number; triCount: number; material: THREE
  */
 export function garmentGroups(
   fabrics: FabricLibrary,
-  parts: readonly Pick<ProvaPart, "triStart" | "triCount" | "fabric" | "main">[],
+  parts: readonly Pick<ProvaPart, "triStart" | "triCount" | "fabric" | "main" | "thickness">[],
   triangleCount: number,
   color: string,
   quality: RenderQuality,
 ): GarmentGroup[] {
-  if (parts.length === 0) return [{ triStart: 0, triCount: triangleCount, material: fabrics.material("planoLeve", color, quality) }];
-  return parts.map((p) => ({ triStart: p.triStart, triCount: p.triCount, material: fabrics.material(p.fabric, color, quality, p.main) }));
+  if (parts.length === 0) return [{ triStart: 0, triCount: triangleCount, material: fabrics.material("planoLeve", color, quality), thickness: 0.5 }];
+  return parts.map((p) => ({ triStart: p.triStart, triCount: p.triCount, material: fabrics.material(p.fabric, color, quality, p.main), thickness: p.thickness }));
 }
 
 /**
  * Sombreado guardado na malha da roupa: a oclusão das dobras (só na
  * qualidade "alta"), as cores do mapa por cima das quais ela vai e os
- * vizinhos de cada vértice.
+ * vizinhos de cada vértice; e as bordas (`garmentTrim`): as emendas a fechar, a tira das bordas livres
+ * e o mapa de distâncias.
  */
-type GarmentShading = { adjacency: Adjacency; ao: Float32Array | null; scratch: Float32Array; base: Float32Array | null; textured: boolean };
+type GarmentShading = { adjacency: Adjacency; ao: Float32Array | null; scratch: Float32Array; base: Float32Array | null; textured: boolean;
+  seams: { trim: GarmentTrim; strength: Float32Array; scratch: WeldScratch } | null;
+  rims: GarmentRim[];
+  trimMap: THREE.DataTexture | null;
+};
+
+/** Tira que acompanha a borda: a das bordas livres ou a margem sob a emenda (`backing`). */
+type GarmentRim = { rim: Rim; mesh: THREE.Mesh; backing: boolean };
 
 const SHADING_KEY = "shading";
 
@@ -364,6 +500,7 @@ export function garmentMesh(
   groups: readonly GarmentGroup[],
   uv: Float32Array | undefined,
   quality: RenderQuality,
+  trim?: GarmentTrim,
 ): THREE.Mesh {
   const geometry = new THREE.BufferGeometry();
   const vertexCount = positions.length / 3;
@@ -373,8 +510,13 @@ export function garmentMesh(
   geometry.setIndex(new THREE.BufferAttribute(oriented, 1));
   if (uv && uv.length === vertexCount * 2) {
     geometry.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
-    geometry.setAttribute("uv1", new THREE.BufferAttribute(heatherOffsets(uv, components, HEATHER_SPAN_MM), 2));
+    const cloth = new THREE.BufferAttribute(heatherOffsets(uv, components, HEATHER_SPAN_MM), 2);
+    geometry.setAttribute("uv1", cloth);
+    // As rugas leem o mesmo, com nome próprio: o three só declara `uv1` quando o `map` é o mesclado.
+    geometry.setAttribute(CLOTH_UV, cloth);
   }
+  // O shader do tecido sempre lê o lugar no mapa das bordas; sem ele, o ponto "longe de tudo".
+  geometry.setAttribute(TRIM_UV, new THREE.BufferAttribute(trim?.uv.length === vertexCount * 2 ? trim.uv : new Float32Array(vertexCount * 2), 2));
   groups.forEach((g, i) => geometry.addGroup(g.triStart * 3, g.triCount * 3, i));
   const mesh = new THREE.Mesh(
     geometry,
@@ -387,10 +529,56 @@ export function garmentMesh(
     scratch: new Float32Array(vertexCount),
     base: null,
     textured: false,
+    seams: trim ? { trim, strength: new Float32Array(trim.linkWeight.length), scratch: weldScratch(vertexCount) } : null,
+    rims: trim ? garmentRims(geometry, trim, groups, oriented) : [],
+    trimMap: trim ? trimTexture(trim.map) : null,
   };
   mesh.userData[SHADING_KEY] = shading;
+  for (const r of shading.rims) mesh.add(r.mesh);
   setGarmentQuality(mesh, quality);
   liftGarment(mesh, positions);
+  return mesh;
+}
+
+/** As tiras das bordas: malhas filhas da roupa, com os mesmos materiais e o tecido seguindo pela borda. */
+function garmentRims(garment: THREE.BufferGeometry, trim: GarmentTrim, groups: readonly GarmentGroup[], triangles: Uint32Array): GarmentRim[] {
+  const groupOf = new Int32Array(garment.getAttribute("position").count);
+  groups.forEach((g, i) => {
+    for (let k = g.triStart * 3; k < (g.triStart + g.triCount) * 3; k++) groupOf[triangles[k]!] = i;
+  });
+  const thickness = Float32Array.from(trim.freeAllowance, (mm, i) => rimThickness(groups[groupOf[trim.free[i * 2]!]!]!.thickness, mm));
+  const backing = new Float32Array(trim.sewn.length / 2).fill(BACKING_MM * 2);
+  return [
+    { rim: buildRim(trim.free, thickness, triangles, (v) => groupOf[v]!), backing: false },
+    { rim: buildRim(trim.sewn, backing, triangles, (v) => groupOf[v]!), backing: true },
+  ]
+    .filter(({ rim }) => rim.vertex.length > 0)
+    .map(({ rim, backing }) => ({ rim, backing, mesh: rimMesh(garment, rim, groups, triangles) }));
+}
+
+function rimMesh(garment: THREE.BufferGeometry, rim: Rim, groups: readonly GarmentGroup[], triangles: Uint32Array): THREE.Mesh {
+  const count = rim.vertex.length * RIM_ROWS;
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(count * 3), 3));
+  geometry.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(count * 3), 3));
+  geometry.setAttribute("color", new THREE.BufferAttribute(new Float32Array(count * 3).fill(1), 3));
+  geometry.setIndex(new THREE.BufferAttribute(rim.indices, 1));
+  const flat = garment.getAttribute("uv") as THREE.BufferAttribute | undefined;
+  for (const name of ["uv", "uv1", CLOTH_UV, TRIM_UV]) {
+    const attr = garment.getAttribute(name) as THREE.BufferAttribute | undefined;
+    if (attr && flat) geometry.setAttribute(name, new THREE.BufferAttribute(rimUv(rim, attr.array, name !== TRIM_UV, flat.array, triangles), 2));
+  }
+  const perSegment = (RIM_ROWS - 1) * 6;
+  for (let i = 0; i < rim.segmentGroup.length; i++) {
+    const last = geometry.groups.at(-1);
+    if (last && last.materialIndex === rim.segmentGroup[i]) last.count += perSegment;
+    else geometry.addGroup(i * perSegment, perSegment, rim.segmentGroup[i]!);
+  }
+  const mesh = new THREE.Mesh(
+    geometry,
+    groups.map((g) => g.material),
+  );
+  mesh.frustumCulled = false; // os pontos mudam a cada quadro
   return mesh;
 }
 
@@ -408,6 +596,12 @@ export function setGarmentQuality(mesh: THREE.Mesh, quality: RenderQuality) {
   const n = shading.scratch.length;
   shading.ao = alta ? (shading.ao ?? new Float32Array(n).fill(1)) : null;
   if (alta) updateOcclusion(mesh);
+  if (shading.trimMap) for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) setTrimMap(m, shading.trimMap);
+  for (const { mesh: strip } of shading.rims) {
+    strip.material = mesh.material;
+    strip.receiveShadow = alta;
+    strip.visible = alta;
+  }
   writeColors(mesh);
 }
 
@@ -446,6 +640,15 @@ function writeColors(mesh: THREE.Mesh) {
       for (let c = 0; c < 3; c++) out[i * 3 + c] = (base ? base[i * 3 + c]! : 1) * a;
     }
     attr.needsUpdate = true;
+    for (const { rim, mesh: strip } of shading.rims) {
+      const color = strip.geometry.getAttribute("color") as THREE.BufferAttribute;
+      const to = color.array as Float32Array;
+      for (let i = 0; i < rim.vertex.length; i++) {
+        const v = rim.vertex[i]! * 3;
+        for (let r = 0; r < RIM_ROWS; r++) for (let c = 0; c < 3; c++) to[(i * RIM_ROWS + r) * 3 + c] = out[v + c]!;
+      }
+      color.needsUpdate = true;
+    }
   }
   const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
   for (const m of materials) {
@@ -461,8 +664,10 @@ function writeColors(mesh: THREE.Mesh) {
  * Novas posições da roupa (mesma topologia). Só no desenho, a roupa sai
  * GARMENT_LIFT mm para fora da sua superfície: os triângulos são planos e,
  * entre vértices encostados no corpo, cortariam a curva dele (o corpo
- * apareceria através do tecido). A simulação não muda. O "fora" é o lado
- * longe do eixo do corpo (X = Z = 0 nas coordenadas da malha).
+ * apareceria através do tecido). A simulação não muda. O "fora" é a normal,
+ * já virada para fora por parte (`orientOutward`). As emendas fechadas são
+ * casadas nos dois lados (posição e normal), senão cada parte sairia pela
+ * normal dela e a costura abriria uma fresta.
  * Devolve false se a topologia não bate (posições de outra roupa).
  */
 export function liftGarment(mesh: THREE.Mesh, positions: Float32Array): boolean {
@@ -475,15 +680,26 @@ export function liftGarment(mesh: THREE.Mesh, positions: Float32Array): boolean 
   geometry.computeVertexNormals();
   const normals = geometry.getAttribute("normal") as THREE.BufferAttribute;
   const n = normals.array as Float32Array;
-  for (let i = 0; i < out.length; i += 3) {
-    const outward = n[i]! * out[i]! + n[i + 2]! * out[i + 2]! >= 0 ? 1 : -1;
-    out[i] = out[i]! + n[i]! * GARMENT_LIFT * outward;
-    out[i + 1] = out[i + 1]! + n[i + 1]! * GARMENT_LIFT * outward;
-    out[i + 2] = out[i + 2]! + n[i + 2]! * GARMENT_LIFT * outward;
+  const shading = shadingOf(mesh);
+  const seams = shading?.seams;
+  if (seams) {
+    seamStrength(positions, seams.trim, seams.strength);
+    weld(n, seams.trim, seams.strength, seams.scratch, true);
   }
+  for (let i = 0; i < out.length; i++) out[i] = out[i]! + n[i]! * GARMENT_LIFT;
+  if (seams) weld(out, seams.trim, seams.strength, seams.scratch);
   geometry.computeVertexNormals();
+  if (seams) weld(n, seams.trim, seams.strength, seams.scratch, true);
   geometry.computeBoundingSphere();
-  if (shadingOf(mesh)?.ao) {
+  for (const { rim, mesh: child, backing } of shading?.rims ?? []) {
+    const strip = child.geometry;
+    const p = strip.getAttribute("position") as THREE.BufferAttribute;
+    const q = strip.getAttribute("normal") as THREE.BufferAttribute;
+    updateRim(rim, out, n, p.array as Float32Array, q.array as Float32Array, backing);
+    p.needsUpdate = true;
+    q.needsUpdate = true;
+  }
+  if (shading?.ao) {
     updateOcclusion(mesh);
     writeColors(mesh);
   }
