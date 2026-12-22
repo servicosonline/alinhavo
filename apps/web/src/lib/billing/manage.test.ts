@@ -5,7 +5,7 @@ import { STYLIST_CENTS } from "../../../../../supabase/functions/stripe-assentos
 import { planById, ANNUAL_MONTHS } from "../plans";
 import { CARD_REFUSED, changeItems, confirmChange, currentPlan, previewChange, prorationCents, type ChangeInput } from "./manage";
 import { quoteFor } from "./quote";
-import { PORTAL_VERSION, STRIPE_VERSION, StripeError, encodeForm, stripeApi, type Invoice, type Param, type Subscription } from "./stripe";
+import { PORTAL_HEADLINE, PORTAL_VERSION, STRIPE_VERSION, StripeError, encodeForm, stripeApi, type Invoice, type Param, type Subscription } from "./stripe";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 const cheio = planById("confeccao").precoPorUsuarioCents!;
@@ -194,6 +194,8 @@ describe("pedidos ao Stripe", () => {
     const sem = espia({ [lista]: { data: [] }, "POST billing_portal/configurations": { id: "bpc_9" } });
     await sem.api.openPortal("cus_1", "https://app/volta");
     const criada = sem.pedidos[1]!.corpo;
+    expect(criada.get("business_profile[headline]")).toBe(PORTAL_HEADLINE);
+    expect(PORTAL_HEADLINE.length).toBeLessThanOrEqual(60);
     expect(criada.get("features[subscription_update][enabled]")).toBe("false");
     expect(criada.get("features[subscription_cancel][mode]")).toBe("at_period_end");
     expect(criada.get("features[payment_method_update][enabled]")).toBe("true");

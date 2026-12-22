@@ -82,6 +82,9 @@ describe("pedido ao Stripe", () => {
     expect(p).toMatchObject({
       mode: "subscription",
       "adaptive_pricing[enabled]": "false",
+      "branding_settings[background_color]": "#F5EFE3",
+      "branding_settings[button_color]": "#1D1B18",
+      "branding_settings[font_family]": "inter",
       "allowed_payment_method_types[0]": "card",
       "line_items[0][price_data][currency]": "brl",
       "line_items[0][price_data][product]": "alinhavo_confeccao",
