@@ -101,6 +101,12 @@ Branch: `fase-15-5-aviso-rolo`.
 
 **Pronto quando:** a OP com o rolo de 152 cm e o risco de 150 cm mostra a nota, sem vermelho, na tela e no PDF. O rolo de 147 cm continua recusado.
 
+**Feito (22/12/2026), branch em pilha sobre a 15.1:** a Ordem de Corte recebe as larguras dos rolos reservados à parte da largura do cadastro (`reservedRollWidthsMm`), e o texto diz "o rolo reservado", "o rolo reservado mais estreito" (com mais de um) ou "o tecido cadastrado". O alerta da falta passa a citar a largura que as peças ocupam, que é a que a conta usa. A nota sai com mais de 5 mm acima da largura do risco, o mesmo limite de antes.
+
+Dois acertos a mais no PDF: o cabeçalho mostrava a largura do rolo como se fosse a do tecido, e agora mostra as duas; e as linhas compridas, que saíam da folha (o alerta de largura e o descanso de malha), agora quebram.
+
+`npm run check` passou. Os dois casos (rolo de 152 cm e de 147 cm) foram abertos no PDF e na caixa do plano de enfesto, esta numa página temporária com dados falsos. **Falta conferir** na OP de verdade, com login: fica para a 15.7. A recusa do rolo de 147 cm na reserva é do banco e não mudou.
+
 ### 15.6 Mensagem da IA sem crédito (Sonnet, muito pequeno)
 Branch: `fase-15-6-mensagem-ia`.
 

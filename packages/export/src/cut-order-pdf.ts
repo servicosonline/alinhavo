@@ -41,6 +41,11 @@ export type CutOrderInput = {
     shrinkageWarpPct?: number | null;
     shrinkageWeftPct?: number | null;
   } | null;
+  /**
+   * Larguras úteis dos rolos reservados na OP (Fase 15.5): com elas, a mesa é a do mais estreito, e o peso e os
+   * avisos de largura saem dele; sem elas, vale a largura do cadastro (`fabric.widthMm`).
+   */
+  reservedRollWidthsMm?: readonly number[];
   /** `usedWidthMm`: a largura que as peças do risco ocupam (Fase 13.5); sem ela, vale a nominal. */
   marker?: (TechPackMarker & { usedWidthMm?: number | null }) | null;
   /**
@@ -94,16 +99,28 @@ function ensureSpace(ctx: Ctx, needed: number) {
 function drawLine(ctx: Ctx, text: string, opts: { size?: number; bold?: boolean; color?: ReturnType<typeof rgb>; x?: number } = {}) {
   const size = opts.size ?? 9.5;
   const font = opts.bold ? ctx.bold : ctx.font;
-  ensureSpace(ctx, size + 5);
-  ctx.y -= size;
-  ctx.page.drawText(winAnsiSafe(text), {
-    x: opts.x ?? MARGIN,
-    y: ctx.y,
-    size,
-    font,
-    color: opts.color ?? INK,
-  });
-  ctx.y -= 4;
+  const x = opts.x ?? MARGIN;
+  for (const line of wrapLine(winAnsiSafe(text), font, size, PAGE.w - MARGIN - x)) {
+    ensureSpace(ctx, size + 5);
+    ctx.y -= size;
+    ctx.page.drawText(line, { x, y: ctx.y, size, font, color: opts.color ?? INK });
+    ctx.y -= 4;
+  }
+}
+
+/** Quebra por palavra o que passa da largura útil da folha; o que cabe sai como veio. */
+function wrapLine(text: string, font: PDFFont, size: number, max: number): string[] {
+  if (font.widthOfTextAtSize(text, size) <= max) return [text];
+  const lines: string[] = [];
+  let line = "";
+  for (const word of text.split(" ")) {
+    const next = line ? `${line} ${word}` : word;
+    if (line && font.widthOfTextAtSize(next, size) > max) {
+      lines.push(line);
+      line = word;
+    } else line = next;
+  }
+  return [...lines, line];
 }
 
 export type SpreadPlan = {
@@ -121,13 +138,47 @@ export type SpreadPlan = {
   missingSizes: string[];
   /** Peso total estimado em kg (quando há largura e gramatura do tecido); null sem eles. */
   totalKg: number | null;
-  /** Alerta Poka-Yoke quando a largura útil do tecido diverge da largura do risco (> 5 mm). */
+  /** Alerta Poka-Yoke: as peças do risco não cabem na largura útil do rolo reservado (ou do cadastro, sem rolo). */
   widthMismatchWarning: string | null;
+  /** Tecido mais largo que o risco (> 5 mm): cabe e sobra. Nota comum, não alerta (Fase 15.5). */
+  widthSurplusNote: string | null;
   /** Prescrição de descanso de malha/elastano (24h–48h) antes do corte. */
   relaxationNotice: string | null;
   /** Risco com peça a 90° (no contrafio, Fase 14.8): o aviso para a sala de corte; null sem nenhuma. */
   crossGrainNotice?: string | null;
 };
+
+const cm1 = (mm: number) => (mm / 10).toFixed(1).replace(".", ",");
+
+/** A largura útil da mesa: a do rolo reservado mais estreito ou, sem rolo, a do cadastro. */
+function tableWidth(input: CutOrderInput): { mm: number | null; source: string } {
+  const rolls = input.reservedRollWidthsMm ?? [];
+  if (rolls.length === 0) return { mm: input.fabric?.widthMm ?? null, source: "o tecido cadastrado" };
+  return { mm: Math.min(...rolls), source: rolls.length > 1 ? "o rolo reservado mais estreito" : "o rolo reservado" };
+}
+
+/** Falta (as peças não cabem: alerta) e sobra (cabe, com folga acima de 5 mm sobre o risco: nota), nunca as duas. */
+function widthNotices(input: CutOrderInput, m: NonNullable<CutOrderInput["marker"]>): Pick<SpreadPlan, "widthMismatchWarning" | "widthSurplusNote"> {
+  const { mm, source } = tableWidth(input);
+  // Risco antigo não tem a largura ocupada: vale a nominal, e o texto não diz "ocupa".
+  const needed = m.usedWidthMm ?? m.widthMm;
+  const has = `${source} tem ${mm == null ? "" : cm1(mm)} cm úteis`;
+  if (mm != null && mm < m.widthMm && mm < needed) {
+    const marker = m.usedWidthMm != null ? `as peças do risco nº ${m.number} ocupam ${cm1(needed)} cm` : `o risco nº ${m.number} foi encaixado em ${cm1(needed)} cm`;
+    return {
+      widthMismatchWarning: `ATENÇÃO À LARGURA DO ROLO: ${has}, mas ${marker}. Confira o rolo ourela a ourela antes de enfestar!`,
+      widthSurplusNote: null,
+    };
+  }
+  if (mm != null && mm - m.widthMm > 5) {
+    const marker = m.usedWidthMm != null ? `o risco nº ${m.number} ocupa ${cm1(needed)} cm` : `o risco nº ${m.number} foi encaixado em ${cm1(needed)} cm`;
+    return {
+      widthMismatchWarning: null,
+      widthSurplusNote: `${has[0]!.toUpperCase()}${has.slice(1)} e ${marker}: cabe, com ${cm1(mm - needed)} cm de sobra.`,
+    };
+  }
+  return { widthMismatchWarning: null, widthSurplusNote: null };
+}
 
 /**
  * Calcula o plano de enfesto e os alertas Poka-Yoke de sala de corte a partir
@@ -159,6 +210,7 @@ export function computeSpreadPlan(input: CutOrderInput, totalGarments: number): 
           missingSizes: [],
           totalKg: null,
           widthMismatchWarning: null,
+          widthSurplusNote: null,
           relaxationNotice,
         }
       : null;
@@ -187,18 +239,9 @@ export function computeSpreadPlan(input: CutOrderInput, totalGarments: number): 
     metersPerGarment = Math.round(((sheetLengthMm / 1000) / garmentsInMarker) * 1000) / 1000;
     totalMeters = Math.round(metersPerGarment * Math.max(0, totalGarments) * 100) / 100;
   }
-  const fWidth = (input.fabric?.widthMm ?? m.widthMm) + 2 * (input.fabric?.selvageMm ?? 0);
+  const fWidth = (tableWidth(input).mm ?? m.widthMm) + 2 * (input.fabric?.selvageMm ?? 0);
   const gsm = input.fabric?.weightGsm ?? null;
   const totalKg = spreadKg(totalMeters, fWidth, gsm);
-
-  let widthMismatchWarning: string | null = null;
-  // Mais estreito que o risco: só avisa se as peças não cabem (a mesma conta da reserva do rolo). Mais largo: sobra tecido.
-  const clothMm = input.fabric?.widthMm ?? null;
-  if (clothMm != null && (clothMm < m.widthMm ? clothMm < (m.usedWidthMm ?? m.widthMm) : clothMm - m.widthMm > 5)) {
-    const fabCm = (clothMm / 10).toFixed(1).replace(".", ",");
-    const mrkCm = (m.widthMm / 10).toFixed(1).replace(".", ",");
-    widthMismatchWarning = `ATENÇÃO À LARGURA DO ROLO: o tecido cadastrado tem ${fabCm} cm úteis, mas o risco nº ${m.number} foi encaixado em ${mrkCm} cm. Confira o rolo ourela a ourela antes de enfestar!`;
-  }
 
   return {
     sheetLengthMm,
@@ -208,7 +251,7 @@ export function computeSpreadPlan(input: CutOrderInput, totalGarments: number): 
     overcut,
     missingSizes,
     totalKg,
-    widthMismatchWarning,
+    ...widthNotices(input, m),
     relaxationNotice,
     crossGrainNotice: crossGrainNote(m),
   };
@@ -257,6 +300,7 @@ export async function exportCutOrderPdf(input: CutOrderInput): Promise<Uint8Arra
       `Tecido-base: ${f.name}`,
       f.composition,
       f.widthMm != null ? `largura ${Math.round(f.widthMm / 10)} cm` : null,
+      input.reservedRollWidthsMm?.length ? `${tableWidth(input).source.replace(/^o /, "")} ${cm1(tableWidth(input).mm!)} cm` : null,
       f.weightGsm != null ? `${f.weightGsm} g/m²` : null,
       f.shrinkageWarpPct != null || f.shrinkageWeftPct != null
         ? `encolhimento ${f.shrinkageWarpPct ?? 0}% urdume / ${f.shrinkageWeftPct ?? 0}% trama`
@@ -320,6 +364,9 @@ export async function exportCutOrderPdf(input: CutOrderInput): Promise<Uint8Arra
     }
     if (spreadPlan.widthMismatchWarning) {
       drawLine(ctx, spreadPlan.widthMismatchWarning, { size: 8.5, bold: true, color: WARN_TEXT });
+    }
+    if (spreadPlan.widthSurplusNote) {
+      drawLine(ctx, spreadPlan.widthSurplusNote, { size: 8.5, color: SOFT });
     }
     if (spreadPlan.crossGrainNotice) {
       drawLine(ctx, spreadPlan.crossGrainNotice, { size: 8.5, bold: true, color: WARN_TEXT });

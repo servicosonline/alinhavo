@@ -139,7 +139,53 @@ describe("exportCutOrderPdf", () => {
     expect(warning(1467, 1468)).toContain("146,7 cm");
     expect(warning(1499)).not.toBeNull();
     expect(warning(1505)).toBeNull();
-    expect(warning(1520)).not.toBeNull();
+    // Fase 15.5: mais largo não é alerta, é nota (ver o teste seguinte).
+    expect(warning(1520)).toBeNull();
+  });
+
+  it("largura: a falta é alerta, a sobra é nota, e o texto diz se a largura é do rolo ou do cadastro (Fase 15.5)", () => {
+    const plan = (opts: { fabricMm?: number | null; rolls?: number[]; used?: number | null }) =>
+      computeSpreadPlan(
+        {
+          generatedAt: "",
+          product: { reference: null, name: "Calça", collection: null },
+          pattern: null,
+          fabric: { name: "Sarja", composition: null, widthMm: opts.fabricMm === undefined ? 1500 : opts.fabricMm, weightGsm: 200 },
+          reservedRollWidthsMm: opts.rolls,
+          marker: { number: 4, widthMm: 1500, lengthMm: 2970, efficiency: 0.8, usedWidthMm: opts.used === undefined ? 1499 : opts.used },
+          colorways: [],
+        },
+        10,
+      )!;
+
+    // O caso do teste de 21/12: rolo de 152 cm, risco de 150 cm.
+    const wide = plan({ rolls: [1520] });
+    expect(wide.widthMismatchWarning).toBeNull();
+    expect(wide.widthSurplusNote).toBe("O rolo reservado tem 152,0 cm úteis e o risco nº 4 ocupa 149,9 cm: cabe, com 2,1 cm de sobra.");
+
+    const narrow = plan({ rolls: [1470] });
+    expect(narrow.widthSurplusNote).toBeNull();
+    expect(narrow.widthMismatchWarning).toContain("o rolo reservado tem 147,0 cm úteis, mas as peças do risco nº 4 ocupam 149,9 cm");
+
+    // Sem rolo, a origem é o cadastro.
+    expect(plan({ fabricMm: 1520 }).widthSurplusNote).toMatch(/^O tecido cadastrado tem 152,0 cm/);
+    expect(plan({ fabricMm: 1470, rolls: [] }).widthMismatchWarning).toContain("o tecido cadastrado tem 147,0 cm");
+
+    // Vários rolos: vale o mais estreito.
+    expect(plan({ rolls: [1520, 1470] }).widthMismatchWarning).toContain("o rolo reservado mais estreito tem 147,0 cm");
+
+    // Mais estreito que o risco, mas as peças cabem; ou até 5 mm mais largo: nada a dizer.
+    for (const p of [plan({ rolls: [1470], used: 1468 }), plan({ rolls: [1505] })]) {
+      expect([p.widthMismatchWarning, p.widthSurplusNote]).toEqual([null, null]);
+    }
+
+    // Risco antigo, sem a largura ocupada: a nominal, sem dizer "ocupa".
+    expect(plan({ rolls: [1520], used: null }).widthSurplusNote).toContain("foi encaixado em 150,0 cm: cabe, com 2,0 cm");
+    expect(plan({ rolls: [1499], used: null }).widthMismatchWarning).toContain("foi encaixado em 150,0 cm");
+
+    // O peso sai pela largura do rolo, não pela do cadastro.
+    expect(wide.totalKg).toBe(plan({ fabricMm: 1520 }).totalKg);
+    expect(wide.totalKg).not.toBe(plan({}).totalKg);
   });
 
   it("folhas pela grade e pelas peças por folha do risco (P10 M20 G10 num risco P1 M2 G2 = 10 folhas, G sobra 10)", () => {
