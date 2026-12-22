@@ -5,6 +5,7 @@ import type { FormState } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
 import { dbErrorMessage } from "@/lib/db-error";
 import { isUuid } from "@/lib/ids";
+import { parseAccessField } from "@/lib/member-access";
 import { parseMoneyToCents } from "@/lib/money";
 import { createClient } from "@/lib/supabase/server";
 
@@ -72,33 +73,27 @@ export async function setOrgCover(orgId: string, path: string | null): Promise<{
   return {};
 }
 
-export async function changeMemberRole(formData: FormData) {
-  if (!(await getCurrentUser())) return;
-  const orgId = String(formData.get("orgId") ?? "");
-  const userId = String(formData.get("userId") ?? "");
-  const role = String(formData.get("role") ?? "");
-  if (!isUuid(orgId) || !isUuid(userId) || !ROLES.includes(role as (typeof ROLES)[number])) return;
+/** Papel, acessos e "pode criar organizações" de uma pessoa, na mesma gravação. Quem confere é o banco. */
+export async function saveMemberAccess(orgId: string, userId: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  if (!(await getCurrentUser())) return { error: "Entre de novo para continuar." };
+  const role = String(formData.get("role") ?? "") as (typeof ROLES)[number];
+  if (!isUuid(orgId) || !isUuid(userId) || !ROLES.includes(role)) return { error: "Escolha o papel da pessoa." };
   const supabase = await createClient();
-  const { error } = await supabase
-    .from("org_members")
-    .update({ role: role as (typeof ROLES)[number] })
-    .eq("org_id", orgId)
-    .eq("user_id", userId);
-  if (error) console.error("[equipe] papel não mudou:", error.code);
-  revalidatePath(`/painel/${orgId}/configuracoes`);
-}
-
-/** Libera ou trava a criação de organizações próprias de um membro (dono e admin; ninguém muda a própria). */
-export async function setMemberCanCreateOrgs(formData: FormData) {
-  if (!(await getCurrentUser())) return;
-  const orgId = String(formData.get("orgId") ?? "");
-  const userId = String(formData.get("userId") ?? "");
-  const allow = formData.get("allow") === "1";
-  if (!isUuid(orgId) || !isUuid(userId)) return;
-  const supabase = await createClient();
-  const { error } = await supabase.from("org_members").update({ can_create_orgs: allow }).eq("org_id", orgId).eq("user_id", userId);
-  if (error) console.error("[equipe] criar organizações não mudou:", error.code);
-  revalidatePath(`/painel/${orgId}/configuracoes`);
+  const { error } = await supabase.rpc("set_member_access", {
+    p_org_id: orgId,
+    p_user_id: userId,
+    p_role: role,
+    p_access: parseAccessField(role, formData.get("access")),
+    // O dono sempre pode criar organizações: não muda nada.
+    ...(role === "owner" ? {} : { p_can_create_orgs: formData.get("can_create_orgs") === "on" }),
+  });
+  if (error) {
+    // Do gatilho que protege o último dono.
+    if (error.code === "23514") return { error: "A organização precisa de pelo menos um dono." };
+    return { error: dbErrorMessage(error, { noPermission: "Só o dono e os admins mudam os acessos da equipe.", fallback: TEXTS.fallback }) };
+  }
+  revalidatePath(`/painel/${orgId}`, "layout");
+  return { ok: "Acessos salvos. Valem assim que a pessoa atualizar a página." };
 }
 
 export async function removeMember(formData: FormData) {

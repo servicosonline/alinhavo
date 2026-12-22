@@ -5,21 +5,24 @@ import { ActionForm } from "@/components/action-form";
 import { SubmitButton } from "@/components/submit-button";
 import { ROLE_LABEL, ui } from "@/components/ui";
 import type { SubscriptionStatus } from "@/lib/account";
-import type { Billing } from "@/lib/plans";
+import { accessKeysFor, accessSummary, type AccessDiff } from "@/lib/member-access";
+import type { Billing, PlanId } from "@/lib/plans";
 import { inviteQuote, rolePriceCents, type TeamRole } from "@/lib/invite-price";
 import { formatMoney } from "@/lib/money";
+import { AccessFields } from "./access-fields";
 import { createInvite } from "./actions";
 import { CopyLink } from "./copy-link";
 
 const ROLES = ["modelista", "estilista", "leitura", "admin"] as const;
 
 /**
- * Convidar pessoa: e-mail, papel (com o preço do assento ao lado), se ela pode criar organizações próprias
+ * Convidar pessoa: e-mail, papel (com o preço do assento ao lado), o que ela pode fazer (recolhido, no padrão do papel), se ela pode criar organizações próprias
  * (começa desmarcado) e, antes de enviar, a mensalidade de hoje e a com este convite. No teste e na cortesia
  * nada é cobrado, mas o valor de quando assinar aparece igual.
  */
 export function InviteForm({
   orgId,
+  plan,
   planId,
   status,
   billing,
@@ -27,6 +30,8 @@ export function InviteForm({
   pending,
 }: {
   orgId: string;
+  /** O plano que vale agora: decide quais acessos aparecem. */
+  plan: PlanId;
   planId: string | null;
   status: SubscriptionStatus | null;
   /** O ciclo da assinatura cobrada; null sem assinatura. */
@@ -36,6 +41,12 @@ export function InviteForm({
 }) {
   const [state, action, sending] = useActionState(createInvite.bind(null, orgId), undefined);
   const [role, setRole] = useState<(typeof ROLES)[number]>("modelista");
+  const [access, setAccess] = useState<AccessDiff>({});
+  // Trocar o papel volta as caixas ao padrão dele.
+  const pickRole = (r: (typeof ROLES)[number]) => {
+    setRole(r);
+    setAccess({});
+  };
   const quote = inviteQuote({ planId, status, billing, members, pending, role });
   const priceLabel = (r: TeamRole) => {
     const c = rolePriceCents(planId, r);
@@ -45,8 +56,8 @@ export function InviteForm({
 
   return (
     <div className="space-y-4">
-      {/* Depois do envio certo o formulário volta ao começo; o papel (estado) volta junto, senão o preço fica o do anterior. */}
-      <ActionForm action={action} state={state} pending={sending} onReset={() => setRole("modelista")} className="space-y-4">
+      {/* Depois do envio certo o formulário volta ao começo; o papel e os acessos (estado) voltam junto, senão ficam os do anterior. */}
+      <ActionForm action={action} state={state} pending={sending} onReset={() => pickRole("modelista")} className="space-y-4">
         <div className="grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end">
           <div>
             <label htmlFor="invite-email" className={ui.label}>
@@ -62,7 +73,7 @@ export function InviteForm({
               id="invite-role"
               name="role"
               value={role}
-              onChange={(e) => setRole(e.target.value as (typeof ROLES)[number])}
+              onChange={(e) => pickRole(e.target.value as (typeof ROLES)[number])}
               className={ui.input}
               data-invite-role
             >
@@ -75,6 +86,25 @@ export function InviteForm({
             </select>
           </div>
         </div>
+
+        <input type="hidden" name="access" value={JSON.stringify(access)} />
+        <details className="group rounded-lg border border-tinta/10 px-4 py-3" data-invite-access>
+          <summary className="flex cursor-pointer list-none items-start justify-between gap-3 text-sm [&::-webkit-details-marker]:hidden">
+            <span>
+              <span className="font-medium">O que esta pessoa pode fazer</span>
+              <span className="block text-xs text-tinta-suave" data-access-summary>
+                {role === "admin" ? "Tudo, inclusive cuidar da equipe" : accessSummary(role, access, accessKeysFor(plan))}
+              </span>
+            </span>
+            <span className={`${ui.link} shrink-0`}>
+              <span className="group-open:hidden">Personalizar</span>
+              <span className="hidden group-open:inline">Recolher</span>
+            </span>
+          </summary>
+          <div className="pt-4">
+            <AccessFields id="convite" role={role} access={access} onChange={setAccess} onPickRole={pickRole} plan={plan} planId={planId} />
+          </div>
+        </details>
 
         <label className="flex items-start gap-2 text-sm">
           <input type="checkbox" name="can_create_orgs" className="mt-0.5" data-invite-can-create />

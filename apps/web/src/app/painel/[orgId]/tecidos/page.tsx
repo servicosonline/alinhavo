@@ -9,7 +9,7 @@ import { requireUser } from "@/lib/auth";
 import { isUuid } from "@/lib/ids";
 import { formatMoney } from "@/lib/money";
 import { fabricYieldMetersPerKg } from "@/lib/fabric-form";
-import { canEditProducts, getMyRole, getOrgPlan } from "@/lib/org-access";
+import { canEditProducts, getMember, getOrgPlan } from "@/lib/org-access";
 import { PlanLock } from "@/components/plan-lock";
 import { planAllows } from "@/lib/plans";
 import { getSupabaseConfig } from "@/lib/supabase/config";
@@ -34,9 +34,9 @@ async function Tecidos({ params }: { params: PageProps<"/painel/[orgId]/tecidos"
   if (!isUuid(orgId)) notFound();
   const user = await requireUser(`/painel/${orgId}/tecidos`);
   const supabase = await createClient();
-  const [orgRes, role, plan, fabRes] = await Promise.all([
+  const [orgRes, member, plan, fabRes] = await Promise.all([
     supabase.from("orgs").select("name").eq("id", orgId).maybeSingle(),
-    getMyRole(supabase, orgId, user.id),
+    getMember(supabase, orgId, user.id),
     getOrgPlan(supabase, orgId),
     // Sem a foto (pesada): a lista só diz se tem.
     supabase
@@ -47,7 +47,7 @@ async function Tecidos({ params }: { params: PageProps<"/painel/[orgId]/tecidos"
   ]);
   if (!orgRes.data) notFound();
   const fabrics = fabRes.data ?? [];
-  const canEdit = canEditProducts(role, plan);
+  const canEdit = canEditProducts(member, plan);
 
   return (
     <div className="space-y-8">

@@ -24,9 +24,11 @@ import { isUuid } from "@/lib/ids";
 import {
   canEditPatterns,
   canEditProducts,
+  canManageLots,
   canManageProduction,
   canNest,
-  getMyRole,
+  canRequestApproval,
+  getMember,
   getOrgPlan,
 } from "@/lib/org-access";
 import { PLAN_LOCK_TEXT, planAllows } from "@/lib/plans";
@@ -151,7 +153,7 @@ async function Produto({
   const user = await requireUser(back);
   const supabase = await createClient();
 
-  const [prodRes, role, plan, patRes] = await Promise.all([
+  const [prodRes, member, plan, patRes] = await Promise.all([
     supabase
       .from("products")
       .select(
@@ -160,7 +162,7 @@ async function Produto({
       .eq("id", productId)
       .eq("org_id", orgId)
       .maybeSingle(),
-    getMyRole(supabase, orgId, user.id),
+    getMember(supabase, orgId, user.id),
     getOrgPlan(supabase, orgId),
     supabase
       .from("patterns")
@@ -173,7 +175,7 @@ async function Produto({
   if (!p) notFound();
   const patterns = patRes.data ?? [];
   const pattern = patterns.find((m) => m.id === p.pattern_id) ?? null;
-  const canEdit = canEditProducts(role, plan);
+  const canEdit = canEditProducts(member, plan);
   const collection = p.collections as unknown as { name: string; cost_ceiling_cents: number | null } | null;
   const collectionCeilingCents = collection?.cost_ceiling_cents ?? null;
 
@@ -764,7 +766,7 @@ async function Produto({
                   </SubmitButton>
                 </form>
               )}
-              {!pattern && canEditPatterns(role) && (
+              {!pattern && canEditPatterns(member) && (
                 <p className="text-xs text-tinta-suave">
                   Para começar um molde novo, crie em{" "}
                   <Link href={`/painel/${orgId}/moldes`} className="underline">
@@ -1226,7 +1228,7 @@ async function Produto({
             orgId={orgId}
             orders={productOrders}
             option={orderOption}
-            canCreate={canManageProduction(role, plan)}
+            canCreate={canManageProduction(member, plan)}
             today={todayInBrazil()}
           />
           <PilotOverrides overrides={overrides} names={names} />
@@ -1240,7 +1242,7 @@ async function Produto({
                 Sem ele, o romaneio não avisa quando o valor pago à facção fica abaixo do custo da costura. A conta usa quatro números: despesas do mês
                 (folha e fixos), costureiras, horas por mês e eficiência.
               </p>
-              {role === "owner" || role === "admin" ? (
+              {member?.role === "owner" || member?.role === "admin" ? (
                 <MinuteCostForm orgId={orgId} minuteCostCents={null} openCalculator />
               ) : (
                 <p className={ui.muted}>Quem salva o custo-minuto é o dono ou um admin, em Configurações.</p>
@@ -1250,7 +1252,7 @@ async function Produto({
           <SubcontractLotsSection
             orgId={orgId}
             productId={p.id}
-            canEdit={canEdit}
+            canEdit={canManageLots(member, plan)}
             sizes={variantSizes}
             colorwayNames={colorways.map((c) => c.name)}
             defaultRateCents={p.sewing_cents}
@@ -1276,7 +1278,7 @@ async function Produto({
                 Encaixe
               </h2>
               <Link href={`${back}/encaixe`} className={ui.buttonGhost}>
-                {lastMarker || !canNest(role, plan)
+                {lastMarker || !canNest(member, plan)
                   ? "Abrir encaixe"
                   : "Encaixar"}
               </Link>
@@ -1484,7 +1486,7 @@ async function Produto({
           orgId={orgId}
           productId={p.id}
           me={user.id}
-          moderator={role === "owner" || role === "admin"}
+          moderator={member?.role === "owner" || member?.role === "admin"}
           names={names}
           initial={commentRes.data ?? []}
           locked={planAllows(plan, "colecao") ? null : PLAN_LOCK_TEXT.colecao}
@@ -1497,7 +1499,7 @@ async function Produto({
             supabase={supabase}
             orgId={orgId}
             patternId={pattern.id}
-            canEdit={canEditPatterns(role) && planAllows(plan, "aprovacao")}
+            canEdit={canRequestApproval(member) && planAllows(plan, "aprovacao")}
           />
         ) : (
           <p className={ui.muted} data-section="aprovacoes">

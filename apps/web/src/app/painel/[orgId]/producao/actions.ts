@@ -13,9 +13,10 @@ import { OVERRIDE_REASON_MIN } from "@/lib/override-reason";
 import { isProductionStage, readGradeForm } from "@/lib/production";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
+import { noAccessText } from "@/lib/member-access";
 
 const EXPIRED = "Sua sessão expirou ou o pedido é inválido.";
-const NO_PERMISSION = "Só donos, admins, modelistas e estilistas mexem nas ordens de produção, no plano Confecção.";
+const NO_PERMISSION = `${noAccessText("producao")} É do plano Confecção.`;
 
 async function ctx(orgId: unknown) {
   if (!getSupabaseConfig() || !isUuid(orgId)) return null;
@@ -189,7 +190,7 @@ function revalidateRolls(orgId: string, orderId: string) {
   revalidatePath(`/painel/${orgId}/tecidos`, "layout");
 }
 
-const NO_STOCK = "Só donos, admins, modelistas e estilistas mexem nos rolos da OP, no plano Confecção.";
+const NO_STOCK = `${noAccessText("producao")} É do plano Confecção.`;
 
 /** Reserva um rolo livre na OP. */
 export async function reserveRoll(orgId: string, orderId: string, _prev: FormState, formData: FormData): Promise<FormState> {

@@ -32,6 +32,7 @@ import {
 import { FITTING_CRITERIA, type FittingCriterionKey } from "@/lib/fittings";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
+import { noAccessText } from "@/lib/member-access";
 
 export type ApprovalResult = { ok: true; approvalId: string; link: string; expiresAt: string } | { ok: false; error: string };
 
@@ -145,7 +146,7 @@ export async function fabricPhoto(orgId: string, fabricId: string): Promise<Fabr
   return { dataUrl: data.texture, cm: photoCm(data.texture_cm === null ? undefined : Number(data.texture_cm)) };
 }
 
-const BODY_TEXTS = { noPermission: "Só donos, admins e modelistas salvam e apagam manequins.", fallback: "Não conseguimos salvar o manequim agora. Tente de novo." };
+const BODY_TEXTS = { noPermission: noAccessText("moldes"), fallback: "Não conseguimos salvar o manequim agora. Tente de novo." };
 
 async function savedBodiesOf(supabase: Awaited<ReturnType<typeof createClient>>, orgId: string): Promise<SavedBody[]> {
   const { data } = await supabase.from("body_presets").select("id, name, measurements, conditions, estimated, updated_at").eq("org_id", orgId);
@@ -208,7 +209,7 @@ export type VirtualFittingResult =
   | { ok: false; error: string };
 
 const VIRTUAL_TEXTS = {
-  noPermission: "Só donos, admins, modelistas e estilistas registram provas.",
+  noPermission: noAccessText("colecao"),
   fallback: "Não foi possível registrar a prova virtual. Tente de novo.",
 };
 

@@ -6,6 +6,7 @@
  * uma, mude a outra (`supabase/tests-pglite/acessos.test.ts` compara). O plano vale por cima, à parte.
  */
 import type { TeamRole } from "./invite-price";
+import { planAllows, type PlanFeature, type PlanId } from "./plans";
 
 export const ACCESS_KEYS = ["moldes", "colecao", "aprovacao", "encaixe", "producao", "pagamentos"] as const;
 export type AccessKey = (typeof ACCESS_KEYS)[number];
@@ -75,4 +76,107 @@ export function readAccess(value: unknown): AccessDiff {
     if (typeof v === "boolean") out[key] = v;
   }
   return out;
+}
+
+/** Quem é a pessoa na organização: o papel e o que foge do padrão dele. */
+export type OrgMember = { role: TeamRole; access: AccessDiff };
+
+const has = (m: OrgMember | null, key: AccessKey) => m !== null && roleCan(m.role, m.access, key);
+
+// O que cada tela libera, igual às funções `private.can_*` do banco. Só para a interface: a RLS decide de verdade.
+
+/** Moldes e tabelas de medidas (o limite de 1 molde do Grátis é à parte: `planAllows(plan, "moldes")`). */
+export const canEditPatterns = (m: OrgMember | null) => has(m, "moldes");
+/** Coleções, produtos, ficha, tecidos e cronograma, no plano com coleção. */
+export const canEditProducts = (m: OrgMember | null, plan: PlanId) => has(m, "colecao") && planAllows(plan, "colecao");
+/** Pedir, encerrar e apagar aprovações. Sem o plano, como no banco: criar pede também `planAllows(plan, "aprovacao")`. */
+export const canRequestApproval = (m: OrgMember | null) => has(m, "aprovacao");
+/** Encaixe e fila de riscos, no plano com encaixe. */
+export const canNest = (m: OrgMember | null, plan: PlanId) => has(m, "encaixe") && planAllows(plan, "encaixe");
+/** Cadastro de facções (Fase 11.7), no plano com produção (Confecção). */
+export const canManageContractors = (m: OrgMember | null, plan: PlanId) => has(m, "producao") && planAllows(plan, "producao");
+/** Ordens de produção e rolos: as mesmas pessoas e o mesmo plano do cadastro de facções. */
+export const canManageProduction = canManageContractors;
+/** Romaneio de facção: pede o acesso de Produção, mas o plano é o de Coleções. */
+export const canManageLots = (m: OrgMember | null, plan: PlanId) => canEditProducts(m, plan) && has(m, "producao");
+/** Pagamentos às facções: ver não olha o plano; registrar pede o plano com produção. */
+export const canSeeContractorMoney = (m: OrgMember | null) => has(m, "pagamentos");
+export const canPayContractors = (m: OrgMember | null, plan: PlanId) => has(m, "pagamentos") && planAllows(plan, "producao");
+
+/** O aviso quando falta o acesso (o plano que não libera tem o texto dele, `PLAN_LOCK_TEXT`). */
+export const noAccessText = (key: AccessKey) => `Você não tem o acesso "${ACCESS_NAME[key]}". Peça ao dono ou a um admin da organização.`;
+
+/** O que o acesso libera, em palavras de quem usa. */
+export const ACCESS_HINT: Record<AccessKey, string> = {
+  moldes: "Criar e editar moldes, gradação e tabelas de medidas",
+  colecao: "Ficha técnica, tecidos, provas, lacre da piloto e IA",
+  aprovacao: "Mandar a peça para a cliente aprovar pelo link",
+  encaixe: "Calcular e salvar riscos, e a fila de encaixes",
+  producao: "Ordens de produção, rolos e remessas às facções",
+  pagamentos: "Ver e registrar o que foi pago às facções",
+};
+
+/** O recurso do plano que cada acesso pede; sem ele, o acesso não aparece na lista. Moldes vale em todos. */
+const ACCESS_FEATURE: Partial<Record<AccessKey, PlanFeature>> = {
+  colecao: "colecao",
+  aprovacao: "aprovacao",
+  encaixe: "encaixe",
+  producao: "producao",
+  pagamentos: "producao",
+};
+
+export const accessKeysFor = (plan: PlanId): AccessKey[] =>
+  ACCESS_KEYS.filter((k) => {
+    const feature = ACCESS_FEATURE[k];
+    return feature === undefined || planAllows(plan, feature);
+  });
+
+/** Liga ou desliga um acesso. Ligar traz o que ele pede; desligar tira o que depende dele. */
+export function toggleAccess(role: TeamRole, diff: AccessDiff, key: AccessKey, on: boolean): AccessDiff {
+  const next: AccessDiff = { ...diff };
+  if (!on) {
+    next[key] = false;
+    return accessDiff(role, next);
+  }
+  for (let k: AccessKey | undefined = key; k; k = ACCESS_REQUIRES[k]) {
+    if (accessRule(role, k) !== "bloqueado") next[k] = true;
+  }
+  return accessDiff(role, next);
+}
+
+/** O papel mais barato que tem o acesso (o que a tela sugere quando ele está bloqueado). */
+export const roleFor = (key: AccessKey): "modelista" | "estilista" => (key === "moldes" ? "modelista" : "estilista");
+
+const NAME_IN_LIST: Record<AccessKey, string> = {
+  moldes: "moldes",
+  colecao: "coleções",
+  aprovacao: "aprovação",
+  encaixe: "encaixe",
+  producao: "produção",
+  pagamentos: "pagamentos",
+};
+
+/** "Moldes, coleções e encaixe": o que a pessoa faz, entre os acessos dados; sem nenhum, só ver e comentar. */
+export function accessSummary(role: TeamRole, diff: AccessDiff, keys: readonly AccessKey[] = ACCESS_KEYS): string {
+  const names = keys.filter((k) => roleCan(role, diff, k)).map((k) => NAME_IN_LIST[k]);
+  if (names.length === 0) return "Só ver e comentar";
+  const text = names.length === 1 ? names[0]! : `${names.slice(0, -1).join(", ")} e ${names[names.length - 1]}`;
+  return text[0]!.toUpperCase() + text.slice(1);
+}
+
+/** "sem encaixe · com pagamentos": o que foge do padrão do papel; null quando é igual a ele. */
+export function accessExceptions(role: TeamRole, diff: AccessDiff, keys: readonly AccessKey[] = ACCESS_KEYS): string | null {
+  const clean = accessDiff(role, diff);
+  const parts = keys.filter((k) => clean[k] !== undefined).map((k) => `${clean[k] ? "com" : "sem"} ${NAME_IN_LIST[k]}`);
+  return parts.length ? parts.join(" · ") : null;
+}
+
+/** Lê o campo oculto do formulário (JSON); texto inválido vira "igual ao papel". Quem confere é o banco. */
+export function parseAccessField(role: TeamRole, value: unknown): AccessDiff {
+  if (typeof value !== "string" || value === "") return {};
+  try {
+    return accessDiff(role, readAccess(JSON.parse(value)));
+  } catch {
+    return {};
+  }
 }
