@@ -31,11 +31,18 @@ export interface PlanStatus {
   days_left: number | null;
   /** Fim do teste; `null` = a organização nasceu sem teste (a pessoa já tinha usado o dela). */
   trial_ends_at?: string | null;
+  /** Pagamento atrasado: até quando o plano vale (ou valeu); `null` = em dia. */
+  payment_due_at?: string | null;
 }
+
+/** Tolerância do pagamento que falha (a mesma de `private.payment_grace` no banco). */
+export const PAYMENT_GRACE_DAYS = 15;
+
+const diaMes = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit" });
 
 /**
  * O aviso do plano na barra da organização. `null` = nada a avisar (plano pago em dia ou cortesia).
- * Teste vencido ou plano cancelado cai no Grátis (`effectivePlan` em plans.ts): o aviso diz o que mudou.
+ * Teste vencido, pagamento atrasado além da tolerância ou plano cancelado cai no Grátis (`effectivePlan` em plans.ts): o aviso diz o que mudou.
  */
 export function trialNotice(s: PlanStatus | null): { tone: "info" | "alerta"; text: string } | null {
   if (!s) return null;
@@ -43,6 +50,12 @@ export function trialNotice(s: PlanStatus | null): { tone: "info" | "alerta"; te
     const d = s.days_left ?? 0;
     if (d <= 0) return { tone: "alerta", text: "O teste grátis termina hoje." };
     return { tone: d <= 3 ? "alerta" : "info", text: d === 1 ? "Teste grátis: falta 1 dia." : `Teste grátis: faltam ${d} dias.` };
+  }
+  if (s.status === "ativa" && s.payment_due_at) {
+    return { tone: "alerta", text: `O pagamento não passou: o plano vale até ${diaMes.format(new Date(s.payment_due_at))}.` };
+  }
+  if (s.status === "vencida" && s.payment_due_at) {
+    return { tone: "alerta", text: "O pagamento não entrou: a organização está no plano Grátis. O que já foi feito continua à vista." };
   }
   if (s.status === "vencida") {
     // Sem prazo: a organização nasceu sem teste, porque a pessoa já usou o dela (um teste por pessoa).
@@ -66,7 +79,7 @@ export function planName(id: string): string {
 export const STATUS_LABEL: Record<SubscriptionStatus, string> = {
   trial: "Teste grátis",
   ativa: "Ativo",
-  vencida: "Teste encerrado",
+  vencida: "Vencido",
   cancelada: "Cancelado",
   cortesia: "Cortesia",
 };

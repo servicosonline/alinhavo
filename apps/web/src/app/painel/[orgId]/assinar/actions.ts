@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import type { FormState } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { parseBillingDetails } from "@/lib/billing/details";
+import { confirmChange, previewChange, type ChangePreview } from "@/lib/billing/manage";
 import { openCheckout } from "@/lib/billing/open-checkout";
 import { isBilling, isPaidPlan, quoteFor } from "@/lib/billing/quote";
 import { billingOpen } from "@/lib/billing/server";
@@ -85,4 +86,64 @@ export async function subscribe(orgId: string, _prev: FormState, formData: FormD
     return { error: TEXTS.fallback };
   }
   redirect(url);
+}
+
+const MANAGE_TEXTS = { noPermission: "Só o dono da organização cuida da assinatura.", fallback: "Não conseguimos falar com o Stripe agora. Tente de novo em instantes." };
+
+/** Quem pede é o dono, com o pagamento aberto, e a organização já assinou neste modo (teste ou real)? */
+async function ready(orgId: string) {
+  if (!isUuid(orgId)) return { error: MANAGE_TEXTS.noPermission };
+  await requireUser(`/painel/${orgId}/assinar`);
+  const supabase = await createClient();
+  const stripe = await billingOpen(supabase);
+  if (!stripe) return { error: "O pagamento ainda não está aberto." };
+  // A função do banco só responde ao dono.
+  const { data, error } = await supabase.rpc("billing_account", { p_org_id: orgId, p_livemode: stripe.live });
+  if (error) return { error: dbErrorMessage(error, MANAGE_TEXTS) };
+  if (!data[0]) return { error: "Esta organização ainda não tem assinatura." };
+  return { supabase, account: data[0], api: stripeApi(stripe.key) };
+}
+
+/** Leva ao portal do Stripe: trocar o cartão, pagar o que está em aberto, baixar recibos e cancelar. */
+export async function openPortal(orgId: string): Promise<FormState> {
+  const r = await ready(orgId);
+  if ("error" in r) return { error: r.error };
+  let url: string;
+  try {
+    ({ url } = await r.api.openPortal(r.account.customer_id, `${await getOrigin()}/painel/${orgId}/assinar`));
+  } catch (e) {
+    console.error("[assinatura] portal não aberto:", e instanceof Error ? e.message : "erro");
+    return { error: MANAGE_TEXTS.fallback };
+  }
+  redirect(url);
+}
+
+export type ChangeState = { error?: string; preview?: ChangePreview } | undefined;
+
+/**
+ * Troca de plano em dois passos: primeiro mostra o valor (nada muda), depois confirma. Do navegador vêm só o
+ * plano e o que a pessoa viu; os preços saem de lib/plans.ts e da equipe lida aqui.
+ */
+export async function changePlan(orgId: string, _prev: ChangeState, formData: FormData): Promise<ChangeState> {
+  const planId = formData.get("plano");
+  if (!isPaidPlan(planId)) return { error: "Escolha o plano." };
+  const r = await ready(orgId);
+  if ("error" in r) return { error: r.error };
+  if (!r.account.alive) return { error: "A assinatura já terminou. Atualize a página." };
+  const { data: team, error: teamError } = await r.supabase.rpc("org_team", { p_org_id: orgId });
+  if (teamError || !team?.length) return { error: MANAGE_TEXTS.fallback };
+  const input = { orgId, subscriptionId: r.account.subscription_id, planId, roles: team.map((m) => m.role), now: Date.now() };
+  try {
+    if (formData.get("passo") !== "confirmar") {
+      const p = await previewChange(input, r.api);
+      return p.ok ? { preview: p.preview } : { error: p.error };
+    }
+    const done = await confirmChange(input, { totalCents: Number(formData.get("total")), prorationDate: Number(formData.get("desde")) }, r.api);
+    if (!done.ok) return { error: done.error };
+  } catch (e) {
+    console.error("[assinatura] plano não trocado:", e instanceof Error ? e.message : "erro");
+    return { error: MANAGE_TEXTS.fallback };
+  }
+  // O plano entra pelo aviso do Stripe: a página espera por ele.
+  redirect(`/painel/${orgId}/assinar?mudou=${planId}`);
 }

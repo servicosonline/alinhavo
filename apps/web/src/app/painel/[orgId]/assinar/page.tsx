@@ -11,6 +11,8 @@ import { billingOpen } from "@/lib/billing/server";
 import { isUuid } from "@/lib/ids";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
+import { PortalButton } from "./manage-subscription";
+import { Manage } from "./manage-view";
 import { PaymentWatch } from "./payment-watch";
 import { SubscribeForm } from "./subscribe-form";
 
@@ -35,10 +37,11 @@ async function Assinar({ params, searchParams }: Pick<Props, "params" | "searchP
   const query = await searchParams;
   const user = await requireUser(`/painel/${orgId}/assinar`);
   const supabase = await createClient();
-  const [orgRes, teamRes, subRes, detailsRes, open] = await Promise.all([
+  const [orgRes, teamRes, subRes, planRes, detailsRes, open] = await Promise.all([
     supabase.from("orgs").select("id, name").eq("id", orgId).maybeSingle(),
     supabase.rpc("org_team", { p_org_id: orgId }),
     supabase.from("org_subscriptions").select("plan_id, status, billing, current_period_end, cancel_at_period_end").eq("org_id", orgId).maybeSingle(),
+    supabase.rpc("org_plan_status", { p_org_id: orgId }),
     supabase
       .from("org_billing_details")
       .select("country, legal_name, document, postal_code, street, number, complement, district, city, state")
@@ -51,8 +54,27 @@ async function Assinar({ params, searchParams }: Pick<Props, "params" | "searchP
   const team = teamRes.data ?? [];
   const isOwner = team.some((m) => m.user_id === user.id && m.role === "owner");
 
+  const plan = planRes.data?.[0];
+  // Os ids e o estado no Stripe, só para o dono e no modo da chave de agora.
+  const account = isOwner && open ? (await supabase.rpc("billing_account", { p_org_id: orgId, p_livemode: open.live })).data?.[0] : undefined;
+
   let body: React.ReactNode;
-  if (sub?.status === "ativa") {
+  if (sub && account?.alive && sub.status !== "cortesia") {
+    body = (
+      <Manage
+        orgId={orgId}
+        planId={sub.plan_id}
+        billing={sub.billing}
+        periodEnd={sub.current_period_end}
+        ending={sub.cancel_at_period_end}
+        overdue={account.provider_status === "past_due" || account.provider_status === "unpaid"}
+        dueAt={plan?.payment_due_at ?? null}
+        onFree={plan?.status !== "ativa"}
+        roles={team.map((m) => m.role)}
+        changedTo={typeof query.mudou === "string" ? query.mudou : null}
+      />
+    );
+  } else if (sub?.status === "ativa") {
     body = (
       <section className={`${ui.card} max-w-xl space-y-2`} data-assinatura="ativa">
         <h2 className={ui.h2}>Plano {planName(sub.plan_id)} ativo</h2>
@@ -62,12 +84,28 @@ async function Assinar({ params, searchParams }: Pick<Props, "params" | "searchP
           </p>
         )}
         <p className={ui.muted}>
-          Para trocar o cartão, mudar o plano ou cancelar, <Link href="/painel/suporte" className={ui.link}>fale com o suporte</Link>.
+          {isOwner ? (
+            <>
+              Para mudar algo na assinatura, <Link href="/painel/suporte" className={ui.link}>fale com o suporte</Link>.
+            </>
+          ) : (
+            "Só o dono da organização troca o cartão, muda o plano ou cancela."
+          )}
         </p>
       </section>
     );
   } else if (sub?.status === "cortesia") {
-    body = <p className={ui.success}>Esta organização tem o plano {planName(sub.plan_id)} de cortesia: não há o que pagar.</p>;
+    body = (
+      <div className="max-w-xl space-y-4">
+        <p className={ui.success}>Esta organização tem o plano {planName(sub.plan_id)} de cortesia: não há o que pagar.</p>
+        {account?.alive && (
+          <>
+            <p>A assinatura de antes continua aberta no Stripe. Cancele para não ser cobrado.</p>
+            <PortalButton orgId={orgId} overdue={false} />
+          </>
+        )}
+      </div>
+    );
   } else if (!isOwner) {
     body = <p className={ui.success}>Só o dono da organização assina o plano.</p>;
   } else if (!open) {
@@ -95,7 +133,7 @@ async function Assinar({ params, searchParams }: Pick<Props, "params" | "searchP
 
   return (
     <div className="space-y-6">
-      <PageHeader trail={[{ label: orgRes.data.name, href: `/painel/${orgId}` }, { label: "Assinar" }]} title="Assinar o Alinhavo" />
+      <PageHeader trail={[{ label: orgRes.data.name, href: `/painel/${orgId}` }, { label: account?.alive ? "Assinatura" : "Assinar" }]} title={account?.alive ? "Assinatura" : "Assinar o Alinhavo"} />
       {body}
     </div>
   );

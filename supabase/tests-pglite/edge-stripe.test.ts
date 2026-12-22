@@ -22,7 +22,7 @@ const assina = (corpo: string, segredo = SECRET, t = Math.floor(agora / 1000)) =
 
 function sub(orgId: string | null, over: Partial<StripeSubscription> = {}, plano = "alinhavo_confeccao", cheios = 1, estilistas = 0): StripeSubscription {
   const fim = Date.parse("2027-01-22T12:00:00Z") / 1000;
-  const item = (product: string, quantity: number) => ({ quantity, current_period_end: fim, price: { product, recurring: { interval: "month" } } });
+  const item = (product: string, quantity: number) => ({ id: `si_${product}`, quantity, current_period_end: fim, price: { product, recurring: { interval: "month" } } });
   return {
     id: `sub_${++seq}`,
     status: "active",

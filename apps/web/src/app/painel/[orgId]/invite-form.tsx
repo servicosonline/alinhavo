@@ -4,6 +4,7 @@ import { useActionState, useState } from "react";
 import { SubmitButton } from "@/components/submit-button";
 import { ROLE_LABEL, ui } from "@/components/ui";
 import type { SubscriptionStatus } from "@/lib/account";
+import type { Billing } from "@/lib/plans";
 import { inviteQuote, rolePriceCents, type TeamRole } from "@/lib/invite-price";
 import { formatMoney } from "@/lib/money";
 import { createInvite } from "./actions";
@@ -20,18 +21,21 @@ export function InviteForm({
   orgId,
   planId,
   status,
+  billing,
   members,
   pending,
 }: {
   orgId: string;
   planId: string | null;
   status: SubscriptionStatus | null;
+  /** O ciclo da assinatura cobrada; null sem assinatura. */
+  billing: Billing | null;
   members: TeamRole[];
   pending: TeamRole[];
 }) {
   const [state, action] = useActionState(createInvite.bind(null, orgId), undefined);
   const [role, setRole] = useState<(typeof ROLES)[number]>("modelista");
-  const quote = inviteQuote({ planId, status, members, pending, role });
+  const quote = inviteQuote({ planId, status, billing, members, pending, role });
   const priceLabel = (r: TeamRole) => {
     const c = rolePriceCents(planId, r);
     if (c === null) return "";
@@ -83,10 +87,10 @@ export function InviteForm({
         {quote && (
           <div className="rounded-lg border border-tinta/10 bg-papel px-4 py-3 text-sm" data-invite-quote aria-live="polite">
             <p>
-              {ROLE_LABEL[role]}: <b>{quote.roleCents === 0 ? "grátis" : `${formatMoney(quote.roleCents)}/mês`}</b>
+              {ROLE_LABEL[role]}: <b>{quote.roleCents === 0 ? "grátis" : `${formatMoney(quote.roleCents)}/${quote.per}`}</b>
             </p>
             <p className="mt-1 text-tinta-suave">
-              {quote.charging ? "Mensalidade hoje" : "Ao assinar, a mensalidade"}: {formatMoney(quote.beforeCents)}
+              {quote.charging ? quote.per === "ano" ? "Anuidade hoje" : "Mensalidade hoje" : "Ao assinar, a mensalidade"}: {formatMoney(quote.beforeCents)}
               {" → "}
               <b className="text-tinta">com este convite, {formatMoney(quote.afterCents)}</b>
               {quote.deltaCents > 0 && ` (+${formatMoney(quote.deltaCents)})`}
@@ -96,12 +100,18 @@ export function InviteForm({
                 Já conta {pending.length === 1 ? "o convite pendente" : `os ${pending.length} convites pendentes`}.
               </p>
             )}
+            {quote.charging && quote.deltaCents > 0 && (
+              <p className="mt-1 text-xs text-tinta-suave">
+                A cobrança só muda quando a pessoa aceitar, proporcional aos dias que faltam
+                {quote.per === "ano" ? ", e sai no cartão na hora." : ", e a diferença entra na próxima fatura."}
+              </p>
+            )}
             {!quote.charging && <p className="mt-1 text-xs text-tinta-suave">Durante o teste grátis ou a cortesia, nada é cobrado.</p>}
           </div>
         )}
 
         <SubmitButton pendingText="Criando…">
-          {quote && quote.deltaCents > 0 ? `Convidar (+${formatMoney(quote.deltaCents)}/mês)` : "Convidar"}
+          {quote && quote.deltaCents > 0 ? `Convidar (+${formatMoney(quote.deltaCents)}/${quote.per})` : "Convidar"}
         </SubmitButton>
       </form>
       {state?.error && (

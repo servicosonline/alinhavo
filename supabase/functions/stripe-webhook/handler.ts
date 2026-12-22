@@ -45,6 +45,7 @@ export type StripeSubscription = {
   metadata: Record<string, string> | null;
   items: {
     data: {
+      id: string;
       quantity?: number;
       current_period_end?: number;
       price: { product: string | { id: string }; recurring: { interval: string } | null };

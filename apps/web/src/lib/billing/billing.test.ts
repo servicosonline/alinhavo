@@ -140,7 +140,7 @@ describe("uma página de pagamento por vez", () => {
     const paginas = new Map(Object.entries(antigas).map(([id, s]) => [id, { id, url: null, status: "open", metadata: { org_id: ORG }, ...s } as CheckoutSession]));
     const db = { atual: guardada };
     let trocas = 0;
-    const stripe: StripeApi = {
+    const stripe: Pick<StripeApi, "createCheckout" | "getCheckout" | "expireCheckout"> = {
       async createCheckout() {
         const s: CheckoutSession = { id: "cs_nova", url: "https://pagar", status: "open", metadata: { org_id: ORG } };
         paginas.set(s.id, s);
