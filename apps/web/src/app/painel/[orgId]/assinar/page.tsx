@@ -12,6 +12,7 @@ import { isUuid } from "@/lib/ids";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import { PortalButton } from "./manage-subscription";
+import { FounderNote } from "./founder-note";
 import { Manage } from "./manage-view";
 import { PaymentWatch } from "./payment-watch";
 import { SubscribeForm } from "./subscribe-form";
@@ -56,7 +57,11 @@ async function Assinar({ params, searchParams }: Pick<Props, "params" | "searchP
 
   const plan = planRes.data?.[0];
   // Os ids e o estado no Stripe, só para o dono e no modo da chave de agora.
-  const account = isOwner && open ? (await supabase.rpc("billing_account", { p_org_id: orgId, p_livemode: open.live })).data?.[0] : undefined;
+  const mine = { p_org_id: orgId, p_livemode: open?.live ?? false };
+  const [accountRes, founderRes] = isOwner && open ? await Promise.all([supabase.rpc("billing_account", mine), supabase.rpc("billing_founder", mine)]) : [];
+  const account = accountRes?.data?.[0];
+  const founder = founderRes?.data?.[0];
+  const founderNote = founder && <FounderNote number={founder.founder_number} until={founder.founder_until} active={founder.founder_price} />;
 
   let body: React.ReactNode;
   if (sub && account?.alive && sub.status !== "cortesia") {
@@ -72,6 +77,7 @@ async function Assinar({ params, searchParams }: Pick<Props, "params" | "searchP
         dueAt={plan?.payment_due_at ?? null}
         onFree={plan?.status !== "ativa"}
         roles={team.map((m) => m.role)}
+        founderNote={founder?.founder_number != null && founderNote}
         changedTo={typeof query.mudou === "string" ? query.mudou : null}
       />
     );
@@ -121,8 +127,10 @@ async function Assinar({ params, searchParams }: Pick<Props, "params" | "searchP
             Modo de teste do Stripe: só a equipe da plataforma vê esta página, e nenhum dinheiro é cobrado.
           </p>
         )}
+        {founderNote}
         <SubscribeForm
           orgId={orgId}
+          founder={founder?.founder_price ?? false}
           roles={team.map((m) => m.role)}
           details={detailsRes.data}
           initialPlan={isPaidPlan(query.plano) ? query.plano : "confeccao"}

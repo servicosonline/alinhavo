@@ -35,6 +35,7 @@ Rascunho para orientar a Fase 0. Toda tabela de negócio tem `org_id`, `created_
 | `org_subscriptions` | org_id, plano (ids de `apps/web/src/lib/plans.ts`), status (`trial`, `ativa`, `vencida`, `cancelada`, `cortesia`), fim do teste, usuários |
 | `billing_events` | id do aviso no Stripe, org_id (null = sem organização nossa), assinatura, resultado, quando. Sem leitura pelo app |
 | `org_billing_details` | org_id, país, nome ou razão social, CPF/CNPJ, endereço (dados da nota) |
+| `billing_founders` | vagas do preço fundador: número (1 a 10), org_id, desde e até quando (12 meses), teste ou real. Preenchida por gatilho no primeiro pagamento; o dono lê a sua por `billing_founder` |
 | `billing_invoices` | cobrança paga no Stripe (id da fatura, org_id, valor, moeda, dia, teste ou real), cópia dos dados da nota e, depois, série, número e dia da nota fiscal ou o motivo de não ter. Só o dono da plataforma lê, por `platform_invoices` |
 | `org_checkouts` | org_id, a página de pagamento aberta agora. Sem leitura pelo app |
 | `activity_log` | org_id, user_id (null = cliente sem conta), ação, entidade, id, meta (sem dado pessoal), quando |

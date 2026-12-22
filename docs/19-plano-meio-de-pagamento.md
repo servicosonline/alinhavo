@@ -142,7 +142,7 @@ Ainda não testado no Stripe: cartão recusado já na primeira compra, a queda p
 **16.6 · Descontos e nota.** O crédito de indicação vira desconto no Stripe (o primeiro pagamento chama `referral_mark_paid`). Preço fundador: a assinatura dos 10 primeiros fica presa ao preço por 12 meses. A NFS-e começa **à mão** no Emissor Nacional, com uma lista do que falta emitir, e passa para a API quando pesar (referência: 20 notas por mês).
 *Pronto quando:* toda cobrança paga aparece na lista até ter o número da nota.
 
-**Lista de notas programada (22/12/2026); falta ligar o evento `invoice.paid` no Stripe** (depois de publicar, `docs/07`). Migração `20261223120000_notas_a_emitir.sql`, tela *Superadmin → Notas*. O que ficou decidido na construção:
+**Lista de notas em produção (22/12/2026) e testada com o Stripe no modo de teste:** o evento `invoice.paid` foi ligado no webhook de teste e uma fatura de R$ 589,99 da "Teste Anual", reenviada, entrou com os dados da nota. Na conta real, ligar o mesmo evento antes da primeira venda (`docs/07`). Migração `20261223120000_notas_a_emitir.sql`, tela *Superadmin → Notas*. O que ficou decidido na construção:
 
 - Cada cobrança paga entra uma vez, com a cópia do nome, CPF ou CNPJ e endereço. Sem esses dados ela entra do mesmo jeito, com aviso.
 - Sai da lista com número, série e dia da nota, ou com o motivo de não ter nota. "Corrigir" devolve para a lista; a auditoria guarda o número anterior.
@@ -152,7 +152,16 @@ Ainda não testado no Stripe: cartão recusado já na primeira compra, a queda p
 - **Suposição a confirmar com o contador:** uma nota por cobrança, pelo valor cheio.
 - **À mão, por enquanto:** devolução feita no Stripe não aparece na lista. Antes da nota, use "Não precisa de nota"; depois dela, é preciso cancelar a nota no emissor.
 
-Faltam nesta etapa: o desconto da indicação e o preço fundador.
+**Preço fundador programado (22/12/2026).** Migração `20261223130000_preco_fundador.sql`. Não é desconto: é a garantia do preço de lançamento por 12 meses. O que ficou decidido na construção:
+
+- Cliente = organização. A vaga é dada no primeiro pagamento, por ordem, e os 12 meses contam desse dia. Cortesia, teste grátis e a área de testes do Stripe não gastam vaga.
+- Enquanto há vaga, quem ainda não assinou também vê e paga o preço de lançamento, mesmo que a tabela suba antes da décima venda.
+- A garantia é do **preço por pessoa**: vale ao trocar de plano, ao chamar mais gente e ao voltar depois de cancelar, dentro dos 12 meses. A vaga não passa para outro cliente.
+- O dono vê a garantia em *Assinar*; o superadmin vê as vagas ocupadas em *Clientes* e recebe um aviso no sino a cada fundador. No décimo, tirar a frase da página de preços.
+- **Subir o preço não muda quem já assina, fundador ou não:** cada assinatura guarda no Stripe o preço que contratou. Reajustar os antigos, inclusive os fundadores depois dos 12 meses, é uma decisão e um trabalho à parte. Ao subir a tabela, conferir também o valor no convite, em Resultados e no superadmin, que usam o preço de tabela.
+- **Número de vagas:** 10 (decisão de 15/11, na página de preços). O registro de 24/11 em `dados/dados.js` fala em 50; vale 10 até o Paulo dizer o contrário.
+
+Falta nesta etapa: o desconto da indicação.
 
 ## Antes de cobrar o primeiro cliente
 
