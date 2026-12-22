@@ -1,4 +1,5 @@
 import { holeShapes, internalLineShapes, type Piece } from "@alinhavo/geometry";
+import { holeRadius, internalLineText } from "@/lib/editor/canvas-labels";
 
 /**
  * Linhas internas e furos da parte (Fase 12.5), na parte já no tamanho em
@@ -13,22 +14,20 @@ export function InternalsLayer({ piece, px }: { piece: Piece; px: (n: number) =>
     <g className="pointer-events-none" data-internals={piece.id}>
       {lines.map((l) => {
         const d = l.c1 && l.c2 ? `M${l.from.x} ${l.from.y}C${l.c1.x} ${l.c1.y} ${l.c2.x} ${l.c2.y} ${l.to.x} ${l.to.y}` : `M${l.from.x} ${l.from.y}L${l.to.x} ${l.to.y}`;
-        const mid = l.c1 && l.c2
-          ? { x: (l.from.x + 3 * l.c1.x + 3 * l.c2.x + l.to.x) / 8, y: (l.from.y + 3 * l.c1.y + 3 * l.c2.y + l.to.y) / 8 }
-          : { x: (l.from.x + l.to.x) / 2, y: (l.from.y + l.to.y) / 2 };
+        const label = internalLineText(l, px);
         return (
           <g key={l.id} data-internal-line={l.id}>
             <path d={d} fill="none" stroke="var(--tinta)" strokeWidth={1.2} strokeDasharray="8 3" vectorEffect="non-scaling-stroke" />
-            {l.label && (
-              <text x={mid.x} y={mid.y - px(4)} textAnchor="middle" fontSize={px(10)} fill="var(--tinta)">
-                {l.label}
+            {label && (
+              <text x={label.x} y={label.y} textAnchor={label.anchor} fontSize={label.size} fill="var(--tinta)">
+                {label.text}
               </text>
             )}
           </g>
         );
       })}
       {holes.map((h) => {
-        const r = Math.max(h.diameter / 2, px(3));
+        const r = holeRadius(h.diameter, px);
         const { x, y } = h.center;
         return (
           <g key={h.id} data-hole={h.id}>

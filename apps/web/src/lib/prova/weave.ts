@@ -1,4 +1,5 @@
 import type { FabricId } from "./protocol";
+import type { WrinkleLook } from "./wrinkles";
 
 /**
  * Aparência de cada tecido na Prova: trama (relevo e cor dos fios), brilho e
@@ -10,14 +11,15 @@ import type { FabricId } from "./protocol";
  * (`garmentUv`): `tileMm` é quanto tecido real um ladrilho cobre, e os fios
  * saem alinhados ao fio do molde.
  *
- * Duas escalas: a trama (fração de mm) vai só no relevo, porque de longe ela
- * fica menor que um pixel e some; a cor leva o mesclado (fiapos ao longo do
+ * A trama está no tamanho de verdade (a malha tem ~14 colunas por cm): aparece
+ * de perto e some de longe, como no tecido. Não a engrosse para aparecer de
+ * longe: ali quem faz o tecido são as rugas (`wrinkles.ts`) e a cor, que leva o mesclado (fiapos ao longo do
  * fio e manchas leves, num ladrilho de 40–60 cm deslocado por parte, para não
  * se repetir à vista), que é o que faz o tecido parecer tecido na distância
  * da Prova.
  */
 
-export type WeaveKind = "tela" | "sarja" | "jersey";
+export type WeaveKind = "tela" | "sarja" | "jersey" | "canelado";
 
 export type FabricLook = {
   weave: WeaveKind;
@@ -25,8 +27,14 @@ export type FabricLook = {
   tileMm: number;
   /** Fios (ou colunas de malha) por ladrilho, em cada direção. */
   threads: number;
-  /** Força do relevo no mapa de normais. */
+  /** Força do relevo (1 = o fio com a altura de verdade, `THREAD_RELIEF`). */
   normalScale: number;
+  /** Quanto cada fio engrossa e afina (0 = fio de máquina, 1 = fio rústico). */
+  irregular: number;
+  /** Quanto a trama clareia onde aparece (jeans: urdume índigo, trama crua). */
+  weftTone?: number;
+  /** Rugas de aparência (só na vista Tecido). */
+  wrinkle: WrinkleLook;
   roughness: number;
   /** Brilho aveludado das fibras (0 a 1), visto de raspão. */
   sheen: number;
@@ -49,23 +57,34 @@ export const FABRIC_LOOK: Record<FabricId, FabricLook> = {
   // Brilho (sheen) pequeno e por tecido, mais fosco na lã e no algodão grosso, mais liso na seda e na viscose
   // (faixas da receita de material de tecido para three.js da pesquisa: sheen 0,5–1, rugosidade do brilho 0,28–0,82).
   // Mesclado em ladrilho de 40–60 cm, até 8% de escurecimento: em 8 cm e até 24% ele virava listras.
-  planoLeve: { weave: "tela", tileMm: 4, threads: 12, normalScale: 0.35, roughness: 0.82, sheen: 0.6, sheenRoughness: 0.6, heatherMm: 500, heatherStreaks: 250, heather: 0.025 },
-  malha: { weave: "jersey", tileMm: 6, threads: 4, normalScale: 0.7, roughness: 0.9, sheen: 0.7, sheenRoughness: 0.55, heatherMm: 500, heatherStreaks: 220, heather: 0.035 },
-  jeans: { weave: "sarja", tileMm: 6, threads: 12, normalScale: 0.85, roughness: 0.93, sheen: 0.5, sheenRoughness: 0.75, heatherMm: 600, heatherStreaks: 300, heather: 0.08 },
+  planoLeve: { weave: "tela", tileMm: 16.8, threads: 48, normalScale: 0.55, irregular: 0.35, roughness: 0.82, sheen: 0.6, sheenRoughness: 0.6, heatherMm: 500, heatherStreaks: 250, heather: 0.025, wrinkle: { heightMm: 1.3, count: 80, lengthMm: 120, widthMm: 9, crease: 0.5 } },
+  malha: { weave: "jersey", tileMm: 16.8, threads: 24, normalScale: 0.8, irregular: 0.3, roughness: 0.9, sheen: 0.7, sheenRoughness: 0.55, heatherMm: 500, heatherStreaks: 220, heather: 0.035, wrinkle: { heightMm: 2, count: 46, lengthMm: 170, widthMm: 15, crease: 0.1 } },
+  jeans: { weave: "sarja", tileMm: 20, threads: 40, normalScale: 0.9, irregular: 0.45, weftTone: 0.5, roughness: 0.93, sheen: 0.5, sheenRoughness: 0.75, heatherMm: 600, heatherStreaks: 300, heather: 0.08, wrinkle: { heightMm: 2, count: 26, lengthMm: 150, widthMm: 16, crease: 0.35 } },
   // Biblioteca (nov/2026): também de olho, a calibrar.
-  tricoline: { weave: "tela", tileMm: 3, threads: 14, normalScale: 0.3, roughness: 0.8, sheen: 0.55, sheenRoughness: 0.55, heatherMm: 500, heatherStreaks: 250, heather: 0.02 },
-  viscose: { weave: "tela", tileMm: 3, threads: 14, normalScale: 0.2, roughness: 0.65, sheen: 0.8, sheenRoughness: 0.38, heatherMm: 500, heatherStreaks: 200, heather: 0.015, transmission: 0.2, attenuationDistance: 3, attenuationColor: "#f5f0e8" },
-  linho: { weave: "tela", tileMm: 6, threads: 10, normalScale: 0.6, roughness: 0.92, sheen: 0.55, sheenRoughness: 0.7, heatherMm: 400, heatherStreaks: 260, heather: 0.06, transmission: 0.3, attenuationDistance: 5, attenuationColor: "#f0e8d8" },
-  crepe: { weave: "tela", tileMm: 2, threads: 16, normalScale: 0.5, roughness: 0.88, sheen: 0.65, sheenRoughness: 0.5, heatherMm: 400, heatherStreaks: 200, heather: 0.025 },
-  chiffon: { weave: "tela", tileMm: 2, threads: 16, normalScale: 0.15, roughness: 0.6, sheen: 0.9, sheenRoughness: 0.3, heatherMm: 500, heatherStreaks: 150, heather: 0.01, transmission: 0.6, attenuationDistance: 2, attenuationColor: "#fff8f0" },
-  sarja: { weave: "sarja", tileMm: 5, threads: 12, normalScale: 0.7, roughness: 0.9, sheen: 0.55, sheenRoughness: 0.72, heatherMm: 500, heatherStreaks: 250, heather: 0.045 },
-  jeansElastano: { weave: "sarja", tileMm: 6, threads: 12, normalScale: 0.8, roughness: 0.92, sheen: 0.5, sheenRoughness: 0.72, heatherMm: 600, heatherStreaks: 300, heather: 0.07 },
-  ribana: { weave: "jersey", tileMm: 4, threads: 4, normalScale: 0.9, roughness: 0.9, sheen: 0.7, sheenRoughness: 0.55, heatherMm: 500, heatherStreaks: 220, heather: 0.03 },
-  moletom: { weave: "jersey", tileMm: 8, threads: 4, normalScale: 0.6, roughness: 0.95, sheen: 0.75, sheenRoughness: 0.8, heatherMm: 400, heatherStreaks: 200, heather: 0.05 },
+  tricoline: { weave: "tela", tileMm: 13.44, threads: 48, normalScale: 0.5, irregular: 0.3, roughness: 0.8, sheen: 0.55, sheenRoughness: 0.55, heatherMm: 500, heatherStreaks: 250, heather: 0.02, wrinkle: { heightMm: 1.3, count: 90, lengthMm: 115, widthMm: 8, crease: 0.65 } },
+  viscose: { weave: "tela", tileMm: 14.4, threads: 48, normalScale: 0.4, irregular: 0.3, roughness: 0.65, sheen: 0.8, sheenRoughness: 0.38, heatherMm: 500, heatherStreaks: 200, heather: 0.015, transmission: 0.2, attenuationDistance: 3, attenuationColor: "#f5f0e8", wrinkle: { heightMm: 1.9, count: 50, lengthMm: 190, widthMm: 13, crease: 0.15 } },
+  linho: { weave: "tela", tileMm: 22.4, threads: 32, normalScale: 0.9, irregular: 0.8, roughness: 0.92, sheen: 0.55, sheenRoughness: 0.7, heatherMm: 400, heatherStreaks: 260, heather: 0.06, transmission: 0.3, attenuationDistance: 5, attenuationColor: "#f0e8d8", wrinkle: { heightMm: 1.6, count: 120, lengthMm: 120, widthMm: 7.5, crease: 0.85 } },
+  crepe: { weave: "tela", tileMm: 15.36, threads: 48, normalScale: 0.9, irregular: 0.9, roughness: 0.88, sheen: 0.65, sheenRoughness: 0.5, heatherMm: 400, heatherStreaks: 200, heather: 0.025, wrinkle: { heightMm: 1.1, count: 60, lengthMm: 130, widthMm: 11, crease: 0.15 } },
+  chiffon: { weave: "tela", tileMm: 14.4, threads: 48, normalScale: 0.35, irregular: 0.25, roughness: 0.6, sheen: 0.9, sheenRoughness: 0.3, heatherMm: 500, heatherStreaks: 150, heather: 0.01, transmission: 0.6, attenuationDistance: 2, attenuationColor: "#fff8f0", wrinkle: { heightMm: 1.2, count: 48, lengthMm: 180, widthMm: 12, crease: 0.1 } },
+  sarja: { weave: "sarja", tileMm: 16.8, threads: 40, normalScale: 0.8, irregular: 0.35, roughness: 0.9, sheen: 0.55, sheenRoughness: 0.72, heatherMm: 500, heatherStreaks: 250, heather: 0.045, wrinkle: { heightMm: 1.7, count: 44, lengthMm: 140, widthMm: 12, crease: 0.5 } },
+  jeansElastano: { weave: "sarja", tileMm: 18, threads: 40, normalScale: 0.85, irregular: 0.4, weftTone: 0.5, roughness: 0.92, sheen: 0.5, sheenRoughness: 0.72, heatherMm: 600, heatherStreaks: 300, heather: 0.07, wrinkle: { heightMm: 1.7, count: 30, lengthMm: 150, widthMm: 15, crease: 0.3 } },
+  ribana: { weave: "canelado", tileMm: 19.2, threads: 24, normalScale: 0.9, irregular: 0.25, roughness: 0.9, sheen: 0.7, sheenRoughness: 0.55, heatherMm: 500, heatherStreaks: 220, heather: 0.03, wrinkle: { heightMm: 1.3, count: 36, lengthMm: 160, widthMm: 14, crease: 0.05 } },
+  moletom: { weave: "jersey", tileMm: 19, threads: 20, normalScale: 0.75, irregular: 0.45, roughness: 0.95, sheen: 0.75, sheenRoughness: 0.8, heatherMm: 400, heatherStreaks: 200, heather: 0.05, wrinkle: { heightMm: 2.2, count: 26, lengthMm: 180, widthMm: 22, crease: 0 } },
 };
 
 /** Lado padrão do ladrilho, em pixels. */
-export const WEAVE_SIZE = 256;
+export const WEAVE_SIZE = 512;
+
+/** Altura do fio ÷ largura dele. */
+export const THREAD_RELIEF = 0.35;
+
+/** Quanto o vão entre os fios escurece a cor. */
+const THREAD_CAVITY = 0.4;
+
+/** Força para `heightToNormal`: a inclinação de verdade do fio com `THREAD_RELIEF`. */
+export function weaveStrength(threads: number, size = WEAVE_SIZE): number {
+  return (THREAD_RELIEF * size) / threads / 2;
+}
 
 /** Lado do ladrilho do mesclado, em pixels (~1 mm por pixel num ladrilho de 50 cm). */
 export const HEATHER_SIZE = 512;
@@ -82,7 +101,6 @@ export function sheenTint(linear: readonly [number, number, number]): [number, n
   return linear.map((c) => (c + (1 - c) * SHEEN_LIGHTEN) * SHEEN_GAIN) as [number, number, number];
 }
 
-const TAU = Math.PI * 2;
 const fract = (x: number) => x - Math.floor(x);
 const mod = (a: number, n: number) => ((a % n) + n) % n;
 
@@ -94,32 +112,41 @@ const thread = (x: number) => Math.sin(Math.PI * Math.min(1, Math.max(0, x)));
  * `size` pixels, repetível nas quatro bordas (só funções periódicas no
  * ladrilho). Linha `y` cresce no fio (urdume, v do UV); coluna `x`, na trama.
  */
-export function weaveTile(kind: WeaveKind, threads: number, size = WEAVE_SIZE): { height: Float32Array; weft: Float32Array } {
+export function weaveTile(kind: WeaveKind, threads: number, size = WEAVE_SIZE, irregular = 0): { height: Float32Array; weft: Float32Array } {
   const height = new Float32Array(size * size);
   const weft = new Float32Array(size * size);
+  // Grossura de cada fio ao longo dele (1 = cheia): urdume (coluna, v) e trama (linha, u).
+  const along = (seed: number) => {
+    const out = new Float32Array(threads * size);
+    for (let t = 0; t < threads; t++)
+      for (let p = 0; p < size; p++) out[t * size + p] = 1 - irregular * 0.7 * (0.4 * hash(t, 5, seed) + 0.6 * loopNoise((p + 0.5) / size, 7, t, seed));
+    return out;
+  };
+  const warpSize = along(31);
+  const fillSize = along(47);
   for (let py = 0; py < size; py++) {
     for (let px = 0; px < size; px++) {
       const u = ((px + 0.5) / size) * threads;
       const v = ((py + 0.5) / size) * threads;
       const i = py * size + px;
-      if (kind === "jersey") {
-        // Colunas de laçadas em V: duas pernas por coluna, inclinadas, uma carreira por v.
-        const a = fract(u) - 0.5;
-        const b = fract(v * 1.5);
-        // As pernas se juntam no meio da carreira e abrem nas pontas (contínuo de uma carreira para a outra).
-        const leg = 0.14 + 0.32 * Math.abs(b - 0.5);
-        const d = Math.abs(Math.abs(a) - leg);
-        const h = Math.max(0, 1 - d / 0.2);
-        height[i] = h * (0.75 + 0.25 * Math.cos(TAU * b));
-        weft[i] = 0;
-        continue;
-      }
       const col = Math.floor(u);
       const row = Math.floor(v);
+      if (kind === "jersey" || kind === "canelado") {
+        // Colunas de laçadas em V, uma encaixada na outra: em cada metade da coluna, pernas inclinadas
+        // que sobem do meio para fora (contínuo entre colunas e entre carreiras).
+        const a = Math.abs(fract(u) - 0.5) * 2;
+        const leg = thread(fract(v * 1.5 - 0.8 * a)) ** 0.7;
+        // Perna redonda, com sulco no meio e na borda da coluna.
+        const round = 0.25 + 0.75 * thread(a) ** 0.6;
+        // Canelado 1 × 1: uma coluna para fora, outra para dentro.
+        const rib = kind === "canelado" ? 0.5 + 0.5 * Math.cos(Math.PI * (u - 0.5)) : 1;
+        height[i] = leg * round * warpSize[col * size + py]! * (0.25 + 0.75 * rib);
+        continue;
+      }
       // Fio do urdume (corre em v) e fio da trama (corre em u): quem fica por cima?
       const warpUp = kind === "tela" ? mod(col + row, 2) === 0 : mod(col - row, 4) !== 0;
-      const warp = thread(fract(u));
-      const fill = thread(fract(v));
+      const warp = thread(fract(u)) * warpSize[col * size + py]!;
+      const fill = thread(fract(v)) * fillSize[row * size + px]!;
       const top = warpUp ? warp : fill;
       const under = warpUp ? fill : warp;
       height[i] = 0.35 + 0.65 * top - 0.15 * under * (1 - top);
@@ -130,9 +157,26 @@ export function weaveTile(kind: WeaveKind, threads: number, size = WEAVE_SIZE): 
 }
 
 /**
+ * Tom de cada ponto da trama, no canal alfa do mapa de normais: o vão entre os
+ * fios escurece e a trama do jeans clareia. Guardado em volta da média (128 =
+ * a cor do tecido), então a cor média não muda e, de longe, o tom some.
+ */
+export function writeWeaveTone(normal: Uint8Array, tile: { height: Float32Array; weft: Float32Array }, weftTone = 0): void {
+  const n = tile.height.length;
+  const tone = new Float32Array(n);
+  let mean = 0;
+  for (let i = 0; i < n; i++) {
+    tone[i] = THREAD_CAVITY * tile.height[i]! + weftTone * tile.weft[i]!;
+    mean += tone[i]! / n;
+  }
+  for (let i = 0; i < n; i++) normal[i * 4 + 3] = Math.round(Math.min(1, Math.max(0, 0.5 + (tone[i]! - mean) / 2)) * 255);
+}
+
+/**
  * Mapa de normais (RGBA 8 bits, espaço tangente, Y verde para cima) a partir
  * da altura, com vizinhos que dão a volta na borda (o ladrilho continua
- * repetível). `strength`: quanto o relevo inclina a normal.
+ * repetível). `strength`: quanto o relevo inclina a normal. A linha cresce com
+ * o v do UV, como a `DataTexture` lê (sem virar a imagem).
  */
 export function heightToNormal(height: Float32Array, size: number, strength: number): Uint8Array {
   const out = new Uint8Array(size * size * 4);
@@ -140,8 +184,7 @@ export function heightToNormal(height: Float32Array, size: number, strength: num
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const dx = (h(x + 1, y) - h(x - 1, y)) * strength;
-      // Linha cresce para baixo na imagem; o verde do mapa aponta para cima.
-      const dy = (h(x, y - 1) - h(x, y + 1)) * strength;
+      const dy = (h(x, y + 1) - h(x, y - 1)) * strength;
       const len = Math.hypot(dx, dy, 1);
       const i = (y * size + x) * 4;
       out[i] = Math.round((-dx / len * 0.5 + 0.5) * 255);

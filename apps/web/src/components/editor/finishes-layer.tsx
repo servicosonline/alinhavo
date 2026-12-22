@@ -1,4 +1,5 @@
 import { finishShapes, type Piece, type Point } from "@alinhavo/geometry";
+import { finishText } from "@/lib/editor/canvas-labels";
 
 const pts = (line: readonly Point[]) => line.map((p) => `${p.x},${p.y}`).join(" ");
 
@@ -82,6 +83,7 @@ export function FinishesLayer({ piece, px }: { piece: Piece; px: (n: number) => 
         const transform = `translate(${s.center.x} ${s.center.y}) rotate(${s.rotation})`;
         const w = s.width;
         const h = s.height;
+        const label = s.kind === "etiqueta" ? finishText(texts.get(s.id) ?? "", h, px) : null;
         return (
           <g key={s.id} transform={transform} data-finish={s.kind}>
             {(s.kind === "estampa" || s.kind === "bordado") && images.get(s.id) && (
@@ -98,9 +100,9 @@ export function FinishesLayer({ piece, px }: { piece: Piece; px: (n: number) => 
               strokeDasharray={s.kind === "estampa" ? "3 3" : s.kind === "bordado" ? "1.5 1.5" : undefined}
               vectorEffect="non-scaling-stroke"
             />
-            {s.kind === "etiqueta" && (
-              <text x={0} y={px(4)} textAnchor="middle" fontSize={Math.min(h * 0.5, px(11))} fill="var(--tinta)">
-                {texts.get(s.id) || "Etiqueta"}
+            {label && (
+              <text x={label.x} y={label.y} textAnchor={label.anchor} fontSize={label.size} fill="var(--tinta)">
+                {label.text}
               </text>
             )}
           </g>

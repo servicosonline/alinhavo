@@ -34,6 +34,7 @@ import { isMainFabricMarker, MARKER_ROLE_COLUMN } from "@/lib/encaixe/marker-rol
 import { isUuid } from "@/lib/ids";
 import { formatMoney } from "@/lib/money";
 import { canEditProducts, getMyRole, getOrgPlan } from "@/lib/org-access";
+import { packCost } from "@/lib/pack-cost";
 import { isPilotMissing, statusGate } from "@/lib/production";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
@@ -71,7 +72,6 @@ const STATE_STYLE: Record<MilestoneState, string> = {
 
 const APPROVAL_TEXT = { aprovado: "Cliente aprovou", ajustes: "Cliente pediu ajustes", pendente: "Aguardando a cliente" } as const;
 
-const popover = `${ui.card} absolute right-0 z-30 mt-2 shadow-[0_24px_50px_-28px_rgb(29_27_24/0.55)]`;
 const summaryReset = "cursor-pointer list-none [&::-webkit-details-marker]:hidden";
 
 /**
@@ -170,16 +170,10 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
   const gateOf = (p: (typeof products)[number]) =>
     statusGate({ ...p, colorways: countOf(colorwayRes.data, p.id), markers: countOf(mainMarkers, p.id), orders: countOf(orderRes.data, p.id) });
   const latestApproval = (patternId: string | null) => (patternId ? ((approvals ?? []).find((a) => a.pattern_id === patternId)?.status ?? null) : null);
-  const latestCostCents = (productId: string): number | null => {
-    const pack = (techPacks ?? []).find((t) => t.product_id === productId);
-    if (!pack) return null;
-    const d = pack.data as unknown as TechPackData;
-    const baseSize = d.pattern?.baseSize;
-    if (!baseSize) return null;
-    return d.operations?.totalCentsBySize?.[baseSize] ?? d.materialCentsBySize?.[baseSize] ?? null;
-  };
+  // A última ficha de cada produto (a consulta vem da mais nova para a mais antiga).
+  const costOf = (productId: string) => packCost((techPacks ?? []).find((t) => t.product_id === productId)?.data as unknown as TechPackData | undefined);
   const excessOf = (p: (typeof products)[number]) =>
-    isDiscarded(p) ? null : costCeilingExcessCents(latestCostCents(p.id), p.cost_ceiling_cents, col.cost_ceiling_cents);
+    isDiscarded(p) ? null : costCeilingExcessCents(costOf(p.id).cents, p.cost_ceiling_cents, col.cost_ceiling_cents);
   const overCeilingCount = active.filter((p) => excessOf(p) !== null).length;
 
   const lateMilestones = milestones.filter((m) => milestoneState(m.due_on, m.done_at, today) === "atrasada").length;
@@ -219,7 +213,7 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
       due: dueOf(p),
       mixLabel: p.mix_tier ? PRODUCT_MIX_LABEL[p.mix_tier] : null,
       targetPriceLabel: p.target_price_cents != null ? formatMoney(p.target_price_cents) : null,
-      overCeilingLabel: ex ? `custo +${formatMoney(ex.excessCents)} acima do teto` : null,
+      overCeilingLabel: ex ? `${costOf(p.id).complete ? "custo" : "custo parcial"} +${formatMoney(ex.excessCents)} acima do teto` : null,
       gate: gateOf(p),
     };
   });
@@ -254,7 +248,7 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
                   const ex = excessOf(p);
                   return ex ? (
                     <p className="mt-1 inline-flex rounded bg-linha/10 px-2 py-0.5 font-mono text-xs text-linha" data-product-over-ceiling>
-                      Custo industrial +{formatMoney(ex.excessCents)} acima do teto ({formatMoney(ex.ceilingCents)})
+                      {costOf(p.id).complete ? "Custo industrial" : "Custo ainda parcial, já"} +{formatMoney(ex.excessCents)} acima do teto ({formatMoney(ex.ceilingCents)})
                     </p>
                   ) : null;
                 })()}
@@ -355,28 +349,30 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
           title={col.name}
         />
         {canEdit && (
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 max-md:w-full md:ml-auto">
             <TrackingShare orgId={orgId} kind="colecao" targetId={collectionId} title={col.name} orgName={orgName} back={base} links={tracking} />
-            <details className="relative" open={editing} id="editar-colecao">
+            <details className={ui.popoverRoot} open={editing} id="editar-colecao">
               <summary className={`${ui.buttonSecondary} ${summaryReset}`}>Editar</summary>
-              <div className={`${popover} w-[min(92vw,26rem)]`}>
+              <div className={`${ui.popover} md:w-[28rem]`}>
                 <EditCollectionForm orgId={orgId} collection={col} />
               </div>
             </details>
-            <details className="relative">
+            <details className={ui.popoverRoot}>
               <summary className={`${ui.buttonPrimary} ${summaryReset}`}>+ Novo produto</summary>
-              <div className={`${popover} w-[min(92vw,30rem)]`}>
+              <div className={`${ui.popover} md:w-[30rem]`}>
                 <CreateProductForm orgId={orgId} collectionId={collectionId} />
               </div>
             </details>
-            <MoreMenu label={`Mais ações de ${col.name}`}>
-              <form action={setCollectionArchived}>
-                {hidden({ collectionId, archive: col.archived_at ? "0" : "1" })}
-                <button type="submit" className={menuItem}>
-                  {col.archived_at ? "Restaurar coleção" : "Arquivar coleção"}
-                </button>
-              </form>
-            </MoreMenu>
+            <div className="ml-auto">
+              <MoreMenu label={`Mais ações de ${col.name}`}>
+                <form action={setCollectionArchived}>
+                  {hidden({ collectionId, archive: col.archived_at ? "0" : "1" })}
+                  <button type="submit" className={menuItem}>
+                    {col.archived_at ? "Restaurar coleção" : "Arquivar coleção"}
+                  </button>
+                </form>
+              </MoreMenu>
+            </div>
           </div>
         )}
       </div>
@@ -457,7 +453,7 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
             sketch_board_decision: p.sketch_board_decision,
             target_price_cents: p.target_price_cents,
             cost_ceiling_cents: p.cost_ceiling_cents,
-            industrial_cost_cents: latestCostCents(p.id),
+            cost: costOf(p.id),
             sealed_at: p.sealed_at,
             reissued_from_product_id: p.reissued_from_product_id,
           }))}
@@ -527,9 +523,9 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
                 : `${doneMilestones} de ${milestones.length} etapas concluídas${lateMilestones ? ` · ${lateMilestones} ${lateMilestones === 1 ? "atrasada" : "atrasadas"}` : ""}`}
             </p>
             {canEdit && (
-              <details className="relative">
+              <details className={ui.popoverRoot}>
                 <summary className={`${ui.buttonPrimary} ${summaryReset}`}>+ Nova etapa</summary>
-                <div className={`${popover} w-[min(92vw,40rem)]`}>
+                <div className={`${ui.popover} md:w-[34rem]`}>
                   <CreateMilestoneForm orgId={orgId} collectionId={collectionId} team={team} />
                 </div>
               </details>

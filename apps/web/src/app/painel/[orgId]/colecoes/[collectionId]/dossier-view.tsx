@@ -92,7 +92,7 @@ export function CollectionDossierView({
               </span>
             </p>
             <p className="mt-0.5 text-[11px] text-tinta-suave" data-dossier-priced>
-              {d.priced.count} de {d.priced.of} {d.priced.of === 1 ? "produto" : "produtos"} com custo e alvo
+              {d.priced.count} de {d.priced.of} {d.priced.of === 1 ? "produto" : "produtos"} com custo completo e alvo
             </p>
             {d.priced.missing.length > 0 && (
               <ul className="mt-1 space-y-0.5 text-[11px] text-tinta-suave" data-dossier-missing-price>
@@ -102,15 +102,28 @@ export function CollectionDossierView({
                       {p.reference ? `${p.reference} · ` : ""}
                       {p.name}
                     </Link>
-                    : sem {p.lacks}
+                    : {p.lacks.join(", ")}
                   </li>
                 ))}
               </ul>
             )}
-            <p className="mt-0.5 text-[11px] text-tinta-suave">
-              {costCeilingCents != null ? `Teto coleção ${formatMoney(costCeilingCents)} · ` : ""}
-              {d.overCeilingCount > 0 ? `${d.overCeilingCount} acima do teto` : "Todos dentro do teto"}
-            </p>
+            {d.priced.missing.some((p) => p.costToFill) && (
+              <p className="mt-1 text-[11px] text-tinta-suave" data-dossier-cost-hint>
+                O custo vem da última ficha: lance o que falta em Materiais e gere uma ficha nova.
+              </p>
+            )}
+            {d.ceiling.of > 0 && (
+              <p className="mt-1 text-[11px] text-tinta-suave" data-dossier-ceiling>
+                {costCeilingCents != null ? `Teto da coleção ${formatMoney(costCeilingCents)}: ` : "Teto por produto: "}
+                {[
+                  `${d.ceiling.within} de ${d.ceiling.of} dentro`,
+                  d.overCeilingCount > 0 && `${d.overCeilingCount} acima`,
+                  d.ceiling.unknown > 0 && `${d.ceiling.unknown} sem custo completo`,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
+            )}
           </div>
         </div>
 

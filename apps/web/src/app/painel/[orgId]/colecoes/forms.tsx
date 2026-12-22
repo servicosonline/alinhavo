@@ -27,12 +27,12 @@ function Feedback({ state }: { state: { error?: string; ok?: string } | undefine
 export function CreateCollectionForm({ orgId }: { orgId: string }) {
   const [state, action, pending] = useActionState(createCollection.bind(null, orgId), undefined);
   return (
-    <ActionForm action={action} state={state} pending={pending} className="grid gap-3 sm:grid-cols-[2fr_1fr_1fr_1fr_auto] sm:items-end" data-form="colecao">
-      <label className="block">
+    <ActionForm action={action} state={state} pending={pending} className="grid gap-3 sm:grid-cols-2" data-form="colecao">
+      <label className="block sm:col-span-2">
         <span className={ui.label}>Nome da coleção</span>
         <input name="name" required maxLength={120} placeholder="Ex.: Verão 2027" className={ui.input} />
       </label>
-      <label className="block">
+      <label className="block sm:col-span-2">
         <span className={ui.label}>Temporada</span>
         <input name="season" maxLength={60} placeholder="Ex.: Alto verão" className={ui.input} />
       </label>
@@ -44,8 +44,10 @@ export function CreateCollectionForm({ orgId }: { orgId: string }) {
         <span className={ui.label}>Lançamento</span>
         <input name="launch_on" type="date" className={ui.input} />
       </label>
-      <SubmitButton pendingText="Criando…">Criar coleção</SubmitButton>
-      <div className="sm:col-span-5">
+      <div className="sm:col-span-2">
+        <SubmitButton pendingText="Criando…">Criar coleção</SubmitButton>
+      </div>
+      <div className="sm:col-span-2">
         <Feedback state={state} />
       </div>
     </ActionForm>
@@ -104,8 +106,8 @@ export function CreateMilestoneForm({
 }) {
   const [state, action, pending] = useActionState(createMilestone.bind(null, orgId, collectionId), undefined);
   return (
-    <ActionForm action={action} state={state} pending={pending} className="grid gap-3 sm:grid-cols-[2fr_1fr_1.5fr_auto] sm:items-end" data-form="etapa">
-      <label className="block">
+    <ActionForm action={action} state={state} pending={pending} className="grid gap-3 sm:grid-cols-2" data-form="etapa">
+      <label className="block sm:col-span-2">
         <span className={ui.label}>Etapa</span>
         <input name="title" required maxLength={120} placeholder="Ex.: Pilotagem" className={ui.input} />
       </label>
@@ -124,8 +126,10 @@ export function CreateMilestoneForm({
           ))}
         </select>
       </label>
-      <SubmitButton pendingText="Criando…">Adicionar etapa</SubmitButton>
-      <div className="sm:col-span-4">
+      <div className="sm:col-span-2">
+        <SubmitButton pendingText="Criando…">Adicionar etapa</SubmitButton>
+      </div>
+      <div className="sm:col-span-2">
         <Feedback state={state} />
       </div>
     </ActionForm>

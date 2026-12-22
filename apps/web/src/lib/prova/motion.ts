@@ -38,6 +38,34 @@ export function frameAt(elapsedMs: number, fps: number, count: number): number {
   return Math.floor((elapsedMs / 1000) * fps) % count;
 }
 
+/**
+ * Os quadros que tocam em volta, de um movimento com trecho de looping
+ * (`MotionClip.loop`). O corpo já volta à mesma pose no fim do trecho, então
+ * vão os quadros dele sem o último (igual ao primeiro). A roupa não: ela ainda
+ * assenta alguns mm por passada. Cada quadro dela mistura a passada do trecho
+ * com a de antes, na mesma pose, e no fim chega onde o trecho começa: a
+ * diferença se espalha pela volta inteira, em vez de pular na emenda.
+ * Sem trecho, devolve tudo como veio.
+ */
+export function loopFrames(
+  garment: readonly Float32Array[],
+  body: readonly Float32Array[],
+  loop: { from: number; to: number } | undefined,
+  fps: number,
+): { garment: readonly Float32Array[]; body: readonly Float32Array[] } {
+  if (!loop) return { garment, body };
+  const start = Math.round(loop.from * fps);
+  const count = Math.round(loop.to * fps) - start;
+  if (count < 1 || start < count || start + count > garment.length) return { garment, body };
+  const mixed = Array.from({ length: count }, (_, i) => {
+    const w = i / count;
+    const now = garment[start + i]!;
+    const before = garment[start + i - count]!;
+    return now.map((v, k) => v * (1 - w) + before[k]! * w);
+  });
+  return { garment: mixed, body: body.slice(start, start + count) };
+}
+
 /** Texto do preparo ("Preparando o movimento… 40%"). */
 export function motionProgressText(done: number, total: number): string {
   const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;

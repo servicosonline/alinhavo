@@ -1,4 +1,5 @@
 import { dartShapes, notchMarks, type Piece } from "@alinhavo/geometry";
+import { notchText } from "@/lib/editor/canvas-labels";
 
 /**
  * Desenha os piques (traços de 5 mm para dentro, simples ou duplos) e as
@@ -11,7 +12,7 @@ export function NotchesAndDartsLayer({ piece, px }: { piece: Piece; px: (n: numb
   return (
     <g className="pointer-events-none" data-notches-darts={piece.id}>
       {notches.map((m) => {
-        const first = m.ticks[0]?.[1];
+        const label = notchText(m, px);
         return (
           <g key={m.id} data-notch={m.id} data-notch-count={m.count}>
             {m.ticks.map(([a, b], k) => (
@@ -26,9 +27,9 @@ export function NotchesAndDartsLayer({ piece, px }: { piece: Piece; px: (n: numb
                 vectorEffect="non-scaling-stroke"
               />
             ))}
-            {m.label && first && (
-              <text x={first.x} y={first.y - px(3)} textAnchor="middle" fontSize={px(9)} fill="var(--linha)">
-                {m.label}
+            {label && (
+              <text x={label.x} y={label.y} textAnchor={label.anchor} fontSize={label.size} fill="var(--linha)">
+                {label.text}
               </text>
             )}
           </g>

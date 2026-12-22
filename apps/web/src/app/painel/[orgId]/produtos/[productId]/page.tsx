@@ -105,6 +105,7 @@ import { SubcontractLotsSection } from "./subcontract-view";
 import { ProductionOrdersSection } from "./production-orders-section";
 import { PieceCostCard } from "./piece-cost-card";
 import { RememberedDetails } from "@/components/remembered-details";
+import { packCost } from "@/lib/pack-cost";
 import { pieceCost } from "@/lib/piece-cost";
 
 /** A IA roda numa ação desta página: até 4 min no pior caso (AI_TEXT_REQUEST, com a reserva). */
@@ -1348,13 +1349,9 @@ async function Produto({
                 ? (packs[0].data as unknown as TechPackData)
                 : null;
               const baseSize = latestData?.pattern?.baseSize;
-              const baseCost = baseSize
-                ? (latestData?.operations?.totalCentsBySize?.[baseSize] ??
-                  latestData?.materialCentsBySize?.[baseSize] ??
-                  null)
-                : null;
+              const baseCost = packCost(latestData);
               const excess = costCeilingExcessCents(
-                baseCost,
+                baseCost.cents,
                 p.cost_ceiling_cents,
                 collectionCeilingCents,
               );
@@ -1367,8 +1364,8 @@ async function Produto({
                       role="alert"
                       data-cost-ceiling-alert
                     >
-                      Custo industrial no tamanho-base ({baseSize}:{" "}
-                      {formatMoney(baseCost)}) estourou o teto de custo ({" "}
+                      {baseCost.complete ? "Custo industrial" : "Custo ainda parcial"} no tamanho-base ({baseSize}:{" "}
+                      {formatMoney(baseCost.cents)}) estourou o teto de custo ({" "}
                       {formatMoney(excess.ceilingCents)}) em{" "}
                       <strong>{formatMoney(excess.excessCents)}</strong>.
                     </p>

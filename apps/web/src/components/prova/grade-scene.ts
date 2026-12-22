@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { Decal, Seat } from "@alinhavo/cloth";
+import type { Decal, GarmentTrim, Seat } from "@alinhavo/cloth";
 import { GRADE_SPACING_MM, gradeCameraDistance, gradeOffsets } from "@/lib/prova/grade";
 import type { ProvaPart } from "@/lib/prova/protocol";
 import type { RenderQuality } from "@/lib/prova/quality";
@@ -124,13 +124,13 @@ export class GradeScene {
   }
 
   /** A roupa de um tamanho e os acabamentos sobre ela. */
-  setGarment(i: number, positions: Float32Array, indices: Uint32Array, color: string, decals: readonly Decal[], uv: Float32Array, parts: readonly ProvaPart[]) {
+  setGarment(i: number, positions: Float32Array, indices: Uint32Array, color: string, decals: readonly Decal[], uv: Float32Array, parts: readonly ProvaPart[], trim?: GarmentTrim) {
     const slot = this.slots[i];
     if (!slot) return;
     slot.parts = parts;
     slot.color = color;
     const groups = garmentGroups(this.stage.fabrics, parts, indices.length / 3, color, this.quality);
-    slot.garment = this.replace(slot.group, slot.garment, garmentMesh(positions, indices, groups, uv, this.quality));
+    slot.garment = this.replace(slot.group, slot.garment, garmentMesh(positions, indices, groups, uv, this.quality, trim));
     if (slot.decals) {
       slot.group.remove(slot.decals.group);
       slot.decals.dispose();

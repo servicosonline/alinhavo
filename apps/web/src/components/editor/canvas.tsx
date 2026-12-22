@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  cubicPoint,
   pieceAtSize,
   seamAllowanceOutline,
   segmentLengths,
@@ -11,6 +10,7 @@ import {
   type Point,
 } from "@alinhavo/geometry";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { canvasTextObstacles, foldText, labelStep, seamRadius, segmentMid } from "@/lib/editor/canvas-labels";
 import { formatCm } from "@/lib/units";
 import { piecePath, polygonPath, segmentPath } from "./svg-path";
 import { FinishesLayer } from "./finishes-layer";
@@ -253,6 +253,8 @@ export function PatternCanvas({
   }
 
   const px = (n: number) => n / vp.scale; // n pixels de tela em mm
+  const step = labelStep(vp.scale);
+  const texts = useMemo(() => canvasTextObstacles(doc, step), [doc, step]);
 
   return (
     <div ref={wrapRef} className="relative h-full w-full overflow-hidden bg-white">
@@ -330,7 +332,7 @@ export function PatternCanvas({
                     return (
                       <g key={`${seam.id}:${e.segment}`} className="pointer-events-none" data-seam={n + 1}>
                         <path d={segmentPath(piece, e.segment)} fill="none" stroke="var(--costura)" strokeWidth={3} vectorEffect="non-scaling-stroke" />
-                        <circle cx={mid.x} cy={mid.y} r={px(9)} fill="var(--costura)" />
+                        <circle cx={mid.x} cy={mid.y} r={seamRadius(px)} fill="var(--costura)" />
                         <text x={mid.x} y={mid.y + px(3.5)} textAnchor="middle" fontSize={px(10)} fill="white">
                           {n + 1}
                         </text>
@@ -356,7 +358,7 @@ export function PatternCanvas({
                   data-index={i}
                 />
               ))}
-              <LabelLayer piece={piece} size={viewSize} info={labelInfo} scale={vp.scale} />
+              <LabelLayer piece={piece} size={viewSize} info={labelInfo} scale={vp.scale} texts={texts.get(piece.id)!} />
             </g>
           );
         })}
@@ -460,24 +462,12 @@ function SelectionOverlay({
 
 /** Etiqueta "dobra" do lado de fora da parte, para não cobrir o nome dela. */
 function FoldLabel({ piece, index, px }: { piece: PatternDocument["pieces"][number]; index: number; px: (n: number) => number }) {
-  const mid = segmentMid(piece, index);
-  const c = centroid(piece.points);
-  const len = Math.hypot(mid.x - c.x, mid.y - c.y) || 1;
-  const out = { x: (mid.x - c.x) / len, y: (mid.y - c.y) / len };
-  const anchor = out.x < -0.3 ? "end" : out.x > 0.3 ? "start" : "middle";
+  const t = foldText(piece, index, px);
   return (
-    <text x={mid.x + out.x * px(8)} y={mid.y + out.y * px(8) + px(4)} textAnchor={anchor} fontSize={px(11)} fill="var(--tinta-suave)">
-      dobra
+    <text x={t.x} y={t.y} textAnchor={t.anchor} fontSize={t.size} fill="var(--tinta-suave)">
+      {t.text}
     </text>
   );
-}
-
-/** Ponto do meio do segmento (para etiquetas). */
-function segmentMid(piece: PatternDocument["pieces"][number], index: number): Point {
-  const seg = piece.outline[index]!;
-  const a = piece.points[segmentStart(piece, index)]!;
-  const b = piece.points[seg.to]!;
-  return seg.kind === "cubic" ? cubicPoint({ p0: a, c1: seg.c1, c2: seg.c2, p3: b }, 0.5) : { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
 }
 
 type Hit = CanvasHit;
@@ -520,12 +510,6 @@ function fitViewport(doc: PatternDocument, size: { w: number; h: number }): View
     (size.h - margin * 2) / Math.max(maxY - minY, 1),
   );
   return { cx: (minX + maxX) / 2, cy: (minY + maxY) / 2, scale: clamp(scale, MIN_SCALE, MAX_SCALE) };
-}
-
-function centroid(points: Record<string, Point>): Point {
-  const list = Object.values(points);
-  const n = Math.max(list.length, 1);
-  return { x: list.reduce((s, p) => s + p.x, 0) / n, y: list.reduce((s, p) => s + p.y, 0) / n };
 }
 
 function clamp(v: number, min: number, max: number) {

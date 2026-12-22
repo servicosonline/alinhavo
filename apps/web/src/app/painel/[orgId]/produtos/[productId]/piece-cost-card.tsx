@@ -15,9 +15,8 @@ export function PieceCostCard({
   productCeilingCents: number | null;
   collectionCeilingCents: number | null;
 }) {
-  const excess = cost.complete
-    ? costCeilingExcessCents(cost.totalCents, productCeilingCents, collectionCeilingCents)
-    : null;
+  // Parcial que já passa do teto também avisa: o custo só pode subir.
+  const excess = costCeilingExcessCents(cost.totalCents, productCeilingCents, collectionCeilingCents);
   const margin = cost.complete ? marginOnTarget(cost.totalCents, targetPriceCents) : null;
   return (
     <section className={`${ui.card} space-y-3`} aria-labelledby="custo-da-peca" data-section="custo-da-peca">
@@ -58,7 +57,7 @@ export function PieceCostCard({
       )}
       {excess && (
         <p className={`${ui.error} text-xs`} role="status" data-piece-cost-ceiling>
-          Passou {formatMoney(excess.excessCents)} do teto de custo ({formatMoney(excess.ceilingCents)}).
+          {cost.complete ? "Passou" : "Ainda parcial, o custo já passou"} {formatMoney(excess.excessCents)} do teto de custo ({formatMoney(excess.ceilingCents)}).
         </p>
       )}
       {margin && (

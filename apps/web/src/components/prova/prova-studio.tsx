@@ -22,7 +22,10 @@ import { WASHES, washable, type WashId } from "@/lib/prova/wash";
 import { FABRIC_COLOR, garmentPaint } from "@/lib/prova/paint";
 import { defaultQuality, deviceHints, QUALITIES, type RenderQuality } from "@/lib/prova/quality";
 import { formatCm } from "@/lib/units";
+import { STUDIO_DEFAULT, type StudioSettings } from "@/lib/prova/studio";
+import { useKept } from "@/lib/use-kept";
 import { ui } from "../ui";
+import { StudioPanel } from "./studio-panel";
 import { addCaptures, type Capture } from "@/lib/prova/captures";
 import { AdjustPanel, type AdjustPreset, type ProvaSaveMode } from "./adjust-panel";
 import { EasePanel } from "./ease-panel";
@@ -179,8 +182,13 @@ function writeStoredTargets(key: string, targets: EaseTargets): boolean {
   }
 }
 
-export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySize, saveMode, approval, catalogPhoto, virtualFitting, lookOptions = NO_LOOK, controlsTarget, fabricOptions = NO_FABRICS, defaultFabricId = null, productFabric, loadFabricPhoto, bodyLibrary, easeKey }: Props) {
+export function ProvaStudio({ doc: sourceDoc, measurementsBySize: measurementsProp, estimatedBySize, saveMode, approval, catalogPhoto, virtualFitting, lookOptions = NO_LOOK, controlsTarget, fabricOptions = NO_FABRICS, defaultFabricId = null, productFabric, loadFabricPhoto, bodyLibrary, easeKey }: Props) {
   const split = controlsTarget !== undefined;
+  // Ação do painel que revalida a rota (gerar o link, por exemplo) atualiza a página, e os mesmos dados
+  // voltam em objetos novos. O que entra na montagem da Prova é comparado pelo conteúdo (`useKept`: as
+  // medidas, o ajuste do tecido e as outras roupas do look): sem isso, o Acabado se perdia e a Prévia
+  // recomeçava.
+  const measurementsBySize = useKept(measurementsProp);
   // Molde em prova: começa no que veio da página e muda a cada ajuste aplicado.
   // Se a página mandar outro molde (versão nova salva), recomeça dele.
   const [work, setWork] = useState({ source: sourceDoc, doc: sourceDoc });
@@ -249,7 +257,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
   );
   const resolved = useMemo(() => resolveFabric(fabricChoice, fabricOptions), [fabricChoice, fabricOptions]);
   const fabric = resolved.preset;
-  const fabricTuning = resolved.tuning;
+  const fabricTuning = useKept(resolved.tuning);
   // Fotos buscadas ao escolher o tecido (id → foto; null = não tinha ou falhou).
   const [photos, setPhotos] = useState<Record<string, FabricPhoto | null>>({});
   const pendingId = resolved.photoPending && resolved.optionId && !(resolved.optionId in photos) ? resolved.optionId : null;
@@ -333,10 +341,11 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
   const [lookNotes, setLookNotes] = useState<string[]>([]);
   // Camada do molde em prova e as outras roupas, para o Worker (estável entre renders).
   // As outras roupas vão no mesmo estado do molde em prova: a ampliada pelo encolhimento também é lavada.
-  const { layer, extras } = useMemo(() => {
+  const lookNow = useMemo(() => {
     const setup = lookSetup(look, lookOptions);
     return { layer: setup.layer, extras: setup.extras.map((e) => ({ ...e, doc: wornDocument(e.doc, cloth) })) };
   }, [look, lookOptions, cloth]);
+  const { layer, extras } = useKept(lookNow);
   // Com a foto do tecido, a cor vem dela (o material fica branco para não tingir).
   const color = photo ? "#ffffff" : FABRIC_COLOR[fabric];
   const colorRef = useRef(color);
@@ -345,6 +354,9 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
   const wash: WashId = washable(fabric) && !photo ? washChosen : "crua";
   const washRef = useRef<{ id: WashId; fabricHex: string } | null>(null);
   const viewModeRef = useRef<View>("tecido");
+  /** Fundo, luz e "só a peça": só na vista Tecido (as outras ficam na luz neutra, com o corpo). */
+  const [studio, setStudio] = useState<StudioSettings>(STUDIO_DEFAULT);
+  const studioRef = useRef(studio);
   /** Últimos mapas recebidos, as roupas (com o look) e o total de vértices, para pintar ao trocar a vista. */
   const lastMapsRef = useRef<{ maps: ProvaMaps | null; fabricLimit: number; parts: ProvaPart[]; vertices: number }>({
     maps: null,
@@ -358,6 +370,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
     if (!scene) return;
     const { maps: m, parts, vertices } = lastMapsRef.current;
     const v = viewModeRef.current;
+    scene.setStudio(v === "tecido" ? studioRef.current : null);
     scene.setMapColors(v === "fio" ? null : garmentPaint(v, m, parts, vertices, washRef.current), colorRef.current, v === "fio");
   }, []);
 
@@ -365,7 +378,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
   const show = useCallback(
     (scene: ProvaScene, msg: ReadyMessage | FinishReadyMessage) => {
       scene.setBody(msg.body.positions, msg.body.indices, msg.seat ?? null, msg.body.cover);
-      scene.setGarment(msg.garment.positions, msg.garment.indices, colorRef.current, msg.decals, msg.garment.uv, msg.parts);
+      scene.setGarment(msg.garment.positions, msg.garment.indices, colorRef.current, msg.decals, msg.garment.uv, msg.parts, msg.garment.trim);
       scene.setEdges(msg.edges.lines, msg.edges.owner);
       paint(scene);
     },
@@ -672,6 +685,12 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
     sceneRef.current?.setQuality(quality);
     paint(sceneRef.current);
   }, [quality, paint]);
+
+  // O estúdio só muda a luz e o fundo.
+  useEffect(() => {
+    studioRef.current = studio;
+    if (viewModeRef.current === "tecido") sceneRef.current?.setStudio(studio);
+  }, [studio]);
 
   // Trocar a lavagem só repinta.
   useEffect(() => {
@@ -1246,6 +1265,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
               ))}
             </div>
           </fieldset>
+          {view === "tecido" && mode === "um" && <StudioPanel value={studio} onChange={setStudio} disabled={kitBusy} />}
           {view === "fio" && (
             <p className="text-xs text-tinta-suave" data-grain-note>
               Quadrados de 5 cm desenhados no tecido plano, com a seta no fio. Onde o quadrado vira losango, o tecido está enviesado; onde

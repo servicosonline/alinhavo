@@ -9,6 +9,7 @@ import {
   type Fabric,
   floorCollider,
   garmentDecals,
+  garmentTrim,
   garmentUv,
   meshPiece,
   pieceHalf,
@@ -68,7 +69,7 @@ import {
 } from "./protocol";
 import { buildProvaEdges } from "./edges";
 import { lookSize, prefixPieces } from "./look";
-import { MOTION_FPS, packFrames } from "./motion";
+import { MOTION_FPS, loopFrames, packFrames } from "./motion";
 import { workerFailure } from "./worker-watch";
 
 /**
@@ -201,6 +202,8 @@ async function build(setup: ProvaSetup, fresh: () => boolean, grade: Grade): Pro
   const meshes: PieceMesh[] = [];
   const placed: { piece: Piece; wear: Wear }[] = [];
   const seams: Seam[] = [];
+  /** Também as costuras com parte sem posição: essa borda não é barra. */
+  const allSeams: Seam[] = [];
   const parts: ProvaPart[] = [];
   let vertex = 0;
   let triangle = 0;
@@ -213,6 +216,7 @@ async function build(setup: ProvaSetup, fresh: () => boolean, grade: Grade): Pro
       continue;
     }
     const ids = new Set(inProva.map((p) => p.id));
+    allSeams.push(...wear.seams);
     seams.push(...wear.seams.filter((s) => ids.has(s.a.piece) && ids.has(s.b.piece)));
     const start = vertex;
     const triStart = triangle;
@@ -223,7 +227,7 @@ async function build(setup: ProvaSetup, fresh: () => boolean, grade: Grade): Pro
       vertex += mesh.positions.length / 2;
       triangle += mesh.triangles.length / 3;
     }
-    parts.push({ name: wear.name, main: wear.main, start, count: vertex - start, triStart, triCount: triangle - triStart, fabric: wear.fabric, fabricLimit: wear.physics.maxStretch });
+    parts.push({ name: wear.name, main: wear.main, start, count: vertex - start, triStart, triCount: triangle - triStart, fabric: wear.fabric, fabricLimit: wear.physics.maxStretch, thickness: wear.physics.thickness });
   }
 
   // Zíper aberto: só o do molde em prova, nas peças que entraram na simulação.
@@ -315,6 +319,13 @@ async function build(setup: ProvaSetup, fresh: () => boolean, grade: Grade): Pro
       positions: Float32Array.from(sim.positions),
       indices: Uint32Array.from(sim.triangles),
       uv: garmentUv(meshes, sim.pieceOffset, sim.vertexCount),
+      trim: garmentTrim(
+        meshes.map((mesh, i) => ({ mesh, piece: placed[i]!.piece })),
+        sim.pieceOffset,
+        sim.vertexCount,
+        allSeams,
+        openings,
+      ),
     },
     skipped,
     estimated: body.fit.reading.estimated,
@@ -446,9 +457,11 @@ function motionTick() {
     timer = setTimeout(motionTick, 0);
     return;
   }
-  const garment = packFrames(job.garment);
-  const body = packFrames(job.body);
-  const ready: MotionReadyMessage = { type: "motion-ready", motion: job.motion, fps: MOTION_FPS, frames: job.garment.length, garment, body, seat: job.run.seat };
+  // Com trecho de looping (andar), só a passada que toca em volta vai para a tela.
+  const played = loopFrames(job.garment, job.body, job.run.clip.loop, MOTION_FPS);
+  const garment = packFrames(played.garment);
+  const body = packFrames(played.body);
+  const ready: MotionReadyMessage = { type: "motion-ready", motion: job.motion, fps: MOTION_FPS, frames: played.garment.length, garment, body, seat: job.run.seat };
   motionJob = null;
   // O movimento termina em pé: a roupa continua no corpo parado.
   current.sim.setColliders(current.colliders, Infinity);

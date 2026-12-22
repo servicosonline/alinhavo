@@ -61,6 +61,10 @@ describe("pieceCost", () => {
   it("aviamento sem preço fica fora da conta e é avisado", () => {
     const c = pieceCost({ ...base, trims: [{ quantity: 2, unitPriceCents: null }, { quantity: 1, unitPriceCents: 100 }] });
     expect(line(c, "aviamentos")).toMatchObject({ cents: 100, note: "1 sem preço, fora da conta" });
+    // Fase 15.1: o custo não está completo; sem nenhum aviamento cadastrado, pode estar.
+    expect(c.complete).toBe(false);
+    expect(c.missing).toEqual(["o preço de 1 aviamento"]);
+    expect(pieceCost({ ...base, trims: [] }).complete).toBe(true);
   });
 });
 

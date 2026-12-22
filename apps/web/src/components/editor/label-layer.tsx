@@ -1,34 +1,26 @@
 "use client";
 
-import { flattenOutline, labelLineCenter, labelObstacles, labelSpot, pieceLabel, type LabelInfo, type Piece, type Point } from "@alinhavo/geometry";
+import { flattenOutline, labelLineCenter, labelObstacles, pieceLabel, type LabelInfo, type Piece, type Point } from "@alinhavo/geometry";
 import { useMemo } from "react";
-
-/** Altura da letra da etiqueta na tela, em px: a normal e a menor que ainda se lê. */
-const LABEL_PX = [11, 9] as const;
-/** Só o nome, quando a etiqueta inteira não cabe: até um pouco menor, e nunca para fora da parte. */
-const NAME_PX = [11, 9, 8] as const;
+import { labelStep, screenLabel, type Segment } from "@/lib/editor/canvas-labels";
+import { useKept } from "@/lib/use-kept";
 
 /**
  * A seta do fio e a etiqueta do molde (a mesma do PDF e do DXF), no tamanho de letra da tela.
- * Quando a parte está pequena demais na tela, fica só o nome dela, também dentro dela (deitado ou de pé);
- * se nem o nome cabe, ele some nesse zoom e volta ao aproximar. Assim o texto de uma parte nunca passa
- * por cima da vizinha (Fase 14.10: no zoom padrão da calça completa, os nomes do cós e da vista se cruzavam).
+ * Só escreve em lugar livre: sem cobrir o fio, pences, linhas internas, furos nem outro texto do canvas
+ * (`texts`), da parte ou da vizinha. Sem lugar para a etiqueta inteira, fica só o nome; sem lugar para ele,
+ * nada, e volta ao aproximar (regra em `screenLabel`, Fases 14.10 e 15.4).
  */
-export function LabelLayer({ piece, size, info, scale }: { piece: Piece; size: string; info?: LabelInfo; scale: number }) {
-  // O lugar só é refeito quando o zoom muda de degrau, não a cada passo da roda.
-  const step = 2 ** (Math.round(Math.log2(scale) * 4) / 4);
+export function LabelLayer({ piece, size, info, scale, texts }: { piece: Piece; size: string; info?: LabelInfo; scale: number; texts: Segment[] }) {
+  const step = labelStep(scale);
+  // Mexer numa parte refaz a lista de todas: a que não mudou não procura o lugar de novo.
+  const others = useKept(texts);
   const lines = useMemo(() => pieceLabel(piece, [size], info), [piece, size, info]);
   const polygon = useMemo(() => flattenOutline(piece, 1).polygon, [piece]);
-  const obstacles = useMemo(() => labelObstacles(piece), [piece]);
-  const full = useMemo(() => labelSpot(polygon, lines, obstacles, LABEL_PX.map((h) => h / step)), [polygon, lines, obstacles, step]);
-  const name = useMemo(
-    () => (full.fits ? null : labelSpot(polygon, [piece.name], obstacles, NAME_PX.map((h) => h / step))),
-    [full.fits, polygon, piece.name, obstacles, step],
-  );
-  const spot = full.fits ? full : name?.fits ? name : null;
-  const shown = full.fits ? lines : name?.fits ? [piece.name] : [];
+  const obstacles = useMemo(() => [...labelObstacles(piece), ...others], [piece, others]);
+  const label = useMemo(() => screenLabel(polygon, lines, piece.name, obstacles, step), [polygon, lines, piece.name, obstacles, step]);
   return (
-    <g className="pointer-events-none" data-etiqueta={full.fits ? "completa" : spot ? "nome" : "nenhuma"}>
+    <g className="pointer-events-none" data-etiqueta={label?.kind ?? "nenhuma"}>
       {piece.grainline && (
         <path
           d={`${arrow(piece.grainline.from, piece.grainline.to, 8 / scale)}${arrow(piece.grainline.to, piece.grainline.from, 8 / scale)}`}
@@ -39,9 +31,10 @@ export function LabelLayer({ piece, size, info, scale }: { piece: Piece; size: s
           data-fio
         />
       )}
-      {spot &&
-        shown.map((text, i) => {
-          const c = labelLineCenter(spot, i, shown.length);
+      {label &&
+        label.lines.map((text, i) => {
+          const { spot } = label;
+          const c = labelLineCenter(spot, i, label.lines.length);
           return (
             <text
               key={i}

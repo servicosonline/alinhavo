@@ -21,6 +21,7 @@ const part = (start: number, count: number, fabric: ProvaPart["fabric"], fabricL
   triCount: 0,
   fabric,
   fabricLimit,
+  thickness: 1,
 });
 const rgb = (c: Float32Array, v: number) => [c[v * 3], c[v * 3 + 1], c[v * 3 + 2]];
 

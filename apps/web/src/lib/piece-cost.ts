@@ -37,7 +37,7 @@ export type PieceCost = {
   lines: PieceCostLine[];
   /** Soma das linhas com valor. */
   totalCents: number;
-  /** O total tem todas as partes que faltavam para custear (tecido com metros e preço). */
+  /** O total tem tudo o que se sabe que a peça leva: tecido com metros e preço, aviamentos com preço e costura. */
   complete: boolean;
   /** O que falta para o custo ficar completo, em frases curtas. */
   missing: string[];
@@ -115,6 +115,8 @@ export function pieceCost(input: PieceCostInput): PieceCost {
 
   const priced = input.trims.filter((t) => ok(t.unitPriceCents));
   const unpriced = input.trims.length - priced.length;
+  // Aviamento cadastrado sem preço falta na conta (Fase 15.1); nenhum cadastrado pode estar certo.
+  if (unpriced > 0) missing.push(unpriced === 1 ? "o preço de 1 aviamento" : `o preço de ${unpriced} aviamentos`);
   lines.push({
     key: "aviamentos",
     label: "Aviamentos",

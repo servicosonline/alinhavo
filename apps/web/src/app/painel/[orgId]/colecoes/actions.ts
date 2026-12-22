@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import type { FormState } from "@/components/ui";
 import { getAiClient } from "@/lib/ai/client";
 import { generateCollectionMoodboard, type CollectionMoodboardSuggestion } from "@/lib/ai/collection-moodboard";
-import { getOpenAiTextProvider } from "@/lib/ai/openai-client";
+import { getOpenAiMoodboardProvider } from "@/lib/ai/openai-client";
 import { getCurrentUser } from "@/lib/auth";
 import { dbErrorMessage } from "@/lib/db-error";
 import { isProductMixTier, isProductStatus, isSketchBoardDecision, isSourcingMode, normalizeColorPalette, parseMixTarget, readDay, type ProductStatus } from "@/lib/collection";
@@ -363,7 +363,7 @@ export async function suggestCollectionMoodboardAndPalette(
   const supabase = await ready(path);
   if (!supabase) return { ok: false, error: NO_CONFIG };
 
-  const providers = { claude: getAiClient(), openai: getOpenAiTextProvider() };
+  const providers = { claude: getAiClient(), openai: getOpenAiMoodboardProvider() };
   if (!providers.claude && !providers.openai) {
     return { ok: false, error: "A IA ainda não foi configurada neste ambiente." };
   }
@@ -407,7 +407,7 @@ export async function suggestCollectionMoodboardAndPalette(
     tecidos: fabricsForAi,
   });
 
-  if (result.usedFallback) console.warn("[ia] moodboard pela reserva (OpenAI): o Claude falhou.");
+  if (result.usedFallback) console.warn("[ia] moodboard pela reserva (Claude): a OpenAI falhou.");
   const { error: finishError } = await supabase.rpc("finish_ai_generation", {
     p_id: generationId,
     p_ok: result.ok,

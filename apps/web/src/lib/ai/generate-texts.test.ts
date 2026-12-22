@@ -2,6 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
 import { describe, expect, it, vi } from "vitest";
 import type { AiClient } from "./call";
+import { AI_OUT_OF_CREDIT } from "./failure";
 import { generateProductTexts } from "./generate-texts";
 import { callProductTextsOpenAi, type OpenAiTextClient } from "./openai-text-call";
 import { AI_TEXT_MODEL, productFacts } from "./product-text";
@@ -85,6 +86,12 @@ describe("callProductTextsOpenAi", () => {
     expect(await callProductTextsOpenAi(openai({ status: "incomplete" }), "m", FACTS)).toMatchObject({ ok: false, error: expect.stringMatching(/incompleto/) });
     expect(await callProductTextsOpenAi(openai({ output_text: "nada" }), "m", FACTS)).toMatchObject({ ok: false, error: expect.stringMatching(/formato/), inputTokens: 700 });
     expect(await callProductTextsOpenAi(openai({ output_text: "nada" }), "m", FACTS)).not.toHaveProperty("texts");
+  });
+
+  it("crédito esgotado: mensagem própria e o motivo no registro", async () => {
+    const err = OpenAI.APIError.generate(429, { error: { code: "insufficient_quota", message: "x" } }, "x", new Headers());
+    const o = { responses: { create: vi.fn(async () => Promise.reject(err)) as unknown as OpenAiTextClient["responses"]["create"] } };
+    expect(await callProductTextsOpenAi(o, "m", FACTS)).toMatchObject({ ok: false, error: AI_OUT_OF_CREDIT, reason: "openai:credito:429" });
   });
 
   it("chave recusada aponta a variável certa, sem detalhe interno", async () => {

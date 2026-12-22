@@ -83,9 +83,16 @@ describe("labelSpot", () => {
     expect(b.x1 <= 120 || b.y0 >= 400).toBe(true);
   });
 
+  it("só cabe por cima dos obstáculos: sai mesmo assim (papel), e diz que não está livre", () => {
+    const wall = Array.from({ length: 121 }, (_, i) => [{ x: 0, y: i * 5 }, { x: 200, y: i * 5 }] as const);
+    expect(labelSpot(ret(200, 600), lines, wall)).toMatchObject({ fits: true, clear: false });
+    expect(labelSpot(ret(200, 600), lines, labelObstacles(frente)).clear).toBe(true);
+    expect(labelSpot(ret(200, 600), lines).clear).toBe(true);
+  });
+
   it("parte minúscula: avisa que não coube e fica dentro dela", () => {
     const s = labelSpot(ret(12, 12), lines);
-    expect(s.fits).toBe(false);
+    expect([s.fits, s.clear]).toEqual([false, false]);
     expect(s.center.x).toBeGreaterThan(0);
     expect(s.center.x).toBeLessThan(12);
   });

@@ -1,3 +1,4 @@
+import type { PackCost } from "./pack-cost";
 import type { ProductMixTier, ProductStatus, SketchBoardDecision } from "./supabase/database.types";
 
 export type { ProductMixTier, ProductStatus };
@@ -322,7 +323,8 @@ export type CollectionDossierProductInput = {
   reissued_from_product_id: string | null;
   target_price_cents: number | null;
   cost_ceiling_cents: number | null;
-  industrial_cost_cents: number | null;
+  /** O custo da última ficha, com o que falta nele (`packCost`). */
+  cost: PackCost;
 };
 
 export type CollectionDossier = {
@@ -335,7 +337,9 @@ export type CollectionDossier = {
   sealedCount: number;
   carryoverCount: number;
   overCeilingCount: number;
-  /** Médias só dos produtos ativos com custo e alvo (Fase 14.6): os dois números falam das mesmas peças. */
+  /** Dos `of` ativos com teto (o próprio ou o da coleção), quantos cabem nele com o custo completo e quantos não dá para dizer. */
+  ceiling: { of: number; within: number; unknown: number };
+  /** Médias só dos produtos ativos com custo completo e alvo (Fases 14.6 e 15.1): os dois números falam das mesmas peças. */
   avgTargetPriceCents: number | null;
   avgIndustrialCostCents: number | null;
   /** Quantos ativos entram nas médias, de quantos, e os que ficaram de fora (o que falta em cada um). */
@@ -347,8 +351,10 @@ export type DossierMissingPrice = {
   id: string;
   reference: string | null;
   name: string;
-  /** O que falta para entrar na comparação. */
-  lacks: "custo" | "alvo" | "custo e alvo";
+  /** O que falta para entrar na comparação ("sem costura", "sem preço-alvo"). */
+  lacks: string[];
+  /** Falta algo que se lança em Materiais (e só vale na ficha seguinte). */
+  costToFill: boolean;
 };
 
 export function buildCollectionDossier(
@@ -362,6 +368,7 @@ export function buildCollectionDossier(
   let sealedCount = 0;
   let carryoverCount = 0;
   let overCeilingCount = 0;
+  const ceiling = { of: 0, within: 0, unknown: 0 };
   const prices: number[] = [];
   const costs: number[] = [];
   const missing: DossierMissingPrice[] = [];
@@ -374,20 +381,23 @@ export function buildCollectionDossier(
     statusCounts[p.status] = (statusCounts[p.status] ?? 0) + 1;
     if (p.sealed_at) sealedCount += 1;
     if (p.reissued_from_product_id) carryoverCount += 1;
-    if (costCeilingExcessCents(p.industrial_cost_cents, p.cost_ceiling_cents, collectionCeilingCents) !== null) {
-      overCeilingCount += 1;
-    }
-    const hasTarget = p.target_price_cents != null;
-    const hasCost = p.industrial_cost_cents != null;
-    if (hasTarget && hasCost) {
-      prices.push(p.target_price_cents as number);
-      costs.push(p.industrial_cost_cents as number);
+    // Compra pronta não tem onde lançar o preço de compra: o custo dela nunca é o da peça.
+    const boughtReady = p.sourcing_mode === "private_label";
+    const costCents = p.cost.complete && !boughtReady ? p.cost.cents : null;
+    // Custo incompleto que já passa do teto passa mesmo (só pode subir); abaixo dele, não dá para dizer.
+    if (costCeilingExcessCents(p.cost.cents, p.cost_ceiling_cents, collectionCeilingCents) !== null) overCeilingCount += 1;
+    else if ((p.cost_ceiling_cents ?? collectionCeilingCents) != null) ceiling[costCents !== null ? "within" : "unknown"] += 1;
+    if (p.target_price_cents != null && costCents !== null) {
+      prices.push(p.target_price_cents);
+      costs.push(costCents);
     } else {
-      const lacks = !hasTarget && !hasCost ? "custo e alvo" : hasCost ? "alvo" : "custo";
-      missing.push({ id: p.id, reference: p.reference, name: p.name, lacks });
+      const lacks = costCents !== null ? [] : boughtReady ? ["compra pronta, sem custo de produção"] : [...p.cost.missing];
+      if (p.target_price_cents == null) lacks.push("sem preço-alvo");
+      missing.push({ id: p.id, reference: p.reference, name: p.name, lacks, costToFill: costCents === null && !boughtReady });
     }
   }
 
+  ceiling.of = overCeilingCount + ceiling.within + ceiling.unknown;
   const avg = (arr: number[]) => (arr.length > 0 ? Math.round(arr.reduce((a, b) => a + b, 0) / arr.length) : null);
 
   return {
@@ -399,6 +409,7 @@ export function buildCollectionDossier(
     sealedCount,
     carryoverCount,
     overCeilingCount,
+    ceiling,
     avgTargetPriceCents: avg(prices),
     avgIndustrialCostCents: avg(costs),
     priced: { count: prices.length, of: active.length, missing },

@@ -1,6 +1,6 @@
 # 17 · Plano: o que o teste de 20/12 deixou (Fase 14, proposta em 20/12/2026)
 
-**Situação:** aprovado pelo Paulo em 20/12/2026, com as cinco decisões como propostas. Da 14.1 à 14.10 feitas e publicadas juntas em 21/12/2026 (branch `publicar-fase-14`). Faltam a 14.11 (conferências, com o Paulo) e a 14.12 (fechamento).
+**Situação:** aprovado pelo Paulo em 20/12/2026, com as cinco decisões como propostas. Da 14.1 à 14.10 feitas e publicadas juntas em 21/12/2026 (branch `publicar-fase-14`). A 14.12 foi feita em 21/12/2026: [relatório](relatorio-processo-completo-2026-12-21.md). **A fase ainda não fecha:** a 14.1 espera crédito na conta da Anthropic e a `OPENAI_TEXT_MODEL`; a 14.9 e a 14.10 têm sobras (quadro "Nova coleção" no computador, menu ⋯ do último produto no celular e etiquetas no zoom padrão); a 14.6 ainda conta como completo o custo só de tecido; da 14.11 já saíram a OP sem piloto e o alerta de custo-minuto, e o resto é com o Paulo.
 
 Origem: [relatório de 20/12](relatorio-processo-completo-2026-12-20.md), a mesma coleção refeita no app publicado depois da Fase 13. Os 7 graves de 18/12 estão resolvidos. Sobraram a IA do moodboard e 9 achados novos, quase todos pequenos. **O meio de pagamento fica de fora deste plano**, por decisão do Paulo: terá plano próprio.
 

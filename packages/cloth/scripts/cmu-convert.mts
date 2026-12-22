@@ -13,7 +13,7 @@
  *
  * Uso (na raiz do monorepo), com os arquivos de `CLIPS` numa pasta:
  *   curl -O http://mocap.cs.cmu.edu/subjects/141/141.asf   (e os .amc da lista)
- *   node packages/cloth/scripts/cmu-convert.mts <pasta>                 grava motion-data.ts
+ *   node packages/cloth/scripts/cmu-convert.mts <pasta>                 grava motion-data.ts e walk-data.ts
  *   node packages/cloth/scripts/cmu-convert.mts <pasta> --inspect 141_19  mostra o trial a cada 0,25 s
  *
  * Como: cinemática direta do esqueleto da captura (as posições das
@@ -44,8 +44,7 @@ type M3 = number[]; // 3×3 por linhas
  */
 type ClipSpec = { id: string; trial: string; note: string; from: number; to?: number; loop?: { min: number; max: number; times: number }; inPlace?: boolean; smooth?: number; legNeutral?: "mean" };
 const CLIPS: ClipSpec[] = [
-  // Andar suavizado ±100 ms: com ±50 ms a barra da calça entrava ~10 mm na canela do corpo realista numa fase da passada.
-  { id: "andar", trial: "141_19", note: "Walk", from: 4.4, loop: { min: 0.9, max: 1.5, times: 3 }, inPlace: true, legNeutral: "mean", smooth: 12 },
+  // O andar não é um trecho: é uma passada periódica (`WALK`, no fim do arquivo).
   // Corrida firme de 1,1 a 1,9 s (passada de ~0,7 s), suavizada como o andar: sem isso, 6,7% da calça ficava mais de 3 mm dentro do corpo realista.
   { id: "correr", trial: "141_03", note: "Run", from: 1.05, loop: { min: 0.55, max: 0.85, times: 4 }, inPlace: true, legNeutral: "mean", smooth: 12 },
   // Na dança o cotovelo vai de esticado a todo dobrado (mãos nos ombros) em meio segundo: suavizado ±100 ms.
@@ -347,3 +346,75 @@ ${body.join("\n")}
 `;
 writeFileSync(join(here, "../src/body/motion-data.ts"), file);
 console.log("gravado src/body/motion-data.ts");
+
+// ---------------------------------------------------------------------------
+// Andar: uma passada periódica (looping sem emenda)
+// ---------------------------------------------------------------------------
+
+/**
+ * Trecho reto e regular da 141_19, em quadros da captura. Ela é a 60 Hz, não a
+ * 120: a passada tem 82 a 84 quadros, que a 120 dariam 0,7 s (quase o dobro do
+ * ritmo de quem anda; o banco do KIT, que espelha a CMU, lista registros do 141 a 60 Hz).
+ */
+const WALK = { trial: "141_19", from: 540, to: 712, hz: 60, minPeriod: 78, maxPeriod: 88, harmonics: 5 };
+
+/** Mínimos quadrados: média, cosseno e seno por harmônico, com a deriva lenta (reta) à parte. */
+function fitSeries(values: number[], period: number, harmonics: number, shift: number): { series: number[]; error: number } {
+  const mid = (values.length - 1) / 2;
+  const row = (i: number) => {
+    const out = [1];
+    for (let h = 1; h <= harmonics; h++) { const w = 2 * Math.PI * h * (i / period + shift); out.push(Math.cos(w), Math.sin(w)); }
+    out.push((i - mid) / values.length);
+    return out;
+  };
+  const n = 2 * harmonics + 2;
+  const m = Array.from({ length: n }, () => new Array<number>(n + 1).fill(0));
+  values.forEach((v, i) => { const r = row(i); for (let a = 0; a < n; a++) { for (let b = 0; b < n; b++) m[a]![b]! += r[a]! * r[b]!; m[a]![n]! += r[a]! * v; } });
+  for (let a = 0; a < n; a++) {
+    let best = a;
+    for (let b = a + 1; b < n; b++) if (Math.abs(m[b]![a]!) > Math.abs(m[best]![a]!)) best = b;
+    [m[a], m[best]] = [m[best]!, m[a]!];
+    for (let b = 0; b < n; b++) if (b !== a) { const f = m[b]![a]! / m[a]![a]!; for (let c = a; c <= n; c++) m[b]![c]! -= f * m[a]![c]!; }
+  }
+  const x = m.map((r, a) => r[n]! / r[a]!);
+  const error = values.reduce((acc, v, i) => acc + (row(i).reduce((s, q, k) => s + q * x[k]!, 0) - v) ** 2, 0);
+  return { series: x.slice(0, n - 1), error };
+}
+
+const walkRows = load(WALK.trial, WALK.trial.split("_")[0]!).map(flat).slice(WALK.from, WALK.to);
+const column = (k: number) => walkRows.map((r) => r[k]!);
+let period = WALK.minPeriod;
+let least = Infinity;
+for (let p = WALK.minPeriod; p <= WALK.maxPeriod; p += 0.25) {
+  const error = [7, 8, 10, 11, 1, 4].reduce((acc, k) => acc + fitSeries(column(k), p, WALK.harmonics, 0).error, 0);
+  if (error < least) { least = error; period = p; }
+}
+// Fase 0 = a coxa direita mais à frente (o calcanhar vai tocar o chão).
+const evaluate = (q: number[], phase: number) => q.reduce((acc, v, k) => (k === 0 ? v : acc + v * (k % 2 ? Math.cos : Math.sin)(2 * Math.PI * Math.ceil(k / 2) * phase)), 0);
+const thigh = fitSeries(column(10), period, WALK.harmonics, 0).series;
+let front = 0;
+for (let i = 0; i < 1000; i++) if (evaluate(thigh, i / 1000) > evaluate(thigh, front)) front = i / 1000;
+// O lado direito e o esquerdo meia passada depois, na média: os dois lados iguais.
+const both = (right: number, left: number) => {
+  const a = fitSeries(column(right), period, WALK.harmonics, -front).series;
+  const b = fitSeries(column(left), period, WALK.harmonics, -front + 0.5).series;
+  return a.map((v, k) => (v + b[k]!) / 2);
+};
+const legOpen = both(9, 6);
+legOpen[0] = REST_LEG_ABDUCTION; // o neutro das pernas é o do nosso corpo em pé (ver LEG_NEUTRAL)
+const PARTS: [string, number[]][] = [["armAbduction", both(3, 0)], ["shoulder", both(4, 1)], ["elbow", both(5, 2)], ["legAbduction", legOpen], ["thigh", both(10, 7)], ["knee", both(11, 8)]];
+const seconds = period / WALK.hz;
+writeFileSync(join(here, "../src/body/walk-data.ts"), `// GERADO por scripts/cmu-convert.mts: não edite.
+// Andar: CMU Graphics Lab Motion Capture Database, ${WALK.trial} (Walk), quadros ${WALK.from} a ${WALK.to} a ${WALK.hz} Hz.
+// Mesma regra de uso de motion-data.ts (docs/06): dentro do app, nunca como arquivo para baixar.
+// Uma passada em série de Fourier: a média e, por harmônico, cosseno e seno (graus).
+// Fase 0 = a coxa direita mais à frente; o lado esquerdo é o mesmo meia passada depois.
+
+/** Duração da passada na captura, em s. */
+export const WALK_SECONDS = ${seconds.toFixed(3)};
+
+export const WALK_SERIES = {
+${PARTS.map(([name, q]) => `  ${name}: [${q.map((v) => Math.round(v * 100) / 100).join(", ")}],`).join("\n")}
+} as const;
+`);
+console.log(`gravado src/body/walk-data.ts (passada de ${seconds.toFixed(2)} s)`);

@@ -106,6 +106,11 @@ export function SpreadPlanBox({ plan }: { plan: SpreadPlan }) {
           {plan.widthMismatchWarning}
         </p>
       )}
+      {plan.widthSurplusNote && (
+        <p className="text-tinta-suave" data-width-surplus-note>
+          {plan.widthSurplusNote}
+        </p>
+      )}
     </div>
   );
 }

@@ -3,6 +3,7 @@ import {
   approvalErrorMessage,
   approvalLink,
   approvalLinkState,
+  closeApprovalConfirm,
   deleteApprovalConfirm,
   formatDate,
   readSettings,
@@ -69,6 +70,17 @@ describe("aprovação", () => {
     expect(approvalLinkState({ expires_at: "2026-12-30T00:00:00Z", closed_at: null }, now)).toBe("aberto");
     expect(approvalLinkState({ expires_at: "2026-12-01T00:00:00Z", closed_at: null }, now)).toBe("vencido");
     expect(approvalLinkState({ expires_at: "2026-12-01T00:00:00Z", closed_at: "2026-11-30T00:00:00Z" }, now)).toBe("encerrado");
+  });
+
+  it("confirmação de encerrar diz o que a cliente perde e que não reabre", () => {
+    const pend = closeApprovalConfirm({ status: "pendente", video_path: null });
+    expect(pend).toContain("deixa de ver as imagens e não consegue mais responder");
+    expect(pend).toContain("não reabre");
+    expect(pend).not.toMatch(/vídeo|resposta/);
+    const aprov = closeApprovalConfirm({ status: "aprovado", video_path: "o/a/video.mp4" });
+    expect(aprov).toContain("as imagens e o vídeo 360°");
+    expect(aprov).toContain("A resposta dela fica guardada");
+    expect(aprov).toContain("não reabre");
   });
 
   it("confirmação de apagar diz o que some", () => {
