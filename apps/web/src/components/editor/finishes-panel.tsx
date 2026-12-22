@@ -11,7 +11,7 @@ import {
   type NewFinish,
   type Piece,
 } from "@alinhavo/geometry";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   FINISH_PRESETS,
   defaultEmbroidery,
@@ -37,6 +37,8 @@ type Props = {
   onAdd: (finish: NewFinish, edgeAllowanceMm?: number) => boolean;
   onUpdate: (id: string, patch: Partial<NewFinish>) => boolean;
   onRemove: (id: string) => void;
+  /** Acabamento escolhido no quadro: a linha dele fica em destaque e vem para a vista. */
+  selectedId?: string;
 };
 
 const small = "rounded border border-tinta/20 bg-white px-1.5 py-1 text-xs";
@@ -46,7 +48,7 @@ const small = "rounded border border-tinta/20 bg-white px-1.5 py-1 text-xs";
  * estampa num retângulo preso a um ponto. Medidas em cm na tela, mm no molde.
  * O que não validar não entra (a mensagem diz).
  */
-export function FinishesPanel({ piece, readOnly, composition, onAdd, onUpdate, onRemove }: Props) {
+export function FinishesPanel({ piece, readOnly, composition, onAdd, onUpdate, onRemove, selectedId }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -107,6 +109,7 @@ export function FinishesPanel({ piece, readOnly, composition, onAdd, onUpdate, o
           finish={f}
           number={n + 1}
           readOnly={readOnly}
+          selected={f.id === selectedId}
           segmentLength={"segment" in f ? (lengths[f.segment] ?? 0) : 0}
           segmentOptions={segmentOptions}
           pointOptions={pointOptions}
@@ -185,6 +188,7 @@ function FinishRow({
   finish: f,
   number,
   readOnly,
+  selected,
   segmentLength,
   segmentOptions,
   pointOptions,
@@ -195,6 +199,7 @@ function FinishRow({
   finish: Finish;
   number: number;
   readOnly: boolean;
+  selected: boolean;
   segmentLength: number;
   segmentOptions: React.ReactNode;
   pointOptions: React.ReactNode;
@@ -202,8 +207,12 @@ function FinishRow({
   onRemove: () => void;
   onReplaceImage: () => void;
 }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (selected) ref.current?.scrollIntoView({ block: "nearest" });
+  }, [selected]);
   return (
-    <div className="space-y-2 rounded-md border border-tinta/15 p-2" data-finish-row={f.kind}>
+    <div ref={ref} className={`space-y-2 rounded-md border p-2 ${selected ? "border-linha bg-linha/5" : "border-tinta/15"}`} data-finish-row={f.kind} data-selected={selected ? "" : undefined}>
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-medium">
           {number}. {finishName(f)}

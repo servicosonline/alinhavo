@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { GarmentArt, GarmentTrim, Seat } from "@alinhavo/cloth";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { artLayout, artUv, type ArtLayout } from "@/lib/prova/art-sheet";
+import { ART_NONE, artLayout, artUv, type ArtLayout } from "@/lib/prova/art-sheet";
 import { clampLook } from "@/lib/prova/camera";
 import { hexToLinearRgb } from "@/lib/prova/colors";
 import { BACKING_MM, buildRim, RIM_ROWS, rimThickness, rimUv, seamStrength, updateRim, weld, weldScratch, type Rim, type WeldScratch } from "@/lib/prova/garment-edges";
@@ -114,11 +114,9 @@ export class Stage {
 
     // Luz de estúdio: ambiente refletido de uma sala clara (RoomEnvironment,
     // do próprio three, sem arquivo), luz principal com sombra e contraluz.
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    const room = new RoomEnvironment();
-    this.environment = pmrem.fromScene(room, 0.04).texture;
-    room.dispose();
-    pmrem.dispose();
+    this.environment = roomEnvironment(this.renderer);
+    // Escutado depois do three, que já refez o que é dele quando este roda.
+    this.renderer.domElement.addEventListener("webglcontextrestored", this.restore);
 
     this.key = new THREE.DirectionalLight(0xfff6ea);
     this.key.castShadow = true;
@@ -195,6 +193,21 @@ export class Stage {
     };
     loop();
   }
+
+  /**
+   * A placa de vídeo reiniciou (pouca memória, notebook que dormiu). O three manda de novo malhas e
+   * texturas, mas o ambiente é desenhado na placa e se perde: sem refazer, a cena voltava escura.
+   */
+  private restore = () => {
+    this.environment.dispose();
+    this.environment = roomEnvironment(this.renderer);
+    this.studioEnv?.dispose();
+    this.studioEnv = this.studio ? studioEnvironment(this.renderer) : null;
+    this.scene.environment = this.studioEnv ?? this.environment;
+    this.onRestore.forEach((f) => f());
+  };
+  /** O que mais refazer quando a placa de vídeo volta (as folhas de arte: o canvas delas também se apaga). */
+  readonly onRestore = new Set<() => void>();
 
   /** Desenha um quadro com a câmera de agora (também a captura): a luz e o fundo do estúdio seguem a câmera. */
   render() {
@@ -392,6 +405,7 @@ export class Stage {
 
   dispose() {
     cancelAnimationFrame(this.frame);
+    this.renderer.domElement.removeEventListener("webglcontextrestored", this.restore);
     this.resize.disconnect();
     this.controls.dispose();
     this.floor.geometry.dispose();
@@ -408,6 +422,15 @@ export class Stage {
   }
 }
 
+function roomEnvironment(renderer: THREE.WebGLRenderer): THREE.Texture {
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const room = new RoomEnvironment();
+  const { texture } = pmrem.fromScene(room, 0.04);
+  room.dispose();
+  pmrem.dispose();
+  return texture;
+}
+
 /** Libera a geometria e o material de uma malha (na roupa, também a tira das bordas, que usa os mesmos materiais). */
 export function disposeMesh(mesh: THREE.Mesh | null) {
   if (!mesh) return;
@@ -415,9 +438,9 @@ export function disposeMesh(mesh: THREE.Mesh | null) {
   const shading = shadingOf(mesh);
   shading?.rims.forEach((r) => r.mesh.geometry.dispose());
   shading?.trimMap?.dispose();
-  if (shading?.art) {
-    shading.art.job++;
-    shading.art.sheet?.texture.dispose();
+  if (shading) {
+    shading.artJob++;
+    shading.art?.sheet.texture.dispose();
   }
   const material = mesh.material;
   for (const m of Array.isArray(material) ? material : [material]) m.dispose();
@@ -498,8 +521,10 @@ type GarmentShading = { adjacency: Adjacency; ao: Float32Array | null; scratch: 
   seams: { trim: GarmentTrim; strength: Float32Array; scratch: WeldScratch } | null;
   rims: GarmentRim[];
   trimMap: THREE.DataTexture | null;
-  /** `job`: a pintura em andamento (a que chegar atrasada é descartada). Null sem estampa. */
-  art: { prints: GarmentArt["prints"]; layout: ArtLayout; sheet: ArtSheet | null; job: number } | null;
+  /** A folha das estampas ligada à roupa e o arranjo dela; null sem estampa (ou antes de as imagens abrirem). */
+  art: { layout: string; sheet: ArtSheet } | null;
+  /** A pintura em andamento: a que chegar atrasada é descartada. */
+  artJob: number;
 };
 
 /** Tira que acompanha a borda: a das bordas livres ou a margem sob a emenda (`backing`). */
@@ -517,8 +542,7 @@ function shadingOf(mesh: THREE.Mesh): GarmentShading | undefined {
  * Cada roupa do look é um grupo de triângulos com o material do seu tecido.
  * Os triângulos de cada parte são virados para fora (`orientOutward`), o
  * mesclado ganha o segundo UV (deslocado por parte) e a qualidade decide a
- * sombra recebida e a oclusão das dobras (`setGarmentQuality`). As estampas (`art`) aparecem depois de
- * `paintArt`, que abre as imagens.
+ * sombra recebida e a oclusão das dobras (`setGarmentQuality`). As estampas entram por `paintArt`.
  */
 export function garmentMesh(
   positions: Float32Array,
@@ -527,7 +551,6 @@ export function garmentMesh(
   uv: Float32Array | undefined,
   quality: RenderQuality,
   trim?: GarmentTrim,
-  art?: GarmentArt,
 ): THREE.Mesh {
   const geometry = new THREE.BufferGeometry();
   const vertexCount = positions.length / 3;
@@ -544,8 +567,7 @@ export function garmentMesh(
   }
   // O shader do tecido sempre lê o lugar no mapa das bordas; sem ele, o ponto "longe de tudo".
   geometry.setAttribute(TRIM_UV, new THREE.BufferAttribute(trim?.uv.length === vertexCount * 2 ? trim.uv : new Float32Array(vertexCount * 2), 2));
-  const layout = art && uv ? artLayout(art, uv) : null;
-  geometry.setAttribute(ART_UV, new THREE.BufferAttribute(artUv(uv ?? new Float32Array(vertexCount * 2), art ?? { parts: [], prints: [] }, layout), 2));
+  geometry.setAttribute(ART_UV, new THREE.BufferAttribute(new Float32Array(vertexCount * 2).fill(ART_NONE), 2));
   geometry.setAttribute(FOLD_SHADE, new THREE.BufferAttribute(new Float32Array(vertexCount).fill(1), 1));
   groups.forEach((g, i) => geometry.addGroup(g.triStart * 3, g.triCount * 3, i));
   const mesh = new THREE.Mesh(
@@ -562,7 +584,8 @@ export function garmentMesh(
     seams: trim ? { trim, strength: new Float32Array(trim.linkWeight.length), scratch: weldScratch(vertexCount) } : null,
     rims: trim ? garmentRims(geometry, trim, groups, oriented) : [],
     trimMap: trim ? trimTexture(trim.map) : null,
-    art: art && layout ? { prints: art.prints, layout, sheet: null, job: 0 } : null,
+    art: null,
+    artJob: 0,
   };
   mesh.userData[SHADING_KEY] = shading;
   for (const r of shading.rims) mesh.add(r.mesh);
@@ -572,26 +595,107 @@ export function garmentMesh(
 }
 
 /**
- * Pinta as estampas da roupa numa folha de até `side` pontos e a liga aos materiais quando as imagens
- * abrem; até lá fica a folha de antes. Chame ao montar a malha e ao trocar a qualidade.
+ * Pinta as estampas numa folha de até `side` pontos e a liga à roupa quando as imagens abrem; até lá
+ * fica a folha de antes. Não mexe na malha: é o que deixa a arte andar no 3D enquanto a pessoa a
+ * arrasta no molde (`ArtPainter`). Chame ao montar a roupa, ao mudar a arte e ao trocar a qualidade.
  */
-export function paintArt(mesh: THREE.Mesh, stage: Stage, side: number) {
-  const art = shadingOf(mesh)?.art;
-  if (!art) return;
-  const job = ++art.job;
+export function paintArt(mesh: THREE.Mesh, stage: Stage, art: GarmentArt, side: number) {
+  const shading = shadingOf(mesh);
+  const uv = mesh.geometry.getAttribute("uv") as THREE.BufferAttribute | undefined;
+  if (!shading || !uv) return;
+  const job = ++shading.artJob;
+  const layout = artLayout(art, uv.array);
+  if (!layout) return applyArt(mesh, art, null, null);
   const { maxTextureSize } = stage.renderer.capabilities;
-  void paintArtSheet(art.layout, art.prints, stage.fabrics.artImages, Math.min(side, maxTextureSize), stage.renderer.capabilities.getMaxAnisotropy()).then((sheet) => {
-    if (!sheet) return;
-    if (art.job !== job) return sheet.texture.dispose();
-    art.sheet?.texture.dispose();
-    art.sheet = sheet;
-    linkArt(mesh);
+  void paintArtSheet(layout, art.prints, stage.fabrics.artImages, Math.min(side, maxTextureSize), stage.renderer.capabilities.getMaxAnisotropy()).then((sheet) => {
+    if (shading.artJob !== job) return sheet?.texture.dispose();
+    applyArt(mesh, art, layout, sheet);
   });
 }
 
+/** Troca a folha e o lugar de cada vértice nela de uma vez: um sem o outro mostraria a arte fora do lugar. */
+function applyArt(mesh: THREE.Mesh, art: GarmentArt, layout: ArtLayout | null, sheet: ArtSheet | null) {
+  const shading = shadingOf(mesh)!;
+  const before = shading.art;
+  const next = layout && sheet ? { layout: JSON.stringify(layout), sheet } : null;
+  if (before?.layout !== next?.layout) {
+    const { geometry } = mesh;
+    const flat = (geometry.getAttribute("uv") as THREE.BufferAttribute).array;
+    const at = artUv(flat, art, next ? layout : null);
+    const put = (g: THREE.BufferGeometry, values: Float32Array) => {
+      const attr = g.getAttribute(ART_UV) as THREE.BufferAttribute;
+      (attr.array as Float32Array).set(values);
+      attr.needsUpdate = true;
+    };
+    put(geometry, at);
+    for (const { rim, mesh: strip } of shading.rims) put(strip.geometry, rimUv(rim, at, true, flat, geometry.index!.array));
+  }
+  shading.art = next;
+  linkArt(mesh);
+  before?.sheet.texture.dispose();
+  // Sem estampa a sombra das dobras não é escrita: a primeira arte precisa dela já, com a Prova parada também.
+  if (!before && next) writeColors(mesh);
+}
+
 function linkArt(mesh: THREE.Mesh) {
-  const sheet = shadingOf(mesh)?.art?.sheet;
-  if (sheet) for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) setArtSheet(m, sheet);
+  const sheet = shadingOf(mesh)?.art?.sheet ?? null;
+  for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) setArtSheet(m, sheet);
+}
+
+/** Lado da folha enquanto a arte se mexe, e a espera, parada, até a nítida. */
+const DRAFT_SIDE = 1024;
+const SHARP_DELAY_MS = 220;
+
+/**
+ * As estampas de uma roupa que mudam ao vivo: no máximo uma pintura por quadro, numa folha pequena,
+ * e a nítida quando a arte para.
+ */
+export class ArtPainter {
+  private art: GarmentArt | null = null;
+  private frame = 0;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+
+  constructor(
+    private readonly stage: Stage,
+    private readonly mesh: () => THREE.Mesh | null,
+    private readonly side: () => number,
+  ) {
+    stage.onRestore.add(this.repaint);
+  }
+
+  private repaint = () => this.paint();
+
+  /** Já nítida: roupa nova, qualidade nova. */
+  paint(art = this.art) {
+    this.cancel();
+    this.art = art;
+    const mesh = this.mesh();
+    if (mesh && art) paintArt(mesh, this.stage, art, this.side());
+  }
+
+  /** A arte mudou na roupa que está na tela. */
+  update(art: GarmentArt) {
+    this.art = art;
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.paint(), SHARP_DELAY_MS);
+    if (this.frame) return;
+    this.frame = requestAnimationFrame(() => {
+      this.frame = 0;
+      const mesh = this.mesh();
+      if (mesh && this.art) paintArt(mesh, this.stage, this.art, Math.min(DRAFT_SIDE, this.side()));
+    });
+  }
+
+  dispose() {
+    this.cancel();
+    this.stage.onRestore.delete(this.repaint);
+  }
+
+  private cancel() {
+    clearTimeout(this.timer);
+    cancelAnimationFrame(this.frame);
+    this.frame = 0;
+  }
 }
 
 /** As tiras das bordas: malhas filhas da roupa, com os mesmos materiais e o tecido seguindo pela borda. */

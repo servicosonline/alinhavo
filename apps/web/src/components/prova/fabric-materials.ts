@@ -16,14 +16,14 @@ type TrimUniforms = { map: { value: THREE.Texture }; texel: { value: THREE.Vecto
 
 /** Onde o material guarda a folha de arte da roupa que o veste (`setArtSheet`). */
 const ART_KEY = "art";
-type ArtUniforms = { map: { value: THREE.Texture }; size: { value: THREE.Vector2 } };
+type ArtUniforms = { map: { value: THREE.Texture }; size: { value: THREE.Vector2 }; none: THREE.Texture };
 
-/** Liga a folha de arte da roupa ao material dela (não refaz o shader). */
-export function setArtSheet(material: THREE.Material, sheet: ArtSheet) {
+/** Liga a folha de arte da roupa ao material dela (não refaz o shader); null: nenhuma estampa. */
+export function setArtSheet(material: THREE.Material, sheet: ArtSheet | null) {
   const art = material.userData[ART_KEY] as ArtUniforms | undefined;
   if (!art) return;
-  art.map.value = sheet.texture;
-  art.size.value.copy(sheet.size);
+  art.map.value = sheet?.texture ?? art.none;
+  if (sheet) art.size.value.copy(sheet.size);
 }
 
 /** Mapa de distâncias às bordas (x = costura, y = dobra da barra, em mm) como textura. */
@@ -110,7 +110,7 @@ export class FabricLibrary {
 
   /** A folha de arte que o material lê e as entradas dela no shader. */
   private art(material: THREE.Material) {
-    const art: ArtUniforms = { map: { value: this.noArt }, size: { value: new THREE.Vector2(1, 1) } };
+    const art: ArtUniforms = { map: { value: this.noArt }, size: { value: new THREE.Vector2(1, 1) }, none: this.noArt };
     material.userData[ART_KEY] = art;
     return { artMap: art.map, artSize: art.size, artAmount: this.artAmount };
   }

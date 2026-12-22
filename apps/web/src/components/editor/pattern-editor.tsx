@@ -86,6 +86,10 @@ import {
   splitSegment,
   toggleCurve,
   translatePiece,
+  finishArea,
+  moveArea,
+  resizeArea,
+  rotateArea,
   validatePattern,
   type PatternDocument,
   type Piece,
@@ -161,6 +165,9 @@ type SideTab = "molde" | "prova";
 
 export type EditorRailItem = { icon: ModuleIconName; label: string; href?: string; active?: boolean };
 
+/** Setas do teclado: para onde anda a arte escolhida. */
+const NUDGE: Record<string, Point | undefined> = { ArrowLeft: { x: -1, y: 0 }, ArrowRight: { x: 1, y: 0 }, ArrowUp: { x: 0, y: -1 }, ArrowDown: { x: 0, y: 1 } };
+
 const snapMm = (v: number) => Math.round(v); // arrastar encaixa no mm inteiro
 
 export function PatternEditor({ initialDocument, title, subtitle, headerNote, readOnly = false, onSave, chartGrade = null, onTryOn, trail, rail, approvalHref, sideProva, fabricComposition = null, exportLocked = null, labelInfo, fabric = null, onSplitBlocks, splitBlocksLocked = null, gradingSources }: Props) {
@@ -219,6 +226,7 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
     if (!piece) return null;
     if (selection.kind === "point" && !(selection.pointId in piece.points)) return { kind: "piece", pieceId: piece.id };
     if (selection.kind === "segment" && selection.index >= piece.outline.length) return { kind: "piece", pieceId: piece.id };
+    if (selection.kind === "piece" && selection.finishId && !finishArea(piece, selection.finishId)) return { kind: "piece", pieceId: piece.id };
     return selection;
   }, [selection, doc]);
   const piece = sel ? doc.pieces.find((p) => p.id === sel.pieceId) : undefined;
@@ -332,6 +340,14 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
       } else if ((e.key === "Delete" || e.key === "Backspace") && sel?.kind === "point" && !readOnly && viewingBase) {
         e.preventDefault();
         history.apply(removePoint(history.value, sel.pieceId, sel.pointId));
+      } else if (sel?.kind === "piece" && sel.finishId && !readOnly && viewingBase && (NUDGE[e.key] || e.key === "Delete" || e.key === "Backspace")) {
+        // Estampa, bordado ou etiqueta escolhida: as setas andam 1 mm (com Shift, 1 cm).
+        e.preventDefault();
+        const step = NUDGE[e.key];
+        const mm = e.shiftKey ? 10 : 1;
+        history.apply(
+          step ? moveArea(history.value, sel.pieceId, sel.finishId, { x: step.x * mm, y: step.y * mm }) : removeFinish(history.value, sel.pieceId, sel.finishId),
+        );
       } else if (e.key === "Escape") {
         if (tool !== "select") setTool("select");
         else if (sewFrom) setSewFrom(null);
@@ -386,7 +402,7 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
   }, [history.value]);
 
   const onDragMove = useCallback(
-    (t: DragTarget, d: Point) => {
+    (t: DragTarget, d: Point, px: number) => {
       const base = dragStart.current;
       if (!base || readOnly) return;
       const p = base.pieces.find((x) => x.id === t.pieceId);
@@ -399,6 +415,15 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
         if (seg?.kind !== "cubic") return;
         const from = seg[t.handle];
         history.preview(moveHandle(base, t.pieceId, t.index, t.handle, { x: snapMm(from.x + d.x), y: snapMm(from.y + d.y) }));
+      } else if (t.kind === "finish") {
+        const { pieceId, finishId, grip } = t;
+        history.preview(
+          grip === "body"
+            ? moveArea(base, pieceId, finishId, d, 6 * px)
+            : grip === "rotate"
+              ? rotateArea(base, pieceId, finishId, t.from, { x: t.from.x + d.x, y: t.from.y + d.y })
+              : resizeArea(base, pieceId, finishId, grip, d),
+        );
       } else {
         history.preview(translatePiece(base, t.pieceId, { x: snapMm(d.x), y: snapMm(d.y) }));
       }
@@ -814,10 +839,13 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
                   piece={piece}
                   readOnly={readOnly || !viewingBase}
                   composition={fabricComposition}
+                  selectedId={sel.finishId}
                   onAdd={(f, edgeAllowanceMm) => {
                     const r = addFinish(doc, piece.id, f);
                     // Margem do segmento junto, numa edição só (o Ctrl+Z desfaz as duas).
                     if (r.finishId) apply(edgeAllowanceMm !== undefined && "segment" in f ? setEdgeSeamAllowance(r.doc, piece.id, f.segment, edgeAllowanceMm) : r.doc);
+                    // Arte nova já escolhida, com as alças para arrastar.
+                    if (r.finishId && "anchor" in f) setSelection({ kind: "piece", pieceId: piece.id, finishId: r.finishId });
                     return r.finishId !== null;
                   }}
                   onUpdate={(id, patch) => {

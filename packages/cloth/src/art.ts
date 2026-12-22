@@ -39,6 +39,11 @@ export function garmentArt(finishes: readonly GarmentFinish[], meshes: readonly 
     if (start === undefined) throw new Error(`A parte ${mesh.pieceId} não está na simulação.`);
     return { pieceId: mesh.pieceId, start, count: mesh.positions.length / 2, grain: mesh.grain };
   });
+  return { parts, prints: artPrints(finishes, parts) };
+}
+
+/** As estampas no tecido plano, para as partes que já estão na malha: mover a arte não pede outra malha. */
+export function artPrints(finishes: readonly GarmentFinish[], parts: readonly ArtPart[]): ArtPrint[] {
   const byId = new Map(parts.map((p) => [p.pieceId, p]));
   const prints: ArtPrint[] = [];
   for (const f of finishes) {
@@ -47,5 +52,5 @@ export function garmentArt(finishes: readonly GarmentFinish[], meshes: readonly 
     const corners = f.shape.corners.map((c) => onCloth(part.grain, c)) as ArtPrint["corners"];
     prints.push({ pieceId: f.piece, finishId: f.finishId, image: f.image, corners });
   }
-  return { parts, prints };
+  return prints;
 }

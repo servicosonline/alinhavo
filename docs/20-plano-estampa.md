@@ -1,6 +1,6 @@
 # 20 · Plano: estampa no nível do BlankBuilder (Fase 17, proposta em 22/12/2026)
 
-**Situação:** aprovado pelo Paulo em 22/12/2026, com as cinco decisões como propostas. A 17.1 está feita (branch `fase-17-1-estampa-no-tecido`), conferida na tela do `/experimentar`. A próxima etapa é a 17.2.
+**Situação:** aprovado pelo Paulo em 22/12/2026, com as cinco decisões como propostas. A 17.1 está feita (branch `fase-17-1-estampa-no-tecido`), conferida na tela do `/experimentar`. A 17.2 está feita (branch `fase-17-2-estampa-ao-vivo`), junto com o arrastar, redimensionar e girar da 17.4, adiantados a pedido do Paulo no mesmo dia. A próxima etapa é a 17.3.
 
 Origem: os dois vídeos do BlankBuilder que o Paulo mandou em 22/12/2026 ([camiseta das serpentes](https://www.facebook.com/reel/2409485816122141) e [Urban Nature](https://www.facebook.com/reel/3917070945107056)). A parte do 3D (estúdio, tecido, bordas e costuras) já foi feita. A estampa tinha ficado para depois.
 
@@ -120,7 +120,7 @@ Branch: `fase-17-4-modo-estampa`. É a tela do vídeo.
 
 - Chave **Molde | Estampa** no editor. Em Estampa, as peças aparecem **abertas e nas duas cópias**, na cor do tecido, com nome e medida. O molde não pode ser alterado ali.
 - Pôr a arte: botão, soltar o arquivo sobre a peça ou colar com Ctrl+V.
-- Arrastar, puxar os cantos (mantém a proporção), girar pela alça e mover pelas setas. A medida em cm acompanha. Cada gesto é um passo do Ctrl+Z.
+- **(Feito com a 17.2, no quadro do molde de hoje.)** Arrastar, puxar os cantos (mantém a proporção), girar pela alça e mover pelas setas. A medida em cm acompanha. Cada gesto é um passo do Ctrl+Z.
 - A arte aparece cortada pela peça; a parte de fora fica apagada enquanto está selecionada.
 - **Posicionar em:** Peito, Logo no peito esquerdo, Barra da frente, Costas, Nuca, Manga direita e Manga esquerda. O botão só aparece se a peça existe, achada por `placement` e `edgeNames`. Medidas iniciais comuns, não norma, revistas com uma modelista.
 - Em peça na dobra, a arte sempre se prende a um **ponto da dobra**. Assim a distância até o centro, em cm, é a mesma em todos os tamanhos, nas duas metades. Presa a um ponto da cava, a arte da metade espelhada andaria para o lado contrário na gradação.

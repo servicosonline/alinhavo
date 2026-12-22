@@ -1,11 +1,12 @@
 "use client";
 
 import type { PatternDocument } from "@alinhavo/geometry";
-import type { BodyKind, BodyMiss, BodySex, MapSummary } from "@alinhavo/cloth";
+import type { BodyKind, BodyMiss, BodySex, GarmentArt, MapSummary } from "@alinhavo/cloth";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { GRADE_SETTLE_TIME, GRADE_STATE_NAME, gradeConcurrency, nextToStart, tightestSize, type GradeSlotState } from "@/lib/prova/grade";
 import { clothStateText, type ClothState } from "@/lib/prova/cloth-state";
 import { bodyMissText, estimatedBody, estimatedLines } from "@/lib/prova/body";
+import { liveArt } from "@/lib/prova/live-art";
 import type { LookExtra } from "@/lib/prova/look";
 import { garmentPaint } from "@/lib/prova/paint";
 import type { FabricId, FromWorker, PoseId, ProvaMaps, ProvaPart, ToWorker } from "@/lib/prova/protocol";
@@ -30,8 +31,10 @@ type Row = {
 };
 
 type Props = {
-  /** O molde como a Prova veste (com encolhimento, já no estado escolhido). */
+  /** O molde que os Workers costuram (com encolhimento, já no estado escolhido), sem as estampas. */
   doc: PatternDocument;
+  /** O mesmo molde com as estampas de agora: mudar só a arte não recomeça a grade. */
+  worn: PatternDocument;
   /** Peça antes ou depois de lavar; ausente sem encolhimento aplicado. */
   cloth?: ClothState;
   measurementsBySize: Record<string, Record<string, number>>;
@@ -61,7 +64,7 @@ const percent = (fraction: number, digits = 1) => `${(fraction * 100).toLocaleSt
  * roupa assentada, para comparar. Só mostra: ajuste, captura e aprovação ficam
  * na Prova de um tamanho.
  */
-export function GradeView({ doc, cloth, measurementsBySize, estimatedBySize, fabric, pose, bodyKind = "manequim", sex = "feminino", color, view, layer, extras, quality }: Props) {
+export function GradeView({ doc, worn, cloth, measurementsBySize, estimatedBySize, fabric, pose, bodyKind = "manequim", sex = "feminino", color, view, layer, extras, quality }: Props) {
   const viewRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<GradeScene | null>(null);
   const [sceneReady, setSceneReady] = useState(false);
@@ -71,6 +74,9 @@ export function GradeView({ doc, cloth, measurementsBySize, estimatedBySize, fab
   const mapsRef = useRef<(ProvaMaps | null)[]>([]);
   /** Roupas (com o look) e total de vértices de cada tamanho. */
   const partsRef = useRef<{ parts: ProvaPart[]; vertices: number }[]>([]);
+  /** O que cada tamanho tem de arte na malha (null antes de montar), e o molde com as estampas de agora. */
+  const artRef = useRef<(GarmentArt | null)[]>([]);
+  const wornRef = useRef(worn);
   const colorRef = useRef(color);
   const viewModeRef = useRef(view);
   const qualityRef = useRef(quality);
@@ -101,6 +107,12 @@ export function GradeView({ doc, cloth, measurementsBySize, estimatedBySize, fab
     };
   }, []);
 
+  // Só as estampas mudaram: cada tamanho já montado recebe a arte nova.
+  useEffect(() => {
+    wornRef.current = worn;
+    artRef.current.forEach((art, i) => art && sceneRef.current?.setArt(i, liveArt(art, worn, worn.sizes[i]!)));
+  }, [worn]);
+
   // Molde, tecido, pose ou medidas: a grade recomeça do zero.
   useEffect(() => {
     const scene = sceneRef.current;
@@ -111,6 +123,7 @@ export function GradeView({ doc, cloth, measurementsBySize, estimatedBySize, fab
     const watches: (WorkerWatch | null)[] = sizes.map(() => null);
     const concurrency = gradeConcurrency(navigator.hardwareConcurrency, sizes.length);
     mapsRef.current = sizes.map(() => null);
+    artRef.current = sizes.map(() => null);
     partsRef.current = sizes.map(() => ({ parts: [], vertices: 0 }));
     scene.setSizes(sizes);
     setRows(sizes.map((size) => ({ size, state: "fila", time: 0, summary: null })));
@@ -142,7 +155,8 @@ export function GradeView({ doc, cloth, measurementsBySize, estimatedBySize, fab
         watch.alive();
         if (msg.type === "ready") {
           scene.setBody(i, msg.body.positions, msg.body.indices, msg.seat ?? null, msg.body.cover);
-          scene.setGarment(i, msg.garment.positions, msg.garment.indices, colorRef.current, msg.decals, msg.garment.uv, msg.parts, msg.garment.trim, msg.art);
+          scene.setGarment(i, msg.garment.positions, msg.garment.indices, colorRef.current, msg.decals, msg.garment.uv, msg.parts, msg.garment.trim, liveArt(msg.art, wornRef.current, sizes[i]!));
+          artRef.current[i] = msg.art;
           partsRef.current[i] = { parts: msg.parts, vertices: msg.garment.positions.length / 3 };
           setFabricLimit(msg.fabricLimit);
           paint(i);

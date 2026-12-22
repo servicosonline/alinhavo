@@ -9,7 +9,7 @@ import { turntableAngle, turntablePosition } from "@/lib/prova/video";
 import { frameDistance, type StudioSettings } from "@/lib/prova/studio";
 import { DecalLayer } from "./decal-layer";
 import { grainGridTexture } from "./grain-texture";
-import { bodyMesh, disposeMesh, garmentGroups, garmentMesh, liftGarment, paintArt, paintGarment, seatMesh, setGarmentQuality, Stage } from "./stage";
+import { ArtPainter, bodyMesh, disposeMesh, garmentGroups, garmentMesh, liftGarment, paintGarment, seatMesh, setGarmentQuality, Stage } from "./stage";
 
 /**
  * Cena 3D da Prova de um tamanho: corpo, roupa, bordas clicáveis e capturas.
@@ -55,6 +55,7 @@ export class ProvaScene {
   private grainTexture: THREE.Texture | null = null;
   private quality: RenderQuality = "alta";
   /** Roupas da malha atual e a cor do tecido (para refazer os materiais ao trocar a qualidade). */
+  private readonly art: ArtPainter;
   private parts: readonly ProvaPart[] = [];
   private color = "#ffffff";
   /** Última pintura (para repintar depois de refazer os materiais). */
@@ -71,6 +72,11 @@ export class ProvaScene {
     this.camera = this.stage.camera;
     this.controls = this.stage.controls;
     this.world = this.stage.world;
+    this.art = new ArtPainter(
+      this.stage,
+      () => this.garment,
+      () => artSheetSide(this.quality, false),
+    );
 
     // Clique (sem arrastar) escolhe a borda; arrastar continua girando a câmera.
     const canvas = this.renderer.domElement;
@@ -241,16 +247,16 @@ export class ProvaScene {
 
   /**
    * `uv`: lugar de cada vértice no tecido plano, em mm; `parts`: as roupas
-   * (cada uma com o material do seu tecido); `art`: as estampas. Tudo vem do Worker.
+   * (cada uma com o material do seu tecido); `art`: as estampas (`lib/prova/live-art.ts`).
    */
-  setGarment(positions: Float32Array, indices: Uint32Array, color: string, decals: readonly Decal[], uv: Float32Array, parts: readonly ProvaPart[], trim?: GarmentTrim, art?: GarmentArt) {
+  setGarment(positions: Float32Array, indices: Uint32Array, color: string, decals: readonly Decal[], uv: Float32Array, parts: readonly ProvaPart[], trim: GarmentTrim, art: GarmentArt) {
     this.stopMotion(false);
     this.parts = parts;
     this.color = color;
     const first = !this.garment;
     const groups = garmentGroups(this.stage.fabrics, parts, indices.length / 3, color, this.quality);
-    this.garment = this.replace(this.garment, garmentMesh(positions, indices, groups, uv, this.quality, trim, art));
-    paintArt(this.garment, this.stage, artSheetSide(this.quality, false));
+    this.garment = this.replace(this.garment, garmentMesh(positions, indices, groups, uv, this.quality, trim));
+    this.art.paint(art);
     if (this.decals) {
       this.world.remove(this.decals.group);
       this.decals.dispose();
@@ -275,6 +281,11 @@ export class ProvaScene {
     paintGarment(this.garment, colors, fabricColor, grain ? this.grainTexture : null);
   }
 
+  /** As estampas mudaram (a pessoa mexe nelas no molde): a roupa e a simulação ficam como estão. */
+  setArt(art: GarmentArt) {
+    this.art.update(art);
+  }
+
   /** As estampas são da vista Tecido: nas de mapa a arte cobriria as cores. */
   setArtVisible(visible: boolean) {
     this.stage.fabrics.setArtVisible(visible);
@@ -289,7 +300,7 @@ export class ProvaScene {
     this.quality = quality;
     this.stage.setQuality(quality);
     this.rebuildMaterials();
-    if (this.garment) paintArt(this.garment, this.stage, artSheetSide(quality, false));
+    this.art.paint();
   }
 
   private rebuildMaterials() {
@@ -568,6 +579,7 @@ export class ProvaScene {
   }
 
   dispose() {
+    this.art.dispose();
     this.stopMotion(false);
     this.showSeat(null);
     this.setSelected(null);
