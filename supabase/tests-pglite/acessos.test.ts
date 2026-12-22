@@ -5,7 +5,7 @@ import type { TeamRole } from "../../apps/web/src/lib/invite-price";
 import { as, createDb, createUser, type User } from "./db";
 import { aceitar, contar, entrarComo, lacrarPiloto, novaOrg } from "./helpers";
 
-// Fase 18.1 · acessos por pessoa (docs/21, migração 20261224100000_acessos_por_pessoa.sql).
+// Fase 18.1 · acessos por pessoa (docs/21, migração 20261223125000_acessos_por_pessoa.sql).
 
 let db: PGlite;
 beforeAll(async () => {

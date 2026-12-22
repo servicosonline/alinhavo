@@ -122,7 +122,7 @@ Branch: `fase-18-1-acessos-banco`.
 
 **Pronto quando:** a matriz inteira passa e nenhum teste antigo de permissão precisou mudar de resultado.
 
-**Feito (22/12/2026):** migração `20261224100000_acessos_por_pessoa.sql`, `lib/member-access.ts` e `tests-pglite/acessos.test.ts`. O que ficou definido ao programar:
+**Feito (22/12/2026):** migração `20261223125000_acessos_por_pessoa.sql`, `lib/member-access.ts` e `tests-pglite/acessos.test.ts`. O que ficou definido ao programar:
 
 - As chaves são `moldes`, `colecao`, `aprovacao`, `encaixe`, `producao` e `pagamentos`.
 - Dizer o padrão do papel não vira diferença. Desligar Coleções grava também Produção desligada, para o registro dizer o que a pessoa de fato perdeu.

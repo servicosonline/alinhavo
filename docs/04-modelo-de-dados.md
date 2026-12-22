@@ -25,7 +25,7 @@ Rascunho para orientar a Fase 0. Toda tabela de negócio tem `org_id`, `created_
 | admin | sim | sim | sim | menos owner | não |
 | modelista, estilista, leitura | sim | não | não | não | não |
 
-**Acessos por pessoa** (Fase 18.1, migração `20261224100000_acessos_por_pessoa.sql`, testes em `tests-pglite/acessos.test.ts`). O papel dá o mínimo e o padrão; `access` guarda só a diferença (`{}` = igual ao papel):
+**Acessos por pessoa** (Fase 18.1, migração `20261223125000_acessos_por_pessoa.sql`, testes em `tests-pglite/acessos.test.ts`). O papel dá o mínimo e o padrão; `access` guarda só a diferença (`{}` = igual ao papel):
 
 | Acesso (chave) | owner, admin | modelista | estilista | leitura | Função |
 |---|---|---|---|---|---|

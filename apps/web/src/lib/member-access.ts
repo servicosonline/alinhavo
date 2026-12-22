@@ -2,7 +2,7 @@
  * O que cada pessoa pode fazer na organização: o papel dá o mínimo e o padrão; quem convida liga e desliga o
  * resto (docs/21-plano-acessos-por-pessoa.md). Guarda-se só a diferença em relação ao papel. Puro.
  *
- * É a mesma tabela de `private.access_rule` no banco (migração 20261224100000_acessos_por_pessoa.sql): mudou
+ * É a mesma tabela de `private.access_rule` no banco (migração 20261223125000_acessos_por_pessoa.sql): mudou
  * uma, mude a outra (`supabase/tests-pglite/acessos.test.ts` compara). O plano vale por cima, à parte.
  */
 import type { TeamRole } from "./invite-price";
