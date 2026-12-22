@@ -20,6 +20,10 @@ import {
   summarizeCollectionMix,
   todayInBrazil,
 } from "./collection";
+import { NO_PACK_COST, type PackCost } from "./pack-cost";
+
+const full = (cents: number): PackCost => ({ cents, complete: true, missing: [] });
+const partial = (cents: number, ...missing: string[]): PackCost => ({ cents, complete: false, missing });
 
 describe("cronograma", () => {
   it("situação da etapa pela data", () => {
@@ -166,7 +170,7 @@ describe("pirâmide de mix, preço-alvo e teto de custo", () => {
           reissued_from_product_id: "0",
           target_price_cents: 19900,
           cost_ceiling_cents: null,
-          industrial_cost_cents: 4200,
+          cost: full(4200),
         },
         {
           id: "2",
@@ -180,7 +184,7 @@ describe("pirâmide de mix, preço-alvo e teto de custo", () => {
           reissued_from_product_id: null,
           target_price_cents: 39900,
           cost_ceiling_cents: null,
-          industrial_cost_cents: 5200,
+          cost: full(5200),
         },
         {
           id: "3",
@@ -194,7 +198,7 @@ describe("pirâmide de mix, preço-alvo e teto de custo", () => {
           reissued_from_product_id: null,
           target_price_cents: null,
           cost_ceiling_cents: null,
-          industrial_cost_cents: null,
+          cost: NO_PACK_COST,
         },
       ],
       { basicPct: 50, elaboratePct: 30, fashionPct: 20 },
@@ -209,9 +213,15 @@ describe("pirâmide de mix, preço-alvo e teto de custo", () => {
     expect(dossier.sealedCount).toBe(1);
     expect(dossier.carryoverCount).toBe(1);
     expect(dossier.overCeilingCount).toBe(1);
-    expect(dossier.avgTargetPriceCents).toBe(29900);
-    expect(dossier.avgIndustrialCostCents).toBe(4700);
-    expect(dossier.priced).toEqual({ count: 2, of: 2, missing: [] });
+    // A compra pronta (JA-02) fica fora da média de custo (Fase 15.1).
+    expect(dossier.avgTargetPriceCents).toBe(19900);
+    expect(dossier.avgIndustrialCostCents).toBe(4200);
+    expect(dossier.priced).toEqual({
+      count: 1,
+      of: 2,
+      missing: [{ id: "2", reference: "JA-02", name: "Jaqueta Concept", lacks: ["compra pronta, sem custo de produção"], costToFill: false }],
+    });
+    expect(dossier.ceiling).toEqual({ of: 2, within: 1, unknown: 0 });
     expect(dossier.mix.totalClassified).toBe(2);
   });
 
@@ -227,10 +237,10 @@ describe("pirâmide de mix, preço-alvo e teto de custo", () => {
     } as const;
     // Como a Raiz Inverno do teste de 20/12: a calça com custo e alvo, a blusa só com o alvo.
     const products = [
-      { ...base, id: "1", reference: "CA-01", name: "Calça", target_price_cents: 22990, industrial_cost_cents: 6363 },
-      { ...base, id: "2", reference: "BL-02", name: "Blusa", target_price_cents: 15990, industrial_cost_cents: null },
-      { ...base, id: "3", reference: null, name: "Vestido", target_price_cents: null, industrial_cost_cents: 5000 },
-      { ...base, id: "4", reference: null, name: "Saia", target_price_cents: null, industrial_cost_cents: null },
+      { ...base, id: "1", reference: "CA-01", name: "Calça", target_price_cents: 22990, cost: full(6363) },
+      { ...base, id: "2", reference: "BL-02", name: "Blusa", target_price_cents: 15990, cost: NO_PACK_COST },
+      { ...base, id: "3", reference: null, name: "Vestido", target_price_cents: null, cost: full(5000) },
+      { ...base, id: "4", reference: null, name: "Saia", target_price_cents: null, cost: NO_PACK_COST },
     ] as const;
     const dossier = buildCollectionDossier(products, { basicPct: null, elaboratePct: null, fashionPct: null }, null);
     expect(dossier.avgIndustrialCostCents).toBe(6363);
@@ -239,9 +249,9 @@ describe("pirâmide de mix, preço-alvo e teto de custo", () => {
       count: 1,
       of: 4,
       missing: [
-        { id: "2", reference: "BL-02", name: "Blusa", lacks: "custo" },
-        { id: "3", reference: null, name: "Vestido", lacks: "alvo" },
-        { id: "4", reference: null, name: "Saia", lacks: "custo e alvo" },
+        { id: "2", reference: "BL-02", name: "Blusa", lacks: ["sem ficha"], costToFill: true },
+        { id: "3", reference: null, name: "Vestido", lacks: ["sem preço-alvo"], costToFill: false },
+        { id: "4", reference: null, name: "Saia", lacks: ["sem ficha", "sem preço-alvo"], costToFill: true },
       ],
     });
 
@@ -249,6 +259,43 @@ describe("pirâmide de mix, preço-alvo e teto de custo", () => {
     expect(none.avgIndustrialCostCents).toBeNull();
     expect(none.avgTargetPriceCents).toBeNull();
     expect(none.priced.count).toBe(0);
+  });
+
+  it("custo incompleto não entra na média nem conta como dentro do teto (Fase 15.1)", () => {
+    const base = {
+      status: "producao",
+      mix_tier: null,
+      sourcing_mode: "propria",
+      sketch_board_decision: "aprovado",
+      sealed_at: null,
+      reissued_from_product_id: null,
+      cost_ceiling_cents: null,
+    } as const;
+    const noMix = { basicPct: null, elaboratePct: null, fashionPct: null };
+    // Como a Raiz Primavera do teste de 21/12: a blusa só tem o tecido na ficha.
+    const products = [
+      { ...base, id: "1", reference: "RP27-01", name: "Calça", target_price_cents: 22990, cost: full(6493) },
+      { ...base, id: "2", reference: "RP27-02", name: "Blusa", target_price_cents: 15990, cost: partial(2422, "sem costura") },
+    ];
+    const d = buildCollectionDossier(products, noMix, 7000);
+    expect(d.avgIndustrialCostCents).toBe(6493);
+    expect(d.avgTargetPriceCents).toBe(22990);
+    expect(d.priced).toEqual({
+      count: 1,
+      of: 2,
+      missing: [{ id: "2", reference: "RP27-02", name: "Blusa", lacks: ["sem costura"], costToFill: true }],
+    });
+    expect(d.overCeilingCount).toBe(0);
+    expect(d.ceiling).toEqual({ of: 2, within: 1, unknown: 1 });
+
+    // Só o tecido já passa do teto: o alerta continua.
+    const low = buildCollectionDossier(products, noMix, 2000);
+    expect(low.overCeilingCount).toBe(2);
+    expect(low.ceiling).toEqual({ of: 2, within: 0, unknown: 0 });
+
+    // Sem teto da coleção, conta só quem tem o próprio; sem nenhum, não há o que dizer.
+    expect(buildCollectionDossier(products, noMix, null).ceiling.of).toBe(0);
+    expect(buildCollectionDossier([{ ...products[0]!, cost_ceiling_cents: 6000 }, products[1]!], noMix, null).ceiling.of).toBe(1);
   });
 
   it("o alto da página e o Dossiê dão o mesmo mix, e o descartado sai de toda a conta (Fase 13.10)", () => {
@@ -260,7 +307,7 @@ describe("pirâmide de mix, preço-alvo e teto de custo", () => {
       reissued_from_product_id: null,
       target_price_cents: 10000,
       cost_ceiling_cents: null,
-      industrial_cost_cents: 4000,
+      cost: full(4000),
     } as const;
     // Como a Raiz Outono 2027: a calça, a blusa e o vestido descartado, que tinha tudo para pesar na conta.
     const products = [
@@ -275,7 +322,7 @@ describe("pirâmide de mix, preço-alvo e teto de custo", () => {
         sealed_at: "2026-12-01T10:00:00Z",
         reissued_from_product_id: "0",
         target_price_cents: 90000,
-        industrial_cost_cents: 9000,
+        cost: full(9000),
       },
     ] as const;
     const target = { basicPct: 50, elaboratePct: 30, fashionPct: 20 };

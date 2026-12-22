@@ -34,6 +34,7 @@ import { isMainFabricMarker, MARKER_ROLE_COLUMN } from "@/lib/encaixe/marker-rol
 import { isUuid } from "@/lib/ids";
 import { formatMoney } from "@/lib/money";
 import { canEditProducts, getMyRole, getOrgPlan } from "@/lib/org-access";
+import { packCost } from "@/lib/pack-cost";
 import { isPilotMissing, statusGate } from "@/lib/production";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
@@ -170,16 +171,10 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
   const gateOf = (p: (typeof products)[number]) =>
     statusGate({ ...p, colorways: countOf(colorwayRes.data, p.id), markers: countOf(mainMarkers, p.id), orders: countOf(orderRes.data, p.id) });
   const latestApproval = (patternId: string | null) => (patternId ? ((approvals ?? []).find((a) => a.pattern_id === patternId)?.status ?? null) : null);
-  const latestCostCents = (productId: string): number | null => {
-    const pack = (techPacks ?? []).find((t) => t.product_id === productId);
-    if (!pack) return null;
-    const d = pack.data as unknown as TechPackData;
-    const baseSize = d.pattern?.baseSize;
-    if (!baseSize) return null;
-    return d.operations?.totalCentsBySize?.[baseSize] ?? d.materialCentsBySize?.[baseSize] ?? null;
-  };
+  // A última ficha de cada produto (a consulta vem da mais nova para a mais antiga).
+  const costOf = (productId: string) => packCost((techPacks ?? []).find((t) => t.product_id === productId)?.data as unknown as TechPackData | undefined);
   const excessOf = (p: (typeof products)[number]) =>
-    isDiscarded(p) ? null : costCeilingExcessCents(latestCostCents(p.id), p.cost_ceiling_cents, col.cost_ceiling_cents);
+    isDiscarded(p) ? null : costCeilingExcessCents(costOf(p.id).cents, p.cost_ceiling_cents, col.cost_ceiling_cents);
   const overCeilingCount = active.filter((p) => excessOf(p) !== null).length;
 
   const lateMilestones = milestones.filter((m) => milestoneState(m.due_on, m.done_at, today) === "atrasada").length;
@@ -219,7 +214,7 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
       due: dueOf(p),
       mixLabel: p.mix_tier ? PRODUCT_MIX_LABEL[p.mix_tier] : null,
       targetPriceLabel: p.target_price_cents != null ? formatMoney(p.target_price_cents) : null,
-      overCeilingLabel: ex ? `custo +${formatMoney(ex.excessCents)} acima do teto` : null,
+      overCeilingLabel: ex ? `${costOf(p.id).complete ? "custo" : "custo parcial"} +${formatMoney(ex.excessCents)} acima do teto` : null,
       gate: gateOf(p),
     };
   });
@@ -254,7 +249,7 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
                   const ex = excessOf(p);
                   return ex ? (
                     <p className="mt-1 inline-flex rounded bg-linha/10 px-2 py-0.5 font-mono text-xs text-linha" data-product-over-ceiling>
-                      Custo industrial +{formatMoney(ex.excessCents)} acima do teto ({formatMoney(ex.ceilingCents)})
+                      {costOf(p.id).complete ? "Custo industrial" : "Custo ainda parcial, já"} +{formatMoney(ex.excessCents)} acima do teto ({formatMoney(ex.ceilingCents)})
                     </p>
                   ) : null;
                 })()}
@@ -457,7 +452,7 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
             sketch_board_decision: p.sketch_board_decision,
             target_price_cents: p.target_price_cents,
             cost_ceiling_cents: p.cost_ceiling_cents,
-            industrial_cost_cents: latestCostCents(p.id),
+            cost: costOf(p.id),
             sealed_at: p.sealed_at,
             reissued_from_product_id: p.reissued_from_product_id,
           }))}
