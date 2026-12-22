@@ -1,6 +1,6 @@
 # 18 · Plano: as sobras do teste de 21/12 (Fase 15, proposta em 21/12/2026)
 
-**Situação:** aprovado pelo Paulo em 21/12/2026, com as quatro decisões como propostas. A 15.1 está feita (branch `fase-15-1-custo-completo`), conferida na tela com login. A 15.2 está feita (branch `fase-15-2-quadros`, em pilha sobre a 15.1), medida na tela com login. A 15.3 está feita, conferida na tela com login, menos as três ações que gravam no banco (ver a etapa). A 15.4 está feita, medida na tela do `/experimentar`. A 15.5, a 15.6 e a 15.7 não começaram.
+**Situação:** aprovado pelo Paulo em 21/12/2026, com as quatro decisões como propostas. A 15.1 está feita (branch `fase-15-1-custo-completo`), conferida na tela com login. A 15.2 está feita (branch `fase-15-2-quadros`, em pilha sobre a 15.1), medida na tela com login. A 15.3 está feita, conferida na tela com login, menos as três ações que gravam no banco (ver a etapa). A 15.4 está feita, medida na tela do `/experimentar`. A 15.5 e a 15.6 estão feitas (22/12/2026), cada uma com o que falta conferir na sua etapa. Da 15.2 à 15.6, tudo foi juntado na branch `publicar-fase-15`, com a qualidade 3D da Prova e o andar em looping, que correram à parte. A 15.7 não começou.
 
 Origem: [relatório de 21/12](relatorio-processo-completo-2026-12-21.md). Só os pontos que o Paulo escolheu, na ordem dele: Dossiê (achado 1), quadros cortados (achado 2) e Acabado perdido (achado 3); depois as etiquetas do editor (achado 4), o aviso do rolo mais largo (achado 5) e os menores (achado 7).
 
