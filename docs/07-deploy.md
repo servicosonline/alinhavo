@@ -166,6 +166,12 @@ select cron.schedule(
 
 Sem o agendamento, quem entra na equipe não muda a cobrança. Depois de 5 falhas seguidas, os donos da plataforma são avisados pelo sino.
 
+7. **A marca nas telas do Stripe.** A página de pagamento já sai do app com as cores (`CHECKOUT_BRAND` em `lib/billing/stripe.ts`). O resto (logo, portal do cliente, faturas, recibos e e-mails) só muda no painel do Stripe, em [*Configurações → Marca*](https://dashboard.stripe.com/settings/branding), **uma vez na conta de testes e outra na real**:
+   - Ícone: `marca/logo/alinhavo-simbolo.png`. Logotipo: `marca/logo/alinhavo-horizontal.png`, com "Prefiro logotipo em vez de ícone" marcado.
+   - Cor da marca (fundo): `#F5EFE3` (Papel). Cor de destaque (botões): `#1D1B18` (Tinta). A documentação do Stripe diz o contrário; vale a prévia do painel (conferido em 22/12/2026). Trocadas, o logo escuro some sobre a Tinta.
+   - Em *Catálogo de produtos*, os nomes com acento ("Alinhavo Confecção", "Alinhavo Confecção, assento Estilista") e o símbolo como imagem. O app cria os produtos com o nome certo numa conta nova, mas não corrige os que já existem.
+   - Feito na conta de testes em 22/12/2026. Falta na conta real.
+
 As permissões das chaves restritas ainda não foram testadas de verdade. Se faltar alguma, o Stripe responde 403, e o registro do pedido em *Developers → Logs* diz qual.
 
 **Chave de testes nunca na produção da Vercel.** O cartão de teste é público. O app só mostra o pagamento de teste para a equipe da plataforma (`platform_admins`), mas a regra é não depender disso. A função do Supabase é uma só: enquanto ela estiver com as chaves de teste, os avisos reais são recusados, e vice-versa.

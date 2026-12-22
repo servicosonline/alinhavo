@@ -49,6 +49,19 @@ export type CheckoutSession = {
   subscription?: { status: string } | null;
 };
 
+/**
+ * A marca na página de pagamento (marca/README.md): fundo em Papel, botão em Tinta. O Stripe só aceita as fontes
+ * da lista dele; a Inter é a mais perto da Geist. Logo e ícone vêm da conta do Stripe (docs/07), que é também
+ * o único lugar que muda o portal, os e-mails, os recibos e as faturas: a API não deixa.
+ */
+export const CHECKOUT_BRAND = {
+  display_name: "Alinhavo",
+  background_color: "#F5EFE3",
+  button_color: "#1D1B18",
+  border_style: "rounded",
+  font_family: "inter",
+} as const;
+
 export type CheckoutInput = {
   orgId: string;
   quote: Quote;
@@ -67,6 +80,7 @@ export function checkoutParams(input: CheckoutInput): Record<string, Param> {
   return {
     mode: "subscription",
     locale: "pt-BR",
+    branding_settings: CHECKOUT_BRAND,
     adaptive_pricing: { enabled: false },
     allowed_payment_method_types: ["card"],
     line_items: quote.items.map((i) => ({
@@ -113,10 +127,13 @@ export type Invoice = {
  * não: quem muda é o app, pelos preços e pela equipe. Mudou algo aqui? Suba a versão: a configuração do
  * Stripe é achada por ela, e a nova é criada sozinha.
  */
-export const PORTAL_VERSION = "1";
+export const PORTAL_VERSION = "2";
+/** A frase do alto do portal (o Stripe aceita até 60 caracteres). */
+export const PORTAL_HEADLINE = "Sua assinatura do Alinhavo: cartão, recibos e plano.";
 export const PORTAL_CONFIG: Record<string, Param> = {
   name: `Alinhavo ${PORTAL_VERSION}`,
   metadata: { alinhavo_portal: PORTAL_VERSION },
+  business_profile: { headline: PORTAL_HEADLINE },
   features: {
     customer_update: { enabled: false },
     invoice_history: { enabled: true },
