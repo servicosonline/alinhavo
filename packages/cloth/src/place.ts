@@ -1,4 +1,4 @@
-import { PAIR_SUFFIX, type BodyAnchor, type BodyArm, type BodyLeg, type BodySide, type Piece, type PiecePlacement } from "@alinhavo/geometry";
+import { PAIR_SUFFIX, pairSide, type BodyAnchor, type BodyArm, type BodyLeg, type BodySide, type Piece, type PiecePlacement } from "@alinhavo/geometry";
 import type { BodyLandmarks, TorsoSection } from "./body/types";
 import type { Collider } from "./collider";
 import type { PieceMesh } from "./mesh";
@@ -38,13 +38,14 @@ const SIDE_ANGLE: Record<BodySide, number> = {
 export type PlacedPiece = { mesh: PieceMesh; placement: PiecePlacement; half?: BodyLeg; layer?: number };
 
 /**
- * A metade do corpo de uma parte de cortar par ou da cópia dela: a perna da
- * posição ou, sem perna, a parte desenhada à esquerda e o par à direita.
+ * A metade do corpo de uma parte de cortar par ou da cópia dela: a perna ou o
+ * lado (esquerda, direita) da posição ou, sem eles, a parte desenhada à
+ * esquerda e o par à direita.
  * Undefined para parte inteira (sem par).
  */
 export function pieceHalf(piece: Piece): BodyLeg | undefined {
-  if (piece.cutPair) return piece.placement?.leg ?? "esquerda";
-  if (piece.id.endsWith(PAIR_SUFFIX)) return piece.placement?.leg ?? "direita";
+  if (piece.cutPair) return pairSide(piece) ?? "esquerda";
+  if (piece.id.endsWith(PAIR_SUFFIX)) return pairSide(piece) ?? "direita";
   return undefined;
 }
 
