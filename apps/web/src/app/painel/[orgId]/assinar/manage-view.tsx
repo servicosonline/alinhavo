@@ -1,8 +1,10 @@
+import { Suspense } from "react";
 import { ui } from "@/components/ui";
 import { planName } from "@/lib/account";
 import { isPaidPlan, paidPlans, type PaidPlanId } from "@/lib/billing/quote";
 import { teamSeats, type TeamRole } from "@/lib/invite-price";
 import { planById } from "@/lib/plans";
+import { LastCharge } from "./last-charge";
 import { ChangePlan, PortalButton } from "./manage-subscription";
 import { PaymentWatch } from "./payment-watch";
 
@@ -11,6 +13,7 @@ const dia = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", da
 /** A assinatura do dono: como está, o portal do Stripe e a troca de plano. */
 export function Manage({
   orgId,
+  subscriptionId,
   planId,
   billing,
   periodEnd,
@@ -22,6 +25,7 @@ export function Manage({
   changedTo,
 }: {
   orgId: string;
+  subscriptionId: string;
   planId: string;
   billing: "mensal" | "anual" | null;
   periodEnd: string | null;
@@ -68,10 +72,19 @@ export function Manage({
             </p>
           )
         )}
+        {ending && !overdue && billing === "mensal" && periodEnd && (
+          <Suspense fallback={<p className={ui.muted}>Conferindo se falta alguma cobrança…</p>}>
+            <LastCharge subscriptionId={subscriptionId} endsOn={dia.format(new Date(periodEnd))} />
+          </Suspense>
+        )}
         <p className={ui.muted}>
           Equipe de hoje: {full} {full === 1 ? "assento cheio" : "assentos cheios"}
           {stylistSeats > 0 && ` e ${stylistSeats} Estilista`}. A cobrança acompanha a equipe, proporcional aos dias
-          {billing === "anual" ? ", e a diferença sai no cartão na hora." : ", e a diferença entra na próxima fatura."}
+          {billing === "anual"
+            ? ", e a diferença sai no cartão na hora."
+            : ending
+              ? ", e a diferença entra na última cobrança."
+              : ", e a diferença entra na próxima fatura, também se você cancelar antes dela."}
         </p>
         <PortalButton orgId={orgId} overdue={overdue} />
       </section>

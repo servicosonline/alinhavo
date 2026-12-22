@@ -142,6 +142,15 @@ describe("pedidos ao Stripe", () => {
     return { pedidos, api: stripeApi("sk_test_x", f) };
   }
 
+  it("última cobrança: o que ainda sai no fim, já sem o crédito; sem fatura pendente é zero, e outro erro sobe", async () => {
+    const { pedidos, api } = espia({ "POST invoices/create_preview": { total: 5892, amount_due: 5000 } });
+    expect(await api.lastCharge("sub_1")).toBe(5000);
+    expect(Object.fromEntries(pedidos[0]!.corpo)).toEqual({ subscription: "sub_1" });
+    const responde = (status: number, code: string) => stripeApi("sk_test_x", (async () => Response.json({ error: { code } }, { status })) as unknown as typeof fetch);
+    expect(await responde(400, "invoice_upcoming_none").lastCharge("sub_1")).toBe(0);
+    await expect(responde(403, "sem_permissao").lastCharge("sub_1")).rejects.toThrow(/403/);
+  });
+
   it("a troca cobra na hora e recusa sem mudar nada; a prévia pede a mesma conta", async () => {
     const { pedidos, api } = espia({});
     const items: Param[] = [{ id: "si_1", quantity: 2 }, { id: "si_2", deleted: true }];

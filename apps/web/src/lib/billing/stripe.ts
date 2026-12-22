@@ -153,6 +153,8 @@ export type StripeApi = {
   previewChange(id: string, items: Param[], prorationDate: number): Promise<Invoice>;
   /** Cobra a diferença na hora; cartão recusado = StripeError 402 e nada muda. */
   changeSubscription(id: string, items: Param[], prorationDate: number): Promise<Subscription>;
+  /** Com o cancelamento marcado: quanto ainda sai no fim do período, já descontado o crédito (0 = nada). */
+  lastCharge(id: string): Promise<number>;
   openPortal(customerId: string, returnUrl: string): Promise<{ url: string }>;
   createCheckout(input: CheckoutInput): Promise<CheckoutSession>;
   getCheckout(id: string): Promise<CheckoutSession>;
@@ -216,6 +218,16 @@ export function stripeApi(key: string, doFetch: typeof fetch = fetch): StripeApi
         subscription: id,
         subscription_details: { items, proration_behavior: "always_invoice", proration_date: prorationDate },
       }),
+    lastCharge: async (id) => {
+      try {
+        const { amount_due } = await call<{ amount_due: number }>("POST", "invoices/create_preview", { subscription: id });
+        return Math.max(0, amount_due);
+      } catch (e) {
+        // Sem nada pendente, o Stripe responde que não há próxima fatura.
+        if (e instanceof StripeError && e.code === "invoice_upcoming_none") return 0;
+        throw e;
+      }
+    },
     changeSubscription: (id, items, prorationDate) =>
       call("POST", `subscriptions/${encodeURIComponent(id)}`, {
         items,
