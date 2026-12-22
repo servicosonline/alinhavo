@@ -176,7 +176,7 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
       ? {
           name: fabric.name,
           composition: fabric.composition ?? null,
-          widthMm: tableWidthMm ?? fabric.width_mm,
+          widthMm: fabric.width_mm,
           weightGsm: fabric.weight_gsm ?? null,
           selvageMm: fabric.selvage_mm != null && !fabric.tubular ? Number(fabric.selvage_mm) : null,
           shrinkageWarpPct: fabric.shrinkage_warp_pct != null ? Number(fabric.shrinkage_warp_pct) : null,
@@ -185,6 +185,7 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
       : null,
     marker: marker ? { number: marker.number, widthMm: marker.width_mm, usedWidthMm: marker.used_width_mm, lengthMm: Number(marker.length_mm), efficiency: Number(marker.efficiency), crossGrainPieces: marker.cross_grain_pieces } : null,
     markerDemand,
+    reservedRollWidthsMm: reservedWidths,
     orderNumber: o.number,
     colorways: [
       {
