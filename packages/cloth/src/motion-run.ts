@@ -37,6 +37,8 @@ export type MotionFrame = {
   positions: Float32Array;
   /** O corpo nessa pose, para desenhar. */
   body: BodyMesh;
+  /** O corpo nessa pose como obstáculo (o desenho da roupa sai de dentro dele). */
+  collider: Collider;
   /** O banco já está em uso (o quadril chegou nele). */
   seated: boolean;
 };
@@ -115,7 +117,7 @@ export function createMotionRun(sim: Simulation, options: MotionRunOptions): Mot
       while (sim.time - start < t - 1e-9) sim.step(Math.min(maxDt, t - (sim.time - start)), onSubstep);
       const body = posedWith(builder, motionPose(clip, t), bodyOptions).body;
       frame++;
-      return { t, positions: Float32Array.from(sim.positions), body: body.mesh, seated };
+      return { t, positions: Float32Array.from(sim.positions), body: body.mesh, collider: body.collider, seated };
     },
   };
 }

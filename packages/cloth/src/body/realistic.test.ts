@@ -413,6 +413,29 @@ describe("colisor das pernas do corpo realista", () => {
     }
   });
 
+  it("a pele desenhada do calcanhar não passa do colisor (atravessava a barra da calça); os dedos ficam como são", () => {
+    for (const sex of ["feminino", "masculino"] as const) {
+      const { body } = buildRealistic(realisticModel(asset, TABELA_M, {}, sex), "em-pe");
+      const skin = body.mesh.display!;
+      const plain = body.mesh.positions;
+      const joint = body.landmarks.legs.left[2]!;
+      let before = -Infinity;
+      let after = -Infinity;
+      for (let i = 0; i < skin.length; i += 3) {
+        const [x, y, z] = [plain[i]!, plain[i + 1]!, plain[i + 2]!];
+        if (y > joint.y + 60) continue;
+        if (z > joint.z + 75) {
+          expect(Math.hypot(skin[i]! - x, skin[i + 1]! - y, skin[i + 2]! - z)).toBeLessThan(1e-3);
+        } else if (z < joint.z + 10) {
+          before = Math.max(before, body.collider.query(x, y, z).distance);
+          after = Math.max(after, body.collider.query(skin[i]!, skin[i + 1]!, skin[i + 2]!).distance);
+        }
+      }
+      expect(before, sex).toBeGreaterThan(4);
+      expect(after, sex).toBeLessThan(1.5);
+    }
+  });
+
   it("o pé tem a grossura do pé: a volta do colisor passa pouco da da pele (Fase 13.12)", () => {
     // Antes era um cone só: 530 mm a 6 cm do chão (a pele tem 312) e 440 a 8 cm (255).
     for (const sex of ["feminino", "masculino"] as const) {

@@ -1,5 +1,3 @@
-import type { Collider } from "./collider";
-
 /**
  * Camadas do look: roupas vestidas uma sobre a outra (camada 0 = a de dentro).
  * Colisão de uma via só: um vértice de uma camada não entra na superfície das
@@ -7,9 +5,8 @@ import type { Collider } from "./collider";
  * empurrada pela de cima (o mesmo princípio de "camada" dos programas de
  * prova 3D). Sem colisão de uma roupa com ela mesma.
  *
- * "Fora" de um triângulo é o lado longe do corpo. A orientação de cada
- * triângulo é medida uma vez, na posição inicial (a roupa enrolada no
- * corpo), e acompanha o triângulo pela ordem dos vértices.
+ * "Fora" de um triângulo é o lado longe do corpo: o direito do tecido, que
+ * acompanha o triângulo pela ordem dos vértices (`outwardSigns`).
  */
 
 /** Distância mínima entre camadas, em mm, além da metade das espessuras: sem ela, no desenho, a de baixo apareceria através da de cima. */
@@ -18,6 +15,12 @@ export const LAYER_GAP = 3;
 export const LAYER_RANGE = 25;
 /** Profundidade máxima, em mm, que ainda conta como "atravessou e volta": mais fundo que isso não é contato. */
 export const LAYER_MAX_DEPTH = 15;
+
+/** Quanto, em mm, o vértice de baixo pode estar de lado para o triângulo de cima e ainda contar como por baixo dele. */
+const PIERCE_SLACK = 1;
+
+/** Quanto, em mm, o triângulo de cima sai por subpasso: aos poucos, porque entre a coxa e o banco pode não haver lugar para as duas roupas. */
+const PIERCE_STEP = 0.2;
 
 const CELL = 40;
 
@@ -131,36 +134,24 @@ function triangleNormal(x: ArrayLike<number>, a: number, b: number, c: number, o
 }
 
 /**
- * Lado de fora de cada triângulo (+1: a normal pela ordem dos vértices aponta
- * para longe do corpo; −1: para dentro), medido nas posições `x` pelo
- * obstáculo mais perto do centro do triângulo. Sem obstáculo, +1.
+ * Lado de fora de cada triângulo de uma parte (+1: a normal pela ordem dos
+ * vértices aponta para longe do corpo; −1: para dentro). A parte é sempre
+ * vista pelo direito do tecido (u para a direita, v para baixo, em
+ * `placeGarment` e em `DEFAULT_PLACEMENT`), então quem decide é o sentido do
+ * triângulo no molde, e a parte inteira tem um lado só. Medir pela pele mais
+ * perto, triângulo a triângulo, errava onde a roupa fica solta: na coxa de trás
+ * e entre as pernas o ponto mais perto do corpo está de lado, o sinal saía
+ * trocado e a colisão segurava a saia dentro da calça.
  */
-export function outwardSigns(x: ArrayLike<number>, triangles: ArrayLike<number>, colliders: readonly Collider[]): Int8Array {
-  const signs = new Int8Array(triangles.length / 3).fill(1);
-  if (colliders.length === 0) return signs;
-  const n = new Float64Array(3);
+export function outwardSigns(mesh: { positions: ArrayLike<number>; triangles: ArrayLike<number> }): Int8Array {
+  const { positions: p, triangles } = mesh;
+  const signs = new Int8Array(triangles.length / 3);
   for (let t = 0; t < signs.length; t++) {
-    const a = triangles[t * 3]!,
-      b = triangles[t * 3 + 1]!,
-      c = triangles[t * 3 + 2]!;
-    const cx = (x[a * 3]! + x[b * 3]! + x[c * 3]!) / 3;
-    const cy = (x[a * 3 + 1]! + x[b * 3 + 1]! + x[c * 3 + 1]!) / 3;
-    const cz = (x[a * 3 + 2]! + x[b * 3 + 2]! + x[c * 3 + 2]!) / 3;
-    let best = Infinity;
-    let nx = 0,
-      ny = 1,
-      nz = 0;
-    for (const collider of colliders) {
-      const q = collider.query(cx, cy, cz);
-      if (q.distance < best) {
-        best = q.distance;
-        nx = q.normal.x;
-        ny = q.normal.y;
-        nz = q.normal.z;
-      }
-    }
-    triangleNormal(x, a, b, c, n);
-    signs[t] = n[0]! * nx + n[1]! * ny + n[2]! * nz >= 0 ? 1 : -1;
+    const a = triangles[t * 3]! * 2,
+      b = triangles[t * 3 + 1]! * 2,
+      c = triangles[t * 3 + 2]! * 2;
+    const area = (p[b]! - p[a]!) * (p[c + 1]! - p[a + 1]!) - (p[b + 1]! - p[a + 1]!) * (p[c]! - p[a]!);
+    signs[t] = area > 0 ? -1 : 1;
   }
   return signs;
 }
@@ -180,9 +171,12 @@ export type LayerSolverInput = {
 
 /**
  * Contato entre camadas. `refresh` (uma vez por quadro) acha, para cada vértice
- * de cima, os triângulos das camadas de baixo a até LAYER_RANGE mm; `solve`
- * (a cada subpasso) empurra o vértice para fora do mais perto deles e devolve,
- * por vértice, quanto o empurrou (a simulação desconta isso da folga ao corpo).
+ * de cima, os triângulos das camadas de baixo a até LAYER_RANGE mm, e, para cada
+ * vértice de baixo, os das camadas de cima; `solve` (a cada subpasso) empurra a
+ * roupa de cima para fora: o vértice que entrou na de baixo e o triângulo que
+ * um vértice de baixo furou pelo meio (a malha tem pontos a cada 30 mm, e a
+ * calça saía entre eles). `onPush` avisa cada vértice empurrado (a simulação
+ * esquece a folga dele ao corpo).
  */
 export function createLayerSolver({ x, triangles, vertexLayer, thickness, signs }: LayerSolverInput) {
   const triCount = triangles.length / 3;
@@ -197,23 +191,30 @@ export function createLayerSolver({ x, triangles, vertexLayer, thickness, signs 
     triThick[t] = (thickness[a]! + thickness[b]! + thickness[c]!) / 3;
   }
   for (const l of vertexLayer) maxLayer = Math.max(maxLayer, l);
-  /** Vértices de alguma camada acima da 0. */
-  const outer: number[] = [];
-  for (let i = 0; i < vertexLayer.length; i++) if (vertexLayer[i]! > 0) outer.push(i);
-  /** Triângulos candidatos de cada vértice de cima (início e fim em `candidates`). */
-  const candStart = new Int32Array(outer.length + 1);
-  let candidates = new Int32Array(1024);
+  /** Vértices de alguma camada acima da 0, com os triângulos de baixo perto de cada um. */
+  const outer = nearList((l) => l > 0);
+  /** Vértices de alguma camada abaixo da maior, com os triângulos de cima perto de cada um. */
+  const inner = nearList((l) => l < maxLayer);
   const q = new Float64Array(3);
+  const near = new Float64Array(3);
   const nrm = new Float64Array(3);
+  const bary = new Float64Array(3);
 
   const key = (ix: number, iy: number, iz: number) => ((ix * 73856093) ^ (iy * 19349663) ^ (iz * 83492791)) | 0;
 
-  function refresh() {
-    if (outer.length === 0) return;
-    // Grade espacial dos triângulos que alguém de cima pode tocar (camadas abaixo da maior).
+  /** Lista de vértices e os triângulos candidatos de cada um (início e fim em `candidates`). */
+  function nearList(which: (layer: number) => boolean) {
+    const vertices: number[] = [];
+    for (let i = 0; i < vertexLayer.length; i++) if (which(vertexLayer[i]!)) vertices.push(i);
+    return { vertices, start: new Int32Array(vertices.length + 1), candidates: new Int32Array(1024) };
+  }
+
+  /** Refaz os candidatos de uma lista: triângulos `usable`, em camada que `pairs` com a do vértice. */
+  function findNear(list: ReturnType<typeof nearList>, usable: (triLayer: number) => boolean, pairs: (triLayer: number, layer: number) => boolean) {
+    const { vertices, start } = list;
     const grid = new Map<number, number[]>();
     for (let t = 0; t < triCount; t++) {
-      if (triLayer[t]! >= maxLayer) continue;
+      if (!usable(triLayer[t]!)) continue;
       const a = triangles[t * 3]!,
         b = triangles[t * 3 + 1]!,
         c = triangles[t * 3 + 2]!;
@@ -223,35 +224,57 @@ export function createLayerSolver({ x, triangles, vertexLayer, thickness, signs 
         for (let iy = lo[1]!; iy <= hi[1]!; iy++)
           for (let iz = lo[2]!; iz <= hi[2]!; iz++) {
             const k = key(ix, iy, iz);
-            const list = grid.get(k);
-            if (list) list.push(t);
+            const cell = grid.get(k);
+            if (cell) cell.push(t);
             else grid.set(k, [t]);
           }
     }
     let count = 0;
     const range2 = LAYER_RANGE * LAYER_RANGE;
-    for (let o = 0; o < outer.length; o++) {
-      candStart[o] = count;
-      const i = outer[o]!;
+    for (let o = 0; o < vertices.length; o++) {
+      start[o] = count;
+      const i = vertices[o]!;
       const px = x[i * 3]!,
         py = x[i * 3 + 1]!,
         pz = x[i * 3 + 2]!;
-      const list = grid.get(key(Math.floor(px / CELL), Math.floor(py / CELL), Math.floor(pz / CELL)));
-      if (!list) continue;
+      const cell = grid.get(key(Math.floor(px / CELL), Math.floor(py / CELL), Math.floor(pz / CELL)));
+      if (!cell) continue;
       const layer = vertexLayer[i]!;
-      for (const t of list) {
-        if (triLayer[t]! >= layer) continue;
+      for (const t of cell) {
+        if (!pairs(triLayer[t]!, layer)) continue;
         const d2 = closestOnTriangle(px, py, pz, x, triangles[t * 3]!, triangles[t * 3 + 1]!, triangles[t * 3 + 2]!, q);
         if (d2 > range2) continue;
-        if (count === candidates.length) {
-          const bigger = new Int32Array(candidates.length * 2);
-          bigger.set(candidates);
-          candidates = bigger;
+        if (count === list.candidates.length) {
+          const bigger = new Int32Array(count * 2);
+          bigger.set(list.candidates);
+          list.candidates = bigger;
         }
-        candidates[count++] = t;
+        list.candidates[count++] = t;
       }
     }
-    candStart[outer.length] = count;
+    start[vertices.length] = count;
+  }
+
+  function refresh() {
+    if (maxLayer === 0) return;
+    findNear(outer, (l) => l < maxLayer, (l, layer) => l < layer);
+    findNear(inner, (l) => l > 0, (l, layer) => l > layer);
+  }
+
+  /** O candidato mais perto do vértice `o` da lista (−1: nenhum); o ponto dele fica em `near`. */
+  function nearest(list: ReturnType<typeof nearList>, o: number): number {
+    const i = list.vertices[o]!;
+    let bestD2 = Infinity;
+    let best = -1;
+    for (let k = list.start[o]!; k < list.start[o + 1]!; k++) {
+      const t = list.candidates[k]!;
+      const d2 = closestOnTriangle(x[i * 3]!, x[i * 3 + 1]!, x[i * 3 + 2]!, x, triangles[t * 3]!, triangles[t * 3 + 1]!, triangles[t * 3 + 2]!, q);
+      if (d2 >= bestD2) continue;
+      bestD2 = d2;
+      best = t;
+      near.set(q);
+    }
+    return best;
   }
 
   /**
@@ -261,28 +284,13 @@ export function createLayerSolver({ x, triangles, vertexLayer, thickness, signs 
    */
   function solve(invMass: Float64Array, prev: Float64Array, friction: Float64Array, onPush: (i: number, push: number) => void): number {
     let worst = 0;
-    for (let o = 0; o < outer.length; o++) {
-      const i = outer[o]!;
+    for (let o = 0; o < outer.vertices.length; o++) {
+      const i = outer.vertices[o]!;
       if (invMass[i] === 0) continue;
       const px = x[i * 3]!,
         py = x[i * 3 + 1]!,
         pz = x[i * 3 + 2]!;
-      let bestD2 = Infinity;
-      let bestT = -1;
-      let bx = 0,
-        by = 0,
-        bz = 0;
-      for (let k = candStart[o]!; k < candStart[o + 1]!; k++) {
-        const t = candidates[k]!;
-        const d2 = closestOnTriangle(px, py, pz, x, triangles[t * 3]!, triangles[t * 3 + 1]!, triangles[t * 3 + 2]!, q);
-        if (d2 < bestD2) {
-          bestD2 = d2;
-          bestT = t;
-          bx = q[0]!;
-          by = q[1]!;
-          bz = q[2]!;
-        }
-      }
+      const bestT = nearest(outer, o);
       if (bestT < 0) continue;
       triangleNormal(x, triangles[bestT * 3]!, triangles[bestT * 3 + 1]!, triangles[bestT * 3 + 2]!, nrm);
       const s = signs[bestT]!;
@@ -290,7 +298,7 @@ export function createLayerSolver({ x, triangles, vertexLayer, thickness, signs 
         ny = nrm[1]! * s,
         nz = nrm[2]! * s;
       if (nx === 0 && ny === 0 && nz === 0) continue;
-      const side = (px - bx) * nx + (py - by) * ny + (pz - bz) * nz;
+      const side = (px - near[0]!) * nx + (py - near[1]!) * ny + (pz - near[2]!) * nz;
       const gap = LAYER_GAP + (thickness[i]! + triThick[bestT]!) / 2;
       if (side >= gap || side < -LAYER_MAX_DEPTH) continue;
       const push = gap - side;
@@ -301,16 +309,109 @@ export function createLayerSolver({ x, triangles, vertexLayer, thickness, signs 
       const mx = x[i * 3]! - prev[i * 3]!;
       const my = x[i * 3 + 1]! - prev[i * 3 + 1]!;
       const mz = x[i * 3 + 2]! - prev[i * 3 + 2]!;
-      const along = mx * nx + my * ny + mz * nz;
+      const out = mx * nx + my * ny + mz * nz;
       const f = friction[i]!;
-      x[i * 3] = x[i * 3]! - (mx - along * nx) * f;
-      x[i * 3 + 1] = x[i * 3 + 1]! - (my - along * ny) * f;
-      x[i * 3 + 2] = x[i * 3 + 2]! - (mz - along * nz) * f;
+      x[i * 3] = x[i * 3]! - (mx - out * nx) * f;
+      x[i * 3 + 1] = x[i * 3 + 1]! - (my - out * ny) * f;
+      x[i * 3 + 2] = x[i * 3 + 2]! - (mz - out * nz) * f;
+      const [a, b, c] = [triangles[bestT * 3]!, triangles[bestT * 3 + 1]!, triangles[bestT * 3 + 2]!];
+      weights(near, a, b, c, bary);
+      calm(prev, i, nx, ny, nz, bary[0]! * along(prev, a, nx, ny, nz) + bary[1]! * along(prev, b, nx, ny, nz) + bary[2]! * along(prev, c, nx, ny, nz));
       onPush(i, push);
       worst = Math.max(worst, push);
+    }
+    return Math.max(worst, liftPierced(invMass, prev, onPush));
+  }
+
+  /** O triângulo de cima que um vértice de baixo furou (ou quase) sai de cima dele; o de baixo não se mexe. */
+  function liftPierced(invMass: Float64Array, prev: Float64Array, onPush: (i: number, push: number) => void): number {
+    let worst = 0;
+    for (let o = 0; o < inner.vertices.length; o++) {
+      const i = inner.vertices[o]!;
+      const t = nearest(inner, o);
+      if (t < 0) continue;
+      const a = triangles[t * 3]!,
+        b = triangles[t * 3 + 1]!,
+        c = triangles[t * 3 + 2]!;
+      triangleNormal(x, a, b, c, nrm);
+      const s = signs[t]!;
+      const nx = nrm[0]! * s,
+        ny = nrm[1]! * s,
+        nz = nrm[2]! * s;
+      const dx = near[0]! - x[i * 3]!,
+        dy = near[1]! - x[i * 3 + 1]!,
+        dz = near[2]! - x[i * 3 + 2]!;
+      const side = dx * nx + dy * ny + dz * nz;
+      const gap = LAYER_GAP + (thickness[i]! + triThick[t]!) / 2;
+      if (side >= gap || side < -LAYER_MAX_DEPTH) continue;
+      // Só o que está de frente para o triângulo: além da borda livre (abaixo da barra) não há o que levantar.
+      if (Math.hypot(dx - side * nx, dy - side * ny, dz - side * nz) > PIERCE_SLACK) continue;
+      weights(near, a, b, c, bary);
+      const wa = invMass[a] === 0 ? 0 : bary[0]!,
+        wb = invMass[b] === 0 ? 0 : bary[1]!,
+        wc = invMass[c] === 0 ? 0 : bary[2]!;
+      const sum = wa * wa + wb * wb + wc * wc;
+      if (sum < 1e-9) continue;
+      const push = Math.min(gap - side, PIERCE_STEP) / sum;
+      const below = along(prev, i, nx, ny, nz);
+      lift(a, wa * push);
+      lift(b, wb * push);
+      lift(c, wc * push);
+      worst = Math.max(worst, gap - side);
+
+      function lift(v: number, d: number) {
+        if (d === 0) return;
+        x[v * 3] = x[v * 3]! + nx * d;
+        x[v * 3 + 1] = x[v * 3 + 1]! + ny * d;
+        x[v * 3 + 2] = x[v * 3 + 2]! + nz * d;
+        calm(prev, v, nx, ny, nz, below);
+        onPush(v, d);
+      }
     }
     return worst;
   }
 
-  return { refresh, solve, hasLayers: outer.length > 0 };
+  /** Quanto o vértice andou neste subpasso na direção (nx, ny, nz). */
+  function along(prev: Float64Array, v: number, nx: number, ny: number, nz: number): number {
+    return (x[v * 3]! - prev[v * 3]!) * nx + (x[v * 3 + 1]! - prev[v * 3 + 1]!) * ny + (x[v * 3 + 2]! - prev[v * 3 + 2]!) * nz;
+  }
+
+  /**
+   * Contato sem quique: o vértice empurrado sai com a velocidade da roupa de baixo (`below`, mm no subpasso),
+   * nunca mais. A velocidade vem de x − prev, e milímetros num subpasso viram metros por segundo: a saia tremia
+   * na pose sentada.
+   */
+  function calm(prev: Float64Array, v: number, nx: number, ny: number, nz: number, below: number) {
+    const extra = along(prev, v, nx, ny, nz) - Math.max(0, below);
+    if (extra <= 0) return;
+    prev[v * 3] = prev[v * 3]! + nx * extra;
+    prev[v * 3 + 1] = prev[v * 3 + 1]! + ny * extra;
+    prev[v * 3 + 2] = prev[v * 3 + 2]! + nz * extra;
+  }
+
+  /** Pesos de um ponto do triângulo (a, b, c) nas três pontas. */
+  function weights(p: Float64Array, a: number, b: number, c: number, out: Float64Array) {
+    const at = (v: number, k: number) => x[v * 3 + k]! - x[a * 3 + k]!;
+    let bb = 0,
+      bc = 0,
+      cc = 0,
+      pb = 0,
+      pc = 0;
+    for (let k = 0; k < 3; k++) {
+      const u = at(b, k),
+        w = at(c, k),
+        d = p[k]! - x[a * 3 + k]!;
+      bb += u * u;
+      bc += u * w;
+      cc += w * w;
+      pb += d * u;
+      pc += d * w;
+    }
+    const det = bb * cc - bc * bc || 1;
+    out[1] = (cc * pb - bc * pc) / det;
+    out[2] = (bb * pc - bc * pb) / det;
+    out[0] = 1 - out[1] - out[2];
+  }
+
+  return { refresh, solve, hasLayers: maxLayer > 0 };
 }

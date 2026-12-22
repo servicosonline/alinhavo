@@ -8,6 +8,7 @@ export * from "./fabrics";
 export * from "./collider";
 export * from "./simulation";
 export * from "./seam-links";
+export * from "./refine";
 export * from "./trim";
 export * from "./solver";
 export * from "./layers";

@@ -244,13 +244,12 @@ export function createSimulation(pieces: SimPiece[], options: SimulationOptions)
   }
 
   // --- Camadas -------------------------------------------------------------
-  // O lado de fora de cada triângulo é medido na posição inicial (ver layers.ts).
   const layers = createLayerSolver({
     x,
     triangles,
     vertexLayer,
     thickness,
-    signs: vertexLayer.some((l) => l > 0) ? outwardSigns(x, triangles, colliders) : new Int8Array(triangles.length / 3),
+    signs: Int8Array.from(pieces.flatMap(({ mesh }) => Array.from(outwardSigns(mesh)))),
   });
 
   let time = 0;
@@ -526,7 +525,11 @@ export function createSimulation(pieces: SimPiece[], options: SimulationOptions)
     collide();
     // A camada de cima por fim: o corpo já está resolvido para a de baixo.
     // Vértice empurrado pergunta de novo ao corpo no próximo subpasso.
-    if (layers.hasLayers) layers.solve(invMass, prev, friction, forgetClearance);
+    if (layers.hasLayers) {
+      layers.solve(invMass, prev, friction, forgetClearance);
+      // O empurrão mexe num lado da costura sem o outro: fecha de novo.
+      solveSeams(seamAlpha);
+    }
     const keep = Math.max(0, 1 - damping * h);
     for (let i = 0; i < n; i++) {
       if (invMass[i] === 0) continue;

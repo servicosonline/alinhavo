@@ -1004,26 +1004,42 @@ function poseTransforms(J: Record<JointId, Vec3>, angles: PoseAngles): { transfo
   return { transforms, posed };
 }
 
+/**
+ * O pé coberto pela calça (calcanhar e tornozelo) também é recolhido; os dedos e a planta da frente ficam
+ * como são. Em repouso, a partir da articulação do tornozelo: inteiro até `FOOT_TUCK_FROM` mm à frente dela,
+ * nada a partir de `FOOT_TUCK_TO`.
+ */
+const FOOT_TUCK_FROM = 15;
+const FOOT_TUCK_TO = 70;
+
 /** Quanto a pele desenhada da perna pode ficar fora do colisor (mm); a roupa é desenhada uns 4 mm para fora. */
 const LEG_DISPLAY_OUT = 1;
 
 /**
- * Só o desenho: recolhe até o colisor a pele das coxas e canelas que passa
+ * Só o desenho: recolhe até o colisor a pele das coxas, das canelas e do calcanhar que passa
  * dele (o cone é reto e a perna é curva: sobravam até ~20 mm num plus, e a
  * coxa aparecia através da saia justa). A simulação não muda.
  */
 function legsInsideCollider(model: RealisticModel, display: Float32Array, collider: Collider): Float32Array {
   const legs = new Set((["coxaE", "canelaE", "coxaD", "canelaD"] as const).map((g) => SKIN_GROUPS.indexOf(g)));
   const kept = new Set(model.cones.map((c) => SKIN_GROUPS.indexOf(c.group)));
+  const feet = new Map([
+    [SKIN_GROUPS.indexOf("peE"), model.joints.tornozeloE.z],
+    [SKIN_GROUPS.indexOf("peD"), model.joints.tornozeloD.z],
+  ]);
   for (let v = 0; v < display.length / 3; v++) {
     let best = 0;
     for (let k = 1; k < 4; k++) if (model.skinWeights[v * 4 + k]! > model.skinWeights[v * 4 + best]!) best = k;
     const g = model.skinGroups[v * 4 + best]!;
-    if (!legs.has(g) || !kept.has(g)) continue;
+    const ankle = feet.get(g);
+    if ((!legs.has(g) && ankle === undefined) || !kept.has(g)) continue;
+    const t = ankle === undefined ? 0 : (model.rest[v * 3 + 2]! - ankle - FOOT_TUCK_FROM) / (FOOT_TUCK_TO - FOOT_TUCK_FROM);
+    if (t >= 1) continue;
+    const share = t <= 0 ? 1 : 1 - t * t * (3 - 2 * t);
     // Duas vezes: longe da superfície a distância é uma estimativa.
     for (let pass = 0; pass < 2; pass++) {
       const { distance, normal } = collider.query(display[v * 3]!, display[v * 3 + 1]!, display[v * 3 + 2]!);
-      const back = Math.min(30, distance - LEG_DISPLAY_OUT);
+      const back = Math.min(30, distance - LEG_DISPLAY_OUT) * share;
       if (back <= 0) break;
       display[v * 3] = display[v * 3]! - normal.x * back;
       display[v * 3 + 1] = display[v * 3 + 1]! - normal.y * back;
