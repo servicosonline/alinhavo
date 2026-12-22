@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
+import { ActionForm } from "@/components/action-form";
 import { SubmitButton } from "@/components/submit-button";
 import { ROLE_LABEL, ui } from "@/components/ui";
 import type { SubscriptionStatus } from "@/lib/account";
@@ -33,7 +34,7 @@ export function InviteForm({
   members: TeamRole[];
   pending: TeamRole[];
 }) {
-  const [state, action] = useActionState(createInvite.bind(null, orgId), undefined);
+  const [state, action, sending] = useActionState(createInvite.bind(null, orgId), undefined);
   const [role, setRole] = useState<(typeof ROLES)[number]>("modelista");
   const quote = inviteQuote({ planId, status, billing, members, pending, role });
   const priceLabel = (r: TeamRole) => {
@@ -44,7 +45,8 @@ export function InviteForm({
 
   return (
     <div className="space-y-4">
-      <form action={action} className="space-y-4">
+      {/* Depois do envio certo o formulário volta ao começo; o papel (estado) volta junto, senão o preço fica o do anterior. */}
+      <ActionForm action={action} state={state} pending={sending} onReset={() => setRole("modelista")} className="space-y-4">
         <div className="grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end">
           <div>
             <label htmlFor="invite-email" className={ui.label}>
@@ -113,7 +115,7 @@ export function InviteForm({
         <SubmitButton pendingText="Criando…">
           {quote && quote.deltaCents > 0 ? `Convidar (+${formatMoney(quote.deltaCents)}/${quote.per})` : "Convidar"}
         </SubmitButton>
-      </form>
+      </ActionForm>
       {state?.error && (
         <p className={ui.error} role="alert">
           {state.error}

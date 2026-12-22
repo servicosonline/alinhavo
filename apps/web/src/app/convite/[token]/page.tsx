@@ -3,23 +3,23 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { Container, Loading, NotConfigured, PageHeader, PageShell } from "@/components/page-shell";
-import { ui } from "@/components/ui";
+import { SubmitButton } from "@/components/submit-button";
+import { ROLE_LABEL, ui } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
 import { isUuid } from "@/lib/ids";
 import { getSupabaseConfig } from "@/lib/supabase/config";
+import { createClient } from "@/lib/supabase/server";
 import { AcceptForm } from "./accept-form";
+import { switchAccount } from "./actions";
+import { JoinForm } from "./join-form";
 
-export const metadata: Metadata = { title: "Convite · Alinhavo", robots: { index: false } };
+export const metadata: Metadata = { title: "Convite · Alinhavo", robots: { index: false }, referrer: "no-referrer" };
 
 export default function ConvitePage({ params }: PageProps<"/convite/[token]">) {
   return (
     <PageShell>
       <Container size="form">
-        <PageHeader
-          eyebrow="Convite"
-          title="Chamaram você para a equipe"
-          description="Alguém da sua confecção ou do seu ateliê quer trabalhar junto com você no Alinhavo."
-        />
+        <PageHeader eyebrow="Convite" title="Chamaram você para a equipe" />
         <div className={`mt-8 ${ui.card}`}>
           {getSupabaseConfig() ? (
             <Suspense fallback={<Loading />}>
@@ -38,23 +38,74 @@ async function Convite({ params }: { params: PageProps<"/convite/[token]">["para
   const { token } = await params;
   if (!isUuid(token)) notFound();
   const user = await getCurrentUser();
-
-  if (!user) {
+  const { data, error } = await (await createClient()).rpc("public_invite", { p_token: token });
+  if (error) {
+    // Sem os dados do convite, ainda dá para aceitar: quem confere é o accept_invite.
+    console.error(`[convite] Leitura falhou: code=${error.code}`);
+    if (user) return <AcceptForm token={token} />;
     return (
       <div className="space-y-4">
-        <p className="text-sm">Entre com o e-mail que recebeu o convite para continuar.</p>
+        <p className="text-sm">Entre, ou crie a conta, com o e-mail que recebeu o convite.</p>
         <Link href={`/entrar?next=${encodeURIComponent(`/convite/${token}`)}`} className={ui.buttonPrimary}>
           Entrar para aceitar
         </Link>
       </div>
     );
   }
+  const invite = data[0];
+  if (!invite) notFound();
+
+  if (invite.state !== "aberto" || !invite.email || !invite.role) {
+    return (
+      <div className="space-y-4">
+        <p className="text-sm">
+          {invite.state === "usado"
+            ? "Este convite já foi usado. Se foi você, é só entrar com a sua conta."
+            : "Este convite venceu. Peça um novo a quem convidou você."}
+        </p>
+        <Link href={user ? "/painel" : "/entrar"} className={ui.buttonPrimary}>
+          {user ? "Ir para o painel" : "Entrar"}
+        </Link>
+      </div>
+    );
+  }
+
+  const resumo = (
+    <p>
+      <strong className="font-medium">{invite.org_name}</strong> convidou você para trabalhar no Alinhavo. Seu papel:{" "}
+      <strong className="font-medium">{ROLE_LABEL[invite.role]}</strong>.
+    </p>
+  );
+
+  if (!user) {
+    return (
+      <div className="space-y-5">
+        {resumo}
+        <JoinForm token={token} email={invite.email} hasAccount={invite.has_account === true} />
+      </div>
+    );
+  }
+
+  if (user.email?.toLowerCase() !== invite.email) {
+    return (
+      <div className="space-y-4">
+        {resumo}
+        <p className="text-sm">
+          O convite é para <strong className="font-medium">{invite.email}</strong>, e você está com a conta{" "}
+          <strong className="font-medium">{user.email}</strong>.
+        </p>
+        <form action={switchAccount.bind(null, token)}>
+          <SubmitButton pendingText="Saindo…">Trocar de conta</SubmitButton>
+        </form>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">
+      {resumo}
       <p className="text-sm">
-        Você está entrando como <strong className="font-medium">{user.email}</strong>. O convite só vale para o e-mail
-        em que foi enviado.
+        Você está entrando como <strong className="font-medium">{user.email}</strong>.
       </p>
       <AcceptForm token={token} />
     </div>
