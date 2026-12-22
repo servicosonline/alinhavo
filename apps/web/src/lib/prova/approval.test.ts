@@ -45,7 +45,7 @@ describe("aprovação", () => {
   });
 
   it("mostra só as mensagens que são nossas", () => {
-    expect(approvalErrorMessage({ code: "42501" })).toMatch(/permissão/);
+    expect(approvalErrorMessage({ code: "42501" })).toMatch(/não tem o acesso "Aprovação da cliente"/);
     expect(approvalErrorMessage({ code: "P0002" })).toMatch(/não vale mais/);
     expect(approvalErrorMessage({ code: "23505" })).toMatch(/já foi respondida/);
     expect(approvalErrorMessage({ code: "22023", message: "Conte o que precisa ser ajustado." })).toBe(
