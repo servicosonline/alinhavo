@@ -58,6 +58,8 @@ export function activityText(action: string, meta: Record<string, unknown>): str
       return "saiu da organização";
     case "papel_mudou":
       return "teve o papel alterado";
+    case "acessos_mudaram":
+      return "mudou os acessos de uma pessoa da equipe";
     case "convite_criado":
       return "convidou uma pessoa";
     case "acompanhamento_criado":

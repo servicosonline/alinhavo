@@ -7,6 +7,8 @@
  * Até lá, toda migração nova precisa atualizar este arquivo.
  */
 
+import type { AccessDiff } from "../member-access";
+
 export type OrgRole = "owner" | "admin" | "modelista" | "estilista" | "leitura";
 
 type OrgRow = {
@@ -118,6 +120,8 @@ type OrgMemberRow = {
   role: OrgRole;
   /** Pode criar organizações próprias (vem do convite; dono e admin mudam). */
   can_create_orgs: boolean;
+  /** Acessos que fogem do padrão do papel (`lib/member-access.ts`); só `set_member_access` escreve. */
+  access: AccessDiff;
   created_at: string;
   updated_at: string;
 };
@@ -134,6 +138,8 @@ type InviteRow = {
   accepted_by: string | null;
   /** A pessoa convidada pode criar organizações próprias. */
   can_create_orgs: boolean;
+  /** Acessos que fogem do padrão do papel (`lib/member-access.ts`). */
+  access: AccessDiff;
   created_at: string;
   updated_at: string;
 };
@@ -869,7 +875,7 @@ export type Database = {
       };
       invites: {
         Row: InviteRow;
-        Insert: { org_id: string; email: string; role: OrgRole; created_by?: string; expires_at?: string; can_create_orgs?: boolean };
+        Insert: { org_id: string; email: string; role: OrgRole; created_by?: string; expires_at?: string; can_create_orgs?: boolean; access?: AccessDiff };
         Update: never;
         Relationships: [
           {
@@ -1557,7 +1563,11 @@ export type Database = {
       accept_invite: { Args: { p_token: string }; Returns: OrgMemberRow };
       public_invite: {
         Args: { p_token: string };
-        Returns: { state: "aberto" | "usado" | "vencido"; org_name: string | null; email: string | null; role: OrgMemberRow["role"] | null; has_account: boolean | null }[];
+        Returns: { state: "aberto" | "usado" | "vencido"; org_name: string | null; email: string | null; role: OrgMemberRow["role"] | null; has_account: boolean | null; access: AccessDiff | null }[];
+      };
+      set_member_access: {
+        Args: { p_org_id: string; p_user_id: string; p_role: OrgRole; p_access?: AccessDiff; p_can_create_orgs?: boolean | null };
+        Returns: OrgMemberRow;
       };
       org_plan_status: {
         Args: { p_org_id: string };
