@@ -1,6 +1,6 @@
 # 21 · Plano: acessos por pessoa no convite e na equipe (Fase 18, proposta em 22/12/2026)
 
-**Situação:** aprovada pelo Paulo em 22/12/2026, com as três decisões como propostas. A 18.1 (banco) está programada na branch `fase-18-1-acessos-banco`; faltam as telas (18.2 e 18.3). Conferido no código da `main` publicada (76901ba), que já tem o convite com e-mail e a cobrança por assento.
+**Situação:** aprovada pelo Paulo em 22/12/2026, com as três decisões como propostas. A onda 1 (18.1 a 18.3) está programada e vai ao ar por dois PRs: primeiro o banco, depois as telas. A onda 2 (18.4 e 18.5, esconder valores) não começou.
 
 ## Decisão
 
@@ -151,6 +151,14 @@ Branch: `fase-18-3-convite-acessos`.
 - Pergunta nova em `lib/support-faq.ts`: "Como escolho o que cada pessoa pode fazer?".
 
 **Pronto quando:** em 375 e 1280 px, dá para convidar uma Modelista sem encaixe, aceitar com outra conta, ver que o encaixe do produto fica só para leitura, ligar o acesso pela equipe e usá-lo depois de atualizar a página. Convidar sem personalizar tem o mesmo número de cliques de hoje.
+
+**Feito (18.2 e 18.3 juntas, 22/12/2026, branch `fase-18-2-acessos-telas`):**
+
+- `getMember` (`lib/org-access.ts`) devolve o papel com os acessos, e as `can*` moram em `lib/member-access.ts` (puras, testadas em toda combinação de papel e plano). `getMyRole` ficou só para o que é de dono e admin.
+- O convite e a equipe usam as mesmas caixas (`access-fields.tsx`). Só aparecem os acessos que o plano tem.
+- Ligar um acesso liga também o que ele pede; desligar desliga o que depende dele, com aviso.
+- "Acessos" na equipe substitui os três formulários da linha e grava por `set_member_access`.
+- A página do convite lista o que a pessoa vai poder fazer "conforme o plano da organização", porque `public_invite` não devolve o plano.
 
 ---
 

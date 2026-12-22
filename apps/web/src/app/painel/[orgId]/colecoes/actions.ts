@@ -13,11 +13,12 @@ import { isUuid } from "@/lib/ids";
 import { parseMoneyToCents } from "@/lib/money";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
+import { noAccessText } from "@/lib/member-access";
 
 // Permissão de verdade: RLS (owner, admin, modelista e estilista editam). Aqui, validação e mensagens.
 
 const NO_CONFIG = "O Supabase ainda não foi configurado neste ambiente.";
-const NO_PERMISSION = "Só donos, admins, modelistas e estilistas editam coleções e produtos.";
+const NO_PERMISSION = noAccessText("colecao");
 
 async function ready(path: string) {
   if (!getSupabaseConfig()) return null;

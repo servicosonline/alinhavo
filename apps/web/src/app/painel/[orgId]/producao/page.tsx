@@ -8,7 +8,7 @@ import { formatDay, todayInBrazil } from "@/lib/collection";
 import { CONTRACTOR_LOT_COLUMNS, lotFromRow, lotState } from "@/lib/contractors";
 import { MARKER_ROLE_COLUMN } from "@/lib/encaixe/marker-role";
 import { isUuid } from "@/lib/ids";
-import { canManageProduction, getMyRole, getOrgPlan } from "@/lib/org-access";
+import { canManageProduction, getMember, getOrgPlan } from "@/lib/org-access";
 import { planAllows } from "@/lib/plans";
 import {
   daysInStage,
@@ -46,9 +46,9 @@ async function Producao({ params }: { params: PageProps<"/painel/[orgId]/produca
   if (!isUuid(orgId)) notFound();
   const user = await requireUser(`/painel/${orgId}/producao`);
   const supabase = await createClient();
-  const [orgRes, role, plan, orderRes, eventRes, lotRes, productRes, colorwayRes, markerRes] = await Promise.all([
+  const [orgRes, member, plan, orderRes, eventRes, lotRes, productRes, colorwayRes, markerRes] = await Promise.all([
     supabase.from("orgs").select("name").eq("id", orgId).maybeSingle(),
-    getMyRole(supabase, orgId, user.id),
+    getMember(supabase, orgId, user.id),
     getOrgPlan(supabase, orgId),
     supabase
       .from("production_orders")
@@ -100,7 +100,7 @@ async function Producao({ params }: { params: PageProps<"/painel/[orgId]/produca
       laundryDaysLate: laundryDaysLate({ stage: o.stage, laundryDueOn: o.laundry_due_on }, today),
     };
   });
-  const canEdit = canManageProduction(role, plan);
+  const canEdit = canManageProduction(member, plan);
   const times = stageTimes(events).filter((t) => t.doneCount > 0);
   const open = cards.filter((c) => c.column !== "pronto" && c.column !== "cancelada");
 

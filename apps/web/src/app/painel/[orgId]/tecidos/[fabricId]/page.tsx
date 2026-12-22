@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { Loading, NotConfigured, PageHeader } from "@/components/page-shell";
 import { requireUser } from "@/lib/auth";
 import { isUuid } from "@/lib/ids";
-import { canEditProducts, canManageProduction, getMyRole, getOrgPlan } from "@/lib/org-access";
+import { canEditProducts, canManageProduction, getMember, getOrgPlan } from "@/lib/org-access";
 import { planAllows } from "@/lib/plans";
 import { ui } from "@/components/ui";
 import { formatDay, todayInBrazil } from "@/lib/collection";
@@ -31,14 +31,14 @@ async function Tecido({ params }: { params: Params }) {
   if (!isUuid(orgId) || !isUuid(fabricId)) notFound();
   const user = await requireUser(`/painel/${orgId}/tecidos/${fabricId}`);
   const supabase = await createClient();
-  const [fabricRes, role, plan, rollRes] = await Promise.all([
+  const [fabricRes, member, plan, rollRes] = await Promise.all([
     supabase
       .from("fabrics")
       .select("id, name, composition, width_mm, weight_gsm, price_cents, price_per_kg_cents, shrinkage_warp_pct, shrinkage_weft_pct, preset, stretch_pct, drape, thickness_mm, texture, texture_cm, rapport_warp_mm, rapport_weft_mm, selvage_mm, tubular")
       .eq("id", fabricId)
       .eq("org_id", orgId)
       .maybeSingle(),
-    getMyRole(supabase, orgId, user.id),
+    getMember(supabase, orgId, user.id),
     getOrgPlan(supabase, orgId),
     supabase.from("fabric_rolls").select(ROLL_COLUMNS).eq("org_id", orgId).eq("fabric_id", fabricId).order("created_at"),
   ]);
@@ -61,7 +61,7 @@ async function Tecido({ params }: { params: Params }) {
     usedByRoll.set(r.roll_id, [...(usedByRoll.get(r.roll_id) ?? []), { order: r.order_number, meters: Number(r.used_m), on: todayInBrazil(new Date(r.confirmed_at)) }]);
   }
   const lots = lotSummaries(rolls, new Set(openByRoll.keys()));
-  const canStock = canManageProduction(role, plan);
+  const canStock = canManageProduction(member, plan);
   const lastLot = rolls.at(-1)?.lot_code ?? null;
   return (
     <div className="space-y-8">
@@ -72,7 +72,7 @@ async function Tecido({ params }: { params: Params }) {
         description="Os dados técnicos entram no consumo e no custo da ficha; o comportamento e a foto, na Prova 3D."
       />
       <section className={`rounded-2xl border border-tinta/10 bg-white p-6`}>
-        <FabricEditForm orgId={orgId} fabric={fabric} canEdit={canEditProducts(role, plan)} />
+        <FabricEditForm orgId={orgId} fabric={fabric} canEdit={canEditProducts(member, plan)} />
       </section>
 
       <section className={`${ui.card} space-y-4`} aria-labelledby="rolos" data-section="rolos">

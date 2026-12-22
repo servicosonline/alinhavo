@@ -33,7 +33,7 @@ import {
 import { isMainFabricMarker, MARKER_ROLE_COLUMN } from "@/lib/encaixe/marker-role";
 import { isUuid } from "@/lib/ids";
 import { formatMoney } from "@/lib/money";
-import { canEditProducts, getMyRole, getOrgPlan } from "@/lib/org-access";
+import { canEditProducts, getMember, getOrgPlan } from "@/lib/org-access";
 import { packCost } from "@/lib/pack-cost";
 import { isPilotMissing, statusGate } from "@/lib/production";
 import { getSupabaseConfig } from "@/lib/supabase/config";
@@ -97,14 +97,14 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
   const user = await requireUser(base);
   const supabase = await createClient();
 
-  const [colRes, role, plan, prodRes, msRes, patRes, teamRes, fabRes] = await Promise.all([
+  const [colRes, member, plan, prodRes, msRes, patRes, teamRes, fabRes] = await Promise.all([
     supabase
       .from("collections")
       .select("id, name, season, starts_on, launch_on, archived_at, mix_basic_pct, mix_elaborate_pct, mix_fashion_pct, cost_ceiling_cents, moodboard_notes, color_palette, fabric_palette_ids")
       .eq("id", collectionId)
       .eq("org_id", orgId)
       .maybeSingle(),
-    getMyRole(supabase, orgId, user.id),
+    getMember(supabase, orgId, user.id),
     getOrgPlan(supabase, orgId),
     supabase
       .from("products")
@@ -138,7 +138,7 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
   }));
   const colorPalette = normalizeColorPalette(col.color_palette);
   const fabricPaletteIds = col.fabric_palette_ids ?? [];
-  const canEdit = canEditProducts(role, plan);
+  const canEdit = canEditProducts(member, plan);
   const [tracking, { data: orgRow }] = await Promise.all([
     canEdit ? activeTrackingLinks(supabase, "colecao", collectionId) : Promise.resolve([]),
     supabase.from("orgs").select("name").eq("id", orgId).maybeSingle(),

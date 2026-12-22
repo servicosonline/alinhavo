@@ -17,7 +17,7 @@ import { requireUser } from "@/lib/auth";
 import { clothNotes, crossGrainText, DEFAULT_WIDTH_MM, formatDemand, formatEfficiency, formatMeters, formatPerGarment, markerReference } from "@/lib/encaixe/marker";
 import { isUuid } from "@/lib/ids";
 import { PlanLock } from "@/components/plan-lock";
-import { canNest, getMyRole, getOrgPlan } from "@/lib/org-access";
+import { canNest, getMember, getOrgPlan } from "@/lib/org-access";
 import { planAllows } from "@/lib/plans";
 import { formatDate } from "@/lib/prova/approval";
 import { getSupabaseConfig } from "@/lib/supabase/config";
@@ -49,14 +49,14 @@ async function Encaixe({ params, searchParams }: Pick<Props, "params" | "searchP
   // Cliente com a sessão do usuário: tudo abaixo passa pela RLS.
   const supabase = await createClient();
 
-  const [prodRes, role, plan] = await Promise.all([
+  const [prodRes, member, plan] = await Promise.all([
     supabase.from("products").select("id, reference, name, pattern_id, fabric_id").eq("id", productId).eq("org_id", orgId).maybeSingle(),
-    getMyRole(supabase, orgId, user.id),
+    getMember(supabase, orgId, user.id),
     getOrgPlan(supabase, orgId),
   ]);
   const p = prodRes.data;
   if (!p) notFound();
-  const canEdit = canNest(role, plan);
+  const canEdit = canNest(member, plan);
 
   const [patRes, fabRes, markersRes, roiRes, rollsRes] = await Promise.all([
     p.pattern_id

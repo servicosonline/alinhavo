@@ -7,9 +7,10 @@ import { Loading, NotConfigured, PageHeader } from "@/components/page-shell";
 import { SubmitButton } from "@/components/submit-button";
 import { ROLE_LABEL, ui } from "@/components/ui";
 import { STATUS_LABEL, planName, type SubscriptionStatus } from "@/lib/account";
-import { ANNUAL_MONTHS, effectivePlan, planAllows } from "@/lib/plans";
+import { ANNUAL_MONTHS, effectivePlan, planAllows, type PlanId } from "@/lib/plans";
 import { PlanLock } from "@/components/plan-lock";
 import { rolePriceCents, type TeamRole } from "@/lib/invite-price";
+import { accessExceptions, accessKeysFor, accessSummary, readAccess } from "@/lib/member-access";
 import { formatMoney } from "@/lib/money";
 import { requireUser } from "@/lib/auth";
 import { billingOpen } from "@/lib/billing/server";
@@ -20,7 +21,8 @@ import { createClient } from "@/lib/supabase/server";
 import { cancelInvite } from "../actions";
 import { CopyLink } from "../copy-link";
 import { InviteForm } from "../invite-form";
-import { changeMemberRole, removeMember, setMemberCanCreateOrgs } from "./actions";
+import { removeMember } from "./actions";
+import { MemberAccessForm } from "./member-access-form";
 import { MinuteCostForm, OrgCoverCropper, RenameOrgForm } from "./settings-forms";
 import { SettingsTabs, type SettingsTab } from "./settings-tabs";
 
@@ -51,15 +53,18 @@ async function Configuracoes({ params, searchParams }: Pick<Props, "params" | "s
     supabase.from("orgs").select("id, name, thumbnail_path, minute_cost_cents").eq("id", orgId).maybeSingle(),
     supabase.rpc("org_team", { p_org_id: orgId }),
     supabase.rpc("org_plan_status", { p_org_id: orgId }),
-    supabase.from("org_members").select("user_id, can_create_orgs").eq("org_id", orgId),
+    supabase.from("org_members").select("user_id, can_create_orgs, access").eq("org_id", orgId),
   ]);
-  const canCreateOf = new Map((creationRes.data ?? []).map((m) => [m.user_id, m.can_create_orgs]));
+  const memberOf = new Map((creationRes.data ?? []).map((m) => [m.user_id, m]));
   if (!orgRes.data) notFound();
   const org = orgRes.data;
   const team = teamRes.data ?? [];
   const myRole = team.find((m) => m.user_id === user.id)?.role;
   const canManage = myRole === "owner" || myRole === "admin";
   const plan = planRes.data?.[0];
+  const planNow = effectivePlan(plan ?? null);
+  // Só os acessos que o plano tem: os outros não fazem diferença agora.
+  const accessKeys = accessKeysFor(planNow);
   const overdue = Boolean(plan?.payment_due_at);
   // Com a assinatura cobrada, mexer na equipe muda a fatura: o preço aparece antes.
   const charging = plan?.status === "ativa";
@@ -136,7 +141,7 @@ async function Configuracoes({ params, searchParams }: Pick<Props, "params" | "s
       {tab === "equipe" && (
         <section aria-label="Equipe" className="space-y-3">
           <p className={ui.muted}>
-            {team.length} {team.length === 1 ? "pessoa" : "pessoas"} na organização. Dono e admin mudam papéis; a organização nunca fica sem dono.
+            {team.length} {team.length === 1 ? "pessoa" : "pessoas"} na organização. Dono e admin mudam o papel e os acessos; a organização nunca fica sem dono.
             {charging &&
               canManage &&
               (plan.billing === "anual"
@@ -146,48 +151,34 @@ async function Configuracoes({ params, searchParams }: Pick<Props, "params" | "s
           <ul className={ui.list}>
             {team.map((m) => {
               const me = m.user_id === user.id;
+              const mine = memberOf.get(m.user_id);
+              const access = readAccess(mine?.access);
+              const exceptions = accessExceptions(m.role, access, accessKeys);
+              const name = [m.first_name, m.last_name].filter(Boolean).join(" ") || m.email;
               // Admin não mexe em dono nem promove a dono (a RLS confere de novo).
               const editable = canManage && !me && (myRole === "owner" || m.role !== "owner");
               return (
                 <li key={m.user_id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
-                  <span className="min-w-0 truncate">
-                    {[m.first_name, m.last_name].filter(Boolean).join(" ") || m.email}
+                  <span className="min-w-0">
+                    <span className="break-words">{name}</span>
                     {me && <span className="text-tinta-suave"> (você)</span>}
                     <span className="block text-xs text-tinta-suave">
                       {m.first_name ? `${m.email} · ` : ""}desde {dataCurta.format(new Date(m.joined_at))}
-                      {m.role !== "owner" && (canCreateOf.get(m.user_id) ? " · pode criar organizações" : " · não cria organizações")}
+                      {m.role !== "owner" && (mine?.can_create_orgs ? " · pode criar organizações" : " · não cria organizações")}
                     </span>
+                    {(editable || exceptions) && (
+                      <span className="block text-xs text-tinta-suave" data-member-summary>
+                        {[ROLE_LABEL[m.role] ?? m.role, exceptions].filter(Boolean).join(" · ")}
+                      </span>
+                    )}
+                    {me && (
+                      <span className="block text-xs text-tinta-suave" data-my-access>
+                        Você pode: {canManage ? "tudo" : accessSummary(m.role, access, accessKeys).toLowerCase()}
+                      </span>
+                    )}
                   </span>
                   {editable ? (
-                    <span className="flex flex-wrap items-center gap-2">
-                      <form action={changeMemberRole} className="flex items-center gap-2">
-                        <input type="hidden" name="orgId" value={orgId} />
-                        <input type="hidden" name="userId" value={m.user_id} />
-                        <label className="sr-only" htmlFor={`papel-${m.user_id}`}>
-                          Papel de {m.email}
-                        </label>
-                        <select id={`papel-${m.user_id}`} name="role" defaultValue={m.role} className={ui.select}>
-                          {ROLES.filter((r) => myRole === "owner" || r !== "owner").map((r) => (
-                            <option key={r} value={r}>
-                              {ROLE_LABEL[r]}
-                              {rolePrice(r)}
-                            </option>
-                          ))}
-                        </select>
-                        <SubmitButton variant="ghost" pendingText="Salvando…">
-                          Salvar
-                        </SubmitButton>
-                      </form>
-                      {m.role !== "owner" && (
-                        <form action={setMemberCanCreateOrgs} data-member-can-create={canCreateOf.get(m.user_id) ? "sim" : "nao"}>
-                          <input type="hidden" name="orgId" value={orgId} />
-                          <input type="hidden" name="userId" value={m.user_id} />
-                          <input type="hidden" name="allow" value={canCreateOf.get(m.user_id) ? "0" : "1"} />
-                          <SubmitButton variant="ghost" pendingText="Salvando…">
-                            {canCreateOf.get(m.user_id) ? "Travar criar organizações" : "Liberar criar organizações"}
-                          </SubmitButton>
-                        </form>
-                      )}
+                    <>
                       <form action={removeMember}>
                         <input type="hidden" name="orgId" value={orgId} />
                         <input type="hidden" name="userId" value={m.user_id} />
@@ -195,7 +186,18 @@ async function Configuracoes({ params, searchParams }: Pick<Props, "params" | "s
                           Tirar da equipe
                         </button>
                       </form>
-                    </span>
+                      <MemberAccessForm
+                        orgId={orgId}
+                        userId={m.user_id}
+                        name={name}
+                        role={m.role}
+                        access={access}
+                        canCreate={mine?.can_create_orgs ?? false}
+                        roles={ROLES.filter((r) => myRole === "owner" || r !== "owner").map((r) => ({ value: r, label: `${ROLE_LABEL[r]}${rolePrice(r)}` }))}
+                        plan={planNow}
+                        planId={plan?.plan_id ?? null}
+                      />
+                    </>
                   ) : (
                     <span className={`shrink-0 ${ui.tag}`}>{ROLE_LABEL[m.role] ?? m.role}</span>
                   )}
@@ -219,11 +221,12 @@ async function Configuracoes({ params, searchParams }: Pick<Props, "params" | "s
         (canManage ? (
           <Convidar
             orgId={orgId}
+            plan={planNow}
             planId={plan?.plan_id ?? null}
             status={plan?.status ?? null}
             billing={plan?.billing ?? null}
             members={team.map((m) => m.role)}
-            teamAllowed={planAllows(effectivePlan(plan ?? null), "equipe")}
+            teamAllowed={planAllows(planNow, "equipe")}
           />
         ) : (
           <p className={ui.muted}>Só dono e admin convidam pessoas.</p>
@@ -240,6 +243,7 @@ async function Configuracoes({ params, searchParams }: Pick<Props, "params" | "s
 
 async function Convidar({
   orgId,
+  plan,
   planId,
   status,
   billing,
@@ -247,6 +251,7 @@ async function Convidar({
   teamAllowed,
 }: {
   orgId: string;
+  plan: PlanId;
   planId: string | null;
   status: SubscriptionStatus | null;
   billing: "mensal" | "anual" | null;
@@ -256,7 +261,7 @@ async function Convidar({
 }) {
   const supabase = await createClient();
   const [{ data: invites }, origin] = await Promise.all([
-    supabase.from("invites").select("id, email, role, token, expires_at").eq("org_id", orgId).is("accepted_at", null).order("created_at"),
+    supabase.from("invites").select("id, email, role, access, token, expires_at").eq("org_id", orgId).is("accepted_at", null).order("created_at"),
     getOrigin(),
   ]);
   return (
@@ -267,7 +272,7 @@ async function Convidar({
         </h2>
         <p className={ui.muted}>Modelagem e gestão pagam assento cheio; estilista tem preço menor; só leitura não paga.</p>
         {teamAllowed ? (
-          <InviteForm orgId={orgId} planId={planId} status={status} billing={billing} members={members} pending={(invites ?? []).map((i) => i.role)} />
+          <InviteForm orgId={orgId} plan={plan} planId={planId} status={status} billing={billing} members={members} pending={(invites ?? []).map((i) => i.role)} />
         ) : (
           <PlanLock feature="equipe" />
         )}
@@ -283,8 +288,8 @@ async function Convidar({
             {invites.map((inv) => (
               <li key={inv.id} className={`${ui.card} space-y-3 p-4`}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="truncate">
-                    {inv.email} · {ROLE_LABEL[inv.role] ?? inv.role}
+                  <span className="min-w-0 break-words">
+                    {[inv.email, ROLE_LABEL[inv.role] ?? inv.role, accessExceptions(inv.role, readAccess(inv.access), accessKeysFor(plan))].filter(Boolean).join(" · ")}
                   </span>
                   <span className="text-xs text-tinta-suave">vence em {dataCurta.format(new Date(inv.expires_at))}</span>
                 </div>

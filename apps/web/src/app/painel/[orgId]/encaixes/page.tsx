@@ -6,7 +6,7 @@ import { requireUser } from "@/lib/auth";
 import { jobNotes } from "@/lib/encaixe/queue";
 import { isUuid } from "@/lib/ids";
 import { PlanLock } from "@/components/plan-lock";
-import { canNest, getMyRole, getOrgPlan } from "@/lib/org-access";
+import { canNest, getMember, getOrgPlan } from "@/lib/org-access";
 import { planAllows } from "@/lib/plans";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
@@ -29,8 +29,8 @@ async function Encaixes({ params }: { params: Params }) {
   const user = await requireUser(`/painel/${orgId}/encaixes`);
   const supabase = await createClient();
 
-  const [role, plan, jobsRes] = await Promise.all([
-    getMyRole(supabase, orgId, user.id),
+  const [member, plan, jobsRes] = await Promise.all([
+    getMember(supabase, orgId, user.id),
     getOrgPlan(supabase, orgId),
     supabase
       .from("nest_jobs")
@@ -39,7 +39,7 @@ async function Encaixes({ params }: { params: Params }) {
       .order("created_at", { ascending: false })
       .limit(50),
   ]);
-  if (!role) notFound();
+  if (!member) notFound();
 
   const jobs: QueueJob[] = (jobsRes.data ?? []).map((j) => {
     const product = j.products as unknown as { name: string; reference: string | null } | null;
@@ -69,7 +69,7 @@ async function Encaixes({ params }: { params: Params }) {
         description="Os pedidos rodam um de cada vez no navegador de quem liga o processador e viram riscos salvos no produto. Para pôr um pedido na fila, abra o encaixe de um produto."
       />
       {!planAllows(plan, "encaixe") && <PlanLock feature="encaixe" />}
-      <NestQueue orgId={orgId} jobs={jobs} canProcess={canNest(role, plan)} />
+      <NestQueue orgId={orgId} jobs={jobs} canProcess={canNest(member, plan)} />
     </div>
   );
 }

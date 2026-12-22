@@ -64,7 +64,7 @@ export type DbError = { code?: string; message?: string };
 export function approvalErrorMessage(error: DbError): string {
   switch (error.code) {
     case "42501":
-      return "Você não tem permissão para pedir aprovação deste molde.";
+      return "Você não tem o acesso \"Aprovação da cliente\". Peça ao dono ou a um admin da organização.";
     case "P0002":
       return "Este link de aprovação não vale mais (vencido ou inválido).";
     case "23505":

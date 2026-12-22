@@ -324,6 +324,14 @@ describe("quem muda os acessos", () => {
     expect((await mudar(c.dono, c.orgId, modelista, "owner")).role).toBe("owner");
   });
 
+  it("cada um lê o próprio papel e acessos (é o que as telas usam)", async () => {
+    const c = await cenario();
+    await mudar(c.dono, c.orgId, c.equipe.modelista, "modelista", { encaixe: false });
+    const lido = await as(db, c.equipe.modelista, (q) =>
+      q.query("select role, access from public.org_members where org_id = $1 and user_id = $2", [c.orgId, c.equipe.modelista.id]));
+    expect(lido.rows).toEqual([{ role: "modelista", access: { encaixe: false } }]);
+  });
+
   it("a organização B não alcança a A, e a coluna não se escreve direto", async () => {
     const a = await cenario();
     const b = await cenario();
