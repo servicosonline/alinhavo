@@ -7,6 +7,8 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import type { ProvaPart } from "@/lib/prova/protocol";
 import type { RenderQuality } from "@/lib/prova/quality";
 import { foldOcclusion, heatherOffsets, orientOutward, pieceComponents, vertexAdjacency, type Adjacency } from "@/lib/prova/shading";
+import { coverRepeat, type StudioSettings } from "@/lib/prova/studio";
+import { backdropTexture, studioEnvironment } from "./studio-light";
 import { FabricLibrary, setSheenColor, WEAVE_MAP_KEY } from "./fabric-materials";
 
 /** Quanto a roupa é desenhada para fora da superfície dela, em mm (só visual). */
@@ -14,6 +16,14 @@ const GARMENT_LIFT = 4;
 
 /** Força da luz de ambiente (reflexo da sala); o resto vem da luz principal. */
 const ENVIRONMENT_INTENSITY = 0.4;
+
+/** Luzes do estúdio (`setStudio`): valores de olho, como os do tecido. */
+const STUDIO_KEY = 2.5;
+const STUDIO_RIM = 1.1;
+const STUDIO_TOP = 0.4;
+const STUDIO_ENVIRONMENT = 0.45;
+/** Altura da luz principal do estúdio, em graus acima do horizonte. */
+const STUDIO_KEY_HEIGHT = 32;
 
 /** Folga da caixa de sombra da luz principal além do chão, em metros. */
 const SHADOW_MARGIN = 0.4;
@@ -46,6 +56,14 @@ export class Stage {
   private quality: RenderQuality = "alta";
   private floor: THREE.Mesh;
   private key: THREE.DirectionalLight;
+  private rim: THREE.DirectionalLight;
+  /** Luz de cima do estúdio: assenta os pés no chão com uma sombra logo embaixo. */
+  private top: THREE.DirectionalLight;
+  private plainFloor: THREE.Material;
+  /** O estúdio ligado (null = luz neutra e fundo liso, das vistas de mapa e da grade). */
+  private studio: StudioSettings | null = null;
+  private studioEnv: THREE.Texture | null = null;
+  private studioFloor: THREE.ShadowMaterial | null = null;
   private environment: THREE.Texture;
   private frame = 0;
   private resize: ResizeObserver;
@@ -85,11 +103,8 @@ export class Stage {
     this.environment = pmrem.fromScene(room, 0.04).texture;
     room.dispose();
     pmrem.dispose();
-    this.scene.environment = this.environment;
-    this.scene.environmentIntensity = ENVIRONMENT_INTENSITY;
 
-    this.key = new THREE.DirectionalLight(0xfff6ea, 2.6);
-    this.key.position.set(1.2, 3, 2);
+    this.key = new THREE.DirectionalLight(0xfff6ea);
     this.key.castShadow = true;
     this.key.shadow.mapSize.set(2048, 2048);
     this.key.shadow.bias = -0.0004;
@@ -99,11 +114,23 @@ export class Stage {
     this.key.shadow.camera.far = 7;
     this.scene.add(this.key);
     this.scene.add(this.key.target);
-    const rim = new THREE.DirectionalLight(0xffffff, 0.8);
-    rim.position.set(-2, 2.2, -2.2);
-    this.scene.add(rim);
+    this.rim = new THREE.DirectionalLight(0xffffff, 0.8);
+    this.scene.add(this.rim);
+    this.top = new THREE.DirectionalLight(0xffffff, STUDIO_TOP);
+    this.top.position.set(0, 3.5, 0);
+    this.top.shadow.mapSize.set(1024, 1024);
+    this.top.shadow.bias = -0.0004;
+    this.top.shadow.normalBias = SHADOW_NORMAL_BIAS;
+    this.top.shadow.radius = 8;
+    this.top.shadow.camera.near = 0.5;
+    this.top.shadow.camera.far = 5;
+    Object.assign(this.top.shadow.camera, { left: -1.2, right: 1.2, top: 1.2, bottom: -1.2 });
+    this.top.visible = false;
+    this.scene.add(this.top);
+    this.neutralLights();
 
-    this.floor = new THREE.Mesh(new THREE.CircleGeometry(1, 64), new THREE.MeshStandardMaterial({ color: 0xebe3d3, roughness: 1 }));
+    this.plainFloor = new THREE.MeshStandardMaterial({ color: 0xebe3d3, roughness: 1 });
+    this.floor = new THREE.Mesh(new THREE.CircleGeometry(1, 64), this.plainFloor);
     this.floor.rotation.x = -Math.PI / 2;
     this.floor.receiveShadow = true;
     this.setFloor(0.9, 0.9);
@@ -148,9 +175,81 @@ export class Stage {
       this.controls.update();
       this.animate?.();
       this.beforeRender?.();
-      this.renderer.render(this.scene, this.camera);
+      this.render();
     };
     loop();
+  }
+
+  /** Desenha um quadro com a câmera de agora (também a captura): a luz e o fundo do estúdio seguem a câmera. */
+  render() {
+    this.aimStudio();
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  /** A luz de sempre: principal quase de frente, contraluz fraca e sala clara. */
+  private neutralLights() {
+    this.key.intensity = 2.6;
+    this.key.position.set(1.2, 3, 2);
+    this.key.target.position.set(0, 0, 0);
+    this.rim.intensity = 0.8;
+    this.rim.position.set(-2, 2.2, -2.2);
+    this.scene.environment = this.environment;
+    this.scene.environmentIntensity = ENVIRONMENT_INTENSITY;
+    this.scene.environmentRotation.set(0, 0, 0);
+    this.scene.background = null;
+  }
+
+  /**
+   * Estúdio (vista Tecido): fundo com sombra projetada, luz de lado e o chão só com a sombra.
+   * null volta à luz neutra, onde as cores dos mapas são lidas.
+   */
+  setStudio(settings: StudioSettings | null) {
+    const before = this.studio;
+    this.studio = settings;
+    if (!settings) {
+      if (!before) return;
+      (this.scene.background as THREE.Texture | null)?.dispose();
+      this.neutralLights();
+      this.top.visible = false;
+      this.floor.material = this.plainFloor;
+      this.floor.visible = true;
+      return;
+    }
+    this.studioEnv ??= studioEnvironment(this.renderer);
+    this.studioFloor ??= new THREE.ShadowMaterial({ opacity: 0.32 });
+    this.scene.environment = this.studioEnv;
+    this.scene.environmentIntensity = STUDIO_ENVIRONMENT;
+    this.key.intensity = STUDIO_KEY;
+    this.rim.intensity = STUDIO_RIM;
+    this.top.visible = true;
+    this.top.castShadow = this.quality === "alta";
+    this.floor.material = this.studioFloor;
+    // Sem o corpo a peça fica no ar: a sombra no chão, lá embaixo, só confundiria.
+    this.floor.visible = !settings.garmentOnly;
+    const same = before && before.backdrop === settings.backdrop && before.tone === settings.tone && before.lightSide === settings.lightSide;
+    if (!same) {
+      (this.scene.background as THREE.Texture | null)?.dispose();
+      this.scene.background = backdropTexture(settings);
+    }
+  }
+
+  /** O estúdio gira com a câmera (como a peça girando na frente da parede): toda vista tem a luz de lado. */
+  private aimStudio() {
+    if (!this.studio) return;
+    const { x, z } = this.controls.target;
+    const camera = Math.atan2(this.camera.position.x - x, this.camera.position.z - z);
+    const azimuth = camera + THREE.MathUtils.degToRad(this.studio.lightSide);
+    const height = THREE.MathUtils.degToRad(STUDIO_KEY_HEIGHT);
+    this.key.target.position.set(0, 0.9, 0);
+    this.key.position.set(Math.sin(azimuth) * Math.cos(height) * 3.8, 0.9 + Math.sin(height) * 3.8, Math.cos(azimuth) * Math.cos(height) * 3.8);
+    // A contraluz vem de trás, do lado oposto ao da luz principal.
+    const back = camera + Math.PI - THREE.MathUtils.degToRad(Math.sign(this.studio.lightSide || -1) * -35);
+    this.rim.position.set(Math.sin(back) * 3, 2.2, Math.cos(back) * 3);
+    this.scene.environmentRotation.y = azimuth;
+    const background = this.scene.background as THREE.Texture;
+    const repeat = coverRepeat(this.camera.aspect);
+    background.repeat.set(repeat.x, repeat.y);
+    background.offset.set((1 - repeat.x) / 2, (1 - repeat.y) / 2);
   }
 
   /** Guarda a câmera de agora como o enquadramento inicial (o que "Centralizar" devolve). */
@@ -188,6 +287,7 @@ export class Stage {
     const alta = quality === "alta";
     this.renderer.shadowMap.enabled = alta;
     this.key.castShadow = alta;
+    this.top.castShadow = alta;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, alta ? 2 : 1.25));
     // Ligar ou desligar a sombra muda os shaders de todos os materiais.
     this.scene.traverse((obj) => {
@@ -227,8 +327,12 @@ export class Stage {
     this.resize.disconnect();
     this.controls.dispose();
     this.floor.geometry.dispose();
-    (this.floor.material as THREE.Material).dispose();
+    this.plainFloor.dispose();
+    this.studioFloor?.dispose();
+    (this.scene.background as THREE.Texture | null)?.dispose();
+    this.studioEnv?.dispose();
     this.key.shadow.dispose();
+    this.top.shadow.dispose();
     this.environment.dispose();
     this.fabrics.dispose();
     this.renderer.dispose();

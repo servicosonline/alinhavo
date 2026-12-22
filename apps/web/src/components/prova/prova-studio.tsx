@@ -22,7 +22,9 @@ import { WASHES, washable, type WashId } from "@/lib/prova/wash";
 import { FABRIC_COLOR, garmentPaint } from "@/lib/prova/paint";
 import { defaultQuality, deviceHints, QUALITIES, type RenderQuality } from "@/lib/prova/quality";
 import { formatCm } from "@/lib/units";
+import { STUDIO_DEFAULT, type StudioSettings } from "@/lib/prova/studio";
 import { ui } from "../ui";
+import { StudioPanel } from "./studio-panel";
 import { addCaptures, type Capture } from "@/lib/prova/captures";
 import { AdjustPanel, type AdjustPreset, type ProvaSaveMode } from "./adjust-panel";
 import { EasePanel } from "./ease-panel";
@@ -345,6 +347,9 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
   const wash: WashId = washable(fabric) && !photo ? washChosen : "crua";
   const washRef = useRef<{ id: WashId; fabricHex: string } | null>(null);
   const viewModeRef = useRef<View>("tecido");
+  /** Fundo, luz e "só a peça": só na vista Tecido (as outras ficam na luz neutra, com o corpo). */
+  const [studio, setStudio] = useState<StudioSettings>(STUDIO_DEFAULT);
+  const studioRef = useRef(studio);
   /** Últimos mapas recebidos, as roupas (com o look) e o total de vértices, para pintar ao trocar a vista. */
   const lastMapsRef = useRef<{ maps: ProvaMaps | null; fabricLimit: number; parts: ProvaPart[]; vertices: number }>({
     maps: null,
@@ -358,6 +363,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
     if (!scene) return;
     const { maps: m, parts, vertices } = lastMapsRef.current;
     const v = viewModeRef.current;
+    scene.setStudio(v === "tecido" ? studioRef.current : null);
     scene.setMapColors(v === "fio" ? null : garmentPaint(v, m, parts, vertices, washRef.current), colorRef.current, v === "fio");
   }, []);
 
@@ -672,6 +678,12 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
     sceneRef.current?.setQuality(quality);
     paint(sceneRef.current);
   }, [quality, paint]);
+
+  // O estúdio só muda a luz e o fundo.
+  useEffect(() => {
+    studioRef.current = studio;
+    if (viewModeRef.current === "tecido") sceneRef.current?.setStudio(studio);
+  }, [studio]);
 
   // Trocar a lavagem só repinta.
   useEffect(() => {
@@ -1246,6 +1258,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
               ))}
             </div>
           </fieldset>
+          {view === "tecido" && mode === "um" && <StudioPanel value={studio} onChange={setStudio} disabled={kitBusy} />}
           {view === "fio" && (
             <p className="text-xs text-tinta-suave" data-grain-note>
               Quadrados de 5 cm desenhados no tecido plano, com a seta no fio. Onde o quadrado vira losango, o tecido está enviesado; onde
