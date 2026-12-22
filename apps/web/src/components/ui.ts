@@ -34,6 +34,14 @@ export const ui = {
   /** A mesma lista, sem cortar o que sai dela (menu ⋯ nas linhas de baixo). */
   listOpen: "divide-y divide-tinta/10 rounded-2xl border border-tinta/10 bg-white",
   row: "flex items-center justify-between gap-4 px-5 py-4 transition hover:bg-papel",
+  /**
+   * Formulário que abre de um botão (`<details className={ui.popoverRoot}>` com o quadro em `ui.popover` e a
+   * largura em `md:w-[…]`). Abaixo de 768 px ele abre dentro da página, na largura toda, e empurra o resto:
+   * suspenso, saía pela esquerda da tela e o botão de enviar parava atrás da barra de baixo (Fase 15.2).
+   */
+  popoverRoot: "relative max-md:open:w-full",
+  popover:
+    "mt-2 rounded-2xl border border-tinta/10 bg-white p-6 shadow-[0_24px_50px_-28px_rgb(29_27_24/0.55)] md:absolute md:right-0 md:z-30",
   /** Etiqueta pequena (status, contagem). */
   tag: "inline-flex items-center rounded-full border border-tinta/20 px-2.5 py-0.5 font-mono text-[11px] text-tinta-suave",
   tagAlert: "inline-flex items-center rounded-full bg-linha/10 px-2.5 py-0.5 font-mono text-[11px] font-medium text-linha",

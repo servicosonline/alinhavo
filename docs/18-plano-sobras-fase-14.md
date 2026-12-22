@@ -65,6 +65,8 @@ Branch: `fase-15-2-quadros`. Junta dois menores que ficam no mesmo lugar.
 - no **último** produto da lista, "Salvar banca" pode ser tocado, inclusive com o motivo aberto;
 - "Apagar aprovação" aparece inteiro, e cancelar o "Encerrar link" não muda nada.
 
+**Feito (21/12/2026):** a medição achou mais do que o plano dizia. Em 375 px, "Editar", "Novo produto", "Nova etapa" e o ⋯ da coleção também saíam pela esquerda, e "Editar" saía até em 1280 px quando o nome da coleção é longo. Por isso, abaixo de 768 px os formulários abrem dentro da página, empurrando o resto (`ui.popoverRoot` e `ui.popover`); só o menu largo do produto fica fixo acima da barra. "Apagar aprovação" foi resolvido pondo o ⋯ no fim da linha, sem opção nova no `MoreMenu`: em 375 px, ao lado do "Encerrar link", o menu não caberia para nenhum dos lados. Medido em 375, 640, 768 e 1280 px: quadros e menus dentro da janela e "Salvar banca" ao alcance no último produto, com o motivo aberto. **Exceção:** em 375 px, os três campos de % do mix em "Editar" têm 92 px (cabem dois ou três dígitos). O "Encerrar link" foi testado numa página temporária com dados falsos, porque não havia link aberto: cancelar não envia nada, aceitar envia uma vez.
+
 ### 15.3 O Acabado fica depois do link (Opus, pequeno)
 Branch: `fase-15-3-acabado-fica`. Vai no Opus porque mexe no efeito que monta a Prova inteira.
 

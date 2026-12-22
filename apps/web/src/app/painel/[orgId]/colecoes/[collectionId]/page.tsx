@@ -72,7 +72,6 @@ const STATE_STYLE: Record<MilestoneState, string> = {
 
 const APPROVAL_TEXT = { aprovado: "Cliente aprovou", ajustes: "Cliente pediu ajustes", pendente: "Aguardando a cliente" } as const;
 
-const popover = `${ui.card} absolute right-0 z-30 mt-2 shadow-[0_24px_50px_-28px_rgb(29_27_24/0.55)]`;
 const summaryReset = "cursor-pointer list-none [&::-webkit-details-marker]:hidden";
 
 /**
@@ -350,28 +349,30 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
           title={col.name}
         />
         {canEdit && (
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 max-md:w-full md:ml-auto">
             <TrackingShare orgId={orgId} kind="colecao" targetId={collectionId} title={col.name} orgName={orgName} back={base} links={tracking} />
-            <details className="relative" open={editing} id="editar-colecao">
+            <details className={ui.popoverRoot} open={editing} id="editar-colecao">
               <summary className={`${ui.buttonSecondary} ${summaryReset}`}>Editar</summary>
-              <div className={`${popover} w-[min(92vw,26rem)]`}>
+              <div className={`${ui.popover} md:w-[28rem]`}>
                 <EditCollectionForm orgId={orgId} collection={col} />
               </div>
             </details>
-            <details className="relative">
+            <details className={ui.popoverRoot}>
               <summary className={`${ui.buttonPrimary} ${summaryReset}`}>+ Novo produto</summary>
-              <div className={`${popover} w-[min(92vw,30rem)]`}>
+              <div className={`${ui.popover} md:w-[30rem]`}>
                 <CreateProductForm orgId={orgId} collectionId={collectionId} />
               </div>
             </details>
-            <MoreMenu label={`Mais ações de ${col.name}`}>
-              <form action={setCollectionArchived}>
-                {hidden({ collectionId, archive: col.archived_at ? "0" : "1" })}
-                <button type="submit" className={menuItem}>
-                  {col.archived_at ? "Restaurar coleção" : "Arquivar coleção"}
-                </button>
-              </form>
-            </MoreMenu>
+            <div className="ml-auto">
+              <MoreMenu label={`Mais ações de ${col.name}`}>
+                <form action={setCollectionArchived}>
+                  {hidden({ collectionId, archive: col.archived_at ? "0" : "1" })}
+                  <button type="submit" className={menuItem}>
+                    {col.archived_at ? "Restaurar coleção" : "Arquivar coleção"}
+                  </button>
+                </form>
+              </MoreMenu>
+            </div>
           </div>
         )}
       </div>
@@ -522,9 +523,9 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
                 : `${doneMilestones} de ${milestones.length} etapas concluídas${lateMilestones ? ` · ${lateMilestones} ${lateMilestones === 1 ? "atrasada" : "atrasadas"}` : ""}`}
             </p>
             {canEdit && (
-              <details className="relative">
+              <details className={ui.popoverRoot}>
                 <summary className={`${ui.buttonPrimary} ${summaryReset}`}>+ Nova etapa</summary>
-                <div className={`${popover} w-[min(92vw,40rem)]`}>
+                <div className={`${ui.popover} md:w-[34rem]`}>
                   <CreateMilestoneForm orgId={orgId} collectionId={collectionId} team={team} />
                 </div>
               </details>

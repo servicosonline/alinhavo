@@ -81,10 +81,10 @@ async function Colecoes({ params, searchParams }: Pick<Props, "params" | "search
       <div className="flex flex-wrap items-end justify-between gap-4">
         <PageHeader title="Coleções" description="Cada coleção junta os produtos, o estágio de cada um, os prazos e o cronograma até o lançamento." />
         {canEdit && (
-          // Sempre à direita, mesmo quando desce para a linha de baixo: o popover abre para a esquerda e cabe na tela.
-          <details id="nova-colecao" className="group relative ml-auto">
+          // À direita no computador, mesmo quando desce de linha: o quadro abre para a esquerda e cabe na tela.
+          <details id="nova-colecao" className={`${ui.popoverRoot} md:ml-auto`}>
             <summary className={`${ui.buttonPrimary} cursor-pointer list-none [&::-webkit-details-marker]:hidden`}>+ Nova coleção</summary>
-            <div className={`${ui.card} absolute right-0 z-30 mt-2 w-[min(calc(100vw-2rem),34rem)] shadow-[0_24px_50px_-28px_rgb(29_27_24/0.55)]`}>
+            <div className={`${ui.popover} md:w-[34rem]`}>
               <CreateCollectionForm orgId={orgId} />
               <OpenOnHash id="nova-colecao" />
             </div>

@@ -1,10 +1,10 @@
-import { SubmitButton } from "@/components/submit-button";
 import { ui } from "@/components/ui";
 import { getOrigin } from "@/lib/origin";
 import { MoreMenu } from "@/components/more-menu";
 import {
   approvalLink,
   approvalLinkState,
+  closeApprovalConfirm,
   deleteApprovalConfirm,
   formatDate,
   readSettings,
@@ -13,8 +13,7 @@ import {
 } from "@/lib/prova/approval";
 import type { createClient } from "@/lib/supabase/server";
 import { CopyLink } from "../../copy-link";
-import { DeleteApprovalButton } from "./delete-approval";
-import { closeApproval } from "./prova/actions";
+import { CloseApprovalButton, DeleteApprovalButton } from "./approval-buttons";
 
 type Client = Awaited<ReturnType<typeof createClient>>;
 
@@ -26,7 +25,7 @@ const STATUS_STYLE = {
 
 /**
  * Aprovações pedidas pela Prova: status, quem respondeu e o link (enquanto valer).
- * "Encerrar link" fecha o link e guarda tudo (Fase 14.3); apagar fica no ⋯, com confirmação.
+ * "Encerrar link" fecha o link e guarda tudo (Fase 14.3); apagar fica no ⋯. Os dois perguntam antes.
  */
 export async function ApprovalsList({
   supabase,
@@ -89,18 +88,14 @@ export async function ApprovalsList({
               {canEdit && (
                 <div className="flex flex-wrap items-center gap-2">
                   {open && (
-                    <form action={closeApproval}>
-                      <input type="hidden" name="orgId" value={orgId} />
-                      <input type="hidden" name="patternId" value={patternId} />
-                      <input type="hidden" name="approvalId" value={a.id} />
-                      <SubmitButton variant="ghost" pendingText="Encerrando…">
-                        Encerrar link
-                      </SubmitButton>
-                    </form>
+                    <CloseApprovalButton orgId={orgId} patternId={patternId} approvalId={a.id} confirmText={closeApprovalConfirm(a)} />
                   )}
-                  <MoreMenu label={`Ações da aprovação da versão ${a.version_number}`}>
-                    <DeleteApprovalButton orgId={orgId} patternId={patternId} approvalId={a.id} confirmText={deleteApprovalConfirm(a)} />
-                  </MoreMenu>
+                  {/* No fim da linha: o menu abre para a esquerda. */}
+                  <div className="ml-auto">
+                    <MoreMenu label={`Ações da aprovação da versão ${a.version_number}`}>
+                      <DeleteApprovalButton orgId={orgId} patternId={patternId} approvalId={a.id} confirmText={deleteApprovalConfirm(a)} />
+                    </MoreMenu>
+                  </div>
                 </div>
               )}
             </li>

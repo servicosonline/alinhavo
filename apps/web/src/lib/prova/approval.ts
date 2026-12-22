@@ -90,6 +90,15 @@ export function approvalLinkState(a: { expires_at: string; closed_at: string | n
   return a.expires_at <= nowIso ? "vencido" : "aberto";
 }
 
+/** Confirmação de "Encerrar link": o que a cliente perde, o que fica guardado e que o link não reabre. */
+export function closeApprovalConfirm(a: { status: keyof typeof STATUS_LABEL; video_path: string | null }): string {
+  const media = a.video_path ? "as imagens e o vídeo 360°" : "as imagens";
+  const pending = a.status === "pendente";
+  const loses = pending ? `A cliente deixa de ver ${media} e não consegue mais responder.` : `A cliente deixa de ver ${media}.`;
+  const kept = pending ? "Aqui no painel nada é apagado." : "A resposta dela fica guardada aqui no painel.";
+  return `Encerrar este link? ${loses} ${kept} O link não reabre: para mostrar de novo, peça outra aprovação na Prova.`;
+}
+
 /**
  * Confirmação de "Apagar": diz o que some. O vídeo só se houver; Resultados só
  * no aprovado (é o que conta lá). Encerrar o link não apaga nada disso.
