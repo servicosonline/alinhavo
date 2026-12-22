@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { TRIM_TEXEL_MM } from "@alinhavo/cloth";
+import { SHEEN_GAIN, SHEEN_LIGHTEN } from "../../lib/prova/weave";
 import { WRINKLE_MM } from "../../lib/prova/wrinkles";
 
 /** Atributo da malha com o lugar no tecido, em mm, deslocado por parte (o das rugas). */
@@ -7,6 +8,33 @@ export const CLOTH_UV = "clothUv";
 
 /** Atributo da malha com o lugar no mapa de distâncias da parte (`garmentTrim`). */
 export const TRIM_UV = "trimUv";
+
+/** Atributo da malha com o lugar na folha de arte, em mm (`artUv`; negativo = parte sem estampa). */
+export const ART_UV = "artUv";
+
+/** Atributo da malha com a sombra das dobras (a oclusão, 0 a 1): a tinta cobre a cor do tecido, não a sombra. */
+export const FOLD_SHADE = "foldShade";
+
+/**
+ * A arte impressa no ponto (`paintArtSheet`): cor linear e quanto cobre. A folha vem em sRGB com o alfa
+ * multiplicado: divide antes de converter. Só do lado de fora: pela gola não se vê a arte das costas.
+ */
+const ART_FUNCTION = `
+uniform sampler2D artMap;
+uniform vec2 artSize;
+uniform float artAmount;
+varying vec2 vArtUv;
+vec4 clothArt() {
+  vec4 ink = texture2D( artMap, vArtUv / artSize );
+  bool outside = gl_FrontFacing;
+  #ifdef FLIP_SIDED
+    outside = ! outside;
+  #endif
+  if ( ! outside || vArtUv.x < 0.0 || ink.a < 0.004 ) return vec4( 0.0 );
+  vec3 color = min( ink.rgb / ink.a, vec3( 1.0 ) );
+  color = mix( pow( ( color + 0.055 ) / 1.055, vec3( 2.4 ) ), color / 12.92, vec3( lessThanEqual( color, vec3( 0.04045 ) ) ) );
+  return vec4( color, ink.a * artAmount );
+}`;
 
 /**
  * O sulco da costura e o degrau da barra dobrada, em mm no tecido (valores de olho). `clothTrim` lê a
@@ -50,7 +78,26 @@ const replaceOnce = (source: string, from: string, to: string) => {
 const centroidNormal = (chunk: string) => replaceOnce(chunk, "varying vec3 vNormal;", "centroid varying vec3 vNormal;");
 
 /**
- * Junta ao shader do three as rugas (somadas ao relevo da trama: o three só aceita um mapa de
+ * Imprime a arte na cor do tecido, logo depois de ela ficar pronta (mesclado, look, lavagem) e antes da
+ * trama e das costuras. `folds`: a sombra das dobras vem na cor por vértice, que a tinta cobriria, então
+ * a tinta a recebe à parte (só em "alta"). Sozinha, serve ao tecido liso da qualidade "leve".
+ */
+export function patchArtShader(shader: { vertexShader: string; fragmentShader: string }, folds: boolean) {
+  const attributes = `attribute vec2 ${ART_UV};\nvarying vec2 vArtUv;${folds ? `\nattribute float ${FOLD_SHADE};\nvarying float vFoldShade;` : ""}`;
+  shader.vertexShader = replaceOnce(
+    replaceOnce(shader.vertexShader, "#include <common>", `#include <common>\n${attributes}`),
+    "#include <uv_vertex>",
+    `#include <uv_vertex>\nvArtUv = ${ART_UV};${folds ? `\nvFoldShade = ${FOLD_SHADE};` : ""}`,
+  );
+  shader.fragmentShader = replaceOnce(
+    replaceOnce(shader.fragmentShader, "#include <common>", `#include <common>${folds ? "\nvarying float vFoldShade;" : ""}${ART_FUNCTION}`),
+    "#include <color_fragment>",
+    `#include <color_fragment>\nvec4 art = clothArt();\ndiffuseColor.rgb = mix( diffuseColor.rgb, art.rgb${folds ? " * vFoldShade" : ""}, art.a );`,
+  );
+}
+
+/**
+ * Junta ao shader do three a arte impressa (`patchArtShader`), as rugas (somadas ao relevo da trama: o three só aceita um mapa de
  * normais), o tom da trama (canal alfa do mapa dela) e as bordas (`clothTrim`: emenda e barra). `weaveTone` 0 apaga tudo: nas
  * vistas de mapa a cor é lida contra a legenda, sem sombra de fio por cima.
  */
@@ -68,12 +115,20 @@ export function patchFabricShader(shader: { vertexShader: string; fragmentShader
   let fragment = replaceOnce(
     replaceOnce(shader.fragmentShader, "#include <normal_pars_fragment>", centroidNormal(THREE.ShaderChunk.normal_pars_fragment)),
     "#include <common>",
-    `#include <common>\nuniform sampler2D wrinkleMap;\nuniform float wrinkleAmount;\nuniform float weaveTone;\nuniform float weaveDetail;\nvarying vec2 vWrinkleUv;${TRIM_FUNCTION}`,
+    `#include <common>\nuniform sampler2D wrinkleMap;\nuniform float wrinkleAmount;\nuniform float weaveTone;\nuniform float weaveDetail;\nuniform float sheenAmount;\nvarying vec2 vWrinkleUv;${TRIM_FUNCTION}`,
   );
   fragment = replaceOnce(
     fragment,
     "#include <color_fragment>",
-    "#include <color_fragment>\nvec3 wrinkle = texture2D( wrinkleMap, vWrinkleUv ).xyz * 2.0 - 1.0;\ndiffuseColor.rgb *= 1.0 + weaveTone * weaveDetail * ( texture2D( normalMap, vNormalMapUv ).a * 2.0 - 1.0 );\nvec3 trim = clothTrim();\ndiffuseColor.rgb *= mix( 1.0, trim.z, weaveTone );",
+    "#include <color_fragment>\nvec3 wrinkle = texture2D( wrinkleMap, vWrinkleUv ).xyz * 2.0 - 1.0;\ndiffuseColor.rgb *= 1.0 + weaveTone * mix( weaveDetail, 1.0, art.a ) * ( texture2D( normalMap, vNormalMapUv ).a * 2.0 - 1.0 );\nvec3 trim = clothTrim();\ndiffuseColor.rgb *= mix( 1.0, trim.z, weaveTone );",
+  );
+  // O brilho do tecido também toma a cor da tinta (`sheenTint`), senão a arte escura fica leitosa de lado.
+  fragment = replaceOnce(
+    fragment,
+    "#include <lights_physical_fragment>",
+    `#include <lights_physical_fragment>\n#ifdef USE_SHEEN\n\tmaterial.sheenColor = mix( material.sheenColor, mix( art.rgb, vec3( 1.0 ), ${SHEEN_LIGHTEN} ) * ${SHEEN_GAIN} * sheenAmount, art.a );\n#endif`,
   );
   shader.fragmentShader = replaceOnce(fragment, "#include <normal_fragment_maps>", normal);
+  // Por último: a arte entra antes do que foi posto acima no mesmo lugar.
+  patchArtShader(shader, true);
 }

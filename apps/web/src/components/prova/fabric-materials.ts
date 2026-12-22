@@ -4,7 +4,8 @@ import type { RenderQuality } from "@/lib/prova/quality";
 import { FABRIC_LOOK, HEATHER_SIZE, heatherColor, heightToNormal, sheenTint, WEAVE_SIZE, weaveStrength, weaveTile, writeWeaveTone } from "@/lib/prova/weave";
 import { WRINKLE_MM, WRINKLE_SIZE, wrinkleHeight, wrinkleStrength } from "@/lib/prova/wrinkles";
 import { TRIM_FAR } from "@alinhavo/cloth";
-import { patchFabricShader } from "./fabric-shader";
+import { ArtImages, type ArtSheet } from "./art-sheet";
+import { patchArtShader, patchFabricShader } from "./fabric-shader";
 
 /** Textura de cor do tecido (o mesclado), guardada em `userData` do material (a vista "Fio" troca o `map` e volta para ela). */
 export const WEAVE_MAP_KEY = "weaveMap";
@@ -12,6 +13,18 @@ export const WEAVE_MAP_KEY = "weaveMap";
 /** Onde o material guarda o mapa das bordas da roupa que o veste (`setTrimMap`). */
 const TRIM_KEY = "trim";
 type TrimUniforms = { map: { value: THREE.Texture }; texel: { value: THREE.Vector2 } };
+
+/** Onde o material guarda a folha de arte da roupa que o veste (`setArtSheet`). */
+const ART_KEY = "art";
+type ArtUniforms = { map: { value: THREE.Texture }; size: { value: THREE.Vector2 }; none: THREE.Texture };
+
+/** Liga a folha de arte da roupa ao material dela (não refaz o shader); null: nenhuma estampa. */
+export function setArtSheet(material: THREE.Material, sheet: ArtSheet | null) {
+  const art = material.userData[ART_KEY] as ArtUniforms | undefined;
+  if (!art) return;
+  art.map.value = sheet?.texture ?? art.none;
+  if (sheet) art.size.value.copy(sheet.size);
+}
 
 /** Mapa de distâncias às bordas (x = costura, y = dobra da barra, em mm) como textura. */
 export function trimTexture(map: { data: Float32Array; width: number; height: number }): THREE.DataTexture {
@@ -30,6 +43,13 @@ export function setTrimMap(material: THREE.Material, texture: THREE.DataTexture)
   if (!trim) return;
   trim.map.value = texture;
   trim.texel.value.set(1 / texture.image.width, 1 / texture.image.height);
+}
+
+/** Um ponto transparente: roupa sem estampa, ou com a folha ainda por pintar. */
+function emptyArt(): THREE.DataTexture {
+  const texture = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+  texture.needsUpdate = true;
+  return texture;
 }
 
 type WeaveTextures = { normal: THREE.DataTexture; color: THREE.DataTexture; wrinkle: THREE.DataTexture };
@@ -61,6 +81,12 @@ export class FabricLibrary {
   private weaveTone = { value: 0 };
   /** Sem bordas (tudo longe), até a roupa ligar o mapa dela. */
   private noTrim = trimTexture({ data: new Float32Array([TRIM_FAR, TRIM_FAR]), width: 1, height: 1 });
+  /** 1 na vista Tecido; nas de mapa (Pressão, Folga, Fio) a arte some, para a cor ser lida contra a legenda. */
+  private artAmount = { value: 1 };
+  /** Folha vazia, até a roupa ligar a dela. */
+  private noArt = emptyArt();
+  /** As imagens das estampas já abertas. */
+  readonly artImages = new ArtImages();
   /** Foto do tecido cadastrado (cor e estampa de verdade), só no molde em prova. */
   private photo: THREE.Texture | null = null;
 
@@ -78,6 +104,17 @@ export class FabricLibrary {
     this.wrinkleAmount.value = wrinkles;
   }
 
+  setArtVisible(visible: boolean) {
+    this.artAmount.value = visible ? 1 : 0;
+  }
+
+  /** A folha de arte que o material lê e as entradas dela no shader. */
+  private art(material: THREE.Material) {
+    const art: ArtUniforms = { map: { value: this.noArt }, size: { value: new THREE.Vector2(1, 1) }, none: this.noArt };
+    material.userData[ART_KEY] = art;
+    return { artMap: art.map, artSize: art.size, artAmount: this.artAmount };
+  }
+
   /** `usePhoto`: a roupa do molde em prova, que veste a foto do tecido (se houver) no lugar do mesclado. */
   material(fabric: FabricId, color: string, quality: RenderQuality, usePhoto = false): THREE.MeshStandardMaterial {
     const look = FABRIC_LOOK[fabric];
@@ -85,6 +122,12 @@ export class FabricLibrary {
     if (quality === "leve") {
       const material = new THREE.MeshStandardMaterial({ color, roughness: look.roughness, side: THREE.DoubleSide, map: photo });
       if (photo) material.userData[WEAVE_MAP_KEY] = photo;
+      const art = this.art(material);
+      material.onBeforeCompile = (shader) => {
+        Object.assign(shader.uniforms, art);
+        patchArtShader(shader, false);
+      };
+      material.customProgramCacheKey = () => "tecido-leve";
       return material;
     }
     const tex = this.weave(fabric);
@@ -107,7 +150,9 @@ export class FabricLibrary {
     });
     const trim: TrimUniforms = { map: { value: this.noTrim }, texel: { value: new THREE.Vector2(1, 1) } };
     material.userData[TRIM_KEY] = trim;
+    const art = this.art(material);
     material.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, art);
       shader.uniforms.trimMap = trim.map;
       shader.uniforms.trimTexel = trim.texel;
       shader.uniforms.wrinkleMap = { value: tex.wrinkle };
@@ -115,6 +160,7 @@ export class FabricLibrary {
       shader.uniforms.weaveTone = this.weaveTone;
       // A foto já traz a cor da trama dela.
       shader.uniforms.weaveDetail = { value: photo ? 0 : 1 };
+      shader.uniforms.sheenAmount = { value: look.sheen };
       patchFabricShader(shader);
     };
     material.customProgramCacheKey = () => "tecido";
@@ -163,6 +209,7 @@ export class FabricLibrary {
 
   dispose() {
     this.noTrim.dispose();
+    this.noArt.dispose();
     this.photo?.dispose();
     this.photo = null;
     for (const t of this.textures.values()) {

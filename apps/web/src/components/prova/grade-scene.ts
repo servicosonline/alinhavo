@@ -1,16 +1,18 @@
 import * as THREE from "three";
-import type { Decal, GarmentTrim, Seat } from "@alinhavo/cloth";
+import type { Decal, GarmentArt, GarmentTrim, Seat } from "@alinhavo/cloth";
+import { artSheetSide } from "@/lib/prova/art-sheet";
 import { GRADE_SPACING_MM, gradeCameraDistance, gradeOffsets } from "@/lib/prova/grade";
 import type { ProvaPart } from "@/lib/prova/protocol";
 import type { RenderQuality } from "@/lib/prova/quality";
 import { DecalLayer } from "./decal-layer";
-import { bodyMesh, disposeMesh, garmentGroups, garmentMesh, liftGarment, paintGarment, seatMesh, setGarmentQuality, Stage } from "./stage";
+import { ArtPainter, bodyMesh, disposeMesh, garmentGroups, garmentMesh, liftGarment, paintGarment, seatMesh, setGarmentQuality, Stage } from "./stage";
 
 type Slot = {
   group: THREE.Group;
   body: THREE.Mesh | null;
   seat: THREE.Mesh | null;
   garment: THREE.Mesh | null;
+  art: ArtPainter;
   decals: DecalLayer | null;
   label: THREE.Sprite;
   /** Roupas e cor da malha (para refazer os materiais ao trocar a qualidade). */
@@ -89,7 +91,22 @@ export class GradeScene {
       label.position.set(0, 1950, 0);
       group.add(label);
       this.stage.world.add(group);
-      return { group, body: null, seat: null, garment: null, decals: null, label, parts: [], color: "#ffffff" };
+      const slot: Slot = {
+        group,
+        body: null,
+        seat: null,
+        garment: null,
+        art: new ArtPainter(
+          this.stage,
+          () => slot.garment,
+          () => artSheetSide(this.quality, true),
+        ),
+        decals: null,
+        label,
+        parts: [],
+        color: "#ffffff",
+      };
+      return slot;
     });
     const halfRow = ((sizes.length - 1) * GRADE_SPACING_MM) / 2000;
     this.stage.setFloor(halfRow + 0.9, 0.9);
@@ -124,13 +141,14 @@ export class GradeScene {
   }
 
   /** A roupa de um tamanho e os acabamentos sobre ela. */
-  setGarment(i: number, positions: Float32Array, indices: Uint32Array, color: string, decals: readonly Decal[], uv: Float32Array, parts: readonly ProvaPart[], trim?: GarmentTrim) {
+  setGarment(i: number, positions: Float32Array, indices: Uint32Array, color: string, decals: readonly Decal[], uv: Float32Array, parts: readonly ProvaPart[], trim: GarmentTrim, art: GarmentArt) {
     const slot = this.slots[i];
     if (!slot) return;
     slot.parts = parts;
     slot.color = color;
     const groups = garmentGroups(this.stage.fabrics, parts, indices.length / 3, color, this.quality);
     slot.garment = this.replace(slot.group, slot.garment, garmentMesh(positions, indices, groups, uv, this.quality, trim));
+    slot.art.paint(art);
     if (slot.decals) {
       slot.group.remove(slot.decals.group);
       slot.decals.dispose();
@@ -143,6 +161,17 @@ export class GradeScene {
   updateGarment(i: number, positions: Float32Array) {
     const slot = this.slots[i];
     if (slot?.garment && liftGarment(slot.garment, positions)) slot.decals?.update(slot.garment);
+  }
+
+  /** As estampas de um tamanho mudaram: a roupa fica como está. */
+  setArt(i: number, art: GarmentArt) {
+    const slot = this.slots[i];
+    if (slot?.garment) slot.art.update(art);
+  }
+
+  /** As estampas são da vista Tecido: nas de mapa a arte cobriria as cores. */
+  setArtVisible(visible: boolean) {
+    this.stage.fabrics.setArtVisible(visible);
   }
 
   /** Cores por vértice de um tamanho (mapa); null volta à cor do tecido. */
@@ -165,11 +194,13 @@ export class GradeScene {
       slot.garment.material = groups.map((g) => g.material);
       for (const m of Array.isArray(old) ? old : [old]) m.dispose();
       setGarmentQuality(slot.garment, quality);
+      slot.art.paint();
     }
   }
 
   private clear() {
     for (const slot of this.slots) {
+      slot.art.dispose();
       this.stage.world.remove(slot.group);
       disposeMesh(slot.body);
       disposeMesh(slot.seat);

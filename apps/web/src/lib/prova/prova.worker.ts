@@ -8,6 +8,7 @@ import {
   tuneFabric,
   type Fabric,
   floorCollider,
+  garmentArt,
   garmentDecals,
   garmentTrim,
   garmentUv,
@@ -334,6 +335,7 @@ async function build(setup: ProvaSetup, fresh: () => boolean, grade: Grade): Pro
     crotch: seam ? { body, seam, section: crotchSection(body) } : null,
   };
 
+  const finishes = wears.flatMap((w) => w.finishes);
   const ready: ReadyMessage = {
     type: "ready",
     // Com o body (corpo realista), as posições de desenho e o que ele cobre.
@@ -364,12 +366,9 @@ async function build(setup: ProvaSetup, fresh: () => boolean, grade: Grade): Pro
       main,
     ),
     sit,
-    // Acabamentos de todas as roupas, presos à malha (a cena os move com o tecido).
-    decals: garmentDecals(
-      wears.flatMap((w) => w.finishes),
-      drawn.meshes,
-      drawn.pieceOffset,
-    ),
+    // Acabamentos de todas as roupas, presos à malha (a cena os move com o tecido), e as estampas (a cena as imprime nele).
+    decals: garmentDecals(finishes, drawn.meshes, drawn.pieceOffset),
+    art: garmentArt(finishes, drawn.meshes, drawn.pieceOffset),
   };
   return { run, ready };
 }
