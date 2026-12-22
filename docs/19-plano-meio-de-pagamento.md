@@ -142,6 +142,18 @@ Ainda não testado no Stripe: cartão recusado já na primeira compra, a queda p
 **16.6 · Descontos e nota.** O crédito de indicação vira desconto no Stripe (o primeiro pagamento chama `referral_mark_paid`). Preço fundador: a assinatura dos 10 primeiros fica presa ao preço por 12 meses. A NFS-e começa **à mão** no Emissor Nacional, com uma lista do que falta emitir, e passa para a API quando pesar (referência: 20 notas por mês).
 *Pronto quando:* toda cobrança paga aparece na lista até ter o número da nota.
 
+**Lista de notas programada (22/12/2026); falta ligar o evento `invoice.paid` no Stripe** (depois de publicar, `docs/07`). Migração `20261223120000_notas_a_emitir.sql`, tela *Superadmin → Notas*. O que ficou decidido na construção:
+
+- Cada cobrança paga entra uma vez, com a cópia do nome, CPF ou CNPJ e endereço. Sem esses dados ela entra do mesmo jeito, com aviso.
+- Sai da lista com número, série e dia da nota, ou com o motivo de não ter nota. "Corrigir" devolve para a lista; a auditoria guarda o número anterior.
+- O valor é o que foi pago. Crédito usado (de quem desceu de plano) não gera outra cobrança na lista.
+- As cobranças de teste ficam numa aba separada, para ninguém emitir nota delas.
+- Só o dono da plataforma vê (CPF e endereço); o suporte não.
+- **Suposição a confirmar com o contador:** uma nota por cobrança, pelo valor cheio.
+- **À mão, por enquanto:** devolução feita no Stripe não aparece na lista. Antes da nota, use "Não precisa de nota"; depois dela, é preciso cancelar a nota no emissor.
+
+Faltam nesta etapa: o desconto da indicação e o preço fundador.
+
 ## Antes de cobrar o primeiro cliente
 
 - [ ] Contador contratado e as perguntas de `contador/2026-12-22 assinatura do Alinhavo e Stripe.md` respondidas

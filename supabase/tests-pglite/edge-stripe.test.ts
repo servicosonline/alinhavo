@@ -56,6 +56,7 @@ const deps = (atual: StripeSubscription, over: Partial<Deps> = {}): Deps => ({
   webhookSecret: SECRET,
   subscription: async () => atual,
   apply,
+  recordInvoice: async () => "registrada",
   now: () => (agora += 1000),
   log: () => {},
   ...over,
@@ -240,7 +241,7 @@ describe("aviso → plano", () => {
 
   it("outros avisos e outros métodos", async () => {
     const { orgId } = await cenario();
-    expect((await avisa(sub(orgId), { type: "invoice.paid" })).body.resultado).toBe("ignorado");
+    expect((await avisa(sub(orgId), { type: "invoice.payment_succeeded" })).body.resultado).toBe("ignorado");
     expect((await handle(new Request("https://x"), deps(sub(orgId)))).status).toBe(405);
   });
 });

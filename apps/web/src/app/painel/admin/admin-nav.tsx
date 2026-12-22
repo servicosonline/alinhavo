@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 
 const TABS = [
   { href: "/painel/admin", label: "Clientes", match: (p: string) => p === "/painel/admin" || p.startsWith("/painel/admin/clientes") },
+  { href: "/painel/admin/notas", label: "Notas", match: (p: string) => p.startsWith("/painel/admin/notas") },
   { href: "/painel/admin/tempo", label: "Tempo de produção", match: (p: string) => p.startsWith("/painel/admin/tempo") },
   { href: "/painel/admin/notificacoes", label: "Notificações", match: (p: string) => p.startsWith("/painel/admin/notificacoes") },
   { href: "/painel/admin/ia", label: "IA", match: (p: string) => p.startsWith("/painel/admin/ia") },

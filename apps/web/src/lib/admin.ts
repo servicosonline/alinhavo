@@ -133,6 +133,12 @@ export function auditText(action: string, meta: Record<string, unknown>): string
       return `adicionou um ajudante (${String(meta.papel ?? "")})`;
     case "admin_removido":
       return "tirou um ajudante";
+    case "nota_anotada":
+      return `anotou a nota fiscal ${String(meta.numero ?? "")} (série ${String(meta.serie ?? "")})`;
+    case "nota_dispensada":
+      return "tirou uma cobrança da lista de notas, sem nota";
+    case "nota_reaberta":
+      return meta.numero ? `devolveu à lista a cobrança da nota ${String(meta.numero)} (série ${String(meta.serie ?? "")})` : "devolveu uma cobrança à lista de notas";
     default:
       return action.replace(/_/g, " ");
   }
