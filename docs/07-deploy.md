@@ -181,7 +181,7 @@ Antes, o Supabase que o app usa precisa ter as migrações e a função `stripe-
 6. Com o plano ativo, aceite um convite de Estilista: em até um minuto a assinatura no Stripe ganha o assento, com a diferença proporcional na próxima fatura.
 7. Em *Assinatura*, veja o valor da troca de plano, confira com a fatura de prévia do Stripe e confirme.
 8. Pagamento que falha: numa organização com plano **anual**, troque o cartão no portal por `4000 0000 0000 0341` (guarda, mas recusa a cobrança) e aceite um convite. A diferença é cobrada na hora, falha, e aparece o aviso com o prazo de 15 dias. Troque pelo 4242 e pague a fatura no portal: o aviso some. (O relógio de teste do Stripe não serve aqui: só vale para clientes criados dentro dele.)
-9. Cancele pelo portal: a página diz a data em que termina, e o plano continua até lá.
+9. Cancele pelo portal: a página diz a data em que termina, e o plano continua até lá. No mensal, se alguém entrou na equipe depois do último pagamento, ela mostra também o valor da última cobrança.
 
 Aviso que falha aparece em *Developers → Webhooks* no Stripe, com o botão de reenviar, e em *Edge Functions → Logs* no Supabase. Assinatura paga que não mudou nenhum plano (cobrança em dobro, cortesia, sem organização) avisa os donos da plataforma pelo sino.
 
