@@ -1,6 +1,6 @@
 # 19 · Plano: meio de pagamento (Fase 16, proposta em 22/12/2026)
 
-**Situação:** Stripe aprovado pelo Paulo em 22/12/2026 como provedor único no lançamento (decisão 1). As decisões 2 a 5 seguem abertas. A conta existe só na área de testes, e a etapa 16.0 passou no mesmo dia. As etapas 16.1 e 16.2 estão programadas, com testes automáticos; **falta o pagamento de verdade no modo de teste**, que depende das chaves (passo a passo em `docs/07-deploy.md`).
+**Situação:** Stripe aprovado pelo Paulo em 22/12/2026 como provedor único no lançamento (decisão 1). A decisão 5 também está tomada; as decisões 2 a 4 seguem abertas. A conta existe só na área de testes, e a etapa 16.0 passou no mesmo dia. As etapas 16.1 a 16.3 estão programadas, com testes automáticos; **falta o pagamento de verdade no modo de teste**, que depende das chaves (passo a passo em `docs/07-deploy.md`).
 
 ## Decisão
 
@@ -104,12 +104,19 @@ Regras de sempre: uma branch e um PR por etapa, a partir de `origin/main`; banco
 - O país é o que a pessoa declara nos dados da nota. Cartão emitido fora do Brasil, com CPF ou CNPJ válido, passa.
 - Para o Stripe vão só o e-mail do dono e o id da organização. CPF, CNPJ e endereço ficam no nosso banco.
 - Assinar no meio do teste grátis cobra na hora, e os dias que faltam não somam. A tela diz isso.
-- Pagamento atrasado mantém o plano enquanto o Stripe tenta de novo; a tolerância de 7 dias vem na 16.3.
-- Até a 16.3, cancelar e trocar o cartão ou o plano é pelo suporte, e quem entra na equipe depois de assinar **não muda a cobrança**.
+- Pagamento atrasado mantém o plano enquanto o Stripe tenta de novo; por até 15 dias (16.3).
 - O CNPJ com letras é aceito, aqui e no resto do app (migração `20261222120000_cnpj_com_letras.sql`).
 
-**16.3 · Vida da assinatura.** Portal do cliente, troca de plano e assentos que acompanham a equipe: aceitar convite ou mudar papel ajusta a cobrança, proporcional aos dias. Pagamento que falha tem 7 dias de tolerância, com aviso no app; depois o plano cai para Grátis, sem apagar nada.
+**16.3 · Vida da assinatura.** Portal do cliente, troca de plano e assentos que acompanham a equipe: aceitar convite ou mudar papel ajusta a cobrança, proporcional aos dias. Pagamento que falha tem 15 dias de tolerância, com aviso no app; depois o plano cai para Grátis, sem apagar nada.
 *Pronto quando:* cada caso tem teste, e o convite continua mostrando o valor antes.
+
+**Programada (22/12/2026); falta o teste no Stripe, junto com o da 16.2.** Migração `20261223100000_vida_da_assinatura.sql`, função `stripe-assentos`. O que ficou decidido na construção:
+
+- **Tolerância:** 15 dias a partir do primeiro atraso. O dono recebe um aviso no sino, e a barra da organização mostra até quando o plano vale. O pagamento entrou, o plano volta na hora, mesmo depois do prazo.
+- **Assentos:** qualquer mudança na equipe chega ao Stripe em cerca de um minuto. No mensal, a diferença entra na próxima fatura; no anual, sai no cartão na hora. Com pagamento atrasado, a mudança espera ele entrar.
+- **Troca de plano:** o app mostra quanto cobra hoje antes de confirmar. Descer de plano vira crédito nas próximas faturas, não devolução. O cartão recusou, nada muda.
+- **Fora desta etapa:** passar de mensal para anual (ou o contrário) é pelo suporte.
+- **Portal do Stripe:** cartão, recibos e cancelar no fim do período pago.
 
 **16.4 · Anual no Pix.** Pagamento avulso que vale 12 meses. Não é assinatura no Stripe: o app guarda o vencimento e avisa 30, 7 e 1 dia antes. Pessoa nova no meio do ano paga a diferença até o vencimento.
 *Pronto quando:* o Pix pago libera 12 meses e o vencimento sem renovação leva ao Grátis.
@@ -135,7 +142,7 @@ Regras de sempre: uma branch e um PR por etapa, a partir de `origin/main`; banco
 2. **Quem paga a conversão lá fora.** *Proposta: o cliente (2% a 4%, já no valor mostrado).*
 3. **Vender só para empresas e profissionais fora do Brasil.** *Proposta: sim.* Na Europa, a venda a empresa com número de IVA costuma passar o imposto para ela; a venda a consumidor exigiria registro nosso.
 4. **Quando incluir o Asaas.** *Proposta: quando 5 interessados desistirem ou travarem por falta de Pix mensal.*
-5. **Tolerância no pagamento que falha.** *Proposta: 7 dias.*
+5. **Tolerância no pagamento que falha.** **15 dias, decidido em 22/12/2026** (a proposta era 7).
 
 ## Certeza de cada ponto
 

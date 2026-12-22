@@ -7,8 +7,19 @@ import { ui } from "@/components/ui";
 const EVERY_MS = 3000;
 const TRIES = 20;
 
-/** A pessoa voltou do Stripe antes do aviso dele: relê a página até o plano entrar (até 1 min). */
-export function PaymentWatch() {
+const TEXTS = {
+  pagamento: {
+    wait: "Estamos confirmando o pagamento. O plano entra em instantes…",
+    late: "O pagamento ainda não foi confirmado. Pode levar alguns minutos: atualize a página daqui a pouco. Se o plano não entrar, fale com o suporte e não pague de novo.",
+  },
+  troca: {
+    wait: "Troca feita. O plano novo entra em instantes…",
+    late: "O plano novo ainda não apareceu aqui. Atualize a página daqui a pouco; se não mudar, fale com o suporte.",
+  },
+};
+
+/** O Stripe já confirmou para a pessoa, mas o aviso dele ainda não chegou: relê a página até o plano entrar (até 1 min). */
+export function PaymentWatch({ kind = "pagamento" }: { kind?: keyof typeof TEXTS }) {
   const router = useRouter();
   const [tries, setTries] = useState(0);
   const done = tries >= TRIES;
@@ -22,9 +33,7 @@ export function PaymentWatch() {
   }, [tries, done, router]);
   return (
     <p className={ui.success} role="status">
-      {done
-        ? "O pagamento ainda não foi confirmado. Pode levar alguns minutos: atualize a página daqui a pouco. Se o plano não entrar, fale com o suporte e não pague de novo."
-        : "Estamos confirmando o pagamento. O plano entra em instantes…"}
+      {done ? TEXTS[kind].late : TEXTS[kind].wait}
     </p>
   );
 }

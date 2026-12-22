@@ -7,9 +7,10 @@ import { Loading, NotConfigured, PageHeader } from "@/components/page-shell";
 import { SubmitButton } from "@/components/submit-button";
 import { ROLE_LABEL, ui } from "@/components/ui";
 import { STATUS_LABEL, planName, type SubscriptionStatus } from "@/lib/account";
-import { effectivePlan, planAllows } from "@/lib/plans";
+import { ANNUAL_MONTHS, effectivePlan, planAllows } from "@/lib/plans";
 import { PlanLock } from "@/components/plan-lock";
-import type { TeamRole } from "@/lib/invite-price";
+import { rolePriceCents, type TeamRole } from "@/lib/invite-price";
+import { formatMoney } from "@/lib/money";
 import { requireUser } from "@/lib/auth";
 import { billingOpen } from "@/lib/billing/server";
 import { isUuid } from "@/lib/ids";
@@ -59,7 +60,14 @@ async function Configuracoes({ params, searchParams }: Pick<Props, "params" | "s
   const myRole = team.find((m) => m.user_id === user.id)?.role;
   const canManage = myRole === "owner" || myRole === "admin";
   const plan = planRes.data?.[0];
-  const canSubscribe = tab === "geral" && myRole === "owner" && plan?.status !== "ativa" && plan?.status !== "cortesia" && (await billingOpen(supabase)) !== null;
+  const overdue = Boolean(plan?.payment_due_at);
+  // Com a assinatura cobrada, mexer na equipe muda a fatura: o preço aparece antes.
+  const charging = plan?.status === "ativa";
+  const rolePrice = (r: TeamRole) => {
+    const cents = charging ? rolePriceCents(plan.plan_id, r) : null;
+    return cents === null ? "" : cents === 0 ? " · grátis" : plan?.billing === "anual" ? ` · ${formatMoney(cents * ANNUAL_MONTHS)}/ano` : ` · ${formatMoney(cents)}/mês`;
+  };
+  const canSubscribe = tab === "geral" && myRole === "owner" && !overdue && plan?.status !== "ativa" && plan?.status !== "cortesia" && (await billingOpen(supabase)) !== null;
 
   return (
     <div className="space-y-6">
@@ -108,7 +116,7 @@ async function Configuracoes({ params, searchParams }: Pick<Props, "params" | "s
                     <Link href={`/painel/${orgId}/assinar`} className={ui.buttonPrimary}>
                       Assinar
                     </Link>
-                  ) : plan.status === "ativa" ? (
+                  ) : plan.status === "ativa" || overdue ? (
                     <Link href={`/painel/${orgId}/assinar`} className={ui.link}>
                       Ver a assinatura
                     </Link>
@@ -129,6 +137,11 @@ async function Configuracoes({ params, searchParams }: Pick<Props, "params" | "s
         <section aria-label="Equipe" className="space-y-3">
           <p className={ui.muted}>
             {team.length} {team.length === 1 ? "pessoa" : "pessoas"} na organização. Dono e admin mudam papéis; a organização nunca fica sem dono.
+            {charging &&
+              canManage &&
+              (plan.billing === "anual"
+                ? " Mudar um papel ou tirar alguém ajusta a assinatura, proporcional aos dias; a diferença sai no cartão na hora."
+                : " Mudar um papel ou tirar alguém ajusta a assinatura, proporcional aos dias; a diferença entra na próxima fatura.")}
           </p>
           <ul className={ui.list}>
             {team.map((m) => {
@@ -157,6 +170,7 @@ async function Configuracoes({ params, searchParams }: Pick<Props, "params" | "s
                           {ROLES.filter((r) => myRole === "owner" || r !== "owner").map((r) => (
                             <option key={r} value={r}>
                               {ROLE_LABEL[r]}
+                              {rolePrice(r)}
                             </option>
                           ))}
                         </select>
@@ -207,6 +221,7 @@ async function Configuracoes({ params, searchParams }: Pick<Props, "params" | "s
             orgId={orgId}
             planId={plan?.plan_id ?? null}
             status={plan?.status ?? null}
+            billing={plan?.billing ?? null}
             members={team.map((m) => m.role)}
             teamAllowed={planAllows(effectivePlan(plan ?? null), "equipe")}
           />
@@ -227,12 +242,14 @@ async function Convidar({
   orgId,
   planId,
   status,
+  billing,
   members,
   teamAllowed,
 }: {
   orgId: string;
   planId: string | null;
   status: SubscriptionStatus | null;
+  billing: "mensal" | "anual" | null;
   members: TeamRole[];
   /** O plano deixa chamar mais gente (o Grátis é para 1 pessoa). */
   teamAllowed: boolean;
@@ -250,7 +267,7 @@ async function Convidar({
         </h2>
         <p className={ui.muted}>Modelagem e gestão pagam assento cheio; estilista tem preço menor; só leitura não paga.</p>
         {teamAllowed ? (
-          <InviteForm orgId={orgId} planId={planId} status={status} members={members} pending={(invites ?? []).map((i) => i.role)} />
+          <InviteForm orgId={orgId} planId={planId} status={status} billing={billing} members={members} pending={(invites ?? []).map((i) => i.role)} />
         ) : (
           <PlanLock feature="equipe" />
         )}

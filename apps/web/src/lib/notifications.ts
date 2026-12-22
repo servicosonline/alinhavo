@@ -15,7 +15,7 @@ export const AUDIENCES: { id: Audience; label: string }[] = [
 
 export const AUDIENCE_STATUS: { id: string; label: string }[] = [
   { id: "trial", label: "Em teste" },
-  { id: "vencida", label: "Teste encerrado" },
+  { id: "vencida", label: "Teste ou pagamento vencido" },
   { id: "ativa", label: "Pagantes" },
   { id: "cortesia", label: "Cortesia" },
   { id: "cancelada", label: "Cancelados" },

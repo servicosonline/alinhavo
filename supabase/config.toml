@@ -438,3 +438,7 @@ verify_jwt = false
 # Avisos do Stripe: quem garante a origem é a assinatura do aviso (STRIPE_WEBHOOK_SECRET).
 [functions.stripe-webhook]
 verify_jwt = false
+
+# Assentos da assinatura, chamada pelo Supabase Cron com WEBHOOK_DISPATCH_SECRET.
+[functions.stripe-assentos]
+verify_jwt = false
