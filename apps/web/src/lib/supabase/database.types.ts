@@ -53,7 +53,14 @@ type OrgSubscriptionRow = {
   plan_id: string;
   status: SubscriptionStatus;
   trial_ends_at: string | null;
+  /** Assentos cheios. */
   seats: number;
+  stylist_seats: number;
+  billing: "mensal" | "anual" | null;
+  currency: string | null;
+  current_period_end: string | null;
+  cancel_at_period_end: boolean;
+  // As colunas do provedor (provider_*) existem no banco, mas o app não pode ler.
   created_at: string;
   updated_at: string;
 };
@@ -1058,6 +1065,28 @@ export type Database = {
         Update: never;
         Relationships: [Fk<"org_subscriptions_org_id_fkey", "org_id", "orgs">];
       };
+      org_billing_details: {
+        Row: {
+          org_id: string;
+          country: string;
+          legal_name: string;
+          document_type: "cpf" | "cnpj";
+          document: string;
+          postal_code: string;
+          street: string;
+          number: string;
+          complement: string | null;
+          district: string;
+          city: string;
+          state: string;
+          updated_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [Fk<"org_billing_details_org_id_fkey", "org_id", "orgs">];
+      };
       activity_log: {
         Row: ActivityLogRow;
         Insert: never;
@@ -1530,6 +1559,24 @@ export type Database = {
         Args: { p_org_id: string };
         Returns: { plan_id: string; status: SubscriptionStatus; trial_ends_at: string | null; days_left: number | null; seats: number }[];
       };
+      save_billing_details: {
+        Args: {
+          p_org_id: string;
+          p_country: string;
+          p_legal_name: string;
+          p_document: string;
+          p_postal_code: string;
+          p_street: string;
+          p_number: string;
+          p_complement: string | null;
+          p_district: string;
+          p_city: string;
+          p_state: string;
+        };
+        Returns: undefined;
+      };
+      begin_checkout: { Args: { p_org_id: string; p_livemode: boolean }; Returns: { customer_id: string | null; session_id: string | null }[] };
+      swap_checkout: { Args: { p_org_id: string; p_session_id: string }; Returns: string | null };
       create_tracking_link: {
         Args: { p_kind: "produto" | "colecao"; p_target: string; p_show: TrackingShow; p_days?: number | null };
         Returns: { id: string; token: string }[];
