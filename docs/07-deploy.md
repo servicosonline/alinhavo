@@ -143,7 +143,7 @@ O app abre a página de pagamento, e a Edge Function `stripe-webhook` (publicada
 
 1. **Chave do app.** No Stripe, em *Developers → API keys*, crie uma chave **restrita** com escrita em *Checkout Sessions*, *Customer Portal*, *Invoices* (a prévia da troca de plano), *Products* e *Subscriptions*. Na Vercel, guarde em `STRIPE_SECRET_KEY`.
 2. **Chave das funções.** Crie outra chave restrita, só com **escrita** em *Subscriptions* (a `stripe-assentos` muda a quantidade; a `stripe-webhook` só lê). No Supabase, em *Edge Functions → Secrets*, guarde em `STRIPE_SECRET_KEY`.
-3. **Endereço dos avisos.** No Stripe, em *Developers → Webhooks*, crie um destino para `https://SEU-REF.supabase.co/functions/v1/stripe-webhook` com os eventos `customer.subscription.created`, `customer.subscription.updated` e `customer.subscription.deleted`. Copie o segredo (`whsec_…`) para `STRIPE_WEBHOOK_SECRET`, também nos *Secrets* do Supabase. Sem ele, a função recusa tudo.
+3. **Endereço dos avisos.** No Stripe, em *Developers → Webhooks*, crie um destino para `https://SEU-REF.supabase.co/functions/v1/stripe-webhook` com os eventos `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted` e `invoice.paid`. **O `invoice.paid` só entra depois de a função com a lista de notas (Fase 16.6) estar publicada, e antes da primeira venda:** a função antiga respondia que recebeu e ignorava, e o Stripe não manda de novo; sem o evento, a cobrança não aparece na lista de notas a emitir. Copie o segredo (`whsec_…`) para `STRIPE_WEBHOOK_SECRET`, também nos *Secrets* do Supabase. Sem ele, a função recusa tudo.
 4. As três coisas precisam ser do **mesmo modo** (testes ou real) e da mesma conta.
 5. **Novas tentativas no cartão.** No Stripe, em *Recuperação de receitas → Novas tentativas*, o prazo precisa passar dos **15 dias** de tolerância do app (ex.: 3 semanas) e, no fim, **cancelar a assinatura**. Com prazo menor, o Stripe cancela antes, e o cliente perde os dias prometidos. Vale para cada conta: repita na de produção.
 6. **Assentos.** A função `stripe-assentos` (publicada pelo workflow) acerta a cobrança quando a equipe muda. Ela usa o segredo que a `webhooks-dispatch` já tem; falta só agendar, uma vez, no *SQL Editor* (troque `SEU-REF`):
@@ -181,7 +181,9 @@ Antes, o Supabase que o app usa precisa ter as migrações e a função `stripe-
 6. Com o plano ativo, aceite um convite de Estilista: em até um minuto a assinatura no Stripe ganha o assento, com a diferença proporcional na próxima fatura.
 7. Em *Assinatura*, veja o valor da troca de plano, confira com a fatura de prévia do Stripe e confirme.
 8. Pagamento que falha: numa organização com plano **anual**, troque o cartão no portal por `4000 0000 0000 0341` (guarda, mas recusa a cobrança) e aceite um convite. A diferença é cobrada na hora, falha, e aparece o aviso com o prazo de 15 dias. Troque pelo 4242 e pague a fatura no portal: o aviso some. (O relógio de teste do Stripe não serve aqui: só vale para clientes criados dentro dele.)
-9. Cancele pelo portal: a página diz a data em que termina, e o plano continua até lá.
+9. Cancele pelo portal: a página diz a data em que termina, e o plano continua até lá. No mensal, se alguém entrou na equipe depois do último pagamento, ela mostra também o valor da última cobrança.
+
+10. Em *Superadmin → Notas*, aba **Teste**: cada cobrança paga nos passos acima aparece com o valor e os dados do cliente. Não emita nota para elas.
 
 Aviso que falha aparece em *Developers → Webhooks* no Stripe, com o botão de reenviar, e em *Edge Functions → Logs* no Supabase. Assinatura paga que não mudou nenhum plano (cobrança em dobro, cortesia, sem organização) avisa os donos da plataforma pelo sino.
 

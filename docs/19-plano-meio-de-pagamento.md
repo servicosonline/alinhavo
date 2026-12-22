@@ -1,6 +1,6 @@
 # 19 · Plano: meio de pagamento (Fase 16, proposta em 22/12/2026)
 
-**Situação:** Stripe aprovado pelo Paulo em 22/12/2026 como provedor único no lançamento (decisão 1). A decisão 5 também está tomada; as decisões 2 a 4 seguem abertas. A conta existe só na área de testes, e a etapa 16.0 passou no mesmo dia. As etapas 16.1 a 16.3 estão programadas, com testes automáticos; **falta o pagamento de verdade no modo de teste**, que depende das chaves (passo a passo em `docs/07-deploy.md`).
+**Situação:** Stripe aprovado pelo Paulo em 22/12/2026 como provedor único no lançamento (decisão 1). A decisão 5 também está tomada; as decisões 2 a 4 seguem abertas. A conta existe só na área de testes, e a etapa 16.0 passou no mesmo dia. As etapas 16.1 a 16.3 estão em produção e **passaram no teste do começo ao fim no modo de teste** (22/12/2026, resultado abaixo da 16.3). Para cobrar de verdade falta a lista "Antes de cobrar o primeiro cliente" e repetir as chaves na conta real (`docs/07-deploy.md`).
 
 ## Decisão
 
@@ -98,7 +98,7 @@ Regras de sempre: uma branch e um PR por etapa, a partir de `origin/main`; banco
 **16.2 · Assinar.** Botão Assinar (só dono da organização), página de pagamento do Stripe e uma Edge Function que recebe os avisos com a assinatura conferida, no molde da `webhooks-dispatch`. O valor sai de `lib/plans.ts`, nunca do navegador. Antes de pagar, o app pede os dados da nota: nome ou razão social, CPF ou CNPJ, endereço e país. **Só o Brasil fica liberado, e a conversão de moeda fica desligada até a 16.5.**
 *Pronto quando:* no modo de teste, pagar libera o plano, um aviso falso é recusado, ninguém paga sem os dados da nota e outro país não consegue assinar.
 
-**Programada (22/12/2026); falta pagar no modo de teste.** Página `/painel/[org]/assinar`, função `stripe-webhook`, migração `20261222110000_assinar.sql`. O que ficou decidido na construção:
+**Feita (22/12/2026).** Página `/painel/[org]/assinar`, função `stripe-webhook`, migração `20261222110000_assinar.sql`. O que ficou decidido na construção:
 
 - O anual já pode ser assinado no cartão (renova todo ano); o anual no Pix continua na 16.4.
 - O país é o que a pessoa declara nos dados da nota. Cartão emitido fora do Brasil, com CPF ou CNPJ válido, passa.
@@ -110,13 +110,28 @@ Regras de sempre: uma branch e um PR por etapa, a partir de `origin/main`; banco
 **16.3 · Vida da assinatura.** Portal do cliente, troca de plano e assentos que acompanham a equipe: aceitar convite ou mudar papel ajusta a cobrança, proporcional aos dias. Pagamento que falha tem 15 dias de tolerância, com aviso no app; depois o plano cai para Grátis, sem apagar nada.
 *Pronto quando:* cada caso tem teste, e o convite continua mostrando o valor antes.
 
-**Programada (22/12/2026); falta o teste no Stripe, junto com o da 16.2.** Migração `20261223100000_vida_da_assinatura.sql`, função `stripe-assentos`. O que ficou decidido na construção:
+**Feita (22/12/2026).** Migração `20261223100000_vida_da_assinatura.sql`, função `stripe-assentos`. O que ficou decidido na construção:
 
 - **Tolerância:** 15 dias a partir do primeiro atraso. O dono recebe um aviso no sino, e a barra da organização mostra até quando o plano vale. O pagamento entrou, o plano volta na hora, mesmo depois do prazo.
 - **Assentos:** qualquer mudança na equipe chega ao Stripe em cerca de um minuto. No mensal, a diferença entra na próxima fatura; no anual, sai no cartão na hora. Com pagamento atrasado, a mudança espera ele entrar.
 - **Troca de plano:** o app mostra quanto cobra hoje antes de confirmar. Descer de plano vira crédito nas próximas faturas, não devolução. O cartão recusou, nada muda.
 - **Fora desta etapa:** passar de mensal para anual (ou o contrário) é pelo suporte.
 - **Portal do Stripe:** cartão, recibos e cancelar no fim do período pago.
+- **Última cobrança:** no mensal, quem entrou na equipe depois do último pagamento ainda é cobrado no fim do período, mesmo com o cancelamento marcado. A tela mostra o valor.
+
+**Teste do começo ao fim (22/12/2026, modo de teste, Preview com o banco de produção, organizações "Teste Stripe" e "Teste Anual"):**
+
+| Teste | Resultado |
+|---|---|
+| Assinar o Modelista mensal | R$ 69,00 pagos, plano liberado |
+| Trocar para o Confecção | R$ 50,00 na hora, igual à prévia |
+| Estilista aceita o convite (mensal) | Assento no Stripe em cerca de um minuto; próxima fatura de R$ 236,92, com R$ 58,92 dos dias deste mês |
+| Cancelar pelo portal | Plano vale até 22/01/2027 |
+| Assinar o Confecção anual | R$ 1.190,00 pagos |
+| Cartão que falha (0341), com Estilista nova | R$ 589,99 recusados; plano mantido, aviso até 06/01/2027 |
+| Pagar a fatura em atraso | Aviso some, assinatura ativa, renova em 22/12/2027 |
+
+Ainda não testado no Stripe: cartão recusado já na primeira compra, a queda para o Grátis no fim do período ou dos 15 dias (coberta pelos testes automáticos) e outro país no formulário.
 
 **16.4 · Anual no Pix.** Pagamento avulso que vale 12 meses. Não é assinatura no Stripe: o app guarda o vencimento e avisa 30, 7 e 1 dia antes. Pessoa nova no meio do ano paga a diferença até o vencimento.
 *Pronto quando:* o Pix pago libera 12 meses e o vencimento sem renovação leva ao Grátis.
@@ -126,6 +141,18 @@ Regras de sempre: uma branch e um PR por etapa, a partir de `origin/main`; banco
 
 **16.6 · Descontos e nota.** O crédito de indicação vira desconto no Stripe (o primeiro pagamento chama `referral_mark_paid`). Preço fundador: a assinatura dos 10 primeiros fica presa ao preço por 12 meses. A NFS-e começa **à mão** no Emissor Nacional, com uma lista do que falta emitir, e passa para a API quando pesar (referência: 20 notas por mês).
 *Pronto quando:* toda cobrança paga aparece na lista até ter o número da nota.
+
+**Lista de notas programada (22/12/2026); falta ligar o evento `invoice.paid` no Stripe** (depois de publicar, `docs/07`). Migração `20261223120000_notas_a_emitir.sql`, tela *Superadmin → Notas*. O que ficou decidido na construção:
+
+- Cada cobrança paga entra uma vez, com a cópia do nome, CPF ou CNPJ e endereço. Sem esses dados ela entra do mesmo jeito, com aviso.
+- Sai da lista com número, série e dia da nota, ou com o motivo de não ter nota. "Corrigir" devolve para a lista; a auditoria guarda o número anterior.
+- O valor é o que foi pago. Crédito usado (de quem desceu de plano) não gera outra cobrança na lista.
+- As cobranças de teste ficam numa aba separada, para ninguém emitir nota delas.
+- Só o dono da plataforma vê (CPF e endereço); o suporte não.
+- **Suposição a confirmar com o contador:** uma nota por cobrança, pelo valor cheio.
+- **À mão, por enquanto:** devolução feita no Stripe não aparece na lista. Antes da nota, use "Não precisa de nota"; depois dela, é preciso cancelar a nota no emissor.
+
+Faltam nesta etapa: o desconto da indicação e o preço fundador.
 
 ## Antes de cobrar o primeiro cliente
 

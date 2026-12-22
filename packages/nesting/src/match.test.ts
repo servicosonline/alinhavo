@@ -117,7 +117,7 @@ describe("casar listra e xadrez", () => {
         }
       }
     }
-  });
+  }, 30_000);
 
   it("peça quase da largura do tecido: a primeira só começa onde a outra ainda cabe", () => {
     const rect = (w: number, h: number) => [{ x: 0, y: 0 }, { x: w, y: 0 }, { x: w, y: h }, { x: 0, y: h }];

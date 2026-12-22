@@ -63,6 +63,7 @@ async function Assinar({ params, searchParams }: Pick<Props, "params" | "searchP
     body = (
       <Manage
         orgId={orgId}
+        subscriptionId={account.subscription_id}
         planId={sub.plan_id}
         billing={sub.billing}
         periodEnd={sub.current_period_end}

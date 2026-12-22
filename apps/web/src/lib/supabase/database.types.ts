@@ -6,6 +6,7 @@
  *   npx supabase gen types typescript --project-id <id> > apps/web/src/lib/supabase/database.types.ts
  * Até lá, toda migração nova precisa atualizar este arquivo.
  */
+import type { InvoiceCustomer, InvoiceFilter } from "../billing/invoices";
 
 import type { AccessDiff } from "../member-access";
 
@@ -142,6 +143,25 @@ type InviteRow = {
   access: AccessDiff;
   created_at: string;
   updated_at: string;
+};
+
+/** Uma cobrança paga na lista de notas fiscais (platform_invoices). */
+export type PlatformInvoiceRow = {
+  id: string;
+  org_id: string | null;
+  org_name: string | null;
+  receipt_number: string | null;
+  amount_cents: number;
+  currency: string;
+  reason: string | null;
+  livemode: boolean;
+  paid_at: string;
+  customer: InvoiceCustomer | null;
+  nf_series: string | null;
+  nf_number: string | null;
+  nf_issued_on: string | null;
+  skip_reason: string | null;
+  resolved_at: string | null;
 };
 
 /** Desconto da indicação: percentual (0–100) ou valor fixo em centavos. */
@@ -1826,6 +1846,12 @@ export type Database = {
         Args: Record<string, never>;
         Returns: { id: string; email_hint: string; status: ReferralStatus; created_at: string; paid_at: string | null; reward_status: string | null }[];
       };
+      platform_invoices: { Args: { p_filter: InvoiceFilter }; Returns: PlatformInvoiceRow[] };
+      platform_resolve_invoice: {
+        Args: { p_id: string; p_series: string | null; p_number: string | null; p_issued_on: string | null; p_skip_reason: string | null };
+        Returns: undefined;
+      };
+      platform_reopen_invoice: { Args: { p_id: string }; Returns: undefined };
       platform_set_referral_settings: {
         Args: {
           p_enabled: boolean;

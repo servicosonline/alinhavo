@@ -29,6 +29,11 @@ Deno.serve((req) =>
       if (error) throw new Error(`banco: ${error.code} ${error.message}`);
       return data as string;
     },
+    async recordInvoice(args) {
+      const { data, error } = await supabase.rpc("record_billing_invoice", args);
+      if (error) throw new Error(`banco: ${error.code} ${error.message}`);
+      return data as string;
+    },
     now: () => Date.now(),
     log: (m) => console.error(m),
   }),
