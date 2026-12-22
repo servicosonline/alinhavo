@@ -79,6 +79,8 @@ export type LabelSpot = {
   angle: 0 | 90;
   /** False quando não coube nem na menor letra: o texto passa da borda. */
   fits: boolean;
+  /** True quando, além de caber, o lugar não cobre nenhum obstáculo. No papel a etiqueta sai mesmo assim; na tela, não. */
+  clear: boolean;
 };
 
 /** Onde a linha `i` de `n` fica (o meio dela), a partir do centro da etiqueta; Y para baixo. */
@@ -118,7 +120,8 @@ export function labelSpot(
   spots.sort((a, b) => far(a) - far(b));
 
   const chars = Math.max(1, ...lines.map((l) => l.length));
-  for (const avoid of obstacles.length ? [[...edges, ...obstacles], edges] : [edges]) {
+  for (const clear of obstacles.length ? [true, false] : [true]) {
+    const avoid = clear ? [...edges, ...obstacles] : edges;
     for (const height of heights) {
       const along = (chars * LABEL_CHAR_WIDTH * height) / 2 + height / 2;
       const across = (lines.length * LABEL_LINE_HEIGHT * height) / 2 + height / 2;
@@ -128,7 +131,7 @@ export function labelSpot(
         if (hw * 2 > w || hh * 2 > h) continue;
         // Centro dentro e nenhuma borda cruzando o retângulo: ele está todo dentro.
         const center = spots.find((c) => !avoid.some(([a, b]) => crossesBox(a, b, c, hw, hh)));
-        if (center) return { center, height, angle, fits: true };
+        if (center) return { center, height, angle, fits: true, clear };
       }
     }
   }
@@ -138,7 +141,7 @@ export function labelSpot(
     const d = Math.min(...edges.map(([a, b]) => distanceToSegment(p, a, b)));
     if (d > best) [best, center] = [d, p];
   }
-  return { center, height: heights.at(-1) ?? 2.5, angle: h > w * 1.5 ? 90 : 0, fits: false };
+  return { center, height: heights.at(-1) ?? 2.5, angle: h > w * 1.5 ? 90 : 0, fits: false, clear: false };
 }
 
 function inside(poly: Polygon, p: Point): boolean {

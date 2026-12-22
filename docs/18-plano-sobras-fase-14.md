@@ -1,6 +1,6 @@
 # 18 · Plano: as sobras do teste de 21/12 (Fase 15, proposta em 21/12/2026)
 
-**Situação:** aprovado pelo Paulo em 21/12/2026, com as quatro decisões como propostas. A 15.1 está feita (branch `fase-15-1-custo-completo`), conferida na tela com login. As outras não começaram.
+**Situação:** aprovado pelo Paulo em 21/12/2026, com as quatro decisões como propostas. A 15.1 está feita (branch `fase-15-1-custo-completo`), conferida na tela com login. A 15.2 está feita (branch `fase-15-2-quadros`, em pilha sobre a 15.1), medida na tela com login. A 15.3 está feita, conferida na tela com login, menos as três ações que gravam no banco (ver a etapa). A 15.4 está feita, medida na tela do `/experimentar`. A 15.5, a 15.6 e a 15.7 não começaram.
 
 Origem: [relatório de 21/12](relatorio-processo-completo-2026-12-21.md). Só os pontos que o Paulo escolheu, na ordem dele: Dossiê (achado 1), quadros cortados (achado 2) e Acabado perdido (achado 3); depois as etiquetas do editor (achado 4), o aviso do rolo mais largo (achado 5) e os menores (achado 7).
 
@@ -95,6 +95,12 @@ Branch: `fase-15-4-etiquetas`.
 - PDF e DXF **não mudam**: lá a etiqueta precisa sair sempre.
 
 **Pronto quando:** na "Calça completa", com e sem produto ligado, nenhuma etiqueta cruza o fio, uma linha interna ou outro texto na escala de 46%. Teste automático com as partes do exemplo, e os testes de PDF e DXF passam sem alteração.
+
+**Feito (21/12/2026):** a medição achou mais um cruzamento, fora do "Saco do bolso": a etiqueta das costas encostava no texto do pique "gancho". `labelSpot` devolve `clear` (lugar livre), e a regra da tela está em `lib/editor/canvas-labels.ts`: os textos do canvas são desenhados e evitados pela mesma conta. Entram o rótulo da linha interna, o nome do pique, o "dobra", o **número da costura**, a etiqueta de acabamento e o furo, também os da parte vizinha. PDF e DXF não mudaram.
+
+Medido na tela (a caixa de cada texto contra o fio, as linhas e os outros textos): a "Calça completa" sem produto em sete zooms, de 47% a 92%, e com referência e tecido a 46%, 47% e 80%; os outros exemplos a 46% e no zoom de abertura (menos o vestido, medido só a 46%), com referência e tecido. Nenhum cruzamento. O teste automático repete a conta em todos os exemplos, com e sem produto. O "com produto" foi simulado na demonstração, com os mesmos dados que o painel manda; não foi aberto com login.
+
+**O que muda para quem usa:** com produto ligado a etiqueta tem cinco linhas, e a 46% não há lugar livre para elas na perna: na frente ela passava por cima do fio, e nas costas não sobra espaço entre o fio e os textos dos piques e das costuras. Agora a frente e as costas mostram só o nome nesse zoom, e a etiqueta inteira volta ao aproximar (a 80% já aparece).
 
 ### 15.5 Aviso do rolo (Sonnet, pequeno; decisão 4)
 Branch: `fase-15-5-aviso-rolo`.
