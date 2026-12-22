@@ -299,10 +299,12 @@ export async function updateCollectionMoodboardAndPalette(
   const pantones = formData.getAll("color_pantone");
   const rawColors = names.map((n, i) => ({
     name: String(n ?? ""),
-    hex: String(hexes[i] ?? "#1B2A4A"),
+    hex: String(hexes[i] ?? ""),
     pantone: String(pantones[i] ?? ""),
   }));
   const colorPalette = normalizeColorPalette(rawColors);
+  const withoutHex = colorPalette.find((c) => !c.hex);
+  if (withoutHex) return { error: `A cor "${withoutHex.name}" está sem um código válido. Escolha a cor ou escreva o HEX, como #C85A32.` };
 
   const fabricIds = formData
     .getAll("fabric_palette_id")

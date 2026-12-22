@@ -61,7 +61,8 @@ export function NotificationBellClient({ items, unread }: { items: BellItem[]; u
           </span>
         )}
       </summary>
-      <div className="absolute right-0 z-40 mt-2 w-[min(92vw,22rem)] overflow-hidden rounded-xl border border-tinta/10 bg-white shadow-[0_18px_40px_-20px_rgb(29_27_24/0.45)]">
+      {/* No celular o sino não fica no canto: preso a ele, o quadro saía pela esquerda da tela. */}
+      <div className="z-40 max-sm:fixed max-sm:inset-x-3 max-sm:top-16 sm:absolute sm:right-0 sm:mt-2 sm:w-[22rem] overflow-hidden rounded-xl border border-tinta/10 bg-white shadow-[0_18px_40px_-20px_rgb(29_27_24/0.45)]">
         <div className="flex items-center justify-between border-b border-tinta/10 px-4 py-2.5">
           <p className="text-sm font-medium">Notificações</p>
           {unread > 0 && (

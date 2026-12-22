@@ -10,8 +10,10 @@ import {
   isProductStatus,
   matchesProductFilter,
   milestoneState,
+  normalizeColorPalette,
   readCollectionPhase,
   readDay,
+  readHexColor,
   costCeilingExcessCents,
   isProductMixTier,
   parseMixTarget,
@@ -24,6 +26,20 @@ import { NO_PACK_COST, type PackCost } from "./pack-cost";
 
 const full = (cents: number): PackCost => ({ cents, complete: true, missing: [] });
 const partial = (cents: number, ...missing: string[]): PackCost => ({ cents, complete: false, missing });
+
+describe("código de cor", () => {
+  it("lê os jeitos comuns de escrever o HEX", () => {
+    for (const raw of ["#C85A32", "c85a32", " #c85a32 ", "0xC85A32", "#C85A32FF", "#C85A32 (aprox.)", "HEX: #c85a32"]) expect(readHexColor(raw)).toBe("#C85A32");
+    expect(readHexColor("#fa0")).toBe("#FFAA00");
+  });
+  it("não reconhecido é nulo, e a cartela deixa a cor vazia em vez de inventar uma", () => {
+    for (const raw of ["", "azul", "#12", "#C85A3", "#C85A32G", "16-1529 TCX", null, 123456]) expect(readHexColor(raw)).toBeNull();
+    expect(normalizeColorPalette([{ name: "Areia", hex: "E6DCCF" }, { name: "Musgo", hex: "verde" }])).toEqual([
+      { name: "Areia", hex: "#E6DCCF", pantone: null },
+      { name: "Musgo", hex: "", pantone: null },
+    ]);
+  });
+});
 
 describe("cronograma", () => {
   it("situação da etapa pela data", () => {

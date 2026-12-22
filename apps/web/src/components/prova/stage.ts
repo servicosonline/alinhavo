@@ -10,6 +10,7 @@ import type { RenderQuality } from "@/lib/prova/quality";
 import { foldOcclusion, heatherOffsets, orientOutward, pieceComponents, vertexAdjacency, type Adjacency } from "@/lib/prova/shading";
 import { coverRepeat, shownWrinkles, type StudioSettings } from "@/lib/prova/studio";
 import { backdropTexture, studioEnvironment } from "./studio-light";
+import { patchBodyShader } from "./body-shader";
 import { FabricLibrary, setSheenColor, setTrimMap, trimTexture, WEAVE_MAP_KEY } from "./fabric-materials";
 import { CLOTH_UV, TRIM_UV } from "./fabric-shader";
 
@@ -421,15 +422,14 @@ export function bodyMesh(positions: Float32Array, indices: Uint32Array, cover?: 
     for (let i = 0; i < cover.length; i++) colors.set(cover[i] ? suit : skin, i * 3);
     geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
   }
-  const mesh = new THREE.Mesh(
-    geometry,
-    new THREE.MeshStandardMaterial({
-      color: dressed ? 0xffffff : 0xd9d2c5,
-      vertexColors: dressed,
-      roughness: 0.85,
-      metalness: 0,
-    }),
-  );
+  const material = new THREE.MeshStandardMaterial({
+    color: dressed ? 0xffffff : 0xd9d2c5,
+    vertexColors: dressed,
+    roughness: 0.85,
+    metalness: 0,
+  });
+  material.onBeforeCompile = patchBodyShader;
+  const mesh = new THREE.Mesh(geometry, material);
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   return mesh;
