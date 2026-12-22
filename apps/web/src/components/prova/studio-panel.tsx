@@ -1,9 +1,9 @@
-import { BACKDROP_TONES, BACKDROPS, LIGHT_SIDE_MAX, type BackdropId, type StudioSettings } from "@/lib/prova/studio";
+import { BACKDROP_TONES, BACKDROPS, LIGHT_SIDE_MAX, WRINKLE_LEVELS, type BackdropId, type StudioSettings } from "@/lib/prova/studio";
 import { ui } from "../ui";
 
 type Props = { value: StudioSettings; onChange: (next: StudioSettings) => void; disabled?: boolean };
 
-/** Controles do estúdio na vista Tecido: fundo, cor da parede, lado da luz e "só a peça". */
+/** Controles do estúdio na vista Tecido: rugas, fundo, cor da parede, lado da luz e "só a peça". */
 export function StudioPanel({ value, onChange, disabled }: Props) {
   return (
     <fieldset className="space-y-2 border-t border-tinta/10 pt-3 text-xs" disabled={disabled} data-studio={value.backdrop}>
@@ -17,6 +17,35 @@ export function StudioPanel({ value, onChange, disabled }: Props) {
         />
         <span className="font-medium">Só a peça (esconder o corpo)</span>
       </label>
+      <div>
+        <label className="block">
+          <span className="font-medium">Rugas do tecido</span>
+          <select
+            className={`${ui.input} text-sm`}
+            value={value.wrinkles}
+            onChange={(e) => onChange({ ...value, wrinkles: Number(e.target.value) })}
+            data-wrinkles
+          >
+            {WRINKLE_LEVELS.map((l) => (
+              <option key={l.value} value={l.value}>
+                {l.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <p className="mt-1 text-[11px] text-tinta-suave">São só aparência: não mostram onde a peça aperta ou sobra. Na qualidade Leve não aparecem.</p>
+        {value.wrinkles > 0 && (
+          <label className="mt-1 flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={value.wrinklesInShots}
+              onChange={(e) => onChange({ ...value, wrinklesInShots: e.target.checked })}
+              data-wrinkles-shots
+            />
+            <span>Levar as rugas para as capturas e o vídeo</span>
+          </label>
+        )}
+      </div>
       <label className="block">
         <span className="font-medium">Fundo</span>
         <select

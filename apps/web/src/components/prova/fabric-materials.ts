@@ -1,12 +1,38 @@
 import * as THREE from "three";
 import type { FabricId } from "@/lib/prova/protocol";
 import type { RenderQuality } from "@/lib/prova/quality";
-import { FABRIC_LOOK, HEATHER_SIZE, heatherColor, heightToNormal, sheenTint, WEAVE_SIZE, weaveTile } from "@/lib/prova/weave";
+import { FABRIC_LOOK, HEATHER_SIZE, heatherColor, heightToNormal, sheenTint, WEAVE_SIZE, weaveStrength, weaveTile, writeWeaveTone } from "@/lib/prova/weave";
+import { WRINKLE_MM, WRINKLE_SIZE, wrinkleHeight, wrinkleStrength } from "@/lib/prova/wrinkles";
+import { TRIM_FAR } from "@alinhavo/cloth";
+import { patchFabricShader } from "./fabric-shader";
 
 /** Textura de cor do tecido (o mesclado), guardada em `userData` do material (a vista "Fio" troca o `map` e volta para ela). */
 export const WEAVE_MAP_KEY = "weaveMap";
 
-type WeaveTextures = { normal: THREE.DataTexture; color: THREE.DataTexture };
+/** Onde o material guarda o mapa das bordas da roupa que o veste (`setTrimMap`). */
+const TRIM_KEY = "trim";
+type TrimUniforms = { map: { value: THREE.Texture }; texel: { value: THREE.Vector2 } };
+
+/** Mapa de distâncias às bordas (x = costura, y = dobra da barra, em mm) como textura. */
+export function trimTexture(map: { data: Float32Array; width: number; height: number }): THREE.DataTexture {
+  const half = new Uint16Array(map.data.length);
+  for (let i = 0; i < half.length; i++) half[i] = THREE.DataUtils.toHalfFloat(map.data[i]!);
+  const texture = new THREE.DataTexture(half, map.width, map.height, THREE.RGFormat, THREE.HalfFloatType);
+  texture.minFilter = THREE.LinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+/** Liga o mapa das bordas da roupa ao material dela (não refaz o shader). */
+export function setTrimMap(material: THREE.Material, texture: THREE.DataTexture) {
+  const trim = material.userData[TRIM_KEY] as TrimUniforms | undefined;
+  if (!trim) return;
+  trim.map.value = texture;
+  trim.texel.value.set(1 / texture.image.width, 1 / texture.image.height);
+}
+
+type WeaveTextures = { normal: THREE.DataTexture; color: THREE.DataTexture; wrinkle: THREE.DataTexture };
 
 /**
  * Cor do brilho (sheen) para a cor do material: a do tecido clareada e
@@ -21,12 +47,6 @@ export function setSheenColor(material: THREE.Material, color: THREE.ColorRepres
   m.sheenColor.setRGB(r, g, b);
 }
 
-/** Texturas PBR de scan real (normal + roughness), carregadas sob demanda. */
-type ScannedTextures = { normal: THREE.Texture; roughness: THREE.Texture };
-
-/** Presets que têm texturas escaneadas disponíveis em `/textures/fabrics/<preset>/`. */
-const SCANNED_PRESETS: ReadonlySet<string> = new Set(["chiffon", "linho", "viscose", "jeans", "malha", "planoLeve"]);
-
 /**
  * Materiais de tecido da Prova. As texturas da trama são geradas uma vez por
  * tecido (por palco) e divididas entre os materiais; cada malha ganha
@@ -36,9 +56,11 @@ const SCANNED_PRESETS: ReadonlySet<string> = new Set(["chiffon", "linho", "visco
  */
 export class FabricLibrary {
   private textures = new Map<FabricId, WeaveTextures>();
-  /** Texturas PBR de scan real, carregadas sob demanda e cacheadas. */
-  private scannedCache = new Map<string, ScannedTextures | null>();
-  private loader = new THREE.TextureLoader();
+  /** Força das rugas e do tom da trama, os mesmos em todos os materiais (mudar não refaz nada). */
+  private wrinkleAmount = { value: 0 };
+  private weaveTone = { value: 0 };
+  /** Sem bordas (tudo longe), até a roupa ligar o mapa dela. */
+  private noTrim = trimTexture({ data: new Float32Array([TRIM_FAR, TRIM_FAR]), width: 1, height: 1 });
   /** Foto do tecido cadastrado (cor e estampa de verdade), só no molde em prova. */
   private photo: THREE.Texture | null = null;
 
@@ -50,35 +72,10 @@ export class FabricLibrary {
     this.photo = photo;
   }
 
-  /**
-   * Carrega texturas PBR de scan real (`normal.webp` + `roughness.webp`) para um preset.
-   * Retorna `null` se o preset não tiver scan ou se os arquivos não existirem.
-   * O resultado é cacheado; chamadas subsequentes são síncronas (cache hit).
-   */
-  private loadScanned(fabric: FabricId): ScannedTextures | null {
-    if (!SCANNED_PRESETS.has(fabric)) return null;
-    const cached = this.scannedCache.get(fabric);
-    if (cached !== undefined) return cached;
-
-    // Tenta carregar; se falhar, marca como null (sem scan disponível).
-    try {
-      const look = FABRIC_LOOK[fabric];
-      const base = `/textures/fabrics/${fabric}`;
-      const normal = this.loader.load(`${base}/normal.webp`);
-      const roughness = this.loader.load(`${base}/roughness.webp`);
-      for (const t of [normal, roughness]) {
-        t.wrapS = t.wrapT = THREE.RepeatWrapping;
-        t.colorSpace = THREE.NoColorSpace;
-        t.repeat.set(1 / look.tileMm, 1 / look.tileMm);
-        t.anisotropy = this.maxAnisotropy;
-      }
-      const out: ScannedTextures = { normal, roughness };
-      this.scannedCache.set(fabric, out);
-      return out;
-    } catch {
-      this.scannedCache.set(fabric, null);
-      return null;
-    }
+  /** Na vista Tecido, o tom da trama e as rugas (0 = sem); nas vistas de mapa, nenhum dos dois. */
+  setSurface(fabricView: boolean, wrinkles: number) {
+    this.weaveTone.value = fabricView ? 1 : 0;
+    this.wrinkleAmount.value = wrinkles;
   }
 
   /** `usePhoto`: a roupa do molde em prova, que veste a foto do tecido (se houver) no lugar do mesclado. */
@@ -91,19 +88,14 @@ export class FabricLibrary {
       return material;
     }
     const tex = this.weave(fabric);
-    const scanned = this.loadScanned(fabric);
     const map = photo ?? tex.color;
-    // Scan real tem prioridade sobre a trama procedural para normal e roughness.
-    const normalMap = scanned?.normal ?? tex.normal;
-    const roughnessMap = scanned?.roughness ?? undefined;
     const material = new THREE.MeshPhysicalMaterial({
       color,
       roughness: look.roughness,
-      ...(roughnessMap ? { roughnessMap } : {}),
       sheen: look.sheen,
       sheenRoughness: look.sheenRoughness,
       map,
-      normalMap,
+      normalMap: tex.normal,
       normalScale: new THREE.Vector2(look.normalScale, look.normalScale),
       side: THREE.DoubleSide,
       // Translucidez (SSS aproximado): só tecidos finos com `transmission` definido.
@@ -113,6 +105,19 @@ export class FabricLibrary {
       attenuationDistance: look.attenuationDistance !== undefined ? look.attenuationDistance * 0.001 : Infinity,
       ...(look.attenuationColor ? { attenuationColor: new THREE.Color(look.attenuationColor) } : {}),
     });
+    const trim: TrimUniforms = { map: { value: this.noTrim }, texel: { value: new THREE.Vector2(1, 1) } };
+    material.userData[TRIM_KEY] = trim;
+    material.onBeforeCompile = (shader) => {
+      shader.uniforms.trimMap = trim.map;
+      shader.uniforms.trimTexel = trim.texel;
+      shader.uniforms.wrinkleMap = { value: tex.wrinkle };
+      shader.uniforms.wrinkleAmount = this.wrinkleAmount;
+      shader.uniforms.weaveTone = this.weaveTone;
+      // A foto já traz a cor da trama dela.
+      shader.uniforms.weaveDetail = { value: photo ? 0 : 1 };
+      patchFabricShader(shader);
+    };
+    material.customProgramCacheKey = () => "tecido";
     setSheenColor(material, photo ? 0xffffff : color);
     // Na sombra, só o lado de dentro da roupa (as normais apontam para fora, `orientOutward`):
     // assim ela recebe sombra das dobras, dos braços e do corpo sem se sombrear inteira.
@@ -125,14 +130,18 @@ export class FabricLibrary {
     const cached = this.textures.get(fabric);
     if (cached) return cached;
     const look = FABRIC_LOOK[fabric];
-    const tile = weaveTile(look.weave, look.threads, WEAVE_SIZE);
-    const normal = this.texture(heightToNormal(tile.height, WEAVE_SIZE, 6), WEAVE_SIZE, look.tileMm, THREE.NoColorSpace);
+    const tile = weaveTile(look.weave, look.threads, WEAVE_SIZE, look.irregular);
+    const pixels = heightToNormal(tile.height, WEAVE_SIZE, weaveStrength(look.threads));
+    writeWeaveTone(pixels, tile, look.weftTone);
+    const normal = this.texture(pixels, WEAVE_SIZE, look.tileMm, THREE.NoColorSpace);
     // Cada tecido com a sua semente: dois tecidos lado a lado no look não repetem o mesmo desenho.
     const seed = fabric.length * 31 + fabric.charCodeAt(0);
     const color = this.texture(heatherColor(HEATHER_SIZE, look.heatherStreaks, look.heather, seed), HEATHER_SIZE, look.heatherMm, THREE.SRGBColorSpace);
     // O mesclado lê o segundo UV (`uv1`): o do molde deslocado por parte (`heatherOffsets`).
     color.channel = 1;
-    const out = { normal, color };
+    const folds = heightToNormal(wrinkleHeight(look.wrinkle, seed), WRINKLE_SIZE, wrinkleStrength(look.wrinkle.heightMm));
+    const wrinkle = this.texture(folds, WRINKLE_SIZE, WRINKLE_MM, THREE.NoColorSpace);
+    const out = { normal, color, wrinkle };
     this.textures.set(fabric, out);
     return out;
   }
@@ -153,19 +162,14 @@ export class FabricLibrary {
   }
 
   dispose() {
+    this.noTrim.dispose();
     this.photo?.dispose();
     this.photo = null;
     for (const t of this.textures.values()) {
       t.normal.dispose();
       t.color.dispose();
+      t.wrinkle.dispose();
     }
     this.textures.clear();
-    for (const s of this.scannedCache.values()) {
-      if (s) {
-        s.normal.dispose();
-        s.roughness.dispose();
-      }
-    }
-    this.scannedCache.clear();
   }
 }

@@ -1,4 +1,4 @@
-import type { BodyConditions, BodyKind, BodyMiss, BodyOverrides, BodyPose, BodySex, CrotchReading, Decal, EaseReading, FabricPreset, FabricTuning, MapSummary, MotionId, Seat, SitReading, SolverId } from "@alinhavo/cloth";
+import type { BodyConditions, BodyKind, BodyMiss, BodyOverrides, BodyPose, BodySex, CrotchReading, Decal, EaseReading, FabricPreset, FabricTuning, GarmentTrim, MapSummary, MotionId, Seat, SitReading, SolverId } from "@alinhavo/cloth";
 import type { PatternDocument } from "@alinhavo/geometry";
 import type { ProvaEdges } from "./edges";
 import type { LookExtra } from "./look";
@@ -50,6 +50,8 @@ export type ProvaPart = {
   fabric: FabricId;
   /** Esticamento máximo do tecido desta roupa (fração), o vermelho do mapa de pressão. */
   fabricLimit: number;
+  /** Espessura do tecido desta roupa, em mm (a da borda desenhada). */
+  thickness: number;
 };
 
 export type ToWorker =
@@ -119,8 +121,8 @@ export type ReadyMessage = {
   body: { positions: Float32Array; indices: Uint32Array; cover?: Uint8Array };
   /** O banco quando a pose é "sentada" (mm), para desenhar; null nas outras poses. */
   seat?: Seat | null;
-  /** `uv`: lugar de cada vértice no tecido plano, em mm (u na trama, v no fio; `garmentUv`). */
-  garment: { positions: Float32Array; indices: Uint32Array; uv: Float32Array };
+  /** `uv`: lugar de cada vértice no tecido plano, em mm (u na trama, v no fio; `garmentUv`). `trim`: emendas e bordas livres, só para o desenho (`garmentTrim`). */
+  garment: { positions: Float32Array; indices: Uint32Array; uv: Float32Array; trim: GarmentTrim };
   /** Partes que ficaram de fora (sem posição na Prova). */
   skipped: string[];
   /** Medidas que o corpo estimou (não vieram da tabela). */

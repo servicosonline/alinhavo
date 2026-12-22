@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { Decal, Seat } from "@alinhavo/cloth";
+import type { Decal, GarmentTrim, Seat } from "@alinhavo/cloth";
 import { frontmostLine, nearestLine } from "@/lib/prova/edges";
 import { frameAt, frameOf } from "@/lib/prova/motion";
 import type { ProvaPart } from "@/lib/prova/protocol";
@@ -242,13 +242,13 @@ export class ProvaScene {
    * `uv`: lugar de cada vértice no tecido plano, em mm; `parts`: as roupas
    * (cada uma com o material do seu tecido). Os dois vêm do Worker.
    */
-  setGarment(positions: Float32Array, indices: Uint32Array, color: string, decals: readonly Decal[], uv: Float32Array, parts: readonly ProvaPart[]) {
+  setGarment(positions: Float32Array, indices: Uint32Array, color: string, decals: readonly Decal[], uv: Float32Array, parts: readonly ProvaPart[], trim?: GarmentTrim) {
     this.stopMotion(false);
     this.parts = parts;
     this.color = color;
     const first = !this.garment;
     const groups = garmentGroups(this.stage.fabrics, parts, indices.length / 3, color, this.quality);
-    this.garment = this.replace(this.garment, garmentMesh(positions, indices, groups, uv, this.quality));
+    this.garment = this.replace(this.garment, garmentMesh(positions, indices, groups, uv, this.quality, trim));
     if (this.decals) {
       this.world.remove(this.decals.group);
       this.decals.dispose();
@@ -359,7 +359,9 @@ export class ProvaScene {
     const size = this.renderer.getSize(new THREE.Vector2());
     const pixelRatio = this.renderer.getPixelRatio();
     const highlightVisible = this.highlight?.visible ?? false;
+    const endShot = this.stage.startShot();
     const restore = () => {
+      endShot();
       this.stage.beforeRender = null;
       if (this.highlight) this.highlight.visible = highlightVisible;
       this.camera.position.copy(camPos);
@@ -430,6 +432,7 @@ export class ProvaScene {
     const size = this.renderer.getSize(new THREE.Vector2());
     const pixelRatio = this.renderer.getPixelRatio();
     const highlightVisible = this.highlight?.visible ?? false;
+    const endShot = this.stage.startShot();
     try {
       if (this.highlight) this.highlight.visible = false;
       if (angle !== "atual") {
@@ -447,6 +450,7 @@ export class ProvaScene {
       this.stage.render();
       return this.renderer.domElement.toDataURL("image/jpeg", 0.85);
     } finally {
+      endShot();
       if (this.highlight) this.highlight.visible = highlightVisible;
       this.camera.position.copy(camPos);
       this.controls.target.copy(target);

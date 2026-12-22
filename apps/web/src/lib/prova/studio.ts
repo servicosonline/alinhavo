@@ -15,7 +15,23 @@ export type StudioSettings = {
   lightSide: number;
   /** Esconde o corpo e o banco: só a roupa. */
   garmentOnly: boolean;
+  /** Força das rugas do tecido (0 = sem). Aparência, não caimento. */
+  wrinkles: number;
+  /** As rugas também nas capturas, no kit e no vídeo (o que pode ir para a cliente). */
+  wrinklesInShots: boolean;
 };
+
+export const WRINKLE_LEVELS: { value: number; name: string }[] = [
+  { value: 0, name: "Sem rugas" },
+  { value: 1, name: "Naturais" },
+  { value: 1.8, name: "Marcadas" },
+];
+
+/** Força das rugas neste desenho: nas fotos e no vídeo, só se a pessoa pediu; sem estúdio (vistas de mapa), nunca. */
+export function shownWrinkles(settings: StudioSettings | null, shooting: boolean): number {
+  if (!settings || (shooting && !settings.wrinklesInShots)) return 0;
+  return settings.wrinkles;
+}
 
 export const BACKDROPS: { id: BackdropId; name: string }[] = [
   { id: "persiana", name: "Sombra de persiana" },
@@ -33,7 +49,7 @@ export const BACKDROP_TONES: { id: BackdropTone; name: string; hex: string }[] =
 
 export const LIGHT_SIDE_MAX = 80;
 
-export const STUDIO_DEFAULT: StudioSettings = { backdrop: "persiana", tone: "cinza", lightSide: -55, garmentOnly: false };
+export const STUDIO_DEFAULT: StudioSettings = { backdrop: "persiana", tone: "cinza", lightSide: -55, garmentOnly: false, wrinkles: 1, wrinklesInShots: false };
 
 /** Lado do desenho do fundo, em pixels: a sombra é desfocada, a placa de vídeo amplia sem perda. */
 export const BACKDROP_SIZE = 256;

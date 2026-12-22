@@ -371,7 +371,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize, estimatedBySiz
   const show = useCallback(
     (scene: ProvaScene, msg: ReadyMessage | FinishReadyMessage) => {
       scene.setBody(msg.body.positions, msg.body.indices, msg.seat ?? null, msg.body.cover);
-      scene.setGarment(msg.garment.positions, msg.garment.indices, colorRef.current, msg.decals, msg.garment.uv, msg.parts);
+      scene.setGarment(msg.garment.positions, msg.garment.indices, colorRef.current, msg.decals, msg.garment.uv, msg.parts, msg.garment.trim);
       scene.setEdges(msg.edges.lines, msg.edges.owner);
       paint(scene);
     },

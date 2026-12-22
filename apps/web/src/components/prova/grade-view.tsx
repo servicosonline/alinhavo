@@ -141,7 +141,7 @@ export function GradeView({ doc, cloth, measurementsBySize, estimatedBySize, fab
         watch.alive();
         if (msg.type === "ready") {
           scene.setBody(i, msg.body.positions, msg.body.indices, msg.seat ?? null, msg.body.cover);
-          scene.setGarment(i, msg.garment.positions, msg.garment.indices, colorRef.current, msg.decals, msg.garment.uv, msg.parts);
+          scene.setGarment(i, msg.garment.positions, msg.garment.indices, colorRef.current, msg.decals, msg.garment.uv, msg.parts, msg.garment.trim);
           partsRef.current[i] = { parts: msg.parts, vertices: msg.garment.positions.length / 3 };
           setFabricLimit(msg.fabricLimit);
           paint(i);

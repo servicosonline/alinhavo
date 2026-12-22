@@ -3,7 +3,8 @@ import type { Piece, Seam } from "@alinhavo/geometry";
 import { floorCollider, MAX_OVERESTIMATE, sphereCollider, TRUSTED_CLEARANCE_MM } from "./collider";
 import { FABRICS, stretchCompliance, type Fabric } from "./fabrics";
 import { meshPiece, type PieceMesh } from "./mesh";
-import { createSimulation, safeClearance, type Placement, type SeamOpening, type Simulation } from "./simulation";
+import { createSimulation, safeClearance, type Placement, type Simulation } from "./simulation";
+import type { SeamOpening } from "./seam-links";
 
 const VERTICAL = { from: { x: 0, y: 0 }, to: { x: 0, y: 100 } };
 const HORIZONTAL = { from: { x: 0, y: 0 }, to: { x: 100, y: 0 } };
