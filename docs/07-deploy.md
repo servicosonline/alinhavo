@@ -97,6 +97,7 @@ A partir daí:
 | `ANTHROPIC_AUTH_TOKEN` | Token do gateway (vai como `Authorization: Bearer`), quando o gateway pede token em vez de chave | Production |
 | `OPENAI_TEXT_MODEL` | Modelo da OpenAI que escreve os textos do produto quando o Claude ou o gateway falha (usa a `OPENAI_API_KEY`; sem ele, não há reserva). O moodboard não precisa dele (usa `gpt-6.1-terra`; este valor, se existir, troca o modelo). Recusa do Claude não vai para a reserva | Production |
 | `OPENAI_API_KEY` | Chave da API da OpenAI (fotos de catálogo e moodboard da coleção por IA; opcional). A OpenAI pode exigir a **verificação da organização** (em platform.openai.com → Settings → Organization) antes de liberar os modelos de imagem. Cada foto custa uns US$ 0,05 (rascunho) a US$ 0,20 (final), estimativa; limite de 30 por organização por mês | Production (e Preview, se quiser testar) |
+| `STRIPE_SECRET_KEY` | Chave do Stripe (assinatura; opcional, sem ela o botão Assinar não aparece). Ver "Assinatura pelo Stripe" | **Chave de testes só em Preview; em Production, só a chave real** |
 
 4. **Deploy**. Cada PR ganha uma URL de prévia; a `main` vai para produção.
 
@@ -135,6 +136,30 @@ select cron.schedule(
 5. Teste: cadastre um webhook no painel (para uma URL de teste, como um endereço do webhook.site) e clique em "Mandar teste"; em até um minuto ele aparece como "Entregue" em "Últimos envios".
 
 Para trocar o segredo: atualize os dois (`WEBHOOK_DISPATCH_SECRET` e `vault.update_secret`). Para parar os envios: `select cron.unschedule('webhooks-dispatch');` (os avisos esperam na fila).
+
+### Assinatura pelo Stripe
+
+O app abre a página de pagamento, e a Edge Function `stripe-webhook` (publicada pelo workflow) recebe os avisos e libera o plano. As chaves são configuradas à mão, por quem tem acesso ao Stripe, e nunca vão para o git nem para uma conversa.
+
+1. **Chave do app.** No Stripe, em *Developers → API keys*, crie uma chave **restrita** com escrita em *Checkout Sessions* e *Products* e leitura de *Subscriptions*. Na Vercel, guarde em `STRIPE_SECRET_KEY`.
+2. **Chave da função.** Crie outra chave restrita, só com **leitura** de *Subscriptions*. No Supabase, em *Edge Functions → Secrets*, guarde em `STRIPE_SECRET_KEY`.
+3. **Endereço dos avisos.** No Stripe, em *Developers → Webhooks*, crie um destino para `https://SEU-REF.supabase.co/functions/v1/stripe-webhook` com os eventos `customer.subscription.created`, `customer.subscription.updated` e `customer.subscription.deleted`. Copie o segredo (`whsec_…`) para `STRIPE_WEBHOOK_SECRET`, também nos *Secrets* do Supabase. Sem ele, a função recusa tudo.
+4. As três coisas precisam ser do **mesmo modo** (testes ou real) e da mesma conta.
+
+As permissões das chaves restritas ainda não foram testadas de verdade. Se faltar alguma, o Stripe responde 403, e o registro do pedido em *Developers → Logs* diz qual.
+
+**Chave de testes nunca na produção da Vercel.** O cartão de teste é público. O app só mostra o pagamento de teste para a equipe da plataforma (`platform_admins`), mas a regra é não depender disso. A função do Supabase é uma só: enquanto ela estiver com as chaves de teste, os avisos reais são recusados, e vice-versa.
+
+**Teste do começo ao fim** (modo de teste, com a conta de um admin da plataforma, numa **organização criada só para o teste**: cancelar a deixa no Grátis e o teste grátis dela se perde).
+Antes, o Supabase que o app usa precisa ter as migrações e a função `stripe-webhook`, que só chegam pelo workflow, na `main`. Se o Preview da Vercel aponta para o Supabase de produção, o teste grava lá.
+
+1. Em *Configurações*, clique em **Assinar**, preencha os dados da nota e siga para o Stripe.
+2. Pague com o cartão de teste `4242 4242 4242 4242`, qualquer validade futura e CVC. O plano deve entrar em segundos.
+3. No Stripe, cancele a assinatura na hora: a organização volta para o Grátis.
+4. Repita com `4000 0000 0000 0002` (recusado): o plano não muda.
+5. Escolha "Outro país" no formulário: o botão desliga.
+
+Aviso que falha aparece em *Developers → Webhooks* no Stripe, com o botão de reenviar, e em *Edge Functions → Logs* no Supabase. Assinatura paga que não mudou nenhum plano (cobrança em dobro, cortesia, sem organização) avisa os donos da plataforma pelo sino.
 
 ### Superadmin da plataforma
 

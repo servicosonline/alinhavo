@@ -287,9 +287,24 @@ export function isHomologationStatus(v: unknown): v is HomologationStatus {
 
 export type CollectionPaletteColor = {
   name: string;
+  /** "#RRGGBB", ou vazio quando o código não foi reconhecido (a tela pede a cor; nunca se inventa uma). */
   hex: string;
   pantone: string | null;
 };
+
+/**
+ * Lê um código de cor como as pessoas e a IA escrevem: "#C85A32", "c85a32", "#fff", "#C85A32FF" (a
+ * transparência sai) ou com texto em volta ("#C85A32 (aprox.)"). Sem código reconhecível, `null`.
+ */
+export function readHexColor(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const text = raw.trim();
+  const digits =
+    /^(?:#|0x)?([0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3})$/i.exec(text)?.[1] ?? /#([0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3})(?![0-9a-z])/i.exec(text)?.[1];
+  if (!digits) return null;
+  const full = digits.length === 3 ? [...digits].map((d) => d + d).join("") : digits.slice(0, 6);
+  return `#${full.toUpperCase()}`;
+}
 
 export function normalizeColorPalette(raw: unknown): CollectionPaletteColor[] {
   if (!Array.isArray(raw)) return [];
@@ -298,8 +313,7 @@ export function normalizeColorPalette(raw: unknown): CollectionPaletteColor[] {
     if (!item || typeof item !== "object") continue;
     const r = item as Record<string, unknown>;
     const name = typeof r.name === "string" ? r.name.trim().slice(0, 60) : "";
-    const hexRaw = typeof r.hex === "string" ? r.hex.trim().toUpperCase() : "";
-    const hex = /^#[0-9A-F]{6}$/.test(hexRaw) ? hexRaw : "#1B2A4A";
+    const hex = readHexColor(r.hex) ?? "";
     const pantoneRaw = typeof r.pantone === "string" ? r.pantone.trim().slice(0, 40) : "";
     if (!name) continue;
     out.push({ name, hex, pantone: pantoneRaw || null });

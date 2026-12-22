@@ -47,7 +47,7 @@ export function ContractorForm({ orgId, contractorId, values }: { orgId: string;
       </label>
       <label className="block">
         <span className={ui.label}>CPF ou CNPJ (opcional)</span>
-        <input name="document" inputMode="numeric" maxLength={18} defaultValue={values?.document} className={ui.input} />
+        <input name="document" autoCapitalize="characters" maxLength={30} defaultValue={values?.document} className={ui.input} />
       </label>
       <label className="block">
         <span className={ui.label}>Paga pela 2ª escolha (%)</span>

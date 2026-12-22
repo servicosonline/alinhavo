@@ -11,6 +11,7 @@ import { effectivePlan, planAllows } from "@/lib/plans";
 import { PlanLock } from "@/components/plan-lock";
 import type { TeamRole } from "@/lib/invite-price";
 import { requireUser } from "@/lib/auth";
+import { billingOpen } from "@/lib/billing/server";
 import { isUuid } from "@/lib/ids";
 import { getOrigin } from "@/lib/origin";
 import { getSupabaseConfig } from "@/lib/supabase/config";
@@ -58,6 +59,7 @@ async function Configuracoes({ params, searchParams }: Pick<Props, "params" | "s
   const myRole = team.find((m) => m.user_id === user.id)?.role;
   const canManage = myRole === "owner" || myRole === "admin";
   const plan = planRes.data?.[0];
+  const canSubscribe = tab === "geral" && myRole === "owner" && plan?.status !== "ativa" && plan?.status !== "cortesia" && (await billingOpen(supabase)) !== null;
 
   return (
     <div className="space-y-6">
@@ -102,7 +104,19 @@ async function Configuracoes({ params, searchParams }: Pick<Props, "params" | "s
                     {planName(plan.plan_id)} · {STATUS_LABEL[plan.status as SubscriptionStatus]}
                     {plan.status === "trial" && plan.days_left !== null && ` · faltam ${plan.days_left} dias`}
                   </p>
-                  <p className={ui.muted}>A escolha do plano e o pagamento chegam em breve.</p>
+                  {canSubscribe ? (
+                    <Link href={`/painel/${orgId}/assinar`} className={ui.buttonPrimary}>
+                      Assinar
+                    </Link>
+                  ) : plan.status === "ativa" ? (
+                    <Link href={`/painel/${orgId}/assinar`} className={ui.link}>
+                      Ver a assinatura
+                    </Link>
+                  ) : (
+                    plan.status !== "cortesia" && (
+                      <p className={ui.muted}>{myRole === "owner" ? "A escolha do plano e o pagamento chegam em breve." : "Só o dono da organização assina o plano."}</p>
+                    )
+                  )}
                 </section>
               )}
             </div>

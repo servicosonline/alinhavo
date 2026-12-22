@@ -54,7 +54,7 @@ export const COLLECTION_MOODBOARD_SCHEMA = {
         type: "object",
         properties: {
           name: { type: "string" },
-          hex: { type: "string" },
+          hex: { type: "string", description: "Cor em hexadecimal, só o código: # e seis dígitos, como #C85A32." },
           pantone: { type: "string" },
         },
         required: ["name", "hex", "pantone"],
@@ -83,6 +83,11 @@ export function readCollectionMoodboardSuggestion(raw: string): CollectionMoodbo
   const cleanNotes = moodboard.replace(/\r\n/g, "\n").trim().slice(0, MOODBOARD_MAX);
   const colors = normalizeColorPalette(cartela).slice(0, 8);
   if (!cleanNotes || colors.length === 0) return null;
+  // A cor sem código reconhecido vai vazia para a tela, que pede a cor. O log diz o formato que veio.
+  if (colors.some((c) => !c.hex)) {
+    const received = (cartela as unknown[]).map((c) => String((c as { hex?: unknown } | null)?.hex).slice(0, 40));
+    console.warn("[ia] moodboard: HEX não reconhecido", received);
+  }
   return { moodboardNotes: cleanNotes, colors };
 }
 

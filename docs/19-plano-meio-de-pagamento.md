@@ -1,6 +1,6 @@
 # 19 · Plano: meio de pagamento (Fase 16, proposta em 22/12/2026)
 
-**Situação:** Stripe aprovado pelo Paulo em 22/12/2026 como provedor único no lançamento (decisão 1). As decisões 2 a 5 seguem abertas. A conta existe só na área de testes, e a etapa 16.0 passou no mesmo dia. Nada foi programado no app.
+**Situação:** Stripe aprovado pelo Paulo em 22/12/2026 como provedor único no lançamento (decisão 1). As decisões 2 a 5 seguem abertas. A conta existe só na área de testes, e a etapa 16.0 passou no mesmo dia. As etapas 16.1 e 16.2 estão programadas, com testes automáticos; **falta o pagamento de verdade no modo de teste**, que depende das chaves (passo a passo em `docs/07-deploy.md`).
 
 ## Decisão
 
@@ -93,8 +93,20 @@ Regras de sempre: uma branch e um PR por etapa, a partir de `origin/main`; banco
 **16.1 · Banco.** `org_subscriptions` ganha o que falta: provedor e ids de cliente e assinatura, mensal ou anual, moeda, fim do período pago, cancelamento marcado e assentos cheios separados dos de Estilista (hoje há um `seats` só). Uma tabela guarda os avisos do Stripe, e cada aviso vale uma vez.
 *Pronto quando:* aviso repetido ou fora de ordem não muda nada, **cortesia nunca é alterada por aviso do Stripe**, e ninguém escreve nessas colunas pelo app.
 
+**Feita (22/12/2026), junto com a 16.2.** Migração `20261222100000_assinatura.sql`. O aviso só diz qual assinatura mudou: a função busca o estado atual no Stripe, e o banco ignora leitura mais velha que a já aplicada. Uma segunda assinatura viva na mesma organização não substitui a primeira e avisa o dono da plataforma.
+
 **16.2 · Assinar.** Botão Assinar (só dono da organização), página de pagamento do Stripe e uma Edge Function que recebe os avisos com a assinatura conferida, no molde da `webhooks-dispatch`. O valor sai de `lib/plans.ts`, nunca do navegador. Antes de pagar, o app pede os dados da nota: nome ou razão social, CPF ou CNPJ, endereço e país. **Só o Brasil fica liberado, e a conversão de moeda fica desligada até a 16.5.**
 *Pronto quando:* no modo de teste, pagar libera o plano, um aviso falso é recusado, ninguém paga sem os dados da nota e outro país não consegue assinar.
+
+**Programada (22/12/2026); falta pagar no modo de teste.** Página `/painel/[org]/assinar`, função `stripe-webhook`, migração `20261222110000_assinar.sql`. O que ficou decidido na construção:
+
+- O anual já pode ser assinado no cartão (renova todo ano); o anual no Pix continua na 16.4.
+- O país é o que a pessoa declara nos dados da nota. Cartão emitido fora do Brasil, com CPF ou CNPJ válido, passa.
+- Para o Stripe vão só o e-mail do dono e o id da organização. CPF, CNPJ e endereço ficam no nosso banco.
+- Assinar no meio do teste grátis cobra na hora, e os dias que faltam não somam. A tela diz isso.
+- Pagamento atrasado mantém o plano enquanto o Stripe tenta de novo; a tolerância de 7 dias vem na 16.3.
+- Até a 16.3, cancelar e trocar o cartão ou o plano é pelo suporte, e quem entra na equipe depois de assinar **não muda a cobrança**.
+- O CNPJ com letras é aceito, aqui e no resto do app (migração `20261222120000_cnpj_com_letras.sql`).
 
 **16.3 · Vida da assinatura.** Portal do cliente, troca de plano e assentos que acompanham a equipe: aceitar convite ou mudar papel ajusta a cobrança, proporcional aos dias. Pagamento que falha tem 7 dias de tolerância, com aviso no app; depois o plano cai para Grátis, sem apagar nada.
 *Pronto quando:* cada caso tem teste, e o convite continua mostrando o valor antes.
