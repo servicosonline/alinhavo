@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { describe, expect, it, vi } from "vitest";
 import { callProductTexts, type AiClient } from "./call";
+import { AI_OUT_OF_CREDIT } from "./failure";
 import { AI_TEXT_MODEL, productFacts } from "./product-text";
 
 const FACTS = productFacts({ product: { name: "Saia", reference: null, collection: null }, fabric: null, trims: [], doc: null });
@@ -61,6 +62,11 @@ describe("callProductTexts", () => {
       expect(r.error).toMatch(pattern);
       expect(r.inputTokens).toBe(900);
     }
+  });
+
+  it("crédito esgotado: mensagem própria e o motivo no registro", async () => {
+    const err = Anthropic.APIError.generate(400, { error: { type: "invalid_request_error", message: "Your credit balance is too low" } }, "Your credit balance is too low", new Headers());
+    expect(await callProductTexts(client(err), FACTS)).toMatchObject({ ok: false, error: AI_OUT_OF_CREDIT, reason: "claude:credito:400" });
   });
 
   it("erros da API viram mensagens sem detalhe interno", async () => {

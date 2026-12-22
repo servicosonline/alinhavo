@@ -110,6 +110,10 @@ Branch: `fase-15-6-mensagem-ia`.
 
 **Pronto quando:** o teste com cliente falso, simulando crédito esgotado, devolve o texto novo e grava o motivo de crédito.
 
+**Feito (22/12/2026):** o texto novo vale nos três usos da IA: moodboard, textos do produto e foto de catálogo. A foto dizia "ou o crédito acabou", e isso saiu. O limite de gastos da OpenAI também passa a contar como crédito.
+
+**Junto, a pedido do Paulo:** o moodboard passa a sair pela OpenAI, com a mesma chave das fotos (`OPENAI_API_KEY`), e o Claude vira a reserva. O modelo é o `gpt-6.1-terra`, porque o de imagem não escreve texto. Assim ele não depende mais do crédito da Anthropic nem da `OPENAI_TEXT_MODEL`. Os textos do produto continuam no Claude. Testado com clientes falsos; a chamada de verdade fica para a 15.7.
+
 ### 15.7 Fechamento
 Publicar e refazer só estes pontos em produção, no computador e no tamanho de celular. Atualizar o plano 17 (14.6, 14.9 e 14.10) e o `CLAUDE.md`.
 

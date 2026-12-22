@@ -2,7 +2,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import type OpenAI from "openai";
 import { normalizeColorPalette, type CollectionPaletteColor } from "../collection";
 import type { AiClient } from "./call";
-import { AI_TEXT_MAX_TOKENS, AI_TEXT_REQUEST, aiCallFailure, aiReason, withReserve, type AiFailureKind } from "./failure";
+import { AI_OUT_OF_CREDIT, AI_TEXT_MAX_TOKENS, AI_TEXT_REQUEST, aiCallFailure, aiReason, withReserve, type AiFailureKind } from "./failure";
 import type { TextProviders } from "./generate-texts";
 import type { OpenAiTextClient } from "./openai-text-call";
 import { AI_TEXT_MODEL } from "./product-text";
@@ -16,6 +16,12 @@ import { AI_TEXT_MODEL } from "./product-text";
  */
 
 export const MOODBOARD_MAX = 4000;
+
+/**
+ * O moodboard sai pela OpenAI, com a mesma chave das fotos de catálogo (pedido do Paulo, 22/12/2026); o Claude
+ * é a reserva. Modelo de texto, porque o de imagem não escreve; OPENAI_TEXT_MODEL troca.
+ */
+export const MOODBOARD_OPENAI_MODEL = "gpt-6.1-terra";
 
 export type CollectionAiFacts = {
   colecao: { nome: string; temporada: string | null; rascunhoAtual: string | null };
@@ -90,7 +96,7 @@ const FAILURE_TEXT: Partial<Record<AiFailureKind, string>> = {
   permissao: SETUP_PROBLEM,
   modelo: SETUP_PROBLEM,
   pedido_invalido: SETUP_PROBLEM,
-  credito: SETUP_PROBLEM,
+  credito: AI_OUT_OF_CREDIT,
   muitos_pedidos: "A IA está com muitos pedidos agora. Tente de novo em um minuto.",
   tempo: "A IA demorou demais para responder. Tente de novo.",
   recusa: "A IA não quis sugerir com estes dados. Revise o texto e tente de novo.",
@@ -145,6 +151,8 @@ async function callOpenAiMoodboard(client: OpenAiTextClient, model: string, fact
         instructions: COLLECTION_MOODBOARD_SYSTEM,
         input: collectionMoodboardUserMessage(facts),
         max_output_tokens: AI_TEXT_MAX_TOKENS,
+        // Texto curto e guiado, como no Claude. Só no modelo padrão: outro pode não aceitar o parâmetro.
+        ...(model === MOODBOARD_OPENAI_MODEL ? { reasoning: { effort: "low" as const } } : {}),
         text: { format: { type: "json_schema", name: "moodboard_colecao", schema: { ...COLLECTION_MOODBOARD_SCHEMA }, strict: true } },
       },
       AI_TEXT_REQUEST,
@@ -155,7 +163,7 @@ async function callOpenAiMoodboard(client: OpenAiTextClient, model: string, fact
   }
   const usage = { model: response.model, inputTokens: response.usage?.input_tokens ?? 0, outputTokens: response.usage?.output_tokens ?? 0 };
   const fail = (kind: AiFailureKind) => failed(kind, aiReason("openai", kind), usage);
-  if (response.output?.some((o) => o.type === "message" && o.content.some((c) => c.type === "refusal"))) return fail("recusa");
+  if (response.output?.some((o) => o.type === "message" && o.content.some((c) => c.type === "refusal"))) return { ...fail("recusa"), refused: true };
   if (response.status === "incomplete") return fail("cortado");
   const suggestion = readCollectionMoodboardSuggestion(response.output_text ?? "");
   return suggestion ? { ok: true, suggestion, ...usage } : fail("formato");
@@ -166,8 +174,8 @@ export async function generateCollectionMoodboard(
   facts: CollectionAiFacts,
 ): Promise<AiMoodboardCallResult & { usedFallback: boolean; failures: string | null }> {
   const result = await withReserve<AiMoodboardCallResult>(
-    claude && (() => callClaudeMoodboard(claude, facts)),
-    openai && { run: () => callOpenAiMoodboard(openai.client, openai.model, facts), model: openai.model },
+    openai && (() => callOpenAiMoodboard(openai.client, openai.model, facts)),
+    claude && { run: () => callClaudeMoodboard(claude, facts), model: AI_TEXT_MODEL },
   );
   return result ?? { ok: false, error: "A IA ainda não foi configurada neste ambiente.", ...NO_USAGE, usedFallback: false, failures: null };
 }

@@ -1,6 +1,7 @@
 import OpenAI from "openai";
 import { describe, expect, it } from "vitest";
 import { CATALOG_PHOTO_MODEL } from "./catalog-photo";
+import { AI_OUT_OF_CREDIT } from "./failure";
 import { callCatalogPhoto, type ImageClient, type ImageRequest } from "./image-call";
 
 const REQ: ImageRequest = { image: new Uint8Array([0xff, 0xd8, 0xff, 0xe0]), mime: "image/jpeg", prompt: "foto", quality: "medium", safetyId: "abc" };
@@ -64,6 +65,18 @@ describe("chamada da foto de catálogo", () => {
         REQ,
       );
       expect(r).toMatchObject({ ok: false, error: expect.stringMatching(msg), inputTokens: 0 });
+    }
+  });
+
+  it("crédito esgotado: mensagem própria e o motivo no registro", async () => {
+    for (const [status, code] of [[429, "insufficient_quota"], [400, "billing_hard_limit_reached"]] as const) {
+      const r = await callCatalogPhoto(
+        client(() => {
+          throw apiError(status, code);
+        }),
+        REQ,
+      );
+      expect(r).toMatchObject({ ok: false, error: AI_OUT_OF_CREDIT, reason: `openai:credito:${status}` });
     }
   });
 

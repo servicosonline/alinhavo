@@ -1,6 +1,6 @@
 import type OpenAI from "openai";
 import type { AiTextResult } from "./call";
-import { AI_TEXT_MAX_TOKENS, AI_TEXT_REQUEST, aiCallFailure, aiReason } from "./failure";
+import { AI_OUT_OF_CREDIT, AI_TEXT_MAX_TOKENS, AI_TEXT_REQUEST, aiCallFailure, aiReason } from "./failure";
 import { PRODUCT_TEXT_SCHEMA, PRODUCT_TEXT_SYSTEM, productTextUserMessage, readProductTexts, type ProductFacts } from "./product-text";
 
 /**
@@ -36,6 +36,7 @@ export async function callProductTextsOpenAi(client: OpenAiTextClient, model: st
     )) as OpenAI.Responses.Response;
   } catch (err) {
     const { kind, reason } = aiCallFailure("openai", err);
+    if (kind === "credito") return FAIL(AI_OUT_OF_CREDIT, { reason });
     if (kind === "chave" || kind === "permissao") return FAIL("A chave da IA de reserva não foi aceita. Confira OPENAI_API_KEY no servidor.", { reason });
     if (kind === "muitos_pedidos") return FAIL("A IA está com muitos pedidos agora. Tente de novo em um minuto.", { reason });
     if (kind === "desconhecido") return FAIL("Não foi possível falar com a IA agora.", { reason });

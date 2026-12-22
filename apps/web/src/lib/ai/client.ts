@@ -25,9 +25,15 @@ export function getAiClient(): Anthropic | null {
 }
 
 /** Para a tela e o diagnóstico: por onde a IA de texto sai neste ambiente (sem expor chave nem endereço). */
-export function aiTextRoute(): { claude: "direto" | "gateway" | "endereco-invalido" | null; openai: boolean } {
+export function aiTextRoute(): { claude: "direto" | "gateway" | "endereco-invalido" | null; openai: boolean; moodboard: "openai" | "claude" | null } {
   const baseURL = process.env.ANTHROPIC_BASE_URL?.trim();
   const hasKey = Boolean(process.env.ANTHROPIC_API_KEY?.trim() || process.env.ANTHROPIC_AUTH_TOKEN?.trim());
   const claude = !hasKey ? null : !baseURL ? "direto" : isHttpUrl(baseURL) ? "gateway" : "endereco-invalido";
-  return { claude, openai: Boolean(process.env.OPENAI_API_KEY?.trim() && process.env.OPENAI_TEXT_MODEL?.trim()) };
+  const openaiKey = Boolean(process.env.OPENAI_API_KEY?.trim());
+  const claudeOn = claude !== null && claude !== "endereco-invalido";
+  return {
+    claude,
+    openai: openaiKey && Boolean(process.env.OPENAI_TEXT_MODEL?.trim()),
+    moodboard: openaiKey ? "openai" : claudeOn ? "claude" : null,
+  };
 }
