@@ -36,6 +36,9 @@ import {
   motionClip,
   realisticBuilder,
   realisticModel,
+  refineGarment,
+  refinedVertexCount,
+  seamLinks,
   buildRealistic,
   bodySeat,
   seatCollider,
@@ -46,6 +49,7 @@ import {
   type MotionId,
   type MotionRun,
   type PieceMesh,
+  type RefinedGarment,
   type Simulation,
   type SolverId,
 } from "@alinhavo/cloth";
@@ -85,6 +89,10 @@ const post = (msg: FromWorker, transfer: Transferable[] = []) => scope.postMessa
 
 type Running = {
   sim: Simulation;
+  /** A malha do desenho (`refineGarment`): tudo o que vai para a tela por vértice passa por ela. */
+  drawn: RefinedGarment;
+  /** Espessura do tecido de cada vértice da simulação. */
+  vertexThickness: Float64Array;
   body: Collider;
   /** Espessura do tecido do molde em prova (desconta da folga até o corpo). */
   thickness: number;
@@ -207,6 +215,8 @@ async function build(setup: ProvaSetup, fresh: () => boolean, grade: Grade): Pro
   const parts: ProvaPart[] = [];
   let vertex = 0;
   let triangle = 0;
+  /** Vértices do molde em prova na simulação (os primeiros). */
+  let mainVertices = 0;
   for (const wear of wears) {
     const inProva = wear.pieces.filter((p) => p.placement);
     for (const p of wear.pieces) if (!p.placement && !p.internal) skipped.push(wear.main ? p.name : `${p.name} (${wear.name})`);
@@ -218,7 +228,8 @@ async function build(setup: ProvaSetup, fresh: () => boolean, grade: Grade): Pro
     const ids = new Set(inProva.map((p) => p.id));
     allSeams.push(...wear.seams);
     seams.push(...wear.seams.filter((s) => ids.has(s.a.piece) && ids.has(s.b.piece)));
-    const start = vertex;
+    const firstMesh = meshes.length;
+    const drawnStart = parts.reduce((sum, p) => sum + p.count, 0);
     const triStart = triangle;
     for (const piece of inProva) {
       const mesh = meshPiece(piece, { spacing: grade.spacing, mirror: wear.foldLine[piece.id] });
@@ -227,7 +238,10 @@ async function build(setup: ProvaSetup, fresh: () => boolean, grade: Grade): Pro
       vertex += mesh.positions.length / 2;
       triangle += mesh.triangles.length / 3;
     }
-    parts.push({ name: wear.name, main: wear.main, start, count: vertex - start, triStart, triCount: triangle - triStart, fabric: wear.fabric, fabricLimit: wear.physics.maxStretch, thickness: wear.physics.thickness });
+    if (wear.main) mainVertices = vertex;
+    // Na malha do desenho: cada triângulo da simulação vira quatro.
+    const drawnCount = meshes.slice(firstMesh).reduce((sum, m) => sum + refinedVertexCount(m), 0);
+    parts.push({ name: wear.name, main: wear.main, start: drawnStart, count: drawnCount, triStart: triStart * 4, triCount: (triangle - triStart) * 4, fabric: wear.fabric, fabricLimit: wear.physics.maxStretch, thickness: wear.physics.thickness });
   }
 
   // Zíper aberto: só o do molde em prova, nas peças que entraram na simulação.
@@ -246,6 +260,14 @@ async function build(setup: ProvaSetup, fresh: () => boolean, grade: Grade): Pro
     meshes.map((mesh, i) => ({ mesh, initial: initial[i], fabric: placed[i]!.wear.physics, layer: placed[i]!.wear.layer })),
     { fabric, seams, openings, colliders, iterations: grade.iterations, solver: grade.solver, sewingTime: PROVA_SEWING_TIME },
   );
+
+  const links = seamLinks(new Map(meshes.map((m) => [m.pieceId, m])), sim.pieceOffset, seams, openings);
+  const drawn = refineGarment(meshes, sim.pieceOffset, links);
+  const vertexThickness = new Float64Array(sim.vertexCount);
+  meshes.forEach((mesh, i) => {
+    const from = sim.pieceOffset.get(mesh.pieceId)!;
+    vertexThickness.fill(placed[i]!.wear.physics.thickness, from, from + mesh.positions.length / 2);
+  });
 
   // Área de cada triângulo no molde, na ordem da simulação (para o resumo).
   const restArea = new Float64Array(sim.triangles.length / 3);
@@ -295,12 +317,14 @@ async function build(setup: ProvaSetup, fresh: () => boolean, grade: Grade): Pro
 
   const run: Running = {
     sim,
+    drawn,
+    vertexThickness,
     body: body.collider,
     thickness: fabric.thickness,
     fabricLimit: fabric.maxStretch,
     restArea,
     mainTriangles,
-    mainVertices: parts[0]!.count,
+    mainVertices,
     legs: body.landmarks.legs,
     frame: 0,
     table: setup.measurements,
@@ -316,13 +340,13 @@ async function build(setup: ProvaSetup, fresh: () => boolean, grade: Grade): Pro
     body: { positions: body.mesh.display ?? body.mesh.positions, indices: body.mesh.indices, ...(body.mesh.cover ? { cover: body.mesh.cover } : {}) },
     seat,
     garment: {
-      positions: Float32Array.from(sim.positions),
-      indices: Uint32Array.from(sim.triangles),
-      uv: garmentUv(meshes, sim.pieceOffset, sim.vertexCount),
+      positions: drawnPositions(run),
+      indices: drawn.triangles,
+      uv: garmentUv(drawn.meshes, drawn.pieceOffset, drawn.vertexCount),
       trim: garmentTrim(
-        meshes.map((mesh, i) => ({ mesh, piece: placed[i]!.piece })),
-        sim.pieceOffset,
-        sim.vertexCount,
+        drawn.meshes.map((mesh, i) => ({ mesh, piece: placed[i]!.piece })),
+        drawn.pieceOffset,
+        drawn.vertexCount,
         allSeams,
         openings,
       ),
@@ -333,16 +357,26 @@ async function build(setup: ProvaSetup, fresh: () => boolean, grade: Grade): Pro
     fabricLimit: fabric.maxStretch,
     parts,
     lookNotes,
-    edges,
+    // As mesmas bordas, na malha do desenho (a folga usa as da simulação).
+    edges: buildProvaEdges(
+      drawn.meshes.filter((_, i) => placed[i]!.wear.main),
+      drawn.pieceOffset,
+      main,
+    ),
     sit,
     // Acabamentos de todas as roupas, presos à malha (a cena os move com o tecido).
     decals: garmentDecals(
       wears.flatMap((w) => w.finishes),
-      meshes,
-      sim.pieceOffset,
+      drawn.meshes,
+      drawn.pieceOffset,
     ),
   };
   return { run, ready };
+}
+
+/** Posições da roupa para a tela: a malha do desenho, fora do corpo (o de em pé ou o do quadro do movimento). */
+function drawnPositions(r: Running, body: Collider = r.body): Float32Array {
+  return r.drawn.positions(r.sim.positions, body, r.vertexThickness);
 }
 
 /** Prévia: monta e manda o "pronto"; o Play vem da tela. */
@@ -373,7 +407,7 @@ async function finish(setup: ProvaSetup) {
       return;
     }
     const m = maps(r);
-    const positions = Float32Array.from(r.sim.positions);
+    const positions = drawnPositions(r);
     const { type: _ready, ...rest } = built.ready;
     void _ready;
     post(
@@ -397,8 +431,8 @@ function maps(r: Running): ProvaMaps {
   // Folga só até o corpo (o chão não conta).
   const clearance = vertexClearance(r.sim.positions, [r.body], r.thickness);
   return {
-    stretch: Float32Array.from(stretch),
-    clearance: Float32Array.from(clearance),
+    stretch: r.drawn.values(stretch),
+    clearance: r.drawn.values(clearance),
     // Resumo do molde em prova: os primeiros triângulos e vértices da simulação.
     summary: summarizeMaps(
       triStretch.subarray(0, r.mainTriangles),
@@ -420,7 +454,7 @@ function tick() {
   r.sim.step();
   const withMaps = r.frame % MAPS_EVERY === 0 ? maps(r) : undefined;
   r.frame++;
-  post({ type: "frame", positions: Float32Array.from(r.sim.positions), time: r.sim.time, seamGap: r.sim.seamGap(), maps: withMaps });
+  post({ type: "frame", positions: drawnPositions(r), time: r.sim.time, seamGap: r.sim.seamGap(), maps: withMaps });
   timer = setTimeout(tick, 0);
 }
 
@@ -443,7 +477,8 @@ function motionTick() {
   const frame = job.run.next();
   if (frame) {
     const body = frame.body.display ?? frame.body.positions;
-    job.garment.push(frame.positions);
+    const garment = drawnPositions(current, frame.collider);
+    job.garment.push(garment);
     job.body.push(body);
     // O quadro vai copiado (sem transferir): o bloco final ainda é montado com ele.
     post({
@@ -451,7 +486,7 @@ function motionTick() {
       motion: job.motion,
       done: job.garment.length,
       total: job.run.frameCount,
-      frame: { garment: frame.positions, body },
+      frame: { garment, body },
       ...(job.garment.length === 1 ? { seat: job.run.seat } : {}),
     });
     timer = setTimeout(motionTick, 0);

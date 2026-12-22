@@ -27,6 +27,12 @@ const STUDIO_ENVIRONMENT = 0.45;
 /** Altura da luz principal do estúdio, em graus acima do horizonte. */
 const STUDIO_KEY_HEIGHT = 32;
 
+/**
+ * Raio do chão do estúdio, em metros. Ele só mostra a sombra, então pode passar muito da roupa: a sombra de
+ * um corpo de 1,9 m, com a luz a 32°, chega a 3 m dos pés. No chão de sempre (0,9 m) ela saía cortada.
+ */
+const STUDIO_FLOOR = 4;
+
 /** Folga da caixa de sombra da luz principal além do chão, em metros. */
 const SHADOW_MARGIN = 0.4;
 
@@ -57,6 +63,8 @@ export class Stage {
   readonly fabrics: FabricLibrary;
   private quality: RenderQuality = "alta";
   private floor: THREE.Mesh;
+  /** Raios do chão liso (`setFloor`), que o estúdio troca pelo dele. */
+  private floorRadius = { x: 1, z: 1 };
   private key: THREE.DirectionalLight;
   private rim: THREE.DirectionalLight;
   /** Luz de cima do estúdio: assenta os pés no chão com uma sombra logo embaixo. */
@@ -117,7 +125,7 @@ export class Stage {
     this.key.shadow.normalBias = SHADOW_NORMAL_BIAS;
     this.key.shadow.radius = 4;
     this.key.shadow.camera.near = 0.5;
-    this.key.shadow.camera.far = 7;
+    this.key.shadow.camera.far = 9;
     this.scene.add(this.key);
     this.scene.add(this.key.target);
     this.rim = new THREE.DirectionalLight(0xffffff, 0.8);
@@ -220,6 +228,7 @@ export class Stage {
       this.top.visible = false;
       this.floor.material = this.plainFloor;
       this.floor.visible = true;
+      this.sizeFloor();
       return;
     }
     this.studioEnv ??= studioEnvironment(this.renderer);
@@ -233,6 +242,7 @@ export class Stage {
     this.floor.material = this.studioFloor;
     // Sem o corpo a peça fica no ar: a sombra no chão, lá embaixo, só confundiria.
     this.floor.visible = !settings.garmentOnly;
+    this.sizeFloor();
     const same = before && before.backdrop === settings.backdrop && before.tone === settings.tone && before.lightSide === settings.lightSide;
     if (!same) {
       (this.scene.background as THREE.Texture | null)?.dispose();
@@ -289,7 +299,8 @@ export class Stage {
 
   /** Chão elíptico, raios em X e em Z, em metros (o círculo deitado tem o Y local no Z). */
   setFloor(radiusX: number, radiusZ: number) {
-    this.floor.scale.set(radiusX, radiusZ, 1);
+    this.floorRadius = { x: radiusX, z: radiusZ };
+    this.sizeFloor();
     // A caixa da sombra acompanha o chão (na grade, a fileira de corpos).
     const shadow = this.key.shadow.camera;
     const half = Math.max(radiusX, radiusZ) + SHADOW_MARGIN;
@@ -298,6 +309,12 @@ export class Stage {
     shadow.top = half;
     shadow.bottom = -half;
     shadow.updateProjectionMatrix();
+  }
+
+  private sizeFloor() {
+    const { x, z } = this.floorRadius;
+    if (this.studio) this.floor.scale.set(Math.max(x, STUDIO_FLOOR), Math.max(z, STUDIO_FLOOR), 1);
+    else this.floor.scale.set(x, z, 1);
   }
 
   /**
