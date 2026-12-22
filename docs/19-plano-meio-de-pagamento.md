@@ -1,0 +1,131 @@
+# 19 · Plano: meio de pagamento (Fase 16, proposta em 22/12/2026)
+
+**Situação:** Stripe aprovado pelo Paulo em 22/12/2026 como provedor único no lançamento (decisão 1). As decisões 2 a 5 seguem abertas. Nada foi contratado nem programado.
+
+## Decisão
+
+**Stripe Brasil, na conta PJ, como provedor único no lançamento.** O cliente paga na moeda dele e a empresa recebe em reais na Cora.
+
+- **Brasil:** cartão no plano mensal; cartão ou Pix no plano anual.
+- **Fora do Brasil:** cartão, na moeda do cliente, convertida pelo próprio Stripe (Adaptive Pricing, mais de 100 moedas).
+- **Asaas** fica como segundo provedor, só se faltar Pix mensal (gatilho na decisão 4). **Paddle** fica como saída, se o imposto no exterior virar um peso.
+
+O motivo: é a única opção que conferimos que atende "qualquer moeda" e deposita em reais numa conta brasileira com uma integração só.
+
+**O que se perde.** O parecer de 24/11 pedia taxa abaixo de 5%, conciliação automática, NFS-e integrada e dinheiro na Cora. O Stripe não atende dois desses critérios: a taxa fica em 5,0% a 5,3% e ele não emite nota. Se a venda fosse só no Brasil, o Asaas seria a melhor escolha: mais barato, com Pix mensal e com nota. O pedido de outras moedas é o que vira a decisão.
+
+## O que o Stripe não resolve
+
+1. **Pix mensal automático.** A ajuda do Stripe diz que conta brasileira só recebe Pix avulso. Por isso o Pix entra no plano anual.
+2. **Nota fiscal.** O Stripe não emite NFS-e. Desde 01/11/2026, empresa do Simples emite só pelo Emissor Nacional (site ou API).
+3. **Imposto do país do cliente.** O Stripe processa o pagamento, mas quem vende é a empresa. O serviço em que o Stripe assume esse imposto (Managed Payments) não aceita empresa do Brasil.
+
+## Comparação
+
+Custo por cobrança mensal, calculado com as tarifas públicas lidas em 22/12/2026. O Paddle usa US$ 1 = R$ 6,00, a premissa do Diretor de TI.
+
+| | Modelista R$ 69 | Confecção R$ 119 | Outras moedas | Pix mensal | NFS-e | Recebe em reais |
+|---|---|---|---|---|---|---|
+| **Stripe**, cartão nacional | R$ 3,63 (5,3%) | R$ 5,97 (5,0%) | Sim | Não | Não | Sim |
+| **Stripe**, cartão de fora | R$ 5,01 (7,3%) | R$ 8,35 (7,0%) | Sim | n/a | Não | Sim |
+| **Asaas**, cartão | R$ 2,55 (3,7%) | R$ 4,05 (3,4%) | Não confirmado | Sim | Sim, R$ 0,49 por nota | Sim |
+| **Asaas**, Pix | R$ 1,99 (2,9%) | R$ 1,99 (1,7%) | Não | Sim | Sim, R$ 0,49 por nota | Sim |
+| **Paddle** | R$ 6,45 (9,3%) | R$ 8,95 (7,5%) | Sim | Sim, com IOF para o cliente | Não | Não: BRL fora da lista |
+
+- **Stripe:** 3,99% + R$ 0,39 no cartão, mais 2% se o cartão for de fora, mais 0,7% da assinatura (Billing). Pix avulso: 1,19%.
+- **Anual no Pix:** R$ 8,21 sobre R$ 690 (1,2%), contra R$ 32,75 no cartão. É a cobrança mais barata de todas.
+- **Asaas:** tarifas padrão, sem a promoção dos 3 primeiros meses. A documentação aceita cadastro de pagador estrangeiro, mas não achamos cobrança em outra moeda nem regra para cartão de fora.
+- **Iugu**, citado no parecer de 24/11, não foi levantado nesta rodada.
+
+## O que cada diretor disse
+
+- **Comercial.** O preço continua o de 15/11, em reais. Lá fora, o cliente vê o valor convertido, com 2% a 4% de tarifa de câmbio embutida e paga por ele. Preço próprio em dólar ou euro é outra decisão, para quando houver cliente de fora.
+- **Financeiro.** Aprova com ressalva: a taxa real (5,0% a 5,3%) fica perto dos ~5% usados no preço, mas acima do critério de 24/11 (abaixo de 5%). A diferença para o Asaas é de R$ 1 a R$ 2 por assinante no cartão e não paga uma segunda integração agora. O dinheiro cai na conta PJ, nunca na pessoal.
+- **Contábil.** Aprova com um alerta de imposto, abaixo.
+- **Jurídico.** Só vender depois de publicar termos de uso, privacidade e regra de cancelamento e reembolso. O contrato social ainda fala só em "Promoção de Vendas".
+- **Produto.** Primeiro o Brasil, cobrando de verdade. **Outras moedas não abrem no primeiro dia:** dependem do teste da 16.0 e da conferência de imposto. O app só existe em português, então o primeiro mercado de fora é Portugal, e lá já vale o IVA europeu.
+- **TI.** Sem mensalidade nova. O cartão nunca passa pelos nossos servidores: o pagamento é na página do Stripe. Vercel Pro e Supabase Pro continuam obrigatórios antes de vender (~US$ 45/mês).
+- **Marketing.** Não participou. Entra quando houver data para abrir a venda.
+
+## Alerta: o imposto pode ser 15,5%, não 6%
+
+O preço foi pensado com 6% (Anexo III). Esse anexo está confirmado para o serviço de hoje, **não para a assinatura de software**.
+
+Na LC 123, licenciamento de programa está no art. 18, § 5º-D, V. O § 5º-M, II manda essa atividade para o Anexo V quando a folha dos últimos 12 meses fica abaixo de 28% da receita. Pela nossa leitura, a alíquota da assinatura depende desse índice (Fator R), a confirmar com o contador.
+
+| Sobra por mês, já sem a taxa do Stripe | Com 6% | Com 15,5% |
+|---|---|---|
+| Modelista R$ 69 | R$ 61,23 | R$ 54,68 |
+| Confecção R$ 119, sem o custo de IA | R$ 105,89 | R$ 94,58 |
+
+O preço aguenta os dois casos. Muda a reserva: o parecer de 24/11 separava 12% para imposto e taxa; com o Anexo V são cerca de **21%**.
+
+Sobre venda para fora: o art. 18, § 14 tira PIS, Cofins e ISS da receita de exportação, desde que ela seja declarada à parte. Se a assinatura de um cliente de fora conta como exportação é pergunta para o contador.
+
+## Como funciona para o cliente
+
+1. No teste ou no plano Grátis, o dono da organização clica em **Assinar** e escolhe plano, mensal ou anual.
+2. O app conta os assentos pela equipe atual (cheio e Estilista) e mostra o total.
+3. Ele paga na página do Stripe, na moeda do país dele.
+4. O Stripe avisa o nosso banco, e o plano libera na hora.
+5. Trocar cartão, baixar recibo e cancelar ficam no portal do Stripe, aberto por **Minha conta**.
+
+## Etapas
+
+Regras de sempre: uma branch e um PR por etapa, a partir de `origin/main`; banco só por migração nova, com teste no PGlite; `npm run check` passando.
+
+**16.0 · Provar na conta de teste.** O Paulo cria a conta PJ. Em modo de teste, conferir três coisas: assinatura em reais vista de outro país sai na moeda local, a renovação mantém a moeda, e o Pix aparece no pagamento avulso.
+*Pronto quando:* os três resultados estão escritos aqui. Se a conversão automática falhar em assinatura, o plano B é cadastrar preços por moeda, ainda no Stripe.
+
+**16.1 · Banco.** `org_subscriptions` ganha o que falta: provedor e ids de cliente e assinatura, mensal ou anual, moeda, fim do período pago, cancelamento marcado e assentos cheios separados dos de Estilista (hoje há um `seats` só). Uma tabela guarda os avisos do Stripe, e cada aviso vale uma vez.
+*Pronto quando:* aviso repetido ou fora de ordem não muda nada, **cortesia nunca é alterada por aviso do Stripe**, e ninguém escreve nessas colunas pelo app.
+
+**16.2 · Assinar.** Botão Assinar (só dono da organização), página de pagamento do Stripe e uma Edge Function que recebe os avisos com a assinatura conferida, no molde da `webhooks-dispatch`. O valor sai de `lib/plans.ts`, nunca do navegador. Antes de pagar, o app pede os dados da nota: nome ou razão social, CPF ou CNPJ, endereço e país. **Só o Brasil fica liberado, e a conversão de moeda fica desligada até a 16.5.**
+*Pronto quando:* no modo de teste, pagar libera o plano, um aviso falso é recusado, ninguém paga sem os dados da nota e outro país não consegue assinar.
+
+**16.3 · Vida da assinatura.** Portal do cliente, troca de plano e assentos que acompanham a equipe: aceitar convite ou mudar papel ajusta a cobrança, proporcional aos dias. Pagamento que falha tem 7 dias de tolerância, com aviso no app; depois o plano cai para Grátis, sem apagar nada.
+*Pronto quando:* cada caso tem teste, e o convite continua mostrando o valor antes.
+
+**16.4 · Anual no Pix.** Pagamento avulso que vale 12 meses. Não é assinatura no Stripe: o app guarda o vencimento e avisa 30, 7 e 1 dia antes. Pessoa nova no meio do ano paga a diferença até o vencimento.
+*Pronto quando:* o Pix pago libera 12 meses e o vencimento sem renovação leva ao Grátis.
+
+**16.5 · Outras moedas.** Ligar a conversão, pedir o número de IVA na Europa e abrir país por país, por uma lista.
+*Pronto quando:* país fora da lista vê "ainda não vendemos aí", e país aberto paga na própria moeda.
+
+**16.6 · Descontos e nota.** O crédito de indicação vira desconto no Stripe (o primeiro pagamento chama `referral_mark_paid`). Preço fundador: a assinatura dos 10 primeiros fica presa ao preço por 12 meses. A NFS-e começa **à mão** no Emissor Nacional, com uma lista do que falta emitir, e passa para a API quando pesar (referência: 20 notas por mês).
+*Pronto quando:* toda cobrança paga aparece na lista até ter o número da nota.
+
+## Antes de cobrar o primeiro cliente
+
+- [ ] Contador contratado e as perguntas de `contador/2026-12-22 assinatura do Alinhavo e Stripe.md` respondidas
+- [ ] Termos de uso, privacidade e regra de reembolso publicados
+- [ ] Contrato social com software no objeto
+- [ ] Vercel Pro, Supabase Pro, domínio e e-mail próprios
+- [ ] Pendências do Simples regularizadas
+- [ ] Etapas 16.0 a 16.3 e a lista de notas da 16.6 prontas (o anual no Pix, 16.4, pode chegar logo depois)
+
+## Decisões do Paulo
+
+1. **Stripe como provedor único no lançamento.** **Aprovado em 22/12/2026.**
+2. **Quem paga a conversão lá fora.** *Proposta: o cliente (2% a 4%, já no valor mostrado).*
+3. **Vender só para empresas e profissionais fora do Brasil.** *Proposta: sim.* Na Europa, a venda a empresa com número de IVA costuma passar o imposto para ela; a venda a consumidor exigiria registro nosso.
+4. **Quando incluir o Asaas.** *Proposta: quando 5 interessados desistirem ou travarem por falta de Pix mensal.*
+5. **Tolerância no pagamento que falha.** *Proposta: 7 dias.*
+
+## Certeza de cada ponto
+
+| Ponto | Certeza |
+|---|---|
+| Tarifas do Stripe e do Asaas; Managed Payments sem Brasil; liquidação em outras moedas sem Brasil | Lido na página oficial em 22/12/2026 |
+| Conversão automática para conta brasileira | A página de preços do Brasil a inclui; em assinatura, falta o teste da 16.0 |
+| Pix Automático fora do Stripe Brasil | Ajuda oficial, sem data; outras páginas não separam o Brasil |
+| Paddle sem depósito em reais e com IOF no Pix | Documentação oficial; IOF no cartão não conferido |
+| Regra de IVA na Europa | Só fontes secundárias; o advogado ou contador confirma |
+| Anexo V para a assinatura | Leitura nossa da lei; o contador confirma |
+
+## Fontes
+
+- Stripe: [preços no Brasil](https://stripe.com/br/pricing), [cartão de fora e conversão](https://stripe.com/br/payments/pricing), [Pix no Brasil](https://support.stripe.com/questions/how-to-enable-pix-as-a-payment-method-in-brazil?locale=pt-BR), [Adaptive Pricing](https://support.stripe.com/questions/adaptive-pricing), [Managed Payments: países](https://docs.stripe.com/payments/managed-payments/eligibility), [liquidação em outras moedas](https://docs.stripe.com/payouts/multi-currency-settlement)
+- Asaas: [preços](https://www.asaas.com/precos-e-taxas), [notas por API](https://docs.asaas.com/docs/notas-fiscais)
+- Paddle: [preços](https://www.paddle.com/pricing), [moedas](https://developer.paddle.com/concepts/sell/supported-currencies), [Pix](https://developer.paddle.com/concepts/payment-methods/pix)
+- Impostos: [LC 123](https://www.planalto.gov.br/ccivil_03/leis/lcp/lcp123.htm), [NFS-e pelo Emissor Nacional](https://www.legisweb.com.br/noticia/?id=34679), [IVA para SaaS na UE](https://www.e-resident.gov.ee/blog/posts/the-saas-founders-guide-to-eu-vat/)
