@@ -1,0 +1,102 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import { Loading, NotConfigured, PageHeader } from "@/components/page-shell";
+import { ui } from "@/components/ui";
+import { planName } from "@/lib/account";
+import { requireUser } from "@/lib/auth";
+import { isBilling, isPaidPlan } from "@/lib/billing/quote";
+import { billingOpen } from "@/lib/billing/server";
+import { isUuid } from "@/lib/ids";
+import { getSupabaseConfig } from "@/lib/supabase/config";
+import { createClient } from "@/lib/supabase/server";
+import { PaymentWatch } from "./payment-watch";
+import { SubscribeForm } from "./subscribe-form";
+
+export const metadata: Metadata = { title: "Assinar · Alinhavo" };
+
+type Props = PageProps<"/painel/[orgId]/assinar">;
+
+export default function AssinarPage({ params, searchParams }: Props) {
+  if (!getSupabaseConfig()) return <NotConfigured />;
+  return (
+    <Suspense fallback={<Loading label="Carregando os planos…" />}>
+      <Assinar params={params} searchParams={searchParams} />
+    </Suspense>
+  );
+}
+
+const dia = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric" });
+
+async function Assinar({ params, searchParams }: Pick<Props, "params" | "searchParams">) {
+  const { orgId } = await params;
+  if (!isUuid(orgId)) notFound();
+  const query = await searchParams;
+  const user = await requireUser(`/painel/${orgId}/assinar`);
+  const supabase = await createClient();
+  const [orgRes, teamRes, subRes, detailsRes, open] = await Promise.all([
+    supabase.from("orgs").select("id, name").eq("id", orgId).maybeSingle(),
+    supabase.rpc("org_team", { p_org_id: orgId }),
+    supabase.from("org_subscriptions").select("plan_id, status, billing, current_period_end, cancel_at_period_end").eq("org_id", orgId).maybeSingle(),
+    supabase
+      .from("org_billing_details")
+      .select("country, legal_name, document, postal_code, street, number, complement, district, city, state")
+      .eq("org_id", orgId)
+      .maybeSingle(),
+    billingOpen(supabase),
+  ]);
+  if (!orgRes.data) notFound();
+  const sub = subRes.data;
+  const team = teamRes.data ?? [];
+  const isOwner = team.some((m) => m.user_id === user.id && m.role === "owner");
+
+  let body: React.ReactNode;
+  if (sub?.status === "ativa") {
+    body = (
+      <section className={`${ui.card} max-w-xl space-y-2`} data-assinatura="ativa">
+        <h2 className={ui.h2}>Plano {planName(sub.plan_id)} ativo</h2>
+        {sub.current_period_end && (
+          <p>
+            Cobrança {sub.billing === "anual" ? "anual" : "mensal"}. {sub.cancel_at_period_end ? "Termina" : "Renova"} em {dia.format(new Date(sub.current_period_end))}.
+          </p>
+        )}
+        <p className={ui.muted}>
+          Para trocar o cartão, mudar o plano ou cancelar, <Link href="/painel/suporte" className={ui.link}>fale com o suporte</Link>.
+        </p>
+      </section>
+    );
+  } else if (sub?.status === "cortesia") {
+    body = <p className={ui.success}>Esta organização tem o plano {planName(sub.plan_id)} de cortesia: não há o que pagar.</p>;
+  } else if (!isOwner) {
+    body = <p className={ui.success}>Só o dono da organização assina o plano.</p>;
+  } else if (!open) {
+    body = <p className={ui.success}>A assinatura chega em breve. O que você já fez continua guardado.</p>;
+  } else if (query.pago === "1") {
+    body = <PaymentWatch />;
+  } else {
+    body = (
+      <>
+        {!open.live && (
+          <p className={ui.error} role="note">
+            Modo de teste do Stripe: só a equipe da plataforma vê esta página, e nenhum dinheiro é cobrado.
+          </p>
+        )}
+        <SubscribeForm
+          orgId={orgId}
+          roles={team.map((m) => m.role)}
+          details={detailsRes.data}
+          initialPlan={isPaidPlan(query.plano) ? query.plano : "confeccao"}
+          initialBilling={isBilling(query.ciclo) ? query.ciclo : "mensal"}
+        />
+      </>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <PageHeader trail={[{ label: orgRes.data.name, href: `/painel/${orgId}` }, { label: "Assinar" }]} title="Assinar o Alinhavo" />
+      {body}
+    </div>
+  );
+}

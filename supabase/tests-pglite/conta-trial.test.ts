@@ -30,6 +30,11 @@ describe("CPF e CNPJ", () => {
     expect(await q("select private.valid_cnpj($1) as ok", CNPJ)).toBe(true);
     expect(await q("select private.valid_cnpj($1) as ok", "11222333000182")).toBe(false);
     expect(await q("select private.valid_cnpj($1) as ok", "00000000000000")).toBe(false);
+    // Com letras (os mesmos casos de document.test.ts; o primeiro é o exemplo da Receita).
+    expect(await q("select private.valid_cnpj($1) as ok", "12ABC34501DE35")).toBe(true);
+    for (const errado of ["12ABC34501DE34", "12ABD34501DE35", "12abc34501de35", "12ABC34501DE3A", "12ÁBC34501DE35", "12ABC34501DE3"]) {
+      expect(await q("select private.valid_cnpj($1) as ok", errado), errado).toBe(false);
+    }
   });
 });
 

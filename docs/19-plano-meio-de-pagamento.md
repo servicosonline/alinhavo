@@ -1,6 +1,6 @@
 # 19 · Plano: meio de pagamento (Fase 16, proposta em 22/12/2026)
 
-**Situação:** Stripe aprovado pelo Paulo em 22/12/2026 como provedor único no lançamento (decisão 1). As decisões 2 a 5 seguem abertas. Nada foi contratado nem programado.
+**Situação:** Stripe aprovado pelo Paulo em 22/12/2026 como provedor único no lançamento (decisão 1). As decisões 2 a 5 seguem abertas. A conta existe só na área de testes, e a etapa 16.0 passou no mesmo dia. As etapas 16.1 e 16.2 estão programadas, com testes automáticos; **falta o pagamento de verdade no modo de teste**, que depende das chaves (passo a passo em `docs/07-deploy.md`).
 
 ## Decisão
 
@@ -77,11 +77,36 @@ Regras de sempre: uma branch e um PR por etapa, a partir de `origin/main`; banco
 **16.0 · Provar na conta de teste.** O Paulo cria a conta PJ. Em modo de teste, conferir três coisas: assinatura em reais vista de outro país sai na moeda local, a renovação mantém a moeda, e o Pix aparece no pagamento avulso.
 *Pronto quando:* os três resultados estão escritos aqui. Se a conversão automática falhar em assinatura, o plano B é cadastrar preços por moeda, ainda no Stripe.
 
+**Resultado (22/12/2026, área de testes): os três passaram.** O plano B não é necessário.
+
+| Teste | Resultado |
+|---|---|
+| Assinatura Modelista vista da França | € 11,87 por mês, com a opção de pagar em R$ 69 |
+| Renovação, com o relógio de teste adiantado 32 dias | Paga em euro (€ 11,87); no Stripe, a cobrança continua sendo de R$ 69 |
+| Assinatura vista do Brasil | R$ 69 por mês, só cartão e carteira do celular (sem Pix) |
+| Anual avulso visto do Brasil, R$ 690 | Pix e cartão aparecem |
+
+- **O valor em outra moeda muda com o câmbio.** A página avisa que "as cobranças irão variar". O preço em reais é que fica fixo; isso entra nos termos de uso.
+- **Não testado:** pagar o Pix até o fim, o cartão recusado, as taxas e o depósito na Cora. A cotação da renovação saiu igual porque o relógio adianta a data, não o câmbio.
+- Catálogo de testes: produtos `alinhavo_modelista`, `alinhavo_confeccao` e `alinhavo_estilista`; preços pela chave `modelista_mensal`, `modelista_anual`, `confeccao_mensal`, `confeccao_anual`, `estilista_mensal` e `estilista_anual`.
+
 **16.1 · Banco.** `org_subscriptions` ganha o que falta: provedor e ids de cliente e assinatura, mensal ou anual, moeda, fim do período pago, cancelamento marcado e assentos cheios separados dos de Estilista (hoje há um `seats` só). Uma tabela guarda os avisos do Stripe, e cada aviso vale uma vez.
 *Pronto quando:* aviso repetido ou fora de ordem não muda nada, **cortesia nunca é alterada por aviso do Stripe**, e ninguém escreve nessas colunas pelo app.
 
+**Feita (22/12/2026), junto com a 16.2.** Migração `20261222100000_assinatura.sql`. O aviso só diz qual assinatura mudou: a função busca o estado atual no Stripe, e o banco ignora leitura mais velha que a já aplicada. Uma segunda assinatura viva na mesma organização não substitui a primeira e avisa o dono da plataforma.
+
 **16.2 · Assinar.** Botão Assinar (só dono da organização), página de pagamento do Stripe e uma Edge Function que recebe os avisos com a assinatura conferida, no molde da `webhooks-dispatch`. O valor sai de `lib/plans.ts`, nunca do navegador. Antes de pagar, o app pede os dados da nota: nome ou razão social, CPF ou CNPJ, endereço e país. **Só o Brasil fica liberado, e a conversão de moeda fica desligada até a 16.5.**
 *Pronto quando:* no modo de teste, pagar libera o plano, um aviso falso é recusado, ninguém paga sem os dados da nota e outro país não consegue assinar.
+
+**Programada (22/12/2026); falta pagar no modo de teste.** Página `/painel/[org]/assinar`, função `stripe-webhook`, migração `20261222110000_assinar.sql`. O que ficou decidido na construção:
+
+- O anual já pode ser assinado no cartão (renova todo ano); o anual no Pix continua na 16.4.
+- O país é o que a pessoa declara nos dados da nota. Cartão emitido fora do Brasil, com CPF ou CNPJ válido, passa.
+- Para o Stripe vão só o e-mail do dono e o id da organização. CPF, CNPJ e endereço ficam no nosso banco.
+- Assinar no meio do teste grátis cobra na hora, e os dias que faltam não somam. A tela diz isso.
+- Pagamento atrasado mantém o plano enquanto o Stripe tenta de novo; a tolerância de 7 dias vem na 16.3.
+- Até a 16.3, cancelar e trocar o cartão ou o plano é pelo suporte, e quem entra na equipe depois de assinar **não muda a cobrança**.
+- O CNPJ com letras é aceito, aqui e no resto do app (migração `20261222120000_cnpj_com_letras.sql`).
 
 **16.3 · Vida da assinatura.** Portal do cliente, troca de plano e assentos que acompanham a equipe: aceitar convite ou mudar papel ajusta a cobrança, proporcional aos dias. Pagamento que falha tem 7 dias de tolerância, com aviso no app; depois o plano cai para Grátis, sem apagar nada.
 *Pronto quando:* cada caso tem teste, e o convite continua mostrando o valor antes.
@@ -117,7 +142,7 @@ Regras de sempre: uma branch e um PR por etapa, a partir de `origin/main`; banco
 | Ponto | Certeza |
 |---|---|
 | Tarifas do Stripe e do Asaas; Managed Payments sem Brasil; liquidação em outras moedas sem Brasil | Lido na página oficial em 22/12/2026 |
-| Conversão automática para conta brasileira | A página de preços do Brasil a inclui; em assinatura, falta o teste da 16.0 |
+| Conversão automática para conta brasileira | Testada em assinatura e na renovação, na área de testes (22/12/2026) |
 | Pix Automático fora do Stripe Brasil | Ajuda oficial, sem data; outras páginas não separam o Brasil |
 | Paddle sem depósito em reais e com IOF no Pix | Documentação oficial; IOF no cartão não conferido |
 | Regra de IVA na Europa | Só fontes secundárias; o advogado ou contador confirma |

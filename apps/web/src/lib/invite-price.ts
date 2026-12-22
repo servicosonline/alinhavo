@@ -37,10 +37,8 @@ export function rolePriceCents(planId: string | null | undefined, role: TeamRole
   return plan.precoPorUsuarioCents;
 }
 
-/** Mensalidade da equipe (o mínimo de assentos cheios do plano vale); null sem preço. */
-export function teamMonthlyCents(planId: string | null | undefined, roles: readonly TeamRole[]): number | null {
-  const plan = planOrNull(planId);
-  if (!plan || !hasPrice(plan)) return null;
+/** Assentos que a equipe ocupa num plano: no plano sem assento de estilista, ela conta como cheio; leitura não ocupa. */
+export function teamSeats(plan: Plan, roles: readonly TeamRole[]): { full: number; stylists: number } {
   const hasStylistSeat = plan.precoEstilistaCents !== undefined;
   let full = 0;
   let stylists = 0;
@@ -49,6 +47,14 @@ export function teamMonthlyCents(planId: string | null | undefined, roles: reado
     if (k === "cheio" || (k === "estilista" && !hasStylistSeat)) full++;
     else if (k === "estilista") stylists++;
   }
+  return { full, stylists };
+}
+
+/** Mensalidade da equipe (o mínimo de assentos cheios do plano vale); null sem preço. */
+export function teamMonthlyCents(planId: string | null | undefined, roles: readonly TeamRole[]): number | null {
+  const plan = planOrNull(planId);
+  if (!plan || !hasPrice(plan)) return null;
+  const { full, stylists } = teamSeats(plan, roles);
   return plan.precoPorUsuarioCents * clampSeats(plan, full) + (plan.precoEstilistaCents ?? 0) * stylists;
 }
 

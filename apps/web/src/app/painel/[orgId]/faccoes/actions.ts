@@ -42,7 +42,7 @@ function readContractor(formData: FormData):
   const pct = parsePercent(formData.get("secondQualityPct"));
   if (pct === undefined) return { error: "A % da 2ª escolha vai de 0 a 100." };
   const notes = String(formData.get("notes") ?? "").trim().slice(0, 600) || null;
-  return { fields: { name, contact, document: doc.value?.digits ?? null, second_quality_pct: pct, notes } };
+  return { fields: { name, contact, document: doc.value?.code ?? null, second_quality_pct: pct, notes } };
 }
 
 const duplicateName = (code: string | undefined) => code === "23505";

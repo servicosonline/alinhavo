@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Suspense } from "react";
 import { Avatar } from "@/components/account/avatar";
 import { AvatarCropper } from "@/components/account/avatar-cropper";
@@ -6,6 +7,7 @@ import { Container, Loading, NotConfigured, PageHeader } from "@/components/page
 import { ROLE_LABEL, ui } from "@/components/ui";
 import { STATUS_LABEL, displayName, planName, type SubscriptionStatus } from "@/lib/account";
 import { requireUser } from "@/lib/auth";
+import { billingOpen } from "@/lib/billing/server";
 import { formatDocument } from "@/lib/document";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
@@ -44,6 +46,7 @@ async function Conta({ searchParams }: { searchParams: PageProps<"/painel/conta"
       return { org: m.orgs, role: m.role, plan: data?.[0] ?? null };
     }),
   );
+  const paymentOpen = (await billingOpen(supabase)) !== null;
   const name = displayName(profile, user.email);
 
   return (
@@ -102,9 +105,16 @@ async function Conta({ searchParams }: { searchParams: PageProps<"/painel/conta"
                       </p>
                     </div>
                     {plan && (
-                      <span className={plan.status === "vencida" || plan.status === "cancelada" ? ui.tagAlert : ui.tag}>
-                        {STATUS_LABEL[plan.status as SubscriptionStatus]}
-                        {plan.status === "trial" && plan.days_left !== null && ` · ${plan.days_left} ${plan.days_left === 1 ? "dia" : "dias"}`}
+                      <span className="flex flex-wrap items-center gap-2">
+                        <span className={plan.status === "vencida" || plan.status === "cancelada" ? ui.tagAlert : ui.tag}>
+                          {STATUS_LABEL[plan.status as SubscriptionStatus]}
+                          {plan.status === "trial" && plan.days_left !== null && ` · ${plan.days_left} ${plan.days_left === 1 ? "dia" : "dias"}`}
+                        </span>
+                        {paymentOpen && role === "owner" && plan.status !== "ativa" && plan.status !== "cortesia" && (
+                          <Link href={`/painel/${org.id}/assinar`} className={ui.buttonGhost}>
+                            Assinar
+                          </Link>
+                        )}
                       </span>
                     )}
                   </li>
