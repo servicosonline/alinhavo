@@ -1555,6 +1555,10 @@ export type Database = {
     Functions: {
       create_org: { Args: { p_name: string }; Returns: OrgRow };
       accept_invite: { Args: { p_token: string }; Returns: OrgMemberRow };
+      public_invite: {
+        Args: { p_token: string };
+        Returns: { state: "aberto" | "usado" | "vencido"; org_name: string | null; email: string | null; role: OrgMemberRow["role"] | null; has_account: boolean | null }[];
+      };
       org_plan_status: {
         Args: { p_org_id: string };
         Returns: { plan_id: string; status: SubscriptionStatus; trial_ends_at: string | null; days_left: number | null; seats: number; payment_due_at: string | null; billing: "mensal" | "anual" | null }[];
