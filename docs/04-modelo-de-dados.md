@@ -7,8 +7,8 @@ Rascunho para orientar a Fase 0. Toda tabela de negócio tem `org_id`, `created_
 | Tabela | Campos principais |
 |---|---|
 | `orgs` | id, nome, plano |
-| `org_members` | org_id, user_id, papel (`owner`, `admin`, `modelista`, `estilista`, `leitura`) |
-| `invites` | org_id, e-mail, papel, token, expira_em |
+| `org_members` | org_id, user_id, papel (`owner`, `admin`, `modelista`, `estilista`, `leitura`), acessos que fogem do papel (`access`) |
+| `invites` | org_id, e-mail, papel, acessos (`access`), token, expira_em |
 
 **Implementado** em `supabase/migrations/20261113000000_orgs_membros_convites.sql`:
 
@@ -24,6 +24,22 @@ Rascunho para orientar a Fase 0. Toda tabela de negócio tem `org_id`, `created_
 | owner | sim | sim | sim | todos | sim |
 | admin | sim | sim | sim | menos owner | não |
 | modelista, estilista, leitura | sim | não | não | não | não |
+
+**Acessos por pessoa** (Fase 18.1, migração `20261223125000_acessos_por_pessoa.sql`, testes em `tests-pglite/acessos.test.ts`). O papel dá o mínimo e o padrão; `access` guarda só a diferença (`{}` = igual ao papel):
+
+| Acesso (chave) | owner, admin | modelista | estilista | leitura | Função |
+|---|---|---|---|---|---|
+| `moldes` | mínimo | mínimo | bloqueado | bloqueado | `private.can_edit_patterns` |
+| `colecao` | mínimo | ligado | mínimo | bloqueado | `private.can_edit_products` |
+| `aprovacao` | mínimo | ligado | desligado | bloqueado | `private.can_request_approval` |
+| `encaixe` | mínimo | ligado | desligado | bloqueado | `private.can_nest` |
+| `producao` (pede `colecao`) | mínimo | ligado | ligado | bloqueado | `private.can_manage_production`, `can_manage_contractors`; o romaneio pede este acesso com `can_edit_products` (o plano Estilista também tem romaneio) |
+| `pagamentos` (pede `producao`) | mínimo | desligado | desligado | bloqueado | `private.can_pay_contractors` |
+
+- A regra está em `private.access_rule` e, igual, em `apps/web/src/lib/member-access.ts`. Quem confere é `private.has_access(org, acesso)`; o plano vale por cima.
+- Escrever: no convite, o gatilho confere e recusa o que o papel não permite; na equipe, só por `set_member_access(org, pessoa, papel, acessos, pode_criar_orgs)` (dono e admin). Trocar o papel limpa os acessos. `accept_invite` copia, descartando o que a regra não permite mais.
+- Os assentos da cobrança seguem só o papel. Toda mudança vai para a atividade (`acessos_mudaram`).
+- Onde as seções abaixo dizem "quem edita moldes" ou "quem edita produtos" para encaixe, aprovação, produção e pagamentos, vale esta tabela.
 
 ## Conta, plano e atividade
 

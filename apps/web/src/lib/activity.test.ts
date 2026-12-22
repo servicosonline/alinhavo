@@ -4,6 +4,7 @@ import { activityText, activityWho } from "./activity";
 describe("registro de atividade na tela", () => {
   it("frases para as ações dos gatilhos", () => {
     expect(activityText("molde_criado", { nome: "Saia" })).toBe("criou o molde Saia");
+    expect(activityText("acessos_mudaram", { de: {}, para: { encaixe: false } })).toBe("mudou os acessos de uma pessoa da equipe");
     expect(activityText("molde_blocos", { plus: "x" })).toBe("separou um molde em dois blocos (regular e plus)");
     expect(activityText("molde_base", { nome: "Calça" })).toBe("marcou o molde Calça como base");
     expect(activityText("molde_base_desfeita", { nome: "Calça" })).toBe("tirou o molde Calça das bases");
