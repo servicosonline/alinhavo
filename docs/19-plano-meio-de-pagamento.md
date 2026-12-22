@@ -1,6 +1,6 @@
 # 19 · Plano: meio de pagamento (Fase 16, proposta em 22/12/2026)
 
-**Situação:** Stripe aprovado pelo Paulo em 22/12/2026 como provedor único no lançamento (decisão 1). As decisões 2 a 5 seguem abertas. Nada foi contratado nem programado.
+**Situação:** Stripe aprovado pelo Paulo em 22/12/2026 como provedor único no lançamento (decisão 1). As decisões 2 a 5 seguem abertas. A conta existe só na área de testes, e a etapa 16.0 passou no mesmo dia. Nada foi programado no app.
 
 ## Decisão
 
@@ -77,6 +77,19 @@ Regras de sempre: uma branch e um PR por etapa, a partir de `origin/main`; banco
 **16.0 · Provar na conta de teste.** O Paulo cria a conta PJ. Em modo de teste, conferir três coisas: assinatura em reais vista de outro país sai na moeda local, a renovação mantém a moeda, e o Pix aparece no pagamento avulso.
 *Pronto quando:* os três resultados estão escritos aqui. Se a conversão automática falhar em assinatura, o plano B é cadastrar preços por moeda, ainda no Stripe.
 
+**Resultado (22/12/2026, área de testes): os três passaram.** O plano B não é necessário.
+
+| Teste | Resultado |
+|---|---|
+| Assinatura Modelista vista da França | € 11,87 por mês, com a opção de pagar em R$ 69 |
+| Renovação, com o relógio de teste adiantado 32 dias | Paga em euro (€ 11,87); no Stripe, a cobrança continua sendo de R$ 69 |
+| Assinatura vista do Brasil | R$ 69 por mês, só cartão e carteira do celular (sem Pix) |
+| Anual avulso visto do Brasil, R$ 690 | Pix e cartão aparecem |
+
+- **O valor em outra moeda muda com o câmbio.** A página avisa que "as cobranças irão variar". O preço em reais é que fica fixo; isso entra nos termos de uso.
+- **Não testado:** pagar o Pix até o fim, o cartão recusado, as taxas e o depósito na Cora. A cotação da renovação saiu igual porque o relógio adianta a data, não o câmbio.
+- Catálogo de testes: produtos `alinhavo_modelista`, `alinhavo_confeccao` e `alinhavo_estilista`; preços pela chave `modelista_mensal`, `modelista_anual`, `confeccao_mensal`, `confeccao_anual`, `estilista_mensal` e `estilista_anual`.
+
 **16.1 · Banco.** `org_subscriptions` ganha o que falta: provedor e ids de cliente e assinatura, mensal ou anual, moeda, fim do período pago, cancelamento marcado e assentos cheios separados dos de Estilista (hoje há um `seats` só). Uma tabela guarda os avisos do Stripe, e cada aviso vale uma vez.
 *Pronto quando:* aviso repetido ou fora de ordem não muda nada, **cortesia nunca é alterada por aviso do Stripe**, e ninguém escreve nessas colunas pelo app.
 
@@ -117,7 +130,7 @@ Regras de sempre: uma branch e um PR por etapa, a partir de `origin/main`; banco
 | Ponto | Certeza |
 |---|---|
 | Tarifas do Stripe e do Asaas; Managed Payments sem Brasil; liquidação em outras moedas sem Brasil | Lido na página oficial em 22/12/2026 |
-| Conversão automática para conta brasileira | A página de preços do Brasil a inclui; em assinatura, falta o teste da 16.0 |
+| Conversão automática para conta brasileira | Testada em assinatura e na renovação, na área de testes (22/12/2026) |
 | Pix Automático fora do Stripe Brasil | Ajuda oficial, sem data; outras páginas não separam o Brasil |
 | Paddle sem depósito em reais e com IOF no Pix | Documentação oficial; IOF no cartão não conferido |
 | Regra de IVA na Europa | Só fontes secundárias; o advogado ou contador confirma |
