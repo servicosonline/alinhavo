@@ -197,6 +197,7 @@ async function Cliente({ params }: { params: Props["params"] }) {
                   {full} assento(s) cheio(s), {stylists} estilista(s).{" "}
                   {value ? `Pacote: ${money0(value)}/mês.` : potential ? `Valeria ${money0(potential)}/mês como assinatura.` : ""}
                   {c.plan.status === "trial" && c.plan.trialEndsAt && ` Teste até ${dia.format(new Date(c.plan.trialEndsAt))}.`}
+                  {c.plan.paymentDueAt && ` Pagamento atrasado: o plano vale até ${dia.format(new Date(c.plan.paymentDueAt))}.`}
                 </p>
               </div>
             ) : (

@@ -110,7 +110,12 @@ async function Conta({ searchParams }: { searchParams: PageProps<"/painel/conta"
                           {STATUS_LABEL[plan.status as SubscriptionStatus]}
                           {plan.status === "trial" && plan.days_left !== null && ` · ${plan.days_left} ${plan.days_left === 1 ? "dia" : "dias"}`}
                         </span>
-                        {paymentOpen && role === "owner" && plan.status !== "ativa" && plan.status !== "cortesia" && (
+                        {role === "owner" && (plan.status === "ativa" || plan.payment_due_at) && (
+                          <Link href={`/painel/${org.id}/assinar`} className={ui.buttonGhost}>
+                            Ver a assinatura
+                          </Link>
+                        )}
+                        {paymentOpen && role === "owner" && !plan.payment_due_at && plan.status !== "ativa" && plan.status !== "cortesia" && (
                           <Link href={`/painel/${org.id}/assinar`} className={ui.buttonGhost}>
                             Assinar
                           </Link>
@@ -121,15 +126,11 @@ async function Conta({ searchParams }: { searchParams: PageProps<"/painel/conta"
                 ))}
               </ul>
             )}
-            <div className="flex flex-wrap gap-2 border-t border-tinta/10 pt-4">
-              <button type="button" disabled className={ui.buttonGhost} title="Em breve">
-                Forma de pagamento
-              </button>
-              <button type="button" disabled className={ui.buttonGhost} title="Em breve">
-                Cancelar plano
-              </button>
-              <span className="self-center font-mono text-[11px] text-tinta-suave uppercase">Em breve</span>
-            </div>
+            <p className={`${ui.muted} border-t border-tinta/10 pt-4`}>
+              {paymentOpen
+                ? "Cartão, recibos, troca de plano e cancelamento ficam na página da assinatura de cada organização, só para o dono."
+                : "A assinatura chega em breve."}
+            </p>
           </section>
           <ReferralSection cardClass={card} />
         </div>

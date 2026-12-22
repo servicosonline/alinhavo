@@ -1,6 +1,6 @@
 /**
- * O pouco da API do Stripe que o app usa, por fetch (sem o SDK): abrir, ler e encerrar a página de
- * pagamento. A chave só existe no servidor (`server.ts`). Testado com fetch falso.
+ * O pouco da API do Stripe que o app usa, por fetch (sem o SDK): a página de pagamento, a troca de plano e o
+ * portal do cliente. A chave só existe no servidor (`server.ts`). Testado com fetch falso.
  */
 import { PLAN_PRODUCT, STYLIST_PRODUCT, type Quote } from "./quote";
 
@@ -26,7 +26,7 @@ export function stripeMode(key: string | undefined): "teste" | "real" | null {
   return m ? (m[1] === "live" ? "real" : "teste") : null;
 }
 
-type Param = string | number | boolean | null | undefined | Param[] | { [k: string]: Param };
+export type Param = string | number | boolean | null | undefined | Param[] | { [k: string]: Param };
 
 /** { a: { b: [1] } } → a[b][0]=1, o formato do Stripe. */
 export function encodeForm(params: Record<string, Param>): URLSearchParams {
@@ -88,7 +88,55 @@ export function checkoutParams(input: CheckoutInput): Record<string, Param> {
   };
 }
 
+export type Subscription = {
+  id: string;
+  status: string;
+  currency: string;
+  cancel_at: number | null;
+  cancel_at_period_end: boolean;
+  metadata: Record<string, string> | null;
+  items: { data: { id: string; quantity?: number; price: { product: string | { id: string }; recurring: { interval: string } | null } }[] };
+};
+
+export type Invoice = {
+  total: number;
+  /** Saldo do cliente antes desta fatura: negativo = crédito, que o Stripe desconta sozinho. */
+  starting_balance: number;
+  lines: {
+    has_more: boolean;
+    data: { amount: number; parent: { subscription_item_details?: { proration: boolean } | null; invoice_item_details?: { proration: boolean } | null } | null }[];
+  };
+};
+
+/**
+ * O que o portal do Stripe deixa fazer: cartão, recibos e cancelar no fim do período pago. Plano e quantidade
+ * não: quem muda é o app, pelos preços e pela equipe. Mudou algo aqui? Suba a versão: a configuração do
+ * Stripe é achada por ela, e a nova é criada sozinha.
+ */
+export const PORTAL_VERSION = "1";
+export const PORTAL_CONFIG: Record<string, Param> = {
+  name: `Alinhavo ${PORTAL_VERSION}`,
+  metadata: { alinhavo_portal: PORTAL_VERSION },
+  features: {
+    customer_update: { enabled: false },
+    invoice_history: { enabled: true },
+    payment_method_update: { enabled: true },
+    subscription_cancel: {
+      enabled: true,
+      mode: "at_period_end",
+      cancellation_reason: { enabled: true, options: ["too_expensive", "missing_features", "switched_service", "unused", "too_complex", "low_quality", "customer_service", "other"] },
+    },
+    subscription_update: { enabled: false },
+  },
+};
+
 export type StripeApi = {
+  getSubscription(id: string): Promise<Subscription>;
+  /** A fatura que a troca geraria agora, sem gerar nada. */
+  previewChange(id: string, items: Param[], prorationDate: number): Promise<Invoice>;
+  /** Cobra a diferença na hora; cartão recusado = StripeError 402 e nada muda. */
+  changeSubscription(id: string, items: Param[], prorationDate: number): Promise<Subscription>;
+  openPortal(customerId: string, returnUrl: string): Promise<{ url: string }>;
   createCheckout(input: CheckoutInput): Promise<CheckoutSession>;
   getCheckout(id: string): Promise<CheckoutSession>;
   expireCheckout(id: string): Promise<CheckoutSession>;
@@ -114,7 +162,8 @@ export function stripeApi(key: string, doFetch: typeof fetch = fetch): StripeApi
 
   /** Conta nova (ex.: a de produção) ainda sem o catálogo: cria os três produtos com os nossos ids. */
   async function ensureProducts() {
-    for (const p of [...Object.values(PLAN_PRODUCT), STYLIST_PRODUCT]) {
+    // O Estilista primeiro: se parar no meio, o plano falta e a próxima tentativa completa o catálogo.
+    for (const p of [STYLIST_PRODUCT, ...Object.values(PLAN_PRODUCT)]) {
       try {
         await call("POST", "products", { id: p.id, name: p.name });
       } catch (e) {
@@ -123,18 +172,42 @@ export function stripeApi(key: string, doFetch: typeof fetch = fetch): StripeApi
     }
   }
 
+  /** Pedido com preço de um produto nosso: falta o produto, cria o catálogo e repete uma vez. */
+  async function withCatalog<T>(path: string, params: Record<string, Param>): Promise<T> {
+    try {
+      return await call<T>("POST", path, params);
+    } catch (e) {
+      if (!(e instanceof StripeError) || e.code !== "resource_missing" || !e.param.includes("product")) throw e;
+      await ensureProducts();
+      return call<T>("POST", path, params);
+    }
+  }
+
+  async function portalConfig(): Promise<string> {
+    type Config = { id: string; metadata: Record<string, string> | null };
+    const { data } = await call<{ data: Config[] }>("GET", "billing_portal/configurations?active=true&limit=100");
+    const ours = data.find((c) => c.metadata?.alinhavo_portal === PORTAL_VERSION);
+    return (ours ?? (await call<Config>("POST", "billing_portal/configurations", PORTAL_CONFIG))).id;
+  }
+
   const session = (id: string) => `checkout/sessions/${encodeURIComponent(id)}`;
   return {
-    async createCheckout(input) {
-      const params = checkoutParams(input);
-      try {
-        return await call("POST", "checkout/sessions", params);
-      } catch (e) {
-        if (!(e instanceof StripeError) || e.code !== "resource_missing" || !e.param.includes("product")) throw e;
-        await ensureProducts();
-        return call("POST", "checkout/sessions", params);
-      }
-    },
+    createCheckout: (input) => withCatalog("checkout/sessions", checkoutParams(input)),
+    getSubscription: (id) => call("GET", `subscriptions/${encodeURIComponent(id)}`),
+    previewChange: (id, items, prorationDate) =>
+      withCatalog("invoices/create_preview", {
+        subscription: id,
+        subscription_details: { items, proration_behavior: "always_invoice", proration_date: prorationDate },
+      }),
+    changeSubscription: (id, items, prorationDate) =>
+      call("POST", `subscriptions/${encodeURIComponent(id)}`, {
+        items,
+        proration_behavior: "always_invoice",
+        proration_date: prorationDate,
+        payment_behavior: "error_if_incomplete",
+      }),
+    openPortal: async (customer, return_url) =>
+      call("POST", "billing_portal/sessions", { customer, configuration: await portalConfig(), return_url, locale: "pt-BR" }),
     getCheckout: (id) => call("GET", `${session(id)}?expand[]=subscription`),
     expireCheckout: (id) => call("POST", `${session(id)}/expire`),
   };

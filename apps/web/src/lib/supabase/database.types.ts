@@ -60,7 +60,7 @@ type OrgSubscriptionRow = {
   currency: string | null;
   current_period_end: string | null;
   cancel_at_period_end: boolean;
-  // As colunas do provedor (provider_*) existem no banco, mas o app não pode ler.
+  // As colunas do provedor (provider_*, past_due_since, seat_sync_*) existem no banco, mas o app não pode ler.
   created_at: string;
   updated_at: string;
 };
@@ -1557,7 +1557,7 @@ export type Database = {
       accept_invite: { Args: { p_token: string }; Returns: OrgMemberRow };
       org_plan_status: {
         Args: { p_org_id: string };
-        Returns: { plan_id: string; status: SubscriptionStatus; trial_ends_at: string | null; days_left: number | null; seats: number }[];
+        Returns: { plan_id: string; status: SubscriptionStatus; trial_ends_at: string | null; days_left: number | null; seats: number; payment_due_at: string | null; billing: "mensal" | "anual" | null }[];
       };
       save_billing_details: {
         Args: {
@@ -1576,6 +1576,10 @@ export type Database = {
         Returns: undefined;
       };
       begin_checkout: { Args: { p_org_id: string; p_livemode: boolean }; Returns: { customer_id: string | null; session_id: string | null }[] };
+      billing_account: {
+        Args: { p_org_id: string; p_livemode: boolean };
+        Returns: { customer_id: string; subscription_id: string; provider_status: string; alive: boolean }[];
+      };
       swap_checkout: { Args: { p_org_id: string; p_session_id: string }; Returns: string | null };
       create_tracking_link: {
         Args: { p_kind: "produto" | "colecao"; p_target: string; p_show: TrackingShow; p_days?: number | null };

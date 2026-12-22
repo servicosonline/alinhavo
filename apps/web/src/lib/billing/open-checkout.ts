@@ -19,7 +19,7 @@ export type CheckoutStore = {
 export async function openCheckout(
   input: Omit<CheckoutInput, "customerId">,
   store: CheckoutStore,
-  stripe: StripeApi,
+  stripe: Pick<StripeApi, "createCheckout" | "getCheckout" | "expireCheckout">,
 ): Promise<{ ok: true; url: string } | { ok: false; error: string }> {
   /** Encerra uma página antiga. "paga" = não dá mais para encerrar. */
   async function retire(id: string): Promise<"livre" | "paga"> {

@@ -28,9 +28,15 @@ describe("preço da equipe e do convite", () => {
 
   it("o convite soma o assento do papel; os convites pendentes já contam antes", () => {
     const q = inviteQuote({ planId: "confeccao", status: "ativa", members: ["owner"], pending: ["estilista"], role: "modelista" })!;
-    expect(q).toEqual({ roleCents: cheio, beforeCents: cheio + estilista, afterCents: 2 * cheio + estilista, deltaCents: cheio, charging: true });
+    expect(q).toEqual({ roleCents: cheio, beforeCents: cheio + estilista, afterCents: 2 * cheio + estilista, deltaCents: cheio, charging: true, per: "mês" });
     const leitura = inviteQuote({ planId: "confeccao", status: "ativa", members: ["owner"], pending: [], role: "leitura" })!;
     expect(leitura.deltaCents).toBe(0);
+  });
+
+  it("na assinatura anual os valores são do ano; no teste, continuam por mês", () => {
+    const base = { planId: "confeccao", members: ["owner"], pending: [], role: "estilista", billing: "anual" } as const;
+    expect(inviteQuote({ ...base, status: "ativa" })).toMatchObject({ roleCents: 10 * estilista, beforeCents: 10 * cheio, deltaCents: 10 * estilista, per: "ano" });
+    expect(inviteQuote({ ...base, status: "trial" })).toMatchObject({ roleCents: estilista, per: "mês" });
   });
 
   it("no teste e na cortesia a conta aparece, mas não é cobrada agora", () => {
