@@ -62,6 +62,57 @@ describe("clipes", () => {
   });
 });
 
+describe("andar em looping perfeito", () => {
+  const clip = motionClip("andar");
+  const { from, to } = clip.loop!;
+  const frames = Math.round((to - from) * 30);
+  const flat = (p: ReturnType<typeof motionPose>) => [...p.arms, ...p.legs].flatMap((l) => Object.values(l) as number[]);
+
+  it("a pose no fim do trecho é a do começo, e a passada de antes é igual quadro a quadro", () => {
+    expect(flat(motionPose(clip, to))).toEqual(flat(motionPose(clip, from)));
+    expect(frames / 30).toBeCloseTo(to - from, 9); // quadros inteiros na Prova
+    for (let i = 0; i < frames; i++) {
+      const now = flat(motionPose(clip, from + i / 30));
+      const before = flat(motionPose(clip, from - (to - from) + i / 30));
+      now.forEach((v, k) => expect(v).toBeCloseTo(before[k]!, 6));
+    }
+  });
+
+  it("na emenda o corpo não anda mais que entre dois quadros comuns, e não para", () => {
+    const step = (a: number, b: number) => {
+      const p = flat(motionPose(clip, a));
+      return Math.max(...flat(motionPose(clip, b)).map((v, k) => Math.abs(v - p[k]!)));
+    };
+    const steps = Array.from({ length: frames }, (_, i) => step(from + i / 30, from + (i + 1) / 30));
+    expect(steps.at(-1)!).toBeLessThanOrEqual(Math.max(...steps.slice(0, -1)));
+    expect(steps.at(-1)!).toBeGreaterThan(1);
+  });
+
+  it("no ritmo de quem anda: a passada leva de 1 a 1,5 s e o joelho dobra de verdade", () => {
+    expect(to - from).toBeGreaterThan(1);
+    expect(to - from).toBeLessThan(1.5);
+    const knees = Array.from({ length: frames }, (_, i) => motionPose(clip, from + i / 30).legs[0].knee);
+    expect(Math.max(...knees)).toBeGreaterThan(50);
+    expect(Math.min(...knees)).toBeLessThan(8);
+  });
+
+  it("o lado esquerdo faz o mesmo que o direito meia passada depois; braço e perna do mesmo lado se opõem", () => {
+    const half = (to - from) / 2;
+    const p = motionPose(clip, from + 0.2);
+    const q = motionPose(clip, from + 0.2 + half);
+    expect(q.legs[0].flexion).toBeCloseTo(p.legs[1].flexion, 6);
+    expect(q.arms[0].elbow).toBeCloseTo(p.arms[1].elbow, 6);
+    // Perna direita mais à frente: braço direito mais atrás que o esquerdo.
+    let ahead = p;
+    for (let i = 0; i < frames; i++) {
+      const now = motionPose(clip, from + i / 30);
+      if (now.legs[1].flexion > ahead.legs[1].flexion) ahead = now;
+    }
+    expect(ahead.legs[1].flexion).toBeGreaterThan(20);
+    expect(ahead.arms[1].flexion).toBeLessThan(ahead.arms[0].flexion);
+  });
+});
+
 describe("corpo em movimento", () => {
   it("em pé, por ângulos, é o mesmo corpo da pose em pé, número a número", () => {
     const named = createMannequin(BODY, "em-pe");
