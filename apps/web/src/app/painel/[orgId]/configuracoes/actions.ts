@@ -33,6 +33,17 @@ export async function renameOrg(orgId: string, _prev: FormState, formData: FormD
   return { ok: "Nome salvo." };
 }
 
+/** Liga ou desliga o conector de IA. Só o dono: quem confere é a função do banco. */
+export async function setAiConnector(orgId: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  if (!(await getCurrentUser())) return { error: "Entre de novo para continuar." };
+  if (!isUuid(orgId)) return { error: "Organização inválida." };
+  const enabled = formData.get("ligado") === "sim";
+  const { error } = await (await createClient()).rpc("set_ai_connector", { p_org_id: orgId, p_enabled: enabled });
+  if (error) return { error: dbErrorMessage(error, { ...TEXTS, noPermission: "Só o dono da organização liga ou desliga o conector." }) };
+  revalidatePath(`/painel/${orgId}/configuracoes`);
+  return { ok: enabled ? "Conector ligado." : "Conector desligado." };
+}
+
 export async function updateOrgMinuteCost(orgId: string, _prev: FormState, formData: FormData): Promise<FormState> {
   if (!(await getCurrentUser())) return { error: "Entre de novo para continuar." };
   if (!isUuid(orgId)) return { error: "Organização inválida." };

@@ -20,6 +20,8 @@ type OrgRow = {
   thumbnail_path: string | null;
   /** Custo-minuto da fábrica/facção em centavos por minuto costurado. */
   minute_cost_cents: number | null;
+  /** O dono ligou o conector de IA (só por set_ai_connector). */
+  ai_connector_enabled: boolean;
   created_by: string | null;
   created_at: string;
   updated_at: string;
@@ -1373,6 +1375,12 @@ export type Database = {
           OrgFk<"production_orders_marker_id_org_id_fkey", "marker_id", "markers">,
         ];
       };
+      ai_connector_calls: {
+        Row: { id: number; org_id: string; user_id: string; client_id: string; tool: string; created_at: string };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       contractor_links: {
         Row: ContractorLinkRow;
         Insert: never;
@@ -1579,6 +1587,8 @@ export type Database = {
     };
     Views: { [_ in never]: never };
     Functions: {
+      /** A API chama antes de cada pedido (trava dos logins de IA); o app não chama. */
+      check_api_request: { Args: Record<string, never>; Returns: undefined };
       create_org: { Args: { p_name: string }; Returns: OrgRow };
       accept_invite: { Args: { p_token: string }; Returns: OrgMemberRow };
       public_invite: {
@@ -1589,6 +1599,9 @@ export type Database = {
         Args: { p_org_id: string; p_user_id: string; p_role: OrgRole; p_access?: AccessDiff; p_can_create_orgs?: boolean | null };
         Returns: OrgMemberRow;
       };
+      set_ai_connector: { Args: { p_org_id: string; p_enabled: boolean }; Returns: undefined };
+      /** Só pelo conector (/api/mcp): confere, limita e registra o pedido da IA. */
+      ai_tool_start: { Args: { p_org_id: string; p_tool: string }; Returns: undefined };
       org_plan_status: {
         Args: { p_org_id: string };
         Returns: { plan_id: string; status: SubscriptionStatus; trial_ends_at: string | null; days_left: number | null; seats: number; payment_due_at: string | null; billing: "mensal" | "anual" | null }[];
