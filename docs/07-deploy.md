@@ -198,6 +198,40 @@ insert into public.platform_admins (user_id)
 
 Para tirar: `delete from public.platform_admins where user_id = (select id from auth.users where email = 'SEU-EMAIL');`. Quem não é superadmin recebe a página de não encontrado em `/painel/admin`.
 
+### Trava dos logins de IA (Fase 19)
+
+A migração `20261224110000_trava_login_de_ia.sql` liga uma função que a API chama antes de **todo** pedido, também os do app. **Aplique primeiro no projeto de testes** e confira, nesta ordem:
+
+1. O app comum: entrar, abrir um produto, gravar um comentário, abrir `/aprovar/[token]` sem login e receber um evento do Stripe (usa `service_role`).
+2. Um login de IA sem a chave: qualquer pedido à API volta 403.
+3. Com a chave no cabeçalho `x-conector-chave`: lê `products`, não lê `contractors`, não grava.
+4. Depois de renovar o login de IA, a marca `client_id` continua no token.
+5. O login de IA não consegue trocar e-mail nem senha no serviço de login. **Se conseguir, o conector não abre.** (Em 22/12/2026, no `alinhavo-testes`, os itens 2 a 5 passaram; do 1, entrar, abrir as telas, comentar e receber o comentário em tempo real também passaram; falta `/aprovar` pela tela e o Stripe.)
+
+Chave do conector, no *SQL Editor* (aparece uma vez só; guarde como segredo no servidor, nunca em `NEXT_PUBLIC_*`):
+
+```sql
+select private.ai_connector_key_new('producao');
+-- revogar:
+update private.ai_connector_keys set revoked_at = now() where name = 'producao';
+```
+
+**Abrir o conector** (`/api/mcp`), nesta ordem:
+
+1. Confira `select to_regclass('auth.oauth_consents');`: se vier vazio, o conector recusa tudo (o app não é afetado).
+2. No Supabase, *Authentication → OAuth Server*: ligar, com o caminho `/oauth/consent`. A *Site URL* precisa ser o endereço do app. Cadastro automático de aplicativos (*dynamic registration*) desligado enquanto não for decidido; cada IA é cadastrada à mão e precisa do *Client ID* (decisão em aberto no `docs/24`).
+3. Na Vercel, `AI_CONNECTOR_KEY` com a chave criada acima e `NEXT_PUBLIC_SITE_URL` com o endereço do app (é ele que vai nos metadados). Sem a chave, as telas não falam do conector e a rota responde 503.
+4. O dono liga em Configurações → Geral. O endereço para colar na IA aparece ali.
+
+Para **fechar o conector para todos**, além de revogar a chave, tire `AI_CONNECTOR_KEY` da Vercel e publique de novo: a rota passa a responder 503. Só com a chave revogada, a IA fica pedindo login sem parar.
+
+Se o app parar depois da migração, desligue a conferência. As políticas `ia_*` continuam valendo:
+
+```sql
+alter role authenticator reset pgrst.db_pre_request;
+notify pgrst, 'reload config';
+```
+
 ## 6. Roteiro de teste em produção
 
 1. Entrar com o e-mail A → criar a organização "Teste A".

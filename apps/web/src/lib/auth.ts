@@ -13,6 +13,8 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
   const { data, error } = await supabase.auth.getClaims();
   const claims = data?.claims;
   if (error || !claims?.sub) return null;
+  // Login de IA (tem client_id) não entra pelas telas nem pelas ações do app: só pelo conector.
+  if (claims.client_id) return null;
   return { id: claims.sub, email: typeof claims.email === "string" ? claims.email : "" };
 }
 

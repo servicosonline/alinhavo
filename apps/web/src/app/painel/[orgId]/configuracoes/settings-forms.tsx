@@ -6,7 +6,7 @@ import { ActionForm } from "@/components/action-form";
 import { SubmitButton } from "@/components/submit-button";
 import { ui } from "@/components/ui";
 import { formatMoney } from "@/lib/money";
-import { renameOrg, setOrgCover, updateOrgMinuteCost } from "./actions";
+import { renameOrg, setAiConnector, setOrgCover, updateOrgMinuteCost } from "./actions";
 
 export function RenameOrgForm({ orgId, name }: { orgId: string; name: string }) {
   const [state, action, pending] = useActionState(renameOrg.bind(null, orgId), undefined);
@@ -20,6 +20,30 @@ export function RenameOrgForm({ orgId, name }: { orgId: string; name: string }) 
       </div>
       <div>
         <SubmitButton pendingText="Salvando…">Salvar nome</SubmitButton>
+      </div>
+      {state?.error && (
+        <p className={ui.error} role="alert">
+          {state.error}
+        </p>
+      )}
+      {state?.ok && (
+        <p className={ui.success} role="status">
+          {state.ok}
+        </p>
+      )}
+    </ActionForm>
+  );
+}
+
+export function AiConnectorForm({ orgId, enabled }: { orgId: string; enabled: boolean }) {
+  const [state, action, pending] = useActionState(setAiConnector.bind(null, orgId), undefined);
+  return (
+    <ActionForm action={action} state={state} pending={pending} className="grid gap-3">
+      <input type="hidden" name="ligado" value={enabled ? "nao" : "sim"} />
+      <div>
+        <SubmitButton variant={enabled ? "ghost" : "primary"} pendingText="Salvando…">
+          {enabled ? "Desligar para todos" : "Ligar para a equipe"}
+        </SubmitButton>
       </div>
       {state?.error && (
         <p className={ui.error} role="alert">
