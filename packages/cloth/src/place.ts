@@ -20,6 +20,14 @@ import type { PieceMesh } from "./mesh";
 export const PLACEMENT_CLEARANCE = 25;
 /** Folga a mais por camada do look, em mm: a roupa de cima começa por fora da de baixo. */
 export const LAYER_CLEARANCE = 25;
+/**
+ * Folga até o braço da manga de uma roupa de cima (camada > 0), em mm. A manga não ganha LAYER_CLEARANCE: é uma
+ * parte só, enrolada pelo lado de fora do braço com o comprimento do molde, e longe dele já não dá meia volta (no
+ * punho, 19 cm de tecido); a costura juntava as bordas sem passar por trás do braço e a manga fechava ao lado dele. Perto
+ * assim, o punho estreito passa bem de meia volta e fecha por trás. Sobre outra manga, `layers.ts` a leva para
+ * fora na costura.
+ */
+export const LAYER_ARM_CLEARANCE = 15;
 
 /** Ângulo (na elipse, a partir de +X para +Z) do centro de cada lado do corpo. */
 const SIDE_ANGLE: Record<BodySide, number> = {
@@ -33,7 +41,7 @@ const SIDE_ANGLE: Record<BodySide, number> = {
  * `half`: a metade do corpo que uma parte de cortar par veste (ver
  * `pieceHalf`); ela fica entre o centro do lado e a lateral daquela metade.
  * `layer`: a camada no look (0, padrão, é a de dentro); cada camada começa
- * LAYER_CLEARANCE mm mais longe do corpo.
+ * LAYER_CLEARANCE mm mais longe do corpo, menos a manga (LAYER_ARM_CLEARANCE).
  */
 export type PlacedPiece = { mesh: PieceMesh; placement: PiecePlacement; half?: BodyLeg; layer?: number };
 
@@ -308,8 +316,8 @@ function liftHem(out: Float64Array, landmarks: BodyLandmarks, leg: BodyLeg, body
  */
 export function placeGarment(pieces: PlacedPiece[], landmarks: BodyLandmarks, body?: Collider): Float64Array[] {
   return pieces.map(({ mesh, placement, half, layer = 0 }) => {
+    if (placement.arm) return placeOnArm(mesh, placement, landmarks, layer > 0 ? LAYER_ARM_CLEARANCE : PLACEMENT_CLEARANCE);
     const clearance = PLACEMENT_CLEARANCE + layer * LAYER_CLEARANCE;
-    if (placement.arm) return placeOnArm(mesh, placement, landmarks, clearance);
     const count = mesh.positions.length / 2;
     let uMin = Infinity;
     let uMax = -Infinity;

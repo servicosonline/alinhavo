@@ -166,7 +166,7 @@ export function top(): PatternDocument {
 
 /**
  * Camiseta de teste: frente e costas na dobra (ombro e cava, como a blusa do
- * app) e manga curta de cortar par no braço esquerdo (a cópia veste o direito).
+ * app) e manga curta (ou longa, `long`) de cortar par no braço esquerdo (a cópia veste o direito).
  * Corpo: 0 decote, 1 ombro, 2 cava, 3 lateral, 4 barra, 5 dobra.
  * Manga (centro em u = 0, vista de fora no braço esquerdo: u > 0 vai para as
  * costas): 0 cabeça de trás, 1 lateral de trás, 2 barra, 3 lateral da frente,
@@ -193,11 +193,13 @@ function camisetaCorpo(front: boolean): Piece {
   };
 }
 
-function camisetaManga(): Piece {
+function camisetaManga(long: boolean): Piece {
+  // A longa vai até o punho, com a barra de 19 cm da "Blusa com manga longa" do app.
+  const hem = long ? { x: 96, y: 580 } : { x: 150, y: 220 };
   return {
     id: "camiseta-manga",
     name: "Manga",
-    points: { T: { x: 0, y: 0 }, B1: { x: 158, y: 117 }, C1: { x: 150, y: 220 }, C2: { x: -150, y: 220 }, B2: { x: -158, y: 117 } },
+    points: { T: { x: 0, y: 0 }, B1: { x: 158, y: 117 }, C1: { ...hem }, C2: { x: -hem.x, y: hem.y }, B2: { x: -158, y: 117 } },
     start: "T",
     outline: [
       { kind: "cubic", c1: { x: 66, y: 0 }, c2: { x: 128, y: 56 }, to: "B1" },
@@ -212,9 +214,9 @@ function camisetaManga(): Piece {
   };
 }
 
-export function camiseta(): PatternDocument {
+export function camiseta({ long = false } = {}): PatternDocument {
   const doc = emptyDocument(["M"], "M");
-  doc.pieces = [camisetaCorpo(true), camisetaCorpo(false), camisetaManga()];
+  doc.pieces = [camisetaCorpo(true), camisetaCorpo(false), camisetaManga(long)];
   doc.seams = [
     { id: "ombro", a: { piece: "camiseta-frente", segment: 1 }, b: { piece: "camiseta-costas", segment: 1 }, direction: "same" },
     { id: "lateral", a: { piece: "camiseta-frente", segment: 3 }, b: { piece: "camiseta-costas", segment: 3 }, direction: "same" },
