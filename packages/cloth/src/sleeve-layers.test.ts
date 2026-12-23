@@ -103,6 +103,7 @@ const LOOKS: [string, Wear[]][] = [
   ["sozinha, na camada 1", [{ ...LONGA, layer: 1 }]],
   ["por cima da calça", [{ name: "calca", doc: calca() }, { ...LONGA, layer: 1 }]],
   ["por cima da camiseta", [{ name: "camiseta", doc: camiseta() }, { ...LONGA, layer: 1 }]],
+  ["por cima de outra manga longa", [{ name: "camiseta", doc: camiseta({ long: true }) }, { ...LONGA, layer: 1 }]],
   ["por cima da calça e de outra manga longa", [{ name: "calca", doc: calca() }, { name: "camiseta", doc: camiseta({ long: true }), layer: 1 }, { ...LONGA, layer: 2 }]],
 ];
 const ARMS = ["esquerda", "direita"] as const;
