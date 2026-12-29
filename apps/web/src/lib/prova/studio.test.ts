@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BACKDROP_TONES, BACKDROPS, backdropPixels, coverRepeat, frameDistance, LIGHT_SIDE_MAX, STUDIO_DEFAULT } from "./studio";
+import { BODY_FRAME_MARGIN, BACKDROP_TONES, BACKDROPS, backdropPixels, coverRepeat, frameDistance, LIGHT_SIDE_MAX, STUDIO_DEFAULT } from "./studio";
 
 const SIZE = 64;
 const mean = (px: Uint8Array, from: number, to: number) => {
@@ -68,6 +68,8 @@ describe("enquadramento", () => {
         const visible = Math.tan((16 * Math.PI) / 180) * (d - radius);
         expect(visible).toBeGreaterThan(halfHeight);
         expect(visible * aspect).toBeGreaterThan(radius);
+        const body = frameDistance(radius, halfHeight, 32, aspect, BODY_FRAME_MARGIN);
+        expect(Math.tan((16 * Math.PI) / 180) * (body - radius)).toBeGreaterThan(halfHeight * 1.05);
       }
     }
   });
