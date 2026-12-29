@@ -161,12 +161,14 @@ export function coverRepeat(aspect: number): { x: number; y: number } {
 
 /** Folga em volta da peça enquadrada. */
 const FRAME_MARGIN = 1.18;
+/** Folga em volta do corpo inteiro nas fotos e no vídeo: o pé e a sombra dele no chão aparecem. */
+export const BODY_FRAME_MARGIN = 1.08;
 
 /**
  * Distância da câmera (do meio da peça) para ela caber na tela. `radius` é meia largura vista de
  * qualquer lado, `halfHeight` meia altura, na mesma unidade; `fov` vertical em graus.
  */
-export function frameDistance(radius: number, halfHeight: number, fov: number, aspect: number): number {
+export function frameDistance(radius: number, halfHeight: number, fov: number, aspect: number, margin = FRAME_MARGIN): number {
   const tan = Math.tan((fov * Math.PI) / 360);
-  return radius + FRAME_MARGIN * Math.max(halfHeight / tan, radius / (tan * aspect));
+  return radius + margin * Math.max(halfHeight / tan, radius / (tan * aspect));
 }

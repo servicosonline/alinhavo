@@ -9,8 +9,11 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import type { ProvaPart } from "@/lib/prova/protocol";
 import type { RenderQuality } from "@/lib/prova/quality";
 import { foldOcclusion, heatherOffsets, orientOutward, pieceComponents, vertexAdjacency, type Adjacency } from "@/lib/prova/shading";
+import { KEY_LIGHT_RADIUS, SHOT_SAMPLES, shotSamples, TOP_LIGHT_RADIUS } from "@/lib/prova/shot";
 import { coverRepeat, shownWrinkles, type StudioSettings } from "@/lib/prova/studio";
+import { ContactShadow } from "./contact-shadow";
 import { backdropTexture, studioEnvironment } from "./studio-light";
+import { accumulateShot, clearBackdrop } from "./studio-shot";
 import { patchBodyShader } from "./body-shader";
 import { paintArtSheet, type ArtSheet } from "./art-sheet";
 import { FabricLibrary, setArtSheet, setSheenColor, setTrimMap, trimTexture, WEAVE_MAP_KEY } from "./fabric-materials";
@@ -27,6 +30,8 @@ const STUDIO_KEY = 2.5;
 const STUDIO_RIM = 1.1;
 const STUDIO_TOP = 0.4;
 const STUDIO_ENVIRONMENT = 0.45;
+/** Altura da luz de cima do estúdio, em metros. */
+const STUDIO_TOP_HEIGHT = 3.5;
 /** Altura da luz principal do estúdio, em graus acima do horizonte. */
 const STUDIO_KEY_HEIGHT = 32;
 
@@ -79,6 +84,10 @@ export class Stage {
   private shooting = false;
   private studioEnv: THREE.Texture | null = null;
   private studioFloor: THREE.ShadowMaterial | null = null;
+  /** Sombra de contato no chão, só no estúdio e em "alta". */
+  private contact: ContactShadow | null = null;
+  /** Quem encosta no chão (o corpo, a roupa e o banco à vista): faz a sombra de contato do estúdio. */
+  contactCasters: () => THREE.Mesh[] = () => [];
   private environment: THREE.Texture;
   private frame = 0;
   /** O tamanho do desenho está preso (`holdSize`). */
@@ -132,7 +141,7 @@ export class Stage {
     this.rim = new THREE.DirectionalLight(0xffffff, 0.8);
     this.scene.add(this.rim);
     this.top = new THREE.DirectionalLight(0xffffff, STUDIO_TOP);
-    this.top.position.set(0, 3.5, 0);
+    this.top.position.set(0, STUDIO_TOP_HEIGHT, 0);
     this.top.shadow.mapSize.set(1024, 1024);
     this.top.shadow.bias = -0.0004;
     this.top.shadow.normalBias = SHADOW_NORMAL_BIAS;
@@ -151,9 +160,10 @@ export class Stage {
     this.setFloor(0.9, 0.9);
     this.scene.add(this.floor);
 
-    this.camera.position.set(0.9, 1.25, 3.1);
+    // O corpo inteiro, com o pé e a sombra dele no chão.
+    this.camera.position.set(1, 1.12, 3.5);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
-    this.controls.target.set(0, 0.95, 0);
+    this.controls.target.set(0, 0.88, 0);
     this.controls.enableDamping = true;
     this.controls.minDistance = 0.4;
     this.controls.maxDistance = 6;
@@ -205,6 +215,7 @@ export class Stage {
     this.studioEnv?.dispose();
     this.studioEnv = this.studio ? studioEnvironment(this.renderer) : null;
     this.scene.environment = this.studioEnv ?? this.environment;
+    this.contact?.forget();
     this.onRestore.forEach((f) => f());
   };
   /** O que mais refazer quando a placa de vídeo volta (as folhas de arte: o canvas delas também se apaga). */
@@ -213,7 +224,45 @@ export class Stage {
   /** Desenha um quadro com a câmera de agora (também a captura): a luz e o fundo do estúdio seguem a câmera. */
   render() {
     this.aimStudio();
+    this.contact?.update(this.renderer, this.contactCasters());
     this.renderer.render(this.scene, this.camera);
+  }
+
+  /**
+   * Desenha uma foto com a câmera de agora. No estúdio em "alta", é a média de vários quadros com a luz e a
+   * câmera um pouco deslocadas (`lib/prova/shot.ts`): sombra de luz grande e contorno liso, na mesma cor. Nas
+   * vistas de mapa e em "leve" (sem sombra), um quadro só, como na tela.
+   */
+  renderShot() {
+    const backdrop = this.scene.background as THREE.DataTexture | null;
+    if (!this.studio || this.quality !== "alta" || !backdrop) return this.render();
+    const clear = clearBackdrop(backdrop);
+    const samples = shotSamples(SHOT_SAMPLES);
+    const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
+    const right = new THREE.Vector3();
+    const up = new THREE.Vector3();
+    this.scene.background = clear;
+    try {
+      this.contact?.update(this.renderer, this.contactCasters());
+      accumulateShot(this.renderer, samples.length, clear, (i) => {
+        const { key, top, pixel } = samples[i]!;
+        this.aimStudio();
+        // O disco da luz principal fica de frente para a roupa.
+        const toLight = up.subVectors(this.key.position, this.key.target.position);
+        right.set(toLight.z, 0, -toLight.x).normalize();
+        up.cross(right).normalize();
+        this.key.position.addScaledVector(right, key.x * KEY_LIGHT_RADIUS).addScaledVector(up, key.y * KEY_LIGHT_RADIUS);
+        this.top.position.set(top.x * TOP_LIGHT_RADIUS, STUDIO_TOP_HEIGHT, top.y * TOP_LIGHT_RADIUS);
+        this.camera.setViewOffset(size.x, size.y, pixel.x, pixel.y, size.x, size.y);
+        this.renderer.render(this.scene, this.camera);
+      });
+    } finally {
+      this.camera.clearViewOffset();
+      this.top.position.set(0, STUDIO_TOP_HEIGHT, 0);
+      this.scene.background = backdrop;
+      clear.dispose();
+      this.aimStudio();
+    }
   }
 
   /** A luz de sempre: principal quase de frente, contraluz fraca e sala clara. */
@@ -244,6 +293,7 @@ export class Stage {
       this.top.visible = false;
       this.floor.material = this.plainFloor;
       this.floor.visible = true;
+      this.showContact();
       this.sizeFloor();
       return;
     }
@@ -258,12 +308,23 @@ export class Stage {
     this.floor.material = this.studioFloor;
     // Sem o corpo a peça fica no ar: a sombra no chão, lá embaixo, só confundiria.
     this.floor.visible = !settings.garmentOnly;
+    this.showContact();
     this.sizeFloor();
     const same = before && before.backdrop === settings.backdrop && before.tone === settings.tone && before.lightSide === settings.lightSide;
     if (!same) {
       (this.scene.background as THREE.Texture | null)?.dispose();
       this.scene.background = backdropTexture(settings);
     }
+  }
+
+  /** A sombra de contato é do chão do estúdio, em "alta": as vistas de mapa e a "leve" ficam como sempre. */
+  private showContact() {
+    const on = this.studio !== null && !this.studio.garmentOnly && this.quality === "alta";
+    if (on && !this.contact) {
+      this.contact = new ContactShadow();
+      this.scene.add(this.contact.plane);
+    }
+    if (this.contact) this.contact.plane.visible = on;
   }
 
   /** A trama com tom e as rugas são da vista Tecido: nas vistas de mapa a cor é lida lisa. */
@@ -345,6 +406,7 @@ export class Stage {
     this.key.castShadow = alta;
     if (!this.held) this.applyPixelRatio();
     this.top.castShadow = alta;
+    this.showContact();
     // Ligar ou desligar a sombra muda os shaders de todos os materiais.
     this.scene.traverse((obj) => {
       const material = (obj as THREE.Mesh).material;
@@ -412,6 +474,7 @@ export class Stage {
     this.floor.geometry.dispose();
     this.plainFloor.dispose();
     this.studioFloor?.dispose();
+    this.contact?.dispose();
     (this.scene.background as THREE.Texture | null)?.dispose();
     this.studioEnv?.dispose();
     this.key.shadow.dispose();
