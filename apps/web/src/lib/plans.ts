@@ -47,7 +47,7 @@ export const ANNUAL_MONTHS = 10;
 
 /**
  * Preço fundador: os primeiros clientes mantêm o preço de lançamento (de 15/11/2026) por um ano. Quem tem
- * direito é o banco que diz (migração 20261223130000_preco_fundador.sql, com os mesmos 10 e 12).
+ * direito é o banco que diz (migração 20261224130000_preco_fundador.sql, com os mesmos 10 e 12).
  */
 export const FOUNDER = {
   clientes: 10,

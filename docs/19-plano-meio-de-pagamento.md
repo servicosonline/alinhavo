@@ -152,7 +152,7 @@ Ainda não testado no Stripe: cartão recusado já na primeira compra, a queda p
 - **Suposição a confirmar com o contador:** uma nota por cobrança, pelo valor cheio.
 - **À mão, por enquanto:** devolução feita no Stripe não aparece na lista. Antes da nota, use "Não precisa de nota"; depois dela, é preciso cancelar a nota no emissor.
 
-**Preço fundador programado (22/12/2026).** Migração `20261223130000_preco_fundador.sql`. Não é desconto: é a garantia do preço de lançamento por 12 meses. O que ficou decidido na construção:
+**Preço fundador programado (22/12/2026).** Migração `20261224130000_preco_fundador.sql`. Não é desconto: é a garantia do preço de lançamento por 12 meses. O que ficou decidido na construção:
 
 - Cliente = organização. A vaga é dada no primeiro pagamento, por ordem, e os 12 meses contam desse dia. Cortesia, teste grátis e a área de testes do Stripe não gastam vaga.
 - Enquanto há vaga, quem ainda não assinou também vê e paga o preço de lançamento, mesmo que a tabela suba antes da décima venda.
