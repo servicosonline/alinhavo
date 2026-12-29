@@ -22,6 +22,8 @@ create table public.billing_founders (
 alter table public.billing_founders enable row level security;
 -- Sem política e sem grant: só as funções do banco.
 revoke all on public.billing_founders from anon, authenticated;
+-- Fechada também para login de IA (20261224110000_trava_login_de_ia.sql).
+select private.ai_guard('public.billing_founders', false);
 
 -- As mesmas de FOUNDER.clientes e FOUNDER.meses em plans.ts (conferidas em teste).
 create function private.founder_slots() returns integer language sql immutable set search_path = '' as $$ select 10 $$;
