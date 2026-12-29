@@ -12,7 +12,7 @@ import { foldOcclusion, heatherOffsets, orientOutward, pieceComponents, vertexAd
 import { AMBIENT_SAMPLES, KEY_LIGHT_RADIUS, SHOT_SAMPLES, shotSamples, STILL_DELAY_MS, STILL_TOLERANCE, TOP_LIGHT_RADIUS } from "@/lib/prova/shot";
 import { coverRepeat, shownWrinkles, type StudioSettings } from "@/lib/prova/studio";
 import { ContactShadow } from "./contact-shadow";
-import { backdropTexture, studioEnvironment } from "./studio-light";
+import { Backdrop, studioEnvironment } from "./studio-light";
 import { clearBackdrop, StudioShot } from "./studio-shot";
 import { DomeLight } from "./dome-light";
 import { patchBodyShader, patchSkinShader, SKIN } from "./body-shader";
@@ -89,6 +89,8 @@ export class Stage {
   /** Tirando captura ou gravando vídeo: as rugas só entram se a pessoa pediu. */
   private shooting = false;
   private studioEnv: THREE.Texture | null = null;
+  /** A parede e o chão do estúdio (`scene.background`). */
+  private backdrop: Backdrop | null = null;
   private studioFloor: THREE.ShadowMaterial | null = null;
   /** Sombra de contato no chão, só no estúdio e em "alta". */
   private contact: ContactShadow | null = null;
@@ -240,6 +242,7 @@ export class Stage {
 
   /** Desenha um quadro com a câmera de agora (também a captura): a luz e o fundo do estúdio seguem a câmera. */
   render() {
+    this.layBackdrop();
     this.aimStudio();
     this.contact?.update(this.renderer, this.contactCasters());
     this.backLight.update(this.renderer, this.rim, this.studio ? this.rim.intensity : 0, this.contactCasters());
@@ -254,6 +257,7 @@ export class Stage {
   renderShot() {
     const backdrop = this.scene.background as THREE.DataTexture | null;
     if (!this.studio || this.quality !== "alta" || !backdrop) return this.render();
+    this.layBackdrop();
     const clear = clearBackdrop(backdrop);
     const shot = new StudioShot(this.renderer, clear, SHOT_SAMPLES, AMBIENT_SAMPLES);
     try {
@@ -348,6 +352,7 @@ export class Stage {
     if (this.rested) return true;
     if (!this.still) {
       if (performance.now() - this.since < STILL_DELAY_MS) return false;
+      this.layBackdrop();
       const clear = clearBackdrop(backdrop);
       this.still = { shot: new StudioShot(this.renderer, clear, SHOT_SAMPLES, AMBIENT_SAMPLES), backdrop: clear, step: 0, reveal: 0 };
     }
@@ -380,7 +385,7 @@ export class Stage {
   }
 
   /**
-   * Estúdio (vista Tecido): fundo com sombra projetada, luz de lado e o chão só com a sombra.
+   * Estúdio (vista Tecido): parede e chão com sombra projetada (`Backdrop`), luz de lado e, no piso, só a sombra.
    * null volta à luz neutra, onde as cores dos mapas são lidas.
    */
   setStudio(settings: StudioSettings | null) {
@@ -414,7 +419,8 @@ export class Stage {
     const same = before && before.backdrop === settings.backdrop && before.tone === settings.tone && before.lightSide === settings.lightSide;
     if (!same) {
       (this.scene.background as THREE.Texture | null)?.dispose();
-      this.scene.background = backdropTexture(settings);
+      this.backdrop = new Backdrop(settings);
+      this.scene.background = this.backdrop.texture;
     }
   }
 
@@ -445,6 +451,21 @@ export class Stage {
       // Também tira da tela a foto parada: a captura desenhou por cima dela.
       this.syncSurface();
     };
+  }
+
+  /**
+   * Põe o chão do fundo onde a câmera o vê ("Só a peça" fica no ar: só a parede). Não durante a exposição da
+   * foto: ela desconta o fundo com que começou.
+   */
+  private layBackdrop() {
+    if (!this.studio || !this.backdrop) return;
+    if (this.studio.garmentOnly) return this.backdrop.lay(null);
+    const { position, fov, aspect } = this.camera;
+    const look = this.camera.getWorldDirection(new THREE.Vector3());
+    const flat = Math.hypot(look.x, look.z) || 1;
+    // Do olho até o corpo (a origem), na direção em que a câmera olha.
+    const behind = Math.max(0, -(position.x * look.x + position.z * look.z) / flat);
+    this.backdrop.lay({ eye: position.y, behind, pitch: Math.atan2(-look.y, flat), fov, aspect });
   }
 
   /** O estúdio gira com a câmera (como a peça girando na frente da parede): toda vista tem a luz de lado. */

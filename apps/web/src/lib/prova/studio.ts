@@ -126,25 +126,75 @@ function hexToRgb(hex: string): [number, number, number] {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
+/** Onde o chão do estúdio acaba e começa a curva da parede, atrás do corpo, em metros: além da sombra mais longa dele (~3 m). */
+const FLOOR_END = 3.4;
+/** Altura da curva entre o chão e a parede, em metros. */
+const FLOOR_CURVE = 0.8;
+/** Quanto o chão, que recebe a luz de cima, é mais claro que a parede. */
+const FLOOR_LIGHT = 0.1;
+/** Quanto o encontro dos dois escurece. */
+const FLOOR_CORNER = 0.07;
+/** A câmera nunca é tratada como mais baixa que isto, em metros. */
+const MIN_EYE = 0.05;
+
+/** De onde a câmera vê o chão. `behind`: do olho até o corpo, na horizontal (m); `pitch`: quanto olha para baixo (rad). */
+export type FloorView = { eye: number; behind: number; pitch: number; /** Vertical, em graus. */ fov: number; aspect: number };
+
 /**
- * O fundo inteiro (RGBA 8 bits, sRGB, primeira linha embaixo, como a DataTexture lê): a parede na cor
- * escolhida, mais clara do lado da luz e escura nos cantos, com a sombra projetada por cima.
+ * O que não muda com a câmera, dois valores por ponto (primeira linha embaixo): a luz da parede (mais clara do lado
+ * da luz, escura nos cantos) e a da janela (0 = sombra, 1 = luz).
  */
-export function backdropPixels(settings: Pick<StudioSettings, "backdrop" | "tone" | "lightSide">, size = BACKDROP_SIZE): Uint8Array {
-  const [r, g, b] = hexToRgb(BACKDROP_TONES.find((t) => t.id === settings.tone)!.hex);
-  const side = settings.lightSide / LIGHT_SIDE_MAX;
-  const out = new Uint8Array(size * size * 4);
+export function backdropShade({ backdrop, lightSide }: Pick<StudioSettings, "backdrop" | "lightSide">, size = BACKDROP_SIZE): Float32Array {
+  const side = lightSide / LIGHT_SIDE_MAX;
+  const out = new Float32Array(size * size * 2);
   for (let row = 0; row < size; row++) {
     const y = 1 - (row + 0.5) / size;
     for (let col = 0; col < size; col++) {
       const x = (col + 0.5) / size;
       // Com a luz da direita, a sombra vem espelhada.
       const sx = side > 0 ? 1 - x : x;
-      const light = settings.backdrop === "persiana" ? blinds(sx, y) : settings.backdrop === "folhagem" ? foliage(sx, y) : 1;
       const falloff = 1 + 0.16 * side * (x - 0.5) * 2 - 0.1 * (y - 0.4);
       const corner = 1 - 0.3 * smoothstep(0.35, 0.8, Math.hypot(x - 0.5, y - 0.5));
-      const k = falloff * corner * (1 - SHADOW_DEPTH * (1 - light));
-      const i = (row * size + col) * 4;
+      const i = (row * size + col) * 2;
+      out[i] = falloff * corner;
+      out[i + 1] = backdrop === "persiana" ? blinds(sx, y) : backdrop === "folhagem" ? foliage(sx, y) : 1;
+    }
+  }
+  return out;
+}
+
+/**
+ * Quanto uma linha do fundo (`y` de 0 a 1, para baixo) é chão: 0 = parede, 1 = chão, no meio a curva. A parede
+ * gira com a câmera, que não tomba: o encontro dos dois é sempre uma linha horizontal na tela.
+ */
+export function floorAt(view: FloorView, y: number): number {
+  const eye = Math.max(MIN_EYE, view.eye);
+  const down = view.pitch + Math.atan(((y - 0.5) * 2 * Math.tan((view.fov * Math.PI) / 360)) / coverRepeat(view.aspect).y);
+  const far = view.behind + FLOOR_END;
+  return smoothstep(Math.atan2(eye - FLOOR_CURVE, far + FLOOR_CURVE), Math.atan2(eye, far), down);
+}
+
+/**
+ * O fundo inteiro (RGBA 8 bits, sRGB, primeira linha embaixo, como a DataTexture lê): a parede na cor
+ * escolhida, mais clara do lado da luz e escura nos cantos, com a sombra projetada por cima. Com `view`, a
+ * parede faz a curva e vira chão, liso: listras da janela espremidas no horizonte confundiam a roupa. `shade` é o `backdropShade` destas escolhas.
+ */
+export function backdropPixels(
+  settings: Pick<StudioSettings, "backdrop" | "tone" | "lightSide">,
+  size = BACKDROP_SIZE,
+  view: FloorView | null = null,
+  shade = backdropShade(settings, size),
+  out = new Uint8Array(size * size * 4),
+) {
+  const [r, g, b] = hexToRgb(BACKDROP_TONES.find((t) => t.id === settings.tone)!.hex);
+  for (let row = 0; row < size; row++) {
+    const floor = view ? floorAt(view, 1 - (row + 0.5) / size) : 0;
+    const lit = (1 + FLOOR_LIGHT * floor) * (1 - FLOOR_CORNER * 4 * floor * (1 - floor));
+    const depth = SHADOW_DEPTH * (1 - floor);
+    for (let col = 0; col < size; col++) {
+      const at = row * size + col;
+      const k = shade[at * 2]! * lit * (1 - depth * (1 - shade[at * 2 + 1]!));
+      const i = at * 4;
       out[i] = Math.min(255, Math.round(r * k));
       out[i + 1] = Math.min(255, Math.round(g * k));
       out[i + 2] = Math.min(255, Math.round(b * k));
