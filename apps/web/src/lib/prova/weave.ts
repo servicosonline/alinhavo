@@ -45,12 +45,10 @@ export type FabricLook = {
   heatherStreaks: number;
   /** Quanto o mesclado escurece a cor no ponto mais escuro (0 a 1). No jeans, o índigo irregular. */
   heather: number;
-  /** Fração de luz que atravessa o tecido (0 = opaco, 1 = transparente). Só chiffon, linho fino e viscose. */
+  /** Quanto da luz de trás um pano deixa passar, espalhada, e sai pela frente com a cor dele (`BACK_LAYERS`). Só tecidos finos. */
+  through?: number;
+  /** Quanto se vê através do tecido (0 = opaco, 1 = transparente). Só o chiffon: custa mais que dobrar o quadro. */
   transmission?: number;
-  /** Distância em mm para a luz perder metade da intensidade dentro do tecido (espessura óptica). */
-  attenuationDistance?: number;
-  /** Cor da luz após atravessar o tecido (hex). Tinge a translucidez com a cor do próprio tecido. */
-  attenuationColor?: string;
 };
 
 export const FABRIC_LOOK: Record<FabricId, FabricLook> = {
@@ -62,10 +60,10 @@ export const FABRIC_LOOK: Record<FabricId, FabricLook> = {
   jeans: { weave: "sarja", tileMm: 20, threads: 40, normalScale: 0.9, irregular: 0.45, weftTone: 0.5, roughness: 0.93, sheen: 0.5, sheenRoughness: 0.75, heatherMm: 600, heatherStreaks: 300, heather: 0.08, wrinkle: { heightMm: 2, count: 26, lengthMm: 150, widthMm: 16, crease: 0.35 } },
   // Biblioteca (nov/2026): também de olho, a calibrar.
   tricoline: { weave: "tela", tileMm: 13.44, threads: 48, normalScale: 0.5, irregular: 0.3, roughness: 0.8, sheen: 0.55, sheenRoughness: 0.55, heatherMm: 500, heatherStreaks: 250, heather: 0.02, wrinkle: { heightMm: 1.3, count: 90, lengthMm: 115, widthMm: 8, crease: 0.65 } },
-  viscose: { weave: "tela", tileMm: 14.4, threads: 48, normalScale: 0.4, irregular: 0.3, roughness: 0.65, sheen: 0.8, sheenRoughness: 0.38, heatherMm: 500, heatherStreaks: 200, heather: 0.015, transmission: 0.2, attenuationDistance: 3, attenuationColor: "#f5f0e8", wrinkle: { heightMm: 1.9, count: 50, lengthMm: 190, widthMm: 13, crease: 0.15 } },
-  linho: { weave: "tela", tileMm: 22.4, threads: 32, normalScale: 0.9, irregular: 0.8, roughness: 0.92, sheen: 0.55, sheenRoughness: 0.7, heatherMm: 400, heatherStreaks: 260, heather: 0.06, transmission: 0.3, attenuationDistance: 5, attenuationColor: "#f0e8d8", wrinkle: { heightMm: 1.6, count: 120, lengthMm: 120, widthMm: 7.5, crease: 0.85 } },
+  viscose: { weave: "tela", tileMm: 14.4, threads: 48, normalScale: 0.4, irregular: 0.3, roughness: 0.65, sheen: 0.8, sheenRoughness: 0.38, heatherMm: 500, heatherStreaks: 200, heather: 0.015, through: 0.4, wrinkle: { heightMm: 1.9, count: 50, lengthMm: 190, widthMm: 13, crease: 0.15 } },
+  linho: { weave: "tela", tileMm: 22.4, threads: 32, normalScale: 0.9, irregular: 0.8, roughness: 0.92, sheen: 0.55, sheenRoughness: 0.7, heatherMm: 400, heatherStreaks: 260, heather: 0.06, through: 0.5, wrinkle: { heightMm: 1.6, count: 120, lengthMm: 120, widthMm: 7.5, crease: 0.85 } },
   crepe: { weave: "tela", tileMm: 15.36, threads: 48, normalScale: 0.9, irregular: 0.9, roughness: 0.88, sheen: 0.65, sheenRoughness: 0.5, heatherMm: 400, heatherStreaks: 200, heather: 0.025, wrinkle: { heightMm: 1.1, count: 60, lengthMm: 130, widthMm: 11, crease: 0.15 } },
-  chiffon: { weave: "tela", tileMm: 14.4, threads: 48, normalScale: 0.35, irregular: 0.25, roughness: 0.6, sheen: 0.9, sheenRoughness: 0.3, heatherMm: 500, heatherStreaks: 150, heather: 0.01, transmission: 0.6, attenuationDistance: 2, attenuationColor: "#fff8f0", wrinkle: { heightMm: 1.2, count: 48, lengthMm: 180, widthMm: 12, crease: 0.1 } },
+  chiffon: { weave: "tela", tileMm: 14.4, threads: 48, normalScale: 0.35, irregular: 0.25, roughness: 0.6, sheen: 0.9, sheenRoughness: 0.3, heatherMm: 500, heatherStreaks: 150, heather: 0.01, through: 0.6, transmission: 0.6, wrinkle: { heightMm: 1.2, count: 48, lengthMm: 180, widthMm: 12, crease: 0.1 } },
   sarja: { weave: "sarja", tileMm: 16.8, threads: 40, normalScale: 0.8, irregular: 0.35, roughness: 0.9, sheen: 0.55, sheenRoughness: 0.72, heatherMm: 500, heatherStreaks: 250, heather: 0.045, wrinkle: { heightMm: 1.7, count: 44, lengthMm: 140, widthMm: 12, crease: 0.5 } },
   jeansElastano: { weave: "sarja", tileMm: 18, threads: 40, normalScale: 0.85, irregular: 0.4, weftTone: 0.5, roughness: 0.92, sheen: 0.5, sheenRoughness: 0.72, heatherMm: 600, heatherStreaks: 300, heather: 0.07, wrinkle: { heightMm: 1.7, count: 30, lengthMm: 150, widthMm: 15, crease: 0.3 } },
   ribana: { weave: "canelado", tileMm: 19.2, threads: 24, normalScale: 0.9, irregular: 0.25, roughness: 0.9, sheen: 0.7, sheenRoughness: 0.55, heatherMm: 500, heatherStreaks: 220, heather: 0.03, wrinkle: { heightMm: 1.3, count: 36, lengthMm: 160, widthMm: 14, crease: 0.05 } },
@@ -85,6 +83,9 @@ const THREAD_CAVITY = 0.4;
 export function weaveStrength(threads: number, size = WEAVE_SIZE): number {
   return (THREAD_RELIEF * size) / threads / 2;
 }
+
+/** A luz de trás passa pelas costas da roupa e pela frente: são dois panos até chegar aos olhos. */
+export const BACK_LAYERS = 2;
 
 /** Lado do ladrilho do mesclado, em pixels (~1 mm por pixel num ladrilho de 50 cm). */
 export const HEATHER_SIZE = 512;

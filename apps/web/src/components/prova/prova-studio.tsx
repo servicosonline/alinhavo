@@ -41,9 +41,11 @@ import { VirtualFittingRequest, type VirtualFittingRequester } from "./virtual-f
 import { CLOTH_STATES, clothStateNote, clothStateText, clothStateWarnings, wornDocument, type ClothState } from "@/lib/prova/cloth-state";
 import type { EditorFabric } from "@/lib/editor/shrinkage";
 import { easeNoteFrom, type VirtualFittingSetup } from "@/lib/prova/virtual-fitting";
+import { PromoPanel } from "./promo-panel";
 import { VideoPanel, type VideoPanelHandle } from "./video-panel";
 import { ApprovalKit } from "./approval-kit";
 import { captureViewWarning, KIT_ANGLES, KIT_VIEW, kitCaptures, VIEW_NAME, type KitResult, type ProvaView } from "@/lib/prova/kit";
+import { PROMO_BITRATE, PROMO_HEIGHT, PROMO_WIDTH, promoBlock, promoFileName } from "@/lib/prova/promo";
 import { VIDEO_BITRATE, VIDEO_FPS, VIDEO_HEIGHT, VIDEO_SECONDS, VIDEO_WIDTH, videoFileName } from "@/lib/prova/video";
 import { GradeView } from "./grade-view";
 import { FABRIC_NAME, LookPanel } from "./look-panel";
@@ -535,12 +537,14 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize: measurementsPr
   }
 
   /** Grava a volta 360°: a simulação para durante a gravação (a roupa fica parada) e volta depois. */
+  const [videoBusy, setVideoBusy] = useState(false);
   const recordVideo = async (type: string, onProgress: (f: number) => void) => {
     const scene = sceneRef.current;
     if (!scene) throw new Error("A Prova ainda está montando.");
     const worker = workerRef.current;
     const wasRunning = status.kind === "running";
     if (wasRunning) worker?.postMessage({ type: "pause" } satisfies ToWorker);
+    setVideoBusy(true);
     try {
       return await scene.recordTurntable({
         seconds: VIDEO_SECONDS,
@@ -552,6 +556,26 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize: measurementsPr
         onProgress,
       });
     } finally {
+      setVideoBusy(false);
+      if (wasRunning && modeRef.current === "um") worker?.postMessage({ type: "play" } satisfies ToWorker);
+    }
+  };
+
+  /** O vídeo de divulgação fica só no painel dele: não vira `video`, que é o que vai para a cliente. */
+  const [promoBusy, setPromoBusy] = useState(false);
+  // O 360° grava o canvas da cena: a divulgação no meio dele entraria no vídeo da cliente.
+  const promoBlocked = promoBlock({ view, quality, busy: motionState.kind === "preparing" || finishPhase.kind === "running" || kitBusy || videoBusy, ready: status.kind === "running" || status.kind === "paused" });
+  const recordPromo = async (type: string, onProgress: (f: number) => void, signal: AbortSignal) => {
+    const scene = sceneRef.current;
+    if (!scene) throw new Error("A Prova ainda está montando.");
+    const worker = workerRef.current;
+    const wasRunning = status.kind === "running";
+    if (wasRunning) worker?.postMessage({ type: "pause" } satisfies ToWorker);
+    setPromoBusy(true);
+    try {
+      return await scene.recordPromo({ seconds: VIDEO_SECONDS, fps: VIDEO_FPS, width: PROMO_WIDTH, height: PROMO_HEIGHT, bitrate: PROMO_BITRATE, type, signal, onProgress });
+    } finally {
+      setPromoBusy(false);
       if (wasRunning && modeRef.current === "um") worker?.postMessage({ type: "play" } satisfies ToWorker);
     }
   };
@@ -976,6 +1000,8 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize: measurementsPr
 
   const controls = (
       <aside className="space-y-4" aria-label="Controles da Prova">
+        {/* Com o vídeo de divulgação sendo montado, nada mais mexe na cena. */}
+        <fieldset disabled={promoBusy} className="min-w-0 space-y-4">
         <div className={`${ui.card} space-y-3 p-4`}>
           <div className="grid grid-cols-2 gap-1" role="radiogroup" aria-label="Provar">
             {MODES.map((m) => (
@@ -1496,6 +1522,15 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize: measurementsPr
         <p className="text-xs text-tinta-suave">
           Arraste para girar; segure o botão do meio (ou o direito) e arraste para subir e descer; a roda ou dois dedos aproximam.{mode === "um" ? " Clique numa borda para ajustar o molde." : ""}
         </p>
+        </fieldset>
+        {!split && mode === "um" && (
+          <PromoPanel
+            key={`divulgacao-${capturedFor.video}`}
+            record={recordPromo}
+            fileName={(type) => promoFileName("prova", size, type)}
+            blocked={promoBlocked}
+          />
+        )}
       </aside>
   );
 

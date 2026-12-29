@@ -93,7 +93,8 @@ export class DecalLayer {
   private textures: THREE.Texture[] = [];
   private normal = new Float32Array(0);
 
-  constructor(decals: readonly Decal[]) {
+  /** `onLoad`: a imagem de um bordado acabou de abrir (o desenho mudou). */
+  constructor(decals: readonly Decal[], onLoad?: () => void) {
     for (const decal of decals) {
       const positions = new Float32Array(decal.weights.length);
       const geometry = new THREE.BufferGeometry();
@@ -138,7 +139,7 @@ export class DecalLayer {
           this.textures.push(texture);
           material.map = texture;
         } else if (decal.kind === "bordado" && decal.image) {
-          const texture = new THREE.TextureLoader().load(decal.image);
+          const texture = new THREE.TextureLoader().load(decal.image, () => onLoad?.());
           texture.colorSpace = THREE.SRGBColorSpace;
           this.textures.push(texture);
           material.map = texture;

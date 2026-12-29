@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { FabricId } from "@/lib/prova/protocol";
 import type { RenderQuality } from "@/lib/prova/quality";
-import { FABRIC_LOOK, HEATHER_SIZE, heatherColor, heightToNormal, sheenTint, WEAVE_SIZE, weaveStrength, weaveTile, writeWeaveTone } from "@/lib/prova/weave";
+import { BACK_LAYERS, FABRIC_LOOK, HEATHER_SIZE, heatherColor, heightToNormal, sheenTint, WEAVE_SIZE, weaveStrength, weaveTile, writeWeaveTone } from "@/lib/prova/weave";
 import { WRINKLE_MM, WRINKLE_SIZE, wrinkleHeight, wrinkleStrength } from "@/lib/prova/wrinkles";
 import { TRIM_FAR } from "@alinhavo/cloth";
 import { ArtImages, type ArtSheet } from "./art-sheet";
@@ -13,6 +13,9 @@ export const WEAVE_MAP_KEY = "weaveMap";
 /** Onde o material guarda o mapa das bordas da roupa que o veste (`setTrimMap`). */
 const TRIM_KEY = "trim";
 type TrimUniforms = { map: { value: THREE.Texture }; texel: { value: THREE.Vector2 } };
+
+/** Marca no material do tecido fino, que a luz de trás atravessa (`BackLight`). */
+export const SHEER_KEY = "sheer";
 
 /** Onde o material guarda a folha de arte da roupa que o veste (`setArtSheet`). */
 const ART_KEY = "art";
@@ -90,7 +93,11 @@ export class FabricLibrary {
   /** Foto do tecido cadastrado (cor e estampa de verdade), só no molde em prova. */
   private photo: THREE.Texture | null = null;
 
-  constructor(private maxAnisotropy = 1) {}
+  constructor(
+    private maxAnisotropy = 1,
+    /** As entradas da luz de trás (`BackLight.uniforms`). */
+    private backLight: Record<string, THREE.IUniform> = {},
+  ) {}
 
   /** Troca a foto do tecido (a anterior é descartada). Quem chama refaz os materiais. */
   setPhoto(photo: THREE.Texture | null) {
@@ -141,13 +148,11 @@ export class FabricLibrary {
       normalMap: tex.normal,
       normalScale: new THREE.Vector2(look.normalScale, look.normalScale),
       side: THREE.DoubleSide,
-      // Translucidez (SSS aproximado): só tecidos finos com `transmission` definido.
-      // A cena está em metros (escala 0,001) e `attenuationDistance` em mm.
+      // Ver através: só o chiffon.
       transmission: look.transmission ?? 0,
-      thickness: look.attenuationDistance !== undefined ? look.attenuationDistance * 0.001 : 0,
-      attenuationDistance: look.attenuationDistance !== undefined ? look.attenuationDistance * 0.001 : Infinity,
-      ...(look.attenuationColor ? { attenuationColor: new THREE.Color(look.attenuationColor) } : {}),
     });
+    const sheer = look.through !== undefined;
+    material.userData[SHEER_KEY] = sheer;
     const trim: TrimUniforms = { map: { value: this.noTrim }, texel: { value: new THREE.Vector2(1, 1) } };
     material.userData[TRIM_KEY] = trim;
     const art = this.art(material);
@@ -161,9 +166,10 @@ export class FabricLibrary {
       // A foto já traz a cor da trama dela.
       shader.uniforms.weaveDetail = { value: photo ? 0 : 1 };
       shader.uniforms.sheenAmount = { value: look.sheen };
-      patchFabricShader(shader);
+      if (sheer) Object.assign(shader.uniforms, this.backLight, { through: { value: look.through! ** BACK_LAYERS } });
+      patchFabricShader(shader, sheer);
     };
-    material.customProgramCacheKey = () => "tecido";
+    material.customProgramCacheKey = () => (sheer ? "tecido-fino" : "tecido");
     setSheenColor(material, photo ? 0xffffff : color);
     // Na sombra, só o lado de dentro da roupa (as normais apontam para fora, `orientOutward`):
     // assim ela recebe sombra das dobras, dos braços e do corpo sem se sombrear inteira.
