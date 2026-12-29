@@ -6,6 +6,7 @@ import { cleanName } from "@/lib/account";
 import { requireUser } from "@/lib/auth";
 import { dbErrorMessage } from "@/lib/db-error";
 import { parseDocument } from "@/lib/document";
+import { isUuid } from "@/lib/ids";
 import { MAX_PASSWORD, MIN_PASSWORD } from "@/lib/password-auth";
 import { createClient } from "@/lib/supabase/server";
 
@@ -86,6 +87,19 @@ export async function changePassword(_prev: FormState, formData: FormData): Prom
     return { error: "Não conseguimos trocar a senha agora. Tente de novo em instantes." };
   }
   return { ok: "Senha trocada." };
+}
+
+/** Desliga um aplicativo de IA: ele não renova o login, e o banco recusa na hora o que ele ainda tem. */
+export async function removeAiApp(formData: FormData): Promise<void> {
+  await requireUser("/painel/conta");
+  const clientId = String(formData.get("clientId") ?? "");
+  if (!isUuid(clientId)) return;
+  const { error } = await (await createClient()).auth.oauth.revokeGrant({ clientId });
+  if (error) {
+    console.error("[conector] aplicativo não desligado:", error.code ?? error.status);
+    throw new Error("Não conseguimos desligar o aplicativo.");
+  }
+  revalidatePath("/painel/conta");
 }
 
 /** Primeiro acesso: as boas-vindas já foram vistas. */

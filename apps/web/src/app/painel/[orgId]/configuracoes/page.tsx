@@ -14,6 +14,7 @@ import { accessExceptions, accessKeysFor, accessSummary, readAccess } from "@/li
 import { formatMoney } from "@/lib/money";
 import { requireUser } from "@/lib/auth";
 import { billingOpen } from "@/lib/billing/server";
+import { connectorReady } from "@/lib/connector/config";
 import { isUuid } from "@/lib/ids";
 import { getOrigin } from "@/lib/origin";
 import { getSupabaseConfig } from "@/lib/supabase/config";
@@ -22,6 +23,7 @@ import { cancelInvite } from "../actions";
 import { CopyLink } from "../copy-link";
 import { InviteForm } from "../invite-form";
 import { removeMember } from "./actions";
+import { AiConnectorCard } from "./ai-connector-card";
 import { MemberAccessForm } from "./member-access-form";
 import { MinuteCostForm, OrgCoverCropper, RenameOrgForm } from "./settings-forms";
 import { SettingsTabs, type SettingsTab } from "./settings-tabs";
@@ -50,7 +52,7 @@ async function Configuracoes({ params, searchParams }: Pick<Props, "params" | "s
   const user = await requireUser(`/painel/${orgId}/configuracoes`);
   const supabase = await createClient();
   const [orgRes, teamRes, planRes, creationRes] = await Promise.all([
-    supabase.from("orgs").select("id, name, thumbnail_path, minute_cost_cents").eq("id", orgId).maybeSingle(),
+    supabase.from("orgs").select("id, name, thumbnail_path, minute_cost_cents, ai_connector_enabled").eq("id", orgId).maybeSingle(),
     supabase.rpc("org_team", { p_org_id: orgId }),
     supabase.rpc("org_plan_status", { p_org_id: orgId }),
     supabase.from("org_members").select("user_id, can_create_orgs, access").eq("org_id", orgId),
@@ -73,6 +75,9 @@ async function Configuracoes({ params, searchParams }: Pick<Props, "params" | "s
     return cents === null ? "" : cents === 0 ? " · grátis" : plan?.billing === "anual" ? ` · ${formatMoney(cents * ANNUAL_MONTHS)}/ano` : ` · ${formatMoney(cents)}/mês`;
   };
   const canSubscribe = tab === "geral" && myRole === "owner" && !overdue && plan?.status !== "ativa" && plan?.status !== "cortesia" && (await billingOpen(supabase)) !== null;
+  const aiCard = connectorReady() && (
+    <AiConnectorCard orgId={orgId} enabled={org.ai_connector_enabled} isOwner={myRole === "owner"} inPlan={planAllows(planNow, "producao")} />
+  );
 
   return (
     <div className="space-y-6">
@@ -108,6 +113,7 @@ async function Configuracoes({ params, searchParams }: Pick<Props, "params" | "s
                 </h2>
                 <MinuteCostForm orgId={orgId} minuteCostCents={org.minute_cost_cents} />
               </section>
+              {aiCard}
               {plan && (
                 <section className={`${ui.card} space-y-2`} aria-labelledby="plano">
                   <h2 id="plano" className={ui.eyebrow}>
@@ -135,7 +141,10 @@ async function Configuracoes({ params, searchParams }: Pick<Props, "params" | "s
             </div>
           </div>
         ) : (
-          <p className={ui.muted}>Só dono e admin mudam o nome e a capa da organização.</p>
+          <div className="max-w-2xl space-y-6">
+            <p className={ui.muted}>Só dono e admin mudam o nome e a capa da organização.</p>
+            {aiCard}
+          </div>
         ))}
 
       {tab === "equipe" && (

@@ -41,6 +41,22 @@ Rascunho para orientar a Fase 0. Toda tabela de negócio tem `org_id`, `created_
 - Os assentos da cobrança seguem só o papel. Toda mudança vai para a atividade (`acessos_mudaram`).
 - Onde as seções abaixo dizem "quem edita moldes" ou "quem edita produtos" para encaixe, aprovação, produção e pagamentos, vale esta tabela.
 
+### Login de IA (Fase 19, etapa A)
+
+Um token com `client_id` vem de um aplicativo de IA (OAuth do Supabase). Para ele:
+
+- **Sem a chave do conector** no cabeçalho `x-conector-chave`, nada passa. O banco guarda só o hash, em `private.ai_connector_keys`; sem nenhuma chave cadastrada, nenhum conector funciona.
+- **Com a chave**, lê as tabelas liberadas, sempre com as regras da pessoa. Ficam de fora `contractors`, `product_subcontract_lots`, `approvals`, links, convites, perfis, manequins salvos, chaves de API, cobrança, suporte e atividade.
+- **Não grava direto em tabela, não abre arquivo e não tem poder de superadmin.**
+
+São duas camadas: as políticas restritivas `ia_*` (`private.ai_guard`) em toda tabela e em `storage.objects`, e `public.check_api_request`, que a API chama antes de cada pedido e só deixa chamar as funções de `private.ai_functions()`. O login do app não tem `client_id` e não muda.
+
+**O conector** (migração `20261224120000_conector_de_ia.sql`, testes em `tests-pglite/conector-ia.test.ts`):
+
+- `orgs.ai_connector_enabled`: desligado por padrão; só o dono muda, por `set_ai_connector` (vai para a atividade). Ligar pede o plano Confecção.
+- `ai_tool_start(org, ferramenta)`: o começo de cada pedido. Recusa Só leitura, conector desligado, outro plano e quem não é da organização; limita a 30 pedidos por minuto e 500 em 24 horas **por pessoa**, somando organizações e IAs; e registra em `ai_connector_calls` quem, por qual aplicativo, qual consulta e quando. Nunca a pergunta nem a resposta. Dono e admin leem.
+- **Corte na hora:** `private.ai_connector()` também exige a permissão viva da pessoa em `auth.oauth_consents` (tabela do Supabase). Desligou em Minha conta, o mesmo token para de valer.
+
 ## Conta, plano e atividade
 
 **Implementado** em `20261115110000_conta_e_trial.sql` e `20261115120000_registro_atividade.sql` (testes em `tests-pglite/conta-trial.test.ts` e `atividade.test.ts`):
