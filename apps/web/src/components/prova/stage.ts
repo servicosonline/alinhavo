@@ -9,11 +9,12 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import type { ProvaPart } from "@/lib/prova/protocol";
 import type { RenderQuality } from "@/lib/prova/quality";
 import { foldOcclusion, heatherOffsets, orientOutward, pieceComponents, vertexAdjacency, type Adjacency } from "@/lib/prova/shading";
-import { KEY_LIGHT_RADIUS, SHOT_SAMPLES, shotSamples, TOP_LIGHT_RADIUS } from "@/lib/prova/shot";
+import { AMBIENT_SAMPLES, KEY_LIGHT_RADIUS, SHOT_SAMPLES, shotSamples, STILL_DELAY_MS, STILL_TOLERANCE, TOP_LIGHT_RADIUS } from "@/lib/prova/shot";
 import { coverRepeat, shownWrinkles, type StudioSettings } from "@/lib/prova/studio";
 import { ContactShadow } from "./contact-shadow";
 import { backdropTexture, studioEnvironment } from "./studio-light";
-import { accumulateShot, clearBackdrop } from "./studio-shot";
+import { clearBackdrop, StudioShot } from "./studio-shot";
+import { DomeLight } from "./dome-light";
 import { patchBodyShader } from "./body-shader";
 import { paintArtSheet, type ArtSheet } from "./art-sheet";
 import { FabricLibrary, setArtSheet, setSheenColor, setTrimMap, trimTexture, WEAVE_MAP_KEY } from "./fabric-materials";
@@ -86,7 +87,16 @@ export class Stage {
   private studioFloor: THREE.ShadowMaterial | null = null;
   /** Sombra de contato no chão, só no estúdio e em "alta". */
   private contact: ContactShadow | null = null;
-  /** Quem encosta no chão (o corpo, a roupa e o banco à vista): faz a sombra de contato do estúdio. */
+  /** Luz da cúpula: escurece os cantos (cintura, barra, axila) nas fotos e na cena parada. */
+  private dome: DomeLight | null = null;
+  /** A foto se formando na cena parada; `reveal` = quanto dela já cobre a tela. */
+  private still: { shot: StudioShot; backdrop: THREE.DataTexture; step: number; reveal: number } | null = null;
+  /** A foto já cobre a tela inteira: nada a desenhar até a cena mudar. */
+  private rested = false;
+  /** Desde quando a cena não muda, e a câmera de então. */
+  private since = 0;
+  private stillView = { position: new THREE.Vector3(Infinity), target: new THREE.Vector3() };
+  /** Quem encosta no chão (o corpo, a roupa e o banco à vista): faz a sombra de contato e a dos cantos no estúdio. */
   contactCasters: () => THREE.Mesh[] = () => [];
   private environment: THREE.Texture;
   private frame = 0;
@@ -200,7 +210,7 @@ export class Stage {
       this.controls.update();
       this.animate?.();
       this.beforeRender?.();
-      this.render();
+      if (!this.rest()) this.render();
     };
     loop();
   }
@@ -217,6 +227,7 @@ export class Stage {
     this.scene.environment = this.studioEnv ?? this.environment;
     this.contact?.forget();
     this.onRestore.forEach((f) => f());
+    this.touch();
   };
   /** O que mais refazer quando a placa de vídeo volta (as folhas de arte: o canvas delas também se apaga). */
   readonly onRestore = new Set<() => void>();
@@ -237,32 +248,113 @@ export class Stage {
     const backdrop = this.scene.background as THREE.DataTexture | null;
     if (!this.studio || this.quality !== "alta" || !backdrop) return this.render();
     const clear = clearBackdrop(backdrop);
-    const samples = shotSamples(SHOT_SAMPLES);
-    const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
-    const right = new THREE.Vector3();
-    const up = new THREE.Vector3();
+    const shot = new StudioShot(this.renderer, clear, SHOT_SAMPLES, AMBIENT_SAMPLES);
+    try {
+      for (let i = 0; i < SHOT_SAMPLES; i++) this.expose(shot, clear, i);
+      shot.develop(1);
+    } finally {
+      shot.dispose();
+      clear.dispose();
+    }
+  }
+
+  /** Um dos quadros da foto: a cena com a luz deslocada, a sombra da cúpula e, nos primeiros, só a luz ambiente. */
+  private expose(shot: StudioShot, clear: THREE.DataTexture, i: number) {
+    const backdrop = this.scene.background;
+    const { key, top, pixel } = shotSamples(SHOT_SAMPLES)[i]!;
+    const { width, height } = shot;
+    const lights = [this.key, this.rim, this.top];
+    const powers = lights.map((l) => l.intensity);
+    const shadows = this.renderer.shadowMap.autoUpdate;
     this.scene.background = clear;
     try {
       this.contact?.update(this.renderer, this.contactCasters());
-      accumulateShot(this.renderer, samples.length, clear, (i) => {
-        const { key, top, pixel } = samples[i]!;
-        this.aimStudio();
-        // O disco da luz principal fica de frente para a roupa.
-        const toLight = up.subVectors(this.key.position, this.key.target.position);
-        right.set(toLight.z, 0, -toLight.x).normalize();
-        up.cross(right).normalize();
-        this.key.position.addScaledVector(right, key.x * KEY_LIGHT_RADIUS).addScaledVector(up, key.y * KEY_LIGHT_RADIUS);
-        this.top.position.set(top.x * TOP_LIGHT_RADIUS, STUDIO_TOP_HEIGHT, top.y * TOP_LIGHT_RADIUS);
-        this.camera.setViewOffset(size.x, size.y, pixel.x, pixel.y, size.x, size.y);
-        this.renderer.render(this.scene, this.camera);
-      });
+      this.aimStudio();
+      // O disco da luz principal fica de frente para a roupa.
+      const up = new THREE.Vector3().subVectors(this.key.position, this.key.target.position);
+      const right = new THREE.Vector3(up.z, 0, -up.x).normalize();
+      up.cross(right).normalize();
+      this.key.position.addScaledVector(right, key.x * KEY_LIGHT_RADIUS).addScaledVector(up, key.y * KEY_LIGHT_RADIUS);
+      this.top.position.set(top.x * TOP_LIGHT_RADIUS, STUDIO_TOP_HEIGHT, top.y * TOP_LIGHT_RADIUS);
+      this.camera.setViewOffset(width, height, pixel.x, pixel.y, width, height);
+      shot.add("scene", () => this.renderer.render(this.scene, this.camera));
+      this.dome ??= new DomeLight();
+      const dome = this.dome;
+      shot.add("dome", () => dome.render(this.renderer, this.camera, this.contactCasters(), i, SHOT_SAMPLES));
+      if (i < AMBIENT_SAMPLES) {
+        // Força zero, e não luz apagada: o número de luzes é o mesmo, então os shaders não são refeitos.
+        for (const light of lights) light.intensity = 0;
+        this.renderer.shadowMap.autoUpdate = false;
+        const { x, y } = shotSamples(AMBIENT_SAMPLES)[i]!.pixel;
+        this.camera.setViewOffset(width, height, x, y, width, height);
+        shot.add("ambient", () => this.renderer.render(this.scene, this.camera));
+      }
     } finally {
+      this.renderer.shadowMap.autoUpdate = shadows;
+      lights.forEach((l, k) => (l.intensity = powers[k]!));
       this.camera.clearViewOffset();
       this.top.position.set(0, STUDIO_TOP_HEIGHT, 0);
       this.scene.background = backdrop;
-      clear.dispose();
       this.aimStudio();
     }
+  }
+
+  /** A cena mudou: a foto da cena parada sai da tela e o desenho de sempre volta no próximo quadro. */
+  touch() {
+    this.since = performance.now();
+    this.rested = false;
+    this.still?.shot.dispose();
+    this.still?.backdrop.dispose();
+    this.still = null;
+  }
+
+  /** Se a foto da cena parada pode aparecer aqui: vista Tecido em "alta", sem movimento nem gravação. */
+  get awaitsStill() {
+    return this.studio !== null && this.quality === "alta" && !this.held && !this.animate && !this.beforeRender;
+  }
+
+  /** Se ela já está se formando ou na tela. */
+  get holdsStill() {
+    return this.rested || this.still !== null;
+  }
+
+  /**
+   * Cena parada no estúdio em "alta": a mesma foto das capturas se forma por trás, um quadro por vez, e
+   * aparece aos poucos por cima do desenho. Com ela na tela, nada mais é desenhado. Devolve se este quadro já
+   * está resolvido; quem muda a cena chama `touch`.
+   */
+  private rest(): boolean {
+    const { position } = this.camera;
+    const { target } = this.controls;
+    if (position.distanceTo(this.stillView.position) > STILL_TOLERANCE || target.distanceTo(this.stillView.target) > STILL_TOLERANCE) {
+      this.stillView.position.copy(position);
+      this.stillView.target.copy(target);
+      this.touch();
+    }
+    const backdrop = this.scene.background as THREE.DataTexture | null;
+    if (!backdrop || !this.awaitsStill) {
+      this.touch();
+      return false;
+    }
+    if (this.rested) return true;
+    if (!this.still) {
+      if (performance.now() - this.since < STILL_DELAY_MS) return false;
+      const clear = clearBackdrop(backdrop);
+      this.still = { shot: new StudioShot(this.renderer, clear, SHOT_SAMPLES, AMBIENT_SAMPLES), backdrop: clear, step: 0, reveal: 0 };
+    }
+    const still = this.still;
+    if (still.step < SHOT_SAMPLES) {
+      this.expose(still.shot, still.backdrop, still.step++);
+      return true;
+    }
+    // Cada passada cobre mais do que está embaixo; a última cobre tudo.
+    still.reveal += 0.1;
+    still.shot.develop(Math.min(1, still.reveal));
+    if (still.reveal >= 1) {
+      this.touch();
+      this.rested = true;
+    }
+    return true;
   }
 
   /** A luz de sempre: principal quase de frente, contraluz fraca e sala clara. */
@@ -329,6 +421,7 @@ export class Stage {
 
   /** A trama com tom e as rugas são da vista Tecido: nas vistas de mapa a cor é lida lisa. */
   private syncSurface() {
+    this.touch();
     this.fabrics.setSurface(this.studio !== null, shownWrinkles(this.studio, this.shooting));
   }
 
@@ -339,6 +432,7 @@ export class Stage {
     this.syncSurface();
     return () => {
       this.shooting = before;
+      // Também tira da tela a foto parada: a captura desenhou por cima dela.
       this.syncSurface();
     };
   }
@@ -448,6 +542,7 @@ export class Stage {
 
   private fit() {
     if (this.held) return;
+    this.touch();
     const w = Math.max(1, this.container.clientWidth);
     const h = Math.max(1, this.container.clientHeight);
     this.renderer.setSize(w, h, false);
@@ -475,6 +570,8 @@ export class Stage {
     this.plainFloor.dispose();
     this.studioFloor?.dispose();
     this.contact?.dispose();
+    this.touch();
+    this.dome?.dispose();
     (this.scene.background as THREE.Texture | null)?.dispose();
     this.studioEnv?.dispose();
     this.key.shadow.dispose();
@@ -673,6 +770,8 @@ export function paintArt(mesh: THREE.Mesh, stage: Stage, art: GarmentArt, side: 
   void paintArtSheet(layout, art.prints, stage.fabrics.artImages, Math.min(side, maxTextureSize), stage.renderer.capabilities.getMaxAnisotropy()).then((sheet) => {
     if (shading.artJob !== job) return sheet?.texture.dispose();
     applyArt(mesh, art, layout, sheet);
+    // As imagens abrem depois: a foto da cena parada sairia sem a arte nova.
+    stage.touch();
   });
 }
 
@@ -734,6 +833,7 @@ export class ArtPainter {
     this.art = art;
     const mesh = this.mesh();
     if (mesh && art) paintArt(mesh, this.stage, art, this.side());
+    this.stage.touch();
   }
 
   /** A arte mudou na roupa que está na tela. */
@@ -746,6 +846,7 @@ export class ArtPainter {
       this.frame = 0;
       const mesh = this.mesh();
       if (mesh && this.art) paintArt(mesh, this.stage, this.art, Math.min(DRAFT_SIDE, this.side()));
+      this.stage.touch();
     });
   }
 

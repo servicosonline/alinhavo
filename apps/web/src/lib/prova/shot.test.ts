@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SHOT_SAMPLES, shotSamples } from "./shot";
+import { domeDirection, sameWithin, SHOT_SAMPLES, shotSamples } from "./shot";
 
 describe("shotSamples", () => {
   const samples = shotSamples(SHOT_SAMPLES);
@@ -33,6 +33,27 @@ describe("shotSamples", () => {
     for (const name of ["key", "top", "pixel"] as const) {
       expect(one![name].x).toBeCloseTo(0, 12);
       expect(one![name].y).toBeCloseTo(0, 12);
+    }
+  });
+});
+
+describe("sameWithin", () => {
+  it("aceita só o que não se vê; tamanho diferente e NaN contam como mudança", () => {
+    expect(sameWithin([1, 2], [1.04, 1.97], 0.05)).toBe(true);
+    expect(sameWithin([1, 2], [1.06, 2], 0.05)).toBe(false);
+    expect(sameWithin([1], [1, 2], 0.05)).toBe(false);
+    expect(sameWithin([NaN], [1], 0.05)).toBe(false);
+  });
+});
+
+describe("domeDirection", () => {
+  it("cobre todos os lados por igual: qualquer face aberta recebe a mesma luz", () => {
+    const dirs = Array.from({ length: SHOT_SAMPLES }, (_, i) => domeDirection(i, SHOT_SAMPLES));
+    for (const d of dirs) expect(Math.hypot(d.x, d.y, d.z)).toBeCloseTo(1, 9);
+    for (const n of [[1, 0, 0], [0, 1, 0], [0, 0, -1], [0.6, 0.8, 0]] as const) {
+      const light = dirs.reduce((s, d) => s + Math.max(0, d.x * n[0] + d.y * n[1] + d.z * n[2]), 0) / SHOT_SAMPLES;
+      expect(light).toBeGreaterThan(0.23);
+      expect(light).toBeLessThan(0.27);
     }
   });
 });

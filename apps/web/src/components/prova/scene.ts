@@ -6,6 +6,7 @@ import { frameAt, frameOf } from "@/lib/prova/motion";
 import type { ProvaPart } from "@/lib/prova/protocol";
 import type { RenderQuality } from "@/lib/prova/quality";
 import { turntableAngle, turntablePosition } from "@/lib/prova/video";
+import { HOLD_CLOTH_MM, sameWithin, STILL_CLOTH_MM } from "@/lib/prova/shot";
 import { BODY_FRAME_MARGIN, frameDistance, type StudioSettings } from "@/lib/prova/studio";
 import { DecalLayer } from "./decal-layer";
 import { grainGridTexture } from "./grain-texture";
@@ -111,6 +112,7 @@ export class ProvaScene {
   }
 
   private showBody() {
+    this.stage.touch();
     if (this.body) this.body.visible = !this.garmentOnly;
     if (this.seat) this.seat.visible = !this.garmentOnly;
   }
@@ -162,6 +164,7 @@ export class ProvaScene {
   }
 
   private showSeat(seat: Seat | null) {
+    this.stage.touch();
     if (this.seat) {
       this.world.remove(this.seat);
       disposeMesh(this.seat);
@@ -256,6 +259,7 @@ export class ProvaScene {
   private setBodyPositions(positions: Float32Array) {
     const attr = this.body?.geometry.getAttribute("position") as THREE.BufferAttribute | undefined;
     if (!this.body || !attr || attr.array.length !== positions.length) return;
+    this.stage.touch();
     (attr.array as Float32Array).set(positions);
     attr.needsUpdate = true;
     this.body.geometry.computeVertexNormals();
@@ -278,7 +282,7 @@ export class ProvaScene {
       this.world.remove(this.decals.group);
       this.decals.dispose();
     }
-    this.decals = new DecalLayer(decals);
+    this.decals = new DecalLayer(decals, () => this.stage.touch());
     this.world.add(this.decals.group);
     this.decals.update(this.garment);
     this.raw = positions;
@@ -291,7 +295,11 @@ export class ProvaScene {
    * volta à cor do tecido. `grain` mostra a grade do fio no lugar das cores.
    */
   setMapColors(colors: Float32Array | null, fabricColor: string, grain = false) {
+    const before = this.lastPaint;
     this.lastPaint = { colors, grain };
+    // A lavagem repinta a cada mapa novo: a mesma cor não tira da tela a foto da cena parada.
+    const same = before.colors && colors ? sameWithin(before.colors, colors, 0.002) : before.colors === colors;
+    if (!same || before.grain !== grain || this.color !== fabricColor) this.stage.touch();
     if (!this.garment) return;
     this.color = fabricColor;
     if (grain && !this.grainTexture) this.grainTexture = grainGridTexture(this.renderer.capabilities.getMaxAnisotropy());
@@ -306,6 +314,7 @@ export class ProvaScene {
   /** As estampas são da vista Tecido: nas de mapa a arte cobriria as cores. */
   setArtVisible(visible: boolean) {
     this.stage.fabrics.setArtVisible(visible);
+    this.stage.touch();
   }
 
   /**
@@ -321,6 +330,7 @@ export class ProvaScene {
   }
 
   private rebuildMaterials() {
+    this.stage.touch();
     if (!this.garment) return;
     const old = this.garment.material;
     const groups = garmentGroups(this.stage.fabrics, this.parts, this.garment.geometry.index!.count / 3, this.color, this.quality);
@@ -358,7 +368,10 @@ export class ProvaScene {
 
   /** Novas posições da roupa (mesma topologia); o afastamento visual é o do `liftGarment`. */
   updateGarment(positions: Float32Array) {
+    // Roupa assentada: os quadros que chegam são iguais ao que já está na tela. Só no estúdio, onde a foto espera por isso.
+    if (this.raw && this.stage.awaitsStill && sameWithin(this.raw, positions, this.stage.holdsStill ? HOLD_CLOTH_MM : STILL_CLOTH_MM)) return;
     if (!this.garment || !liftGarment(this.garment, positions)) return;
+    this.stage.touch();
     this.decals?.update(this.garment);
     this.raw = positions;
     this.updateHighlight();
@@ -505,6 +518,7 @@ export class ProvaScene {
   /** Destaca as bordas de um segmento do molde (as duas metades, se for peça dobrada). */
   setSelected(owner: number | null) {
     this.selected = owner;
+    this.stage.touch();
     if (this.highlight) {
       this.world.remove(this.highlight);
       for (const child of this.highlight.children) {

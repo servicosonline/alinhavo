@@ -8,6 +8,32 @@
 /** Quadros somados numa foto. */
 export const SHOT_SAMPLES = 32;
 
+/** Quadros só com a luz ambiente (sem sombra, então poucos bastam para o contorno). */
+export const AMBIENT_SAMPLES = 8;
+
+/** Quanto tempo a cena fica parada antes de a foto começar a se formar na tela, em ms. */
+export const STILL_DELAY_MS = 250;
+
+/**
+ * Quanto um ponto da roupa pode andar (mm) sem contar como movimento. A simulação segue mandando quadros depois
+ * de a roupa assentar; sem isto, a foto só apareceria com ela pausada. Um ponto da imagem vale uns 2,5 mm no
+ * enquadramento inicial. Medido: o jeans fica dentro disto em ~8 s e a viscose em ~18 s.
+ */
+export const STILL_CLOTH_MM = 0.5;
+
+/** O mesmo com a foto já se formando ou na tela: mais folga, para ela não ir e voltar num tecido que ainda se acomoda. */
+export const HOLD_CLOTH_MM = 1;
+
+/** Se nenhum ponto andou mais que `limit` (as duas listas do mesmo tamanho). */
+export function sameWithin(a: ArrayLike<number>, b: ArrayLike<number>, limit: number): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (!(Math.abs(a[i]! - b[i]!) <= limit)) return false;
+  return true;
+}
+
+/** Quanto a câmera pode andar (m) sem contar como movimento: o fim do amortecimento da órbita, que não se vê. */
+export const STILL_TOLERANCE = 0.0002;
+
 /** Raio da caixa de luz principal, em metros, com ela a 3,8 m da roupa. */
 export const KEY_LIGHT_RADIUS = 0.55;
 
@@ -51,4 +77,15 @@ export function shotSamples(count: number): ShotSample[] {
     for (const p of samples) p[name] = { x: p[name].x - mx, y: p[name].y - my };
   }
   return samples;
+}
+
+/**
+ * Direções de onde vem a luz da cúpula, uma por quadro, espalhadas por igual em volta (esfera de Fibonacci).
+ * A sombra média delas diz quanto da luz ambiente chega a cada ponto.
+ */
+export function domeDirection(i: number, count: number): { x: number; y: number; z: number } {
+  const y = 1 - (2 * i + 1) / count;
+  const r = Math.sqrt(1 - y * y);
+  const a = i * GOLDEN_ANGLE;
+  return { x: r * Math.cos(a), y, z: r * Math.sin(a) };
 }
