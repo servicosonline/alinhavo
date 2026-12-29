@@ -1,0 +1,76 @@
+[
+ {
+  "claim": "Isotropic normal-based specular AA adds a clamped derivative-variance kernel to squared roughness.",
+  "stance": "supports",
+  "stance_target": "fabric surface realism in the browser 3D try-on",
+  "evidence_type": "theoretical",
+  "scope_conditions": "real-time or perceptual rendering of cloth, as stated by the source",
+  "quoted_support": "float variance = SIGMA2 * (dot(dndu , dndu) + dot(dndv , dndv )); float kernelRoughness2 = min(2.0 * variance , KAPPA);",
+  "numbers": [],
+  "entities": [
+   "Kaplanyan",
+   "Tokuyoshi"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "improved-geometric-specular-antialiasing"
+ },
+ {
+  "claim": "Over-filtering changes material appearance, a trade-off against temporal aliasing.",
+  "stance": "supports",
+  "stance_target": "fabric surface realism in the browser 3D try-on",
+  "evidence_type": "empirical",
+  "scope_conditions": "real-time or perceptual rendering of cloth, as stated by the source",
+  "quoted_support": "less conservative filtering can produce temporal aliasing artifacts slightly more than conservative filtering, it alleviates the change of material appearance caused by overfiltering",
+  "numbers": [],
+  "entities": [
+   "Tokuyoshi"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "improved-geometric-specular-antialiasing"
+ },
+ {
+  "claim": "The pixel filter sigma is 0.5 and the clamp kappa 0.18.",
+  "stance": "supports",
+  "stance_target": "fabric surface realism in the browser 3D try-on",
+  "evidence_type": "theoretical",
+  "scope_conditions": "real-time or perceptual rendering of cloth, as stated by the source",
+  "quoted_support": "and κ = 0.18 is the clamping threshold used",
+  "numbers": [
+   "sigma=0.5",
+   "kappa=0.18"
+  ],
+  "entities": [
+   "Kaplanyan",
+   "Tokuyoshi"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "improved-geometric-specular-antialiasing"
+ },
+ {
+  "claim": "Cheap isotropic NDF filtering costs about 0.1 ms over no SAA at 8K forward shading (paper reports rendering on an AMD Radeon RX Vega 56).",
+  "stance": "supports",
+  "stance_target": "fabric surface realism in the browser 3D try-on",
+  "evidence_type": "empirical",
+  "scope_conditions": "real-time or perceptual rendering of cloth, as stated by the source",
+  "quoted_support": "Table 2: Computation time of forward shading at 8K resolution (ms).",
+  "numbers": [
+   "Sponza 1.80 -> 1.88",
+   "Bistro 2.06 -> 2.17",
+   "San Miguel 3.65 -> 3.74"
+  ],
+  "entities": [
+   "Kaplanyan",
+   "Tokuyoshi"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "improved-geometric-specular-antialiasing"
+ }
+]

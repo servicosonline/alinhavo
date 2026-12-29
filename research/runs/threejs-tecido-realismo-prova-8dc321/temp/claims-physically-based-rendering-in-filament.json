@@ -1,0 +1,155 @@
+[
+ {
+  "claim": "Ordinary microfacet BRDFs fail on cloth; Filament uses a velvet/Charlie NDF with Neubelt visibility and no Fresnel.",
+  "stance": "supports",
+  "stance_target": "fabric surface realism in the browser 3D try-on",
+  "evidence_type": "expert-opinion",
+  "scope_conditions": "real-time or perceptual rendering of cloth, as stated by the source",
+  "quoted_support": "a traditional microfacet BRDF fails to capture the appearance",
+  "numbers": [
+   "sheenColor default 0.04"
+  ],
+  "entities": [
+   "Filament"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "physically-based-rendering-in-filament"
+ },
+ {
+  "claim": "Perceptual roughness should be clamped to 0.089 on fp16 mobile GPUs, which also reduces specular aliasing.",
+  "stance": "supports",
+  "stance_target": "fabric surface realism in the browser 3D try-on",
+  "evidence_type": "empirical",
+  "scope_conditions": "real-time or perceptual rendering of cloth, as stated by the source",
+  "quoted_support": "we must clamp the roughness to 0.089, which gives us 6.274",
+  "numbers": [
+   "0.089",
+   "0.045 Frostbite fp32"
+  ],
+  "entities": [
+   "Filament",
+   "Frostbite"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "physically-based-rendering-in-filament"
+ },
+ {
+  "claim": "Ambient occlusion for specular can be derived with Lagarde's formula and applied only to indirect light.",
+  "stance": "supports",
+  "stance_target": "fabric surface realism in the browser 3D try-on",
+  "evidence_type": "theoretical",
+  "scope_conditions": "real-time or perceptual rendering of cloth, as stated by the source",
+  "quoted_support": "return clamp(pow(NoV + ao, exp2(-16.0 * roughness - 1.0)) - 1.0 + ao, 0.0, 1.0);",
+  "numbers": [],
+  "entities": [
+   "Lagarde"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "physically-based-rendering-in-filament"
+ },
+ {
+  "claim": "Existing standard-model prefiltered IBL can be reused for cloth although not strictly accurate.",
+  "stance": "supports",
+  "stance_target": "fabric surface realism in the browser 3D try-on",
+  "evidence_type": "expert-opinion",
+  "scope_conditions": "real-time or perceptual rendering of cloth, as stated by the source",
+  "quoted_support": "Providing a second set of IBLs is however not practical for our use case so we decided to rely on the existing IBLs instead.",
+  "numbers": [],
+  "entities": [
+   "Filament"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "physically-based-rendering-in-filament"
+ },
+ {
+  "claim": "Filament removes Fresnel from the cloth BRDF.",
+  "stance": "supports",
+  "stance_target": "fabric surface realism in the browser 3D try-on",
+  "evidence_type": "theoretical",
+  "scope_conditions": "real-time or perceptual rendering of cloth, as stated by the source",
+  "quoted_support": "Note that we removed the Fresnel component from this BRDF.",
+  "numbers": [],
+  "entities": [
+   "Filament"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "physically-based-rendering-in-filament"
+ },
+ {
+  "claim": "Filament uses the Charlie NDF but omits the Estevez shadowing term for cost.",
+  "stance": "supports",
+  "stance_target": "fabric surface realism in the browser 3D try-on",
+  "evidence_type": "theoretical",
+  "scope_conditions": "real-time or perceptual rendering of cloth, as stated by the source",
+  "quoted_support": "also presents a new shadowing term that we omit here because of its cost.",
+  "numbers": [],
+  "entities": [
+   "Filament"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "physically-based-rendering-in-filament"
+ },
+ {
+  "claim": "Cloth subsurface is approximated by energy-conserving wrap diffuse with w fixed at 0.5.",
+  "stance": "supports",
+  "stance_target": "fabric surface realism in the browser 3D try-on",
+  "evidence_type": "theoretical",
+  "scope_conditions": "real-time or perceptual rendering of cloth, as stated by the source",
+  "quoted_support": "To avoid introducing another parameter, we fix w=0.5.",
+  "numbers": [
+   "w=0.5",
+   "(NoL+0.5)/2.25"
+  ],
+  "entities": [
+   "Filament"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "physically-based-rendering-in-filament"
+ },
+ {
+  "claim": "Horizon occlusion removes specular light leaks from normal maps.",
+  "stance": "supports",
+  "stance_target": "fabric surface realism in the browser 3D try-on",
+  "evidence_type": "theoretical",
+  "scope_conditions": "real-time or perceptual rendering of cloth, as stated by the source",
+  "quoted_support": "float horizon = min(1.0 + dot(r, n), 1.0);",
+  "numbers": [],
+  "entities": [
+   "Filament"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "physically-based-rendering-in-filament"
+ },
+ {
+  "claim": "UDN is the runtime-friendly blend; RNM is mostly used offline by Filament.",
+  "stance": "supports",
+  "stance_target": "fabric surface realism in the browser 3D try-on",
+  "evidence_type": "expert-opinion",
+  "scope_conditions": "real-time or perceptual rendering of cloth, as stated by the source",
+  "quoted_support": "Since this technique is slightly more expensive than the one described below, we will mostly use it offline.",
+  "numbers": [],
+  "entities": [
+   "Filament"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "physically-based-rendering-in-filament"
+ }
+]

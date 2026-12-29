@@ -1,0 +1,130 @@
+[
+ {
+  "claim": "N8AO is licensed CC0.",
+  "stance": "neutral",
+  "stance_target": "realismo do 3D da Prova sem mudar a cor do tecido",
+  "evidence_type": "legal",
+  "scope_conditions": "",
+  "quoted_support": "A CC0 license is used for this project. You can do whatever you want with it, no attribution is required.",
+  "numbers": [
+   "CC0-1.0",
+   "2.1.2"
+  ],
+  "entities": [
+   "N8AO"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "github-n8pythonn8ao-an-efficient-and-visually-pleasing-implementation-of-ssao-wi"
+ },
+ {
+  "claim": "Half-resolution AO gives 2x-4x speed-up with loss of fine detail.",
+  "stance": "neutral",
+  "stance_target": "realismo do 3D da Prova sem mudar a cor do tecido",
+  "evidence_type": "empirical",
+  "scope_conditions": "",
+  "quoted_support": "This is a great way to get a performance boost (generally 2x-4x) at the cost of some quality",
+  "numbers": [
+   "2x-4x"
+  ],
+  "entities": [
+   "N8AO"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "github-n8pythonn8ao-an-efficient-and-visually-pleasing-implementation-of-ssao-wi"
+ },
+ {
+  "claim": "At 1080p on Apple M5 Max, Medium costs about 0.70 ms and Ultra 2.0 ms in 2.1.",
+  "stance": "neutral",
+  "stance_target": "realismo do 3D da Prova sem mudar a cor do tecido",
+  "evidence_type": "empirical",
+  "scope_conditions": "high-end GPU only",
+  "quoted_support": "At 1080p on an Apple M5 Max, Medium drops from about 0.78ms to 0.70ms and Ultra from 2.5ms to 2.0ms",
+  "numbers": [
+   "0.70 ms",
+   "2.0 ms",
+   "1080p"
+  ],
+  "entities": [
+   "Apple M5 Max"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "github-n8pythonn8ao-an-efficient-and-visually-pleasing-implementation-of-ssao-wi"
+ },
+ {
+  "claim": "Transparent objects are rendered twice for transparency-aware AO.",
+  "stance": "neutral",
+  "stance_target": "realismo do 3D da Prova sem mudar a cor do tecido",
+  "evidence_type": "empirical",
+  "scope_conditions": "",
+  "quoted_support": "in order for transparency to work, all transparent objects **will be rendered twice**",
+  "numbers": [
+   "2x"
+  ],
+  "entities": [
+   "N8AO"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "github-n8pythonn8ao-an-efficient-and-visually-pleasing-implementation-of-ssao-wi"
+ },
+ {
+  "claim": "With a still camera N8AO accumulates frames up to 1024 AO samples per pixel; a moving object gets blurred AO.",
+  "stance": "neutral",
+  "stance_target": "realismo do 3D da Prova sem mudar a cor do tecido",
+  "evidence_type": "empirical",
+  "scope_conditions": "",
+  "quoted_support": "Once enough frames are accumulated (1024 AO samples per pixel in total), N8AO stops computing new AO until the camera moves again.",
+  "numbers": [
+   "1024"
+  ],
+  "entities": [
+   "N8AO"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "github-n8pythonn8ao-an-efficient-and-visually-pleasing-implementation-of-ssao-wi"
+ },
+ {
+  "claim": "Hardware antialiasing does not work with AO; SMAA is recommended.",
+  "stance": "neutral",
+  "stance_target": "realismo do 3D da Prova sem mudar a cor do tecido",
+  "evidence_type": "empirical",
+  "scope_conditions": "",
+  "quoted_support": "Use of `SMAAPass` (as hardware antialiasing does NOT work with ambient occlusion) is recommended to reduce aliasing.",
+  "numbers": [],
+  "entities": [],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "github-n8pythonn8ao-an-efficient-and-visually-pleasing-implementation-of-ssao-wi"
+ },
+ {
+  "claim": "WebGL context loss is reported with N8AO 2.1.0 on A13/A14 iPads; turning depthMips off does not fix it.",
+  "stance": "neutral",
+  "stance_target": "realismo do 3D da Prova sem mudar a cor do tecido",
+  "evidence_type": "empirical",
+  "scope_conditions": "",
+  "quoted_support": "WebGL context loss reported on iPads with A13\r\nand A14 chips, where 2.1.0 fails and 2.0.2 does not. It does not fix it.",
+  "numbers": [
+   "A13",
+   "A14",
+   "2.1.0",
+   "2.0.2"
+  ],
+  "entities": [
+   "N8AO"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "github-n8pythonn8ao-an-efficient-and-visually-pleasing-implementation-of-ssao-wi"
+ }
+]

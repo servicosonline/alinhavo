@@ -1,0 +1,72 @@
+[
+ {
+  "claim": "The extension models diffuse transmission through infinitely thin surfaces.",
+  "stance": "neutral",
+  "stance_target": "realismo do 3D da Prova sem mudar a cor do tecido",
+  "evidence_type": "theoretical",
+  "scope_conditions": "",
+  "quoted_support": "This extension models the physical phenomenon of light being diffusely transmitted through an infinitely thin material.",
+  "numbers": [],
+  "entities": [],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "gltfextensions20khronoskhr_materials_diffuse_transmissionreadmemd-at-main-khrono"
+ },
+ {
+  "claim": "Diffuse transmission takes energy from diffuse reflection; specular is unaffected.",
+  "stance": "neutral",
+  "stance_target": "realismo do 3D da Prova sem mudar a cor do tecido",
+  "evidence_type": "theoretical",
+  "scope_conditions": "",
+  "quoted_support": "takes away energy from the diffuse reflection BSDF and passes it to the diffuse transmission BSDF. The specular reflection BSDF and Fresnel weighting are not affected.",
+  "numbers": [],
+  "entities": [],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "gltfextensions20khronoskhr_materials_diffuse_transmissionreadmemd-at-main-khrono"
+ },
+ {
+  "claim": "A Lambert implementation returns (1/pi)*color when view and light are on opposite hemispheres.",
+  "stance": "neutral",
+  "stance_target": "realismo do 3D da Prova sem mudar a cor do tecido",
+  "evidence_type": "theoretical",
+  "scope_conditions": "",
+  "quoted_support": "function diffuse_btdf(color) {\r\n  if (view and light on opposite hemispheres) {\r\n    return (1/pi) * color",
+  "numbers": [],
+  "entities": [],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "gltfextensions20khronoskhr_materials_diffuse_transmissionreadmemd-at-main-khrono"
+ },
+ {
+  "claim": "KHR_materials_transmission uses a specular microfacet BTDF instead.",
+  "stance": "neutral",
+  "stance_target": "realismo do 3D da Prova sem mudar a cor do tecido",
+  "evidence_type": "theoretical",
+  "scope_conditions": "",
+  "quoted_support": "In case of `KHR_materials_transmission`, this is a microfacet BTDF that shares its roughness with the microfacet BRDF.",
+  "numbers": [],
+  "entities": [],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "gltfextensions20khronoskhr_materials_diffuse_transmissionreadmemd-at-main-khrono"
+ },
+ {
+  "claim": "Status is Release Candidate.",
+  "stance": "neutral",
+  "stance_target": "realismo do 3D da Prova sem mudar a cor do tecido",
+  "evidence_type": "empirical",
+  "scope_conditions": "",
+  "quoted_support": "Release Candidate",
+  "numbers": [],
+  "entities": [],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "gltfextensions20khronoskhr_materials_diffuse_transmissionreadmemd-at-main-khrono"
+ }
+]

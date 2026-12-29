@@ -1,0 +1,18 @@
+[
+ {
+  "claim": "The maintained version is in drei-vanilla.",
+  "stance": "neutral",
+  "stance_target": "realismo do 3D da Prova sem mudar a cor do tecido",
+  "evidence_type": "empirical",
+  "scope_conditions": "",
+  "quoted_support": "NOTE: Updated version available here <https://github.com/pmndrs/drei-vanilla?tab=readme-ov-file#accumulativeshadows>",
+  "numbers": [],
+  "entities": [
+   "drei-vanilla"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "github-vis-primeprogressive-shadows-progressive-shadows-test-github"
+ }
+]

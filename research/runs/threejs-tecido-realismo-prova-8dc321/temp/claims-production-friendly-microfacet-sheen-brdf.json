@@ -1,0 +1,37 @@
+[
+ {
+  "claim": "Charlie sheen NDF is D(m) = (2+1/r) sin^(1/r)(theta)/(2 pi) with r in (0,1].",
+  "stance": "supports",
+  "stance_target": "fabric surface realism in the browser 3D try-on",
+  "evidence_type": "theoretical",
+  "scope_conditions": "real-time or perceptual rendering of cloth, as stated by the source",
+  "quoted_support": "We propose a convenient and inexpensive distribution D with a better look, and a good shadowing term approximation G.",
+  "numbers": [
+   "r in (0,1]"
+  ],
+  "entities": [
+   "Estevez",
+   "Kulla"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "production-friendly-microfacet-sheen-brdf"
+ },
+ {
+  "claim": "Sheen layered by albedo scaling avoids energy gain but loses some energy.",
+  "stance": "supports",
+  "stance_target": "fabric surface realism in the browser 3D try-on",
+  "evidence_type": "theoretical",
+  "scope_conditions": "real-time or perceptual rendering of cloth, as stated by the source",
+  "quoted_support": "scale the nested lobe by min(αi, αo). While this incurs some energy loss, the artists have not found it objectionable.",
+  "numbers": [],
+  "entities": [
+   "Imageworks"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "production-friendly-microfacet-sheen-brdf"
+ }
+]

@@ -1,0 +1,60 @@
+{
+  "manifest_version": 1,
+  "vault_tag": "tecidos-espessura-rigidez-2bf9b8",
+  "profile": "light",
+  "profile_steps": [
+    "1",
+    "2",
+    "10",
+    "15",
+    "16"
+  ],
+  "status": "done",
+  "started_at": "2026-12-29T09:43:57.820266+00:00",
+  "updated_at": "2026-12-29T10:13:40.410933+00:00",
+  "budget_usd": null,
+  "max_sources": null,
+  "max_notes": null,
+  "counts_force_cleared": 0,
+  "counts_clear_baselines": {},
+  "blocked_on": null,
+  "steps": {
+    "1": {
+      "status": "done",
+      "finished_at": "2026-12-29T09:44:36.902918+00:00"
+    },
+    "2": {
+      "status": "done",
+      "finished_at": "2026-12-29T10:08:18.079907+00:00"
+    },
+    "10": {
+      "status": "done",
+      "finished_at": "2026-12-29T10:08:20.161918+00:00"
+    },
+    "15": {
+      "status": "done",
+      "finished_at": "2026-12-29T10:11:34.513593+00:00"
+    },
+    "16": {
+      "status": "done",
+      "finished_at": "2026-12-29T10:12:15.489076+00:00"
+    }
+  },
+  "chapters": {},
+  "spend": {
+    "estimated_usd": 0.0,
+    "sources_fetched": 20,
+    "notes_written": 22,
+    "agents_spawned": 0
+  },
+  "levers": {
+    "register": "analyze",
+    "inference_depth": "standard",
+    "domain_notes": "Academic textile papers with measured tables first (KES-FB, FAST, ASTM D1388, ISO 5084). Always record test pressure for thickness and units for bending. Vendor or blog values are weak evidence; age of the paper does not matter."
+  },
+  "verify": {
+    "passed": true,
+    "at": "2026-12-29T10:13:40.377917+00:00",
+    "failed_checks": []
+  }
+}
