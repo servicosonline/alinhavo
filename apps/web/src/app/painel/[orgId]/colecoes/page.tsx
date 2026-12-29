@@ -19,7 +19,7 @@ import {
   todayInBrazil,
 } from "@/lib/collection";
 import { isUuid } from "@/lib/ids";
-import { canEditProducts, getMyRole, getOrgPlan } from "@/lib/org-access";
+import { canEditProducts, getMember, getOrgPlan } from "@/lib/org-access";
 import { planAllows } from "@/lib/plans";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
@@ -56,16 +56,16 @@ async function Colecoes({ params, searchParams }: Pick<Props, "params" | "search
   const user = await requireUser(base);
   const supabase = await createClient();
 
-  const [orgRes, role, plan, colRes, prodRes, msRes] = await Promise.all([
+  const [orgRes, member, plan, colRes, prodRes, msRes] = await Promise.all([
     supabase.from("orgs").select("name").eq("id", orgId).maybeSingle(),
-    getMyRole(supabase, orgId, user.id),
+    getMember(supabase, orgId, user.id),
     getOrgPlan(supabase, orgId),
     supabase.from("collections").select("id, name, season, starts_on, launch_on, archived_at").eq("org_id", orgId).order("created_at", { ascending: false }),
     supabase.from("products").select("collection_id, status, due_on, sketch_board_decision").eq("org_id", orgId),
     supabase.from("milestones").select("collection_id, due_on, done_at").eq("org_id", orgId),
   ]);
   if (!orgRes.data) notFound();
-  const canEdit = canEditProducts(role, plan);
+  const canEdit = canEditProducts(member, plan);
   const today = todayInBrazil();
   const active = activeProducts(prodRes.data ?? []);
   const productsOf = (id: string) => active.filter((p) => p.collection_id === id);

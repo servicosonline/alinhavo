@@ -8,9 +8,10 @@ import { readFabricForm } from "@/lib/fabric-form";
 import { isUuid } from "@/lib/ids";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
+import { noAccessText } from "@/lib/member-access";
 
 const NO_CONFIG = "O Supabase ainda não foi configurado neste ambiente.";
-const NO_PERMISSION = "Só donos, admins, modelistas e estilistas cadastram tecidos.";
+const NO_PERMISSION = noAccessText("colecao");
 
 export async function createFabric(orgId: string, _prev: FormState, formData: FormData): Promise<FormState> {
   if (!getSupabaseConfig()) return { error: NO_CONFIG };

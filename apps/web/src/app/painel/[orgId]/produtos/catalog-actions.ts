@@ -10,11 +10,12 @@ import { isUuid } from "@/lib/ids";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import type { Json } from "@/lib/supabase/database.types";
 import { createClient } from "@/lib/supabase/server";
+import { noAccessText } from "@/lib/member-access";
 
 // Fotos de catálogo por IA (Fase 6d). Permissão de verdade: reserve_ai_generation,
 // as políticas do bucket `catalogo` e create_catalog_photo (quem edita produtos).
 
-const NO_PERMISSION = "Só donos, admins, modelistas e estilistas geram fotos do produto.";
+const NO_PERMISSION = noAccessText("colecao");
 
 /** Por quanto tempo o endereço da foto devolvido vale, em s. */
 const SIGNED_URL_SECONDS = 3600;

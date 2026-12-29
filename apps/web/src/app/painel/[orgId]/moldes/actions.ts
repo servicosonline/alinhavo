@@ -17,6 +17,7 @@ import type { Json } from "@/lib/supabase/database.types";
 import { createClient } from "@/lib/supabase/server";
 import { getOrgPlan } from "@/lib/org-access";
 import { PLAN_LOCK_TEXT, planAllows } from "@/lib/plans";
+import { noAccessText } from "@/lib/member-access";
 
 /** Recusa do plano (54000, mensagem do banco em português). */
 const planError = (error: { code?: string; message?: string } | null) => (error?.code === "54000" && error.message ? error.message : null);
@@ -37,7 +38,7 @@ export async function createPattern(orgId: string, _prev: FormState, formData: F
   if (baseId) return createPatternFromBase(supabase, orgId, name, baseId);
   const { data, error } = await supabase.from("patterns").insert({ org_id: orgId, name }).select("id").single();
   if (error || !data) {
-    if (error?.code === "42501") return { error: "Só donos, admins e modelistas criam moldes." };
+    if (error?.code === "42501") return { error: noAccessText("moldes") };
     return { error: planError(error) ?? "Não foi possível criar o molde." };
   }
   // Começar de um exemplo: o exemplo vira a versão 1 (o molde vazio não tem versão).
@@ -76,7 +77,7 @@ async function createPatternFromBase(supabase: Awaited<ReturnType<typeof createC
   if (!doc) return { error: "A versão atual dessa base não pôde ser lida." };
 
   const { data, error } = await supabase.from("patterns").insert({ org_id: orgId, name, size_chart_id: base.size_chart_id }).select("id").single();
-  if (error || !data) return { error: error?.code === "42501" ? "Só donos, admins e modelistas criam moldes." : (planError(error) ?? "Não foi possível criar o molde.") };
+  if (error || !data) return { error: error?.code === "42501" ? noAccessText("moldes") : (planError(error) ?? "Não foi possível criar o molde.") };
   const { error: saveError } = await supabase.rpc("save_pattern_version", {
     p_pattern_id: data.id,
     p_document: doc as unknown as Json,
@@ -179,7 +180,7 @@ async function createPatternFromDocument(
   // Confere o plano antes de criar: sem o recurso no plano, o molde ficaria vazio.
   if (!planAllows(await getOrgPlan(supabase, orgId), opts.feature)) return { error: PLAN_LOCK_TEXT[opts.feature] };
   const { data, error } = await supabase.from("patterns").insert({ org_id: orgId, name: title }).select("id").single();
-  if (error || !data) return { error: error?.code === "42501" ? "Só donos, admins e modelistas criam moldes." : (planError(error) ?? "Não foi possível criar o molde.") };
+  if (error || !data) return { error: error?.code === "42501" ? noAccessText("moldes") : (planError(error) ?? "Não foi possível criar o molde.") };
   const { error: saveError } = await supabase.rpc("save_pattern_version", {
     p_pattern_id: data.id,
     p_document: doc as unknown as Json,

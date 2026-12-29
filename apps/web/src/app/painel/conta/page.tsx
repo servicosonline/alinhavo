@@ -11,6 +11,7 @@ import { billingOpen } from "@/lib/billing/server";
 import { formatDocument } from "@/lib/document";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
+import { AiAppsSection } from "./ai-apps-section";
 import { PasswordForm, ProfileForm } from "./account-forms";
 
 import { ReferralSection } from "./referral-section";
@@ -132,6 +133,7 @@ async function Conta({ searchParams }: { searchParams: PageProps<"/painel/conta"
                 : "A assinatura chega em breve."}
             </p>
           </section>
+          <AiAppsSection cardClass={card} />
           <ReferralSection cardClass={card} />
         </div>
       </div>

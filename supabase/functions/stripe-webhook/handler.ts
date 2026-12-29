@@ -12,6 +12,9 @@
  * banco (apply_billing_subscription) guarda quando a busca começou e ignora a leitura
  * mais velha que a já aplicada.
  *
+ * Fatura paga (invoice.paid) é diferente: ela não muda mais, então vale a que vem no próprio aviso
+ * assinado, sem busca. Vai para a lista de notas a emitir (record_billing_invoice).
+ *
  * Falhou a busca ou a gravação: 500, e o Stripe tenta de novo por até 3 dias.
  *
  * Lógica pura (sem Deno nem Supabase): `index.ts` liga às dependências reais;
@@ -26,6 +29,9 @@ export const HANDLED_EVENTS: readonly string[] = [
   "customer.subscription.updated",
   "customer.subscription.deleted",
 ];
+
+/** Cobrança paga: entra na lista de notas a emitir. Só este, para não repetir com invoice.payment_succeeded. */
+export const INVOICE_EVENT = "invoice.paid";
 
 /** Produtos no Stripe (os mesmos ids de apps/web/src/lib/billing/quote.ts, conferidos em teste). */
 export const PLAN_PRODUCT: Readonly<Record<string, string>> = {
@@ -72,11 +78,40 @@ export type Applied = {
   p_cancel_at_period_end: boolean;
 };
 
+/** A fatura como vem no aviso (só o que usamos). */
+export type StripeInvoice = {
+  id: string;
+  livemode: boolean;
+  currency: string;
+  amount_paid: number;
+  number?: string | null;
+  billing_reason?: string | null;
+  created: number;
+  customer?: string | { id: string } | null;
+  status_transitions?: { paid_at?: number | null } | null;
+  parent?: { subscription_details?: { subscription?: string | { id: string } | null; metadata?: Record<string, string> | null } | null } | null;
+};
+
+/** O que vai para o banco (argumentos de record_billing_invoice). */
+export type PaidInvoice = {
+  p_id: string;
+  p_org_id: string | null;
+  p_customer_id: string | null;
+  p_subscription_id: string | null;
+  p_receipt_number: string | null;
+  p_amount_cents: number;
+  p_currency: string;
+  p_reason: string | null;
+  p_livemode: boolean;
+  p_paid_at: string;
+};
+
 export type Deps = {
   /** Segredo do endpoint (STRIPE_WEBHOOK_SECRET); vazio = função desligada. */
   webhookSecret: string;
   subscription(id: string): Promise<StripeSubscription>;
   apply(args: Applied): Promise<string>;
+  recordInvoice(args: PaidInvoice): Promise<string>;
   /** Agora, em ms. */
   now(): number;
   log(message: string): void;
@@ -159,6 +194,26 @@ export function toApplied(event: { id: string; type: string }, sub: StripeSubscr
   };
 }
 
+/** A fatura paga nos termos do Alinhavo; null = nada entrou no caixa (fatura zerada ou coberta por crédito). */
+export function toPaidInvoice(inv: StripeInvoice): PaidInvoice | null {
+  if (typeof inv.id !== "string" || !inv.id.startsWith("in_") || !Number.isInteger(inv.amount_paid)) throw new Error("fatura ilegível");
+  if (inv.amount_paid <= 0) return null;
+  const details = inv.parent?.subscription_details;
+  const org = details?.metadata?.org_id ?? "";
+  return {
+    p_id: inv.id,
+    p_org_id: UUID.test(org) ? org : null,
+    p_customer_id: inv.customer ? idOf(inv.customer) : null,
+    p_subscription_id: details?.subscription ? idOf(details.subscription) : null,
+    p_receipt_number: inv.number ?? null,
+    p_amount_cents: inv.amount_paid,
+    p_currency: inv.currency,
+    p_reason: inv.billing_reason ?? null,
+    p_livemode: inv.livemode,
+    p_paid_at: new Date((inv.status_transitions?.paid_at ?? inv.created) * 1000).toISOString(),
+  };
+}
+
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -182,6 +237,15 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
   const { id, type } = event;
   const subscriptionId = event.data?.object?.id;
   if (typeof id !== "string" || typeof type !== "string") return json(400, { error: "Aviso ilegível." });
+  if (type === INVOICE_EVENT) {
+    try {
+      const paid = toPaidInvoice(event.data?.object as StripeInvoice);
+      return json(200, { resultado: paid ? await deps.recordInvoice(paid) : "sem-valor" });
+    } catch (e) {
+      deps.log(`[stripe] ${type} ${String(subscriptionId)} falhou: ${e instanceof Error ? e.message : "erro"}`);
+      return json(500, { error: "Não foi possível registrar a cobrança." });
+    }
+  }
   if (!HANDLED_EVENTS.includes(type)) return json(200, { resultado: "ignorado" });
   if (typeof subscriptionId !== "string" || !subscriptionId.startsWith("sub_")) return json(400, { error: "Aviso ilegível." });
   try {

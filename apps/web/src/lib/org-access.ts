@@ -1,4 +1,5 @@
 import "server-only";
+import { readAccess, type OrgMember } from "./member-access";
 import { effectivePlan, planAllows, type PlanId } from "./plans";
 import type { createClient } from "./supabase/server";
 
@@ -14,6 +15,16 @@ export async function getMyRole(supabase: Client, orgId: string, userId: string)
     .eq("user_id", userId)
     .maybeSingle();
   return data?.role ?? null;
+}
+
+/**
+ * O papel e os acessos da pessoa na organização (null se não for membro): o que as `can*` abaixo recebem.
+ * Só para a interface: a RLS decide de verdade.
+ */
+export async function getMember(supabase: Client, orgId: string, userId: string): Promise<OrgMember | null> {
+  const { data, error } = await supabase.from("org_members").select("role, access").eq("org_id", orgId).eq("user_id", userId).maybeSingle();
+  if (error) console.error("[acessos] não deu para ler o papel:", error.code);
+  return data ? { role: data.role, access: readAccess(data.access) } : null;
 }
 
 /** O plano que vale agora (teste vencido ou cancelado = Grátis). Só para a interface: o banco bloqueia de verdade. */
@@ -39,18 +50,14 @@ export async function patternLockedByPlan(supabase: Client, orgId: string, patte
   return data?.id !== patternId;
 }
 
-/** Moldes e tabelas de medidas (o limite de 1 molde do Grátis é à parte: `planAllows(plan, "moldes")`). */
-export const canEditPatterns = (role: OrgRole | null) => role === "owner" || role === "admin" || role === "modelista";
-/** Coleções, produtos, ficha, tecidos e cronograma: quem edita moldes e também a estilista, no plano com coleção. */
-export const canEditProducts = (role: OrgRole | null, plan: PlanId) =>
-  (canEditPatterns(role) || role === "estilista") && planAllows(plan, "colecao");
-/** Cadastro de facções (Fase 11.7): quem edita produtos, no plano com produção (Confecção). */
-export const canManageContractors = (role: OrgRole | null, plan: PlanId) =>
-  (canEditPatterns(role) || role === "estilista") && planAllows(plan, "producao");
-/** Ordens de produção (Fase 11.8): as mesmas pessoas e o mesmo plano do cadastro de facções. */
-export const canManageProduction = canManageContractors;
-/** Pagamentos às facções: dinheiro, só dono e admin (ver e registrar), no plano com produção. */
-export const canSeeContractorMoney = (role: OrgRole | null) => role === "owner" || role === "admin";
-export const canPayContractors = (role: OrgRole | null, plan: PlanId) => canSeeContractorMoney(role) && planAllows(plan, "producao");
-/** Encaixe e fila de riscos: só quem edita moldes (não a estilista), no plano com encaixe. */
-export const canNest = (role: OrgRole | null, plan: PlanId) => canEditPatterns(role) && planAllows(plan, "encaixe");
+export {
+  canEditPatterns,
+  canEditProducts,
+  canManageContractors,
+  canManageLots,
+  canManageProduction,
+  canNest,
+  canPayContractors,
+  canRequestApproval,
+  canSeeContractorMoney,
+} from "./member-access";

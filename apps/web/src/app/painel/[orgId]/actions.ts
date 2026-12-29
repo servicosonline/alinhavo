@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import type { FormState } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
 import { isUuid } from "@/lib/ids";
+import { parseAccessField } from "@/lib/member-access";
 import { getOrigin } from "@/lib/origin";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
@@ -31,15 +32,21 @@ export async function createInvite(orgId: string, _prev: FormState, formData: Fo
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("invites")
-    .insert({ org_id: orgId, email, role: role as (typeof INVITE_ROLES)[number], can_create_orgs: canCreateOrgs })
+    .insert({
+      org_id: orgId,
+      email,
+      role: role as (typeof INVITE_ROLES)[number],
+      can_create_orgs: canCreateOrgs,
+      access: parseAccessField(role as (typeof INVITE_ROLES)[number], formData.get("access")),
+    })
     .select("token")
     .single();
 
   if (error) {
     if (error.code === "23505") return { error: "Já existe um convite pendente para este e-mail." };
     if (error.code === "42501") return { error: "Só donos e admins podem convidar." };
-    // Recusa do plano (o Grátis é para 1 pessoa): a mensagem do banco, em português.
-    if (error.code === "54000" && error.message) return { error: error.message };
+    // Recusa do plano (o Grátis é para 1 pessoa) ou de um acesso que o papel não permite: a mensagem do banco, em português.
+    if ((error.code === "54000" || error.code === "22023") && error.message) return { error: error.message };
     return { error: "Não foi possível criar o convite." };
   }
 

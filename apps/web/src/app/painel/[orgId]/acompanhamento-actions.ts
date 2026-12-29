@@ -8,12 +8,13 @@ import { isUuid } from "@/lib/ids";
 import { getOrigin } from "@/lib/origin";
 import { createClient } from "@/lib/supabase/server";
 import { readShow, readValidity } from "@/lib/tracking";
+import { noAccessText } from "@/lib/member-access";
 
 // A permissão de verdade está nas funções do banco (create_tracking_link e revoke_tracking_link conferem
 // quem edita produtos). Aqui: login, validação e o link pronto para mandar.
 
 const TEXTS = {
-  noPermission: "Só donos, admins, modelistas e estilistas enviam o acompanhamento.",
+  noPermission: noAccessText("colecao"),
   fallback: "Não foi possível criar o link agora. Tente de novo em instantes.",
 };
 

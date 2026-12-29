@@ -6,7 +6,7 @@ import { Loading, NotConfigured, Trail } from "@/components/page-shell";
 import { ui } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { isUuid } from "@/lib/ids";
-import { canEditPatterns, getMyRole, getOrgPlan, patternLockedByPlan } from "@/lib/org-access";
+import { canEditPatterns, canRequestApproval, getMember, getOrgPlan, patternLockedByPlan } from "@/lib/org-access";
 import { PLAN_LOCK_TEXT, planAllows } from "@/lib/plans";
 import { PlanLock } from "@/components/plan-lock";
 import { getSupabaseConfig } from "@/lib/supabase/config";
@@ -36,14 +36,14 @@ async function Molde({ params }: { params: Params }) {
   const user = await requireUser(`/painel/${orgId}/moldes/${patternId}`);
   const supabase = await createClient();
 
-  const [patternRes, role, plan, chartsRes, productRes] = await Promise.all([
+  const [patternRes, member, plan, chartsRes, productRes] = await Promise.all([
     supabase
       .from("patterns")
       .select("id, name, current_version, size_chart_id, block_label, is_base")
       .eq("id", patternId)
       .eq("org_id", orgId)
       .maybeSingle(),
-    getMyRole(supabase, orgId, user.id),
+    getMember(supabase, orgId, user.id),
     getOrgPlan(supabase, orgId),
     supabase.from("size_charts").select("id, name, sizes(id, label, position, is_base)").eq("org_id", orgId).order("name"),
     // O produto ligado a este molde (um por molde), para a trilha "Coleção › Produto › Molde"
@@ -85,9 +85,9 @@ async function Molde({ params }: { params: Params }) {
         }
       : null;
   // No Grátis, só o primeiro molde da organização ganha versão nova; os outros ficam para ler.
-  const lockedByPlan = canEditPatterns(role) && (await patternLockedByPlan(supabase, orgId, pattern.id, plan));
-  const canEdit = canEditPatterns(role) && !lockedByPlan;
-  const canApprove = canEdit && planAllows(plan, "aprovacao");
+  const lockedByPlan = canEditPatterns(member) && (await patternLockedByPlan(supabase, orgId, pattern.id, plan));
+  const canEdit = canEditPatterns(member) && !lockedByPlan;
+  const canApprove = canRequestApproval(member) && planAllows(plan, "aprovacao");
   // Medidas da tabela ligada, para a Prova ao lado do editor (os tamanhos do molde mudam na tela: casar fica lá).
   const { data: measurementRows } = linkedSizes.length
     ? await supabase
@@ -182,7 +182,7 @@ async function Molde({ params }: { params: Params }) {
         readOnly={!canEdit}
         trail={trail}
         rail={rail}
-        approvalHref={canApprove ? `${base}/moldes/${patternId}/prova` : undefined}
+        approvalHref={canApprove && pattern.current_version > 0 ? `${base}/moldes/${patternId}/prova` : undefined}
         chartGrade={chartGrade}
         chartMeasurements={chartMeasurements}
         fabricComposition={product?.fabrics?.composition ?? null}

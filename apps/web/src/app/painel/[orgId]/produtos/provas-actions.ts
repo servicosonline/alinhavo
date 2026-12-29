@@ -15,12 +15,13 @@ import type { FittingResult } from "@/lib/supabase/database.types";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import { generateTechPack } from "./actions";
+import { noAccessText } from "@/lib/member-access";
 
 // Permissão de verdade: RLS e as funções seal_product/unseal_product (owner, admin, modelista e estilista).
 
 const TEXTS = {
-  noPermission: "Só donos, admins, modelistas e estilistas registram provas e lacram a piloto.",
-  noPermissionDelete: "Só donos, admins, modelistas e estilistas apagam provas virtuais.",
+  noPermission: noAccessText("colecao"),
+  noPermissionDelete: noAccessText("colecao"),
   fallback: "Não foi possível concluir. Tente de novo.",
 };
 const RESULTS: FittingResult[] = ["aprovada", "ajustar", "descartar"];

@@ -4,7 +4,7 @@ import { Loading, NotConfigured, PageHeader } from "@/components/page-shell";
 import { ui } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { isUuid } from "@/lib/ids";
-import { canEditPatterns, getMyRole } from "@/lib/org-access";
+import { canEditPatterns, getMember } from "@/lib/org-access";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import { sizeAction } from "../actions";
@@ -29,15 +29,15 @@ async function Tabela({ params }: { params: Params }) {
   const user = await requireUser(`/painel/${orgId}/medidas/${chartId}`);
   const supabase = await createClient();
 
-  const [chartRes, role, sizesRes] = await Promise.all([
+  const [chartRes, member, sizesRes] = await Promise.all([
     supabase.from("size_charts").select("id, name, template").eq("id", chartId).eq("org_id", orgId).maybeSingle(),
-    getMyRole(supabase, orgId, user.id),
+    getMember(supabase, orgId, user.id),
     supabase.from("sizes").select("id, label, position, is_base").eq("size_chart_id", chartId).order("position"),
   ]);
   const chart = chartRes.data;
   if (!chart) notFound();
   const sizes = sizesRes.data ?? [];
-  const canEdit = canEditPatterns(role);
+  const canEdit = canEditPatterns(member);
   const model = findTemplate(chart.template);
 
   const { data: measurements } = sizes.length

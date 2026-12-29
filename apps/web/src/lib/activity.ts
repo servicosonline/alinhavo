@@ -52,12 +52,18 @@ export function activityText(action: string, meta: Record<string, unknown>): str
       return `salvou o risco ${String(meta.risco ?? "")}`.trim();
     case "ficha_gerada":
       return `gerou a ficha técnica ${String(meta.ficha ?? "")}`.trim();
+    case "conector_ligado":
+      return "ligou o conector de IA";
+    case "conector_desligado":
+      return "desligou o conector de IA";
     case "membro_entrou":
       return "entrou na organização";
     case "membro_saiu":
       return "saiu da organização";
     case "papel_mudou":
       return "teve o papel alterado";
+    case "acessos_mudaram":
+      return "mudou os acessos de uma pessoa da equipe";
     case "convite_criado":
       return "convidou uma pessoa";
     case "acompanhamento_criado":

@@ -6,10 +6,11 @@ import { PlanLock } from "@/components/plan-lock";
 import { ui } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { isUuid } from "@/lib/ids";
-import { canEditPatterns, getMyRole, getOrgPlan } from "@/lib/org-access";
+import { canEditPatterns, getMember, getOrgPlan } from "@/lib/org-access";
 import { planAllows } from "@/lib/plans";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
+import { noAccessText } from "@/lib/member-access";
 
 type Params = PageProps<"/painel/[orgId]/moldes/importar">["params"];
 
@@ -29,8 +30,8 @@ async function Import({ params }: { params: Params }) {
   const back = `/painel/${orgId}/moldes`;
   const user = await requireUser(`${back}/importar`);
   const supabase = await createClient();
-  const [role, plan] = await Promise.all([getMyRole(supabase, orgId, user.id), getOrgPlan(supabase, orgId)]);
-  if (!role) notFound();
+  const [member, plan] = await Promise.all([getMember(supabase, orgId, user.id), getOrgPlan(supabase, orgId)]);
+  if (!member) notFound();
 
   return (
     <div className="space-y-6">
@@ -41,11 +42,11 @@ async function Import({ params }: { params: Params }) {
       />
       {!planAllows(plan, "importar") ? (
         <PlanLock feature="importar" />
-      ) : canEditPatterns(role) ? (
+      ) : canEditPatterns(member) ? (
         <DxfImportStudio mode={{ kind: "panel", orgId }} />
       ) : (
         <p className={ui.error} role="alert">
-          Só donos, admins e modelistas criam moldes.
+          {noAccessText("moldes")}
         </p>
       )}
     </div>

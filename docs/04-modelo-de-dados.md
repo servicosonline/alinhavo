@@ -7,8 +7,8 @@ Rascunho para orientar a Fase 0. Toda tabela de negócio tem `org_id`, `created_
 | Tabela | Campos principais |
 |---|---|
 | `orgs` | id, nome, plano |
-| `org_members` | org_id, user_id, papel (`owner`, `admin`, `modelista`, `estilista`, `leitura`) |
-| `invites` | org_id, e-mail, papel, token, expira_em |
+| `org_members` | org_id, user_id, papel (`owner`, `admin`, `modelista`, `estilista`, `leitura`), acessos que fogem do papel (`access`) |
+| `invites` | org_id, e-mail, papel, acessos (`access`), token, expira_em |
 
 **Implementado** em `supabase/migrations/20261113000000_orgs_membros_convites.sql`:
 
@@ -25,6 +25,38 @@ Rascunho para orientar a Fase 0. Toda tabela de negócio tem `org_id`, `created_
 | admin | sim | sim | sim | menos owner | não |
 | modelista, estilista, leitura | sim | não | não | não | não |
 
+**Acessos por pessoa** (Fase 18.1, migração `20261223125000_acessos_por_pessoa.sql`, testes em `tests-pglite/acessos.test.ts`). O papel dá o mínimo e o padrão; `access` guarda só a diferença (`{}` = igual ao papel):
+
+| Acesso (chave) | owner, admin | modelista | estilista | leitura | Função |
+|---|---|---|---|---|---|
+| `moldes` | mínimo | mínimo | bloqueado | bloqueado | `private.can_edit_patterns` |
+| `colecao` | mínimo | ligado | mínimo | bloqueado | `private.can_edit_products` |
+| `aprovacao` | mínimo | ligado | desligado | bloqueado | `private.can_request_approval` |
+| `encaixe` | mínimo | ligado | desligado | bloqueado | `private.can_nest` |
+| `producao` (pede `colecao`) | mínimo | ligado | ligado | bloqueado | `private.can_manage_production`, `can_manage_contractors`; o romaneio pede este acesso com `can_edit_products` (o plano Estilista também tem romaneio) |
+| `pagamentos` (pede `producao`) | mínimo | desligado | desligado | bloqueado | `private.can_pay_contractors` |
+
+- A regra está em `private.access_rule` e, igual, em `apps/web/src/lib/member-access.ts`. Quem confere é `private.has_access(org, acesso)`; o plano vale por cima.
+- Escrever: no convite, o gatilho confere e recusa o que o papel não permite; na equipe, só por `set_member_access(org, pessoa, papel, acessos, pode_criar_orgs)` (dono e admin). Trocar o papel limpa os acessos. `accept_invite` copia, descartando o que a regra não permite mais.
+- Os assentos da cobrança seguem só o papel. Toda mudança vai para a atividade (`acessos_mudaram`).
+- Onde as seções abaixo dizem "quem edita moldes" ou "quem edita produtos" para encaixe, aprovação, produção e pagamentos, vale esta tabela.
+
+### Login de IA (Fase 19, etapa A)
+
+Um token com `client_id` vem de um aplicativo de IA (OAuth do Supabase). Para ele:
+
+- **Sem a chave do conector** no cabeçalho `x-conector-chave`, nada passa. O banco guarda só o hash, em `private.ai_connector_keys`; sem nenhuma chave cadastrada, nenhum conector funciona.
+- **Com a chave**, lê as tabelas liberadas, sempre com as regras da pessoa. Ficam de fora `contractors`, `product_subcontract_lots`, `approvals`, links, convites, perfis, manequins salvos, chaves de API, cobrança, suporte e atividade.
+- **Não grava direto em tabela, não abre arquivo e não tem poder de superadmin.**
+
+São duas camadas: as políticas restritivas `ia_*` (`private.ai_guard`) em toda tabela e em `storage.objects`, e `public.check_api_request`, que a API chama antes de cada pedido e só deixa chamar as funções de `private.ai_functions()`. O login do app não tem `client_id` e não muda.
+
+**O conector** (migração `20261224120000_conector_de_ia.sql`, testes em `tests-pglite/conector-ia.test.ts`):
+
+- `orgs.ai_connector_enabled`: desligado por padrão; só o dono muda, por `set_ai_connector` (vai para a atividade). Ligar pede o plano Confecção.
+- `ai_tool_start(org, ferramenta)`: o começo de cada pedido. Recusa Só leitura, conector desligado, outro plano e quem não é da organização; limita a 30 pedidos por minuto e 500 em 24 horas **por pessoa**, somando organizações e IAs; e registra em `ai_connector_calls` quem, por qual aplicativo, qual consulta e quando. Nunca a pergunta nem a resposta. Dono e admin leem.
+- **Corte na hora:** `private.ai_connector()` também exige a permissão viva da pessoa em `auth.oauth_consents` (tabela do Supabase). Desligou em Minha conta, o mesmo token para de valer.
+
 ## Conta, plano e atividade
 
 **Implementado** em `20261115110000_conta_e_trial.sql` e `20261115120000_registro_atividade.sql` (testes em `tests-pglite/conta-trial.test.ts` e `atividade.test.ts`):
@@ -35,6 +67,7 @@ Rascunho para orientar a Fase 0. Toda tabela de negócio tem `org_id`, `created_
 | `org_subscriptions` | org_id, plano (ids de `apps/web/src/lib/plans.ts`), status (`trial`, `ativa`, `vencida`, `cancelada`, `cortesia`), fim do teste, usuários |
 | `billing_events` | id do aviso no Stripe, org_id (null = sem organização nossa), assinatura, resultado, quando. Sem leitura pelo app |
 | `org_billing_details` | org_id, país, nome ou razão social, CPF/CNPJ, endereço (dados da nota) |
+| `billing_invoices` | cobrança paga no Stripe (id da fatura, org_id, valor, moeda, dia, teste ou real), cópia dos dados da nota e, depois, série, número e dia da nota fiscal ou o motivo de não ter. Só o dono da plataforma lê, por `platform_invoices` |
 | `org_checkouts` | org_id, a página de pagamento aberta agora. Sem leitura pelo app |
 | `activity_log` | org_id, user_id (null = cliente sem conta), ação, entidade, id, meta (sem dado pessoal), quando |
 

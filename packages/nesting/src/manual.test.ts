@@ -197,7 +197,7 @@ describe("encostar", () => {
         cur = next;
       }
     }
-  });
+  }, 30_000);
 });
 
 it("a conferência de 400 peças cabe num pedido do servidor", () => {

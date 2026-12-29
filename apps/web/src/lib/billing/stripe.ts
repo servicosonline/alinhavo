@@ -55,7 +55,7 @@ export type CheckoutSession = {
  * o único lugar que muda o portal, os e-mails, os recibos e as faturas: a API não deixa.
  */
 export const CHECKOUT_BRAND = {
-  display_name: "Alinhavo",
+  display_name: "Sartelia",
   background_color: "#F5EFE3",
   button_color: "#1D1B18",
   border_style: "rounded",
@@ -129,9 +129,9 @@ export type Invoice = {
  */
 export const PORTAL_VERSION = "2";
 /** A frase do alto do portal (o Stripe aceita até 60 caracteres). */
-export const PORTAL_HEADLINE = "Sua assinatura do Alinhavo: cartão, recibos e plano.";
+export const PORTAL_HEADLINE = "Sua assinatura da Sartelia: cartão, recibos e plano.";
 export const PORTAL_CONFIG: Record<string, Param> = {
-  name: `Alinhavo ${PORTAL_VERSION}`,
+  name: `Sartelia ${PORTAL_VERSION}`,
   metadata: { alinhavo_portal: PORTAL_VERSION },
   business_profile: { headline: PORTAL_HEADLINE },
   features: {

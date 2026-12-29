@@ -10,11 +10,12 @@ import { extendSizeChart, parseSizes, type ChartValues } from "@/lib/size-chart-
 import { findTemplate } from "@/lib/size-chart-templates";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
+import { noAccessText } from "@/lib/member-access";
 
 // Permissão de verdade: RLS (owner, admin e modelista editam). Aqui só validação e mensagens.
 
 const NO_CONFIG = "O Supabase ainda não foi configurado neste ambiente.";
-const NO_PERMISSION = "Só donos, admins e modelistas editam tabelas de medidas.";
+const NO_PERMISSION = noAccessText("moldes");
 
 export type CellResult = { ok: true } | { ok: false; error: string };
 

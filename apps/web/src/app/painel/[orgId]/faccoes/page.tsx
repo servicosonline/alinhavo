@@ -10,7 +10,7 @@ import { returnToCheck } from "@/lib/contractor-link";
 import { CONTRACTOR_LOT_COLUMNS, contractorSummaries, contractorTotals, formatPercent, lotFromRow, lotState, type ContractorSummary } from "@/lib/contractors";
 import { isUuid } from "@/lib/ids";
 import { formatMoney } from "@/lib/money";
-import { canManageContractors, canPayContractors, canSeeContractorMoney, getMyRole, getOrgPlan } from "@/lib/org-access";
+import { canManageContractors, canPayContractors, canSeeContractorMoney, getMember, getOrgPlan } from "@/lib/org-access";
 import { planAllows } from "@/lib/plans";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
@@ -39,9 +39,9 @@ async function Faccoes({ params }: { params: PageProps<"/painel/[orgId]/faccoes"
   if (!isUuid(orgId)) notFound();
   const user = await requireUser(`/painel/${orgId}/faccoes`);
   const supabase = await createClient();
-  const [orgRes, role, plan, conRes, lotRes, payRes] = await Promise.all([
+  const [orgRes, member, plan, conRes, lotRes, payRes] = await Promise.all([
     supabase.from("orgs").select("name").eq("id", orgId).maybeSingle(),
-    getMyRole(supabase, orgId, user.id),
+    getMember(supabase, orgId, user.id),
     getOrgPlan(supabase, orgId),
     supabase.from("contractors").select("id, name, contact, second_quality_pct, active").eq("org_id", orgId).order("name"),
     supabase.from("product_subcontract_lots").select(`${CONTRACTOR_LOT_COLUMNS}, number, product_id, declared_at, return_checked_at`).eq("org_id", orgId),
@@ -51,7 +51,7 @@ async function Faccoes({ params }: { params: PageProps<"/painel/[orgId]/faccoes"
   if (!orgRes.data) notFound();
   const today = todayInBrazil();
   const contractors = conRes.data ?? [];
-  const showMoney = canSeeContractorMoney(role);
+  const showMoney = canSeeContractorMoney(member);
   const summaries = contractorSummaries(
     contractors.map((c) => c.id),
     (lotRes.data ?? []).map(lotFromRow),
@@ -79,8 +79,8 @@ async function Faccoes({ params }: { params: PageProps<"/painel/[orgId]/faccoes"
   }
   const active = contractors.filter((c) => c.active);
   const inactive = contractors.filter((c) => !c.active);
-  const canManage = canManageContractors(role, plan);
-  const canPay = canPayContractors(role, plan);
+  const canManage = canManageContractors(member, plan);
+  const canPay = canPayContractors(member, plan);
 
   const row = (c: (typeof contractors)[number], s: ContractorSummary) => (
     <li key={c.id} className="space-y-3 px-5 py-4" data-contractor={c.id}>

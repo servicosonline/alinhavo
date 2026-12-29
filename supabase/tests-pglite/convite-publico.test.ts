@@ -12,14 +12,14 @@ afterAll(async () => {
 });
 
 const ver = (token: string, u: User | null = null) => as(db, u, async (q) => (await q.query("select * from public.public_invite($1)", [token])).rows);
-const vazio = { org_name: null, email: null, role: null, has_account: null };
+const vazio = { org_name: null, email: null, role: null, has_account: null, access: null };
 
 describe("a tela do convite, sem login", () => {
   it("diz a organização, o papel, o e-mail e se a pessoa já tem conta", async () => {
     const dono = await createUser(db, "dono@convite.com");
     const org = await novaOrg(db, dono, "Ateliê Linha");
     const novo = await convidar(db, dono, org.id, "nova@convite.com", "estilista");
-    const aberto = { state: "aberto", org_name: "Ateliê Linha", email: "nova@convite.com", role: "estilista" };
+    const aberto = { state: "aberto", org_name: "Ateliê Linha", email: "nova@convite.com", role: "estilista", access: {} };
     expect(await ver(novo.token)).toEqual([{ ...aberto, has_account: false }]);
     const nova = await createUser(db, "nova@convite.com");
     expect(await ver(novo.token)).toEqual([{ ...aberto, has_account: true }]);

@@ -143,7 +143,7 @@ O app abre a página de pagamento, e a Edge Function `stripe-webhook` (publicada
 
 1. **Chave do app.** No Stripe, em *Developers → API keys*, crie uma chave **restrita** com escrita em *Checkout Sessions*, *Customer Portal*, *Invoices* (a prévia da troca de plano), *Products* e *Subscriptions*. Na Vercel, guarde em `STRIPE_SECRET_KEY`.
 2. **Chave das funções.** Crie outra chave restrita, só com **escrita** em *Subscriptions* (a `stripe-assentos` muda a quantidade; a `stripe-webhook` só lê). No Supabase, em *Edge Functions → Secrets*, guarde em `STRIPE_SECRET_KEY`.
-3. **Endereço dos avisos.** No Stripe, em *Developers → Webhooks*, crie um destino para `https://SEU-REF.supabase.co/functions/v1/stripe-webhook` com os eventos `customer.subscription.created`, `customer.subscription.updated` e `customer.subscription.deleted`. Copie o segredo (`whsec_…`) para `STRIPE_WEBHOOK_SECRET`, também nos *Secrets* do Supabase. Sem ele, a função recusa tudo.
+3. **Endereço dos avisos.** No Stripe, em *Developers → Webhooks*, crie um destino para `https://SEU-REF.supabase.co/functions/v1/stripe-webhook` com os eventos `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted` e `invoice.paid`. **O `invoice.paid` só entra depois de a função com a lista de notas (Fase 16.6) estar publicada, e antes da primeira venda:** a função antiga respondia que recebeu e ignorava, e o Stripe não manda de novo; sem o evento, a cobrança não aparece na lista de notas a emitir. Copie o segredo (`whsec_…`) para `STRIPE_WEBHOOK_SECRET`, também nos *Secrets* do Supabase. Sem ele, a função recusa tudo.
 4. As três coisas precisam ser do **mesmo modo** (testes ou real) e da mesma conta.
 5. **Novas tentativas no cartão.** No Stripe, em *Recuperação de receitas → Novas tentativas*, o prazo precisa passar dos **15 dias** de tolerância do app (ex.: 3 semanas) e, no fim, **cancelar a assinatura**. Com prazo menor, o Stripe cancela antes, e o cliente perde os dias prometidos. Vale para cada conta: repita na de produção.
 6. **Assentos.** A função `stripe-assentos` (publicada pelo workflow) acerta a cobrança quando a equipe muda. Ela usa o segredo que a `webhooks-dispatch` já tem; falta só agendar, uma vez, no *SQL Editor* (troque `SEU-REF`):
@@ -167,10 +167,10 @@ select cron.schedule(
 Sem o agendamento, quem entra na equipe não muda a cobrança. Depois de 5 falhas seguidas, os donos da plataforma são avisados pelo sino.
 
 7. **A marca nas telas do Stripe.** A página de pagamento já sai do app com as cores (`CHECKOUT_BRAND` em `lib/billing/stripe.ts`). O resto (logo, portal do cliente, faturas, recibos e e-mails) só muda no painel do Stripe, em [*Configurações → Marca*](https://dashboard.stripe.com/settings/branding), **uma vez na conta de testes e outra na real**:
-   - Ícone: `marca/logo/alinhavo-simbolo.png`. Logotipo: `marca/logo/alinhavo-horizontal.png`, com "Prefiro logotipo em vez de ícone" marcado.
+   - Ícone: `marca/logo/sartelia-simbolo.png`. Logotipo: `marca/logo/sartelia-horizontal.png`, com "Prefiro logotipo em vez de ícone" marcado.
    - Cor da marca (fundo): `#F5EFE3` (Papel). Cor de destaque (botões): `#1D1B18` (Tinta). A documentação do Stripe diz o contrário; vale a prévia do painel (conferido em 22/12/2026). Trocadas, o logo escuro some sobre a Tinta.
-   - Em *Catálogo de produtos*, os nomes com acento ("Alinhavo Confecção", "Alinhavo Confecção, assento Estilista") e o símbolo como imagem. O app cria os produtos com o nome certo numa conta nova, mas não corrige os que já existem.
-   - Feito na conta de testes em 22/12/2026. Falta na conta real.
+   - Em *Catálogo de produtos*, os nomes com acento ("Sartelia Confecção", "Sartelia Confecção, assento Estilista") e o símbolo como imagem. O app cria os produtos com o nome certo numa conta nova, mas não corrige os que já existem.
+   - Na conta de testes, as cores e o ícone estão certos (o símbolo não mudou), mas o logotipo e o nome da conta ainda são os do Alinhavo (conferido em 29/12/2026): troque. Na conta real, falta tudo. Os arquivos `sartelia-*` chegam com a troca de nome do produto (`docs/23`).
 
 As permissões das chaves restritas ainda não foram testadas de verdade. Se faltar alguma, o Stripe responde 403, e o registro do pedido em *Developers → Logs* diz qual.
 
@@ -189,6 +189,8 @@ Antes, o Supabase que o app usa precisa ter as migrações e a função `stripe-
 8. Pagamento que falha: numa organização com plano **anual**, troque o cartão no portal por `4000 0000 0000 0341` (guarda, mas recusa a cobrança) e aceite um convite. A diferença é cobrada na hora, falha, e aparece o aviso com o prazo de 15 dias. Troque pelo 4242 e pague a fatura no portal: o aviso some. (O relógio de teste do Stripe não serve aqui: só vale para clientes criados dentro dele.)
 9. Cancele pelo portal: a página diz a data em que termina, e o plano continua até lá. No mensal, se alguém entrou na equipe depois do último pagamento, ela mostra também o valor da última cobrança.
 
+10. Em *Superadmin → Notas*, aba **Teste**: cada cobrança paga nos passos acima aparece com o valor e os dados do cliente. Não emita nota para elas.
+
 Aviso que falha aparece em *Developers → Webhooks* no Stripe, com o botão de reenviar, e em *Edge Functions → Logs* no Supabase. Assinatura paga que não mudou nenhum plano (cobrança em dobro, cortesia, sem organização) avisa os donos da plataforma pelo sino.
 
 ### Superadmin da plataforma
@@ -201,6 +203,40 @@ insert into public.platform_admins (user_id)
 ```
 
 Para tirar: `delete from public.platform_admins where user_id = (select id from auth.users where email = 'SEU-EMAIL');`. Quem não é superadmin recebe a página de não encontrado em `/painel/admin`.
+
+### Trava dos logins de IA (Fase 19)
+
+A migração `20261224110000_trava_login_de_ia.sql` liga uma função que a API chama antes de **todo** pedido, também os do app. **Aplique primeiro no projeto de testes** e confira, nesta ordem:
+
+1. O app comum: entrar, abrir um produto, gravar um comentário, abrir `/aprovar/[token]` sem login e receber um evento do Stripe (usa `service_role`).
+2. Um login de IA sem a chave: qualquer pedido à API volta 403.
+3. Com a chave no cabeçalho `x-conector-chave`: lê `products`, não lê `contractors`, não grava.
+4. Depois de renovar o login de IA, a marca `client_id` continua no token.
+5. O login de IA não consegue trocar e-mail nem senha no serviço de login. **Se conseguir, o conector não abre.** (Em 22/12/2026, no `alinhavo-testes`, os itens 2 a 5 passaram; do 1, entrar, abrir as telas, comentar e receber o comentário em tempo real também passaram; em 28/12/2026, `/aprovar` pela tela e o caminho do Stripe, com avisos assinados por nós.)
+
+Chave do conector, no *SQL Editor* (aparece uma vez só; guarde como segredo no servidor, nunca em `NEXT_PUBLIC_*`):
+
+```sql
+select private.ai_connector_key_new('producao');
+-- revogar:
+update private.ai_connector_keys set revoked_at = now() where name = 'producao';
+```
+
+**Abrir o conector** (`/api/mcp`), nesta ordem:
+
+1. Confira `select to_regclass('auth.oauth_consents');`: se vier vazio, o conector recusa tudo (o app não é afetado).
+2. No Supabase, *Authentication → OAuth Server*: ligar, com o caminho `/oauth/consent`. A *Site URL* precisa ser o endereço do app. Cadastro automático de aplicativos (*dynamic registration*) desligado enquanto não for decidido; cada IA é cadastrada à mão e precisa do *Client ID* (decisão em aberto no `docs/24`).
+3. Na Vercel, `AI_CONNECTOR_KEY` com a chave criada acima e `NEXT_PUBLIC_SITE_URL` com o endereço do app (é ele que vai nos metadados). Sem a chave, as telas não falam do conector e a rota responde 503.
+4. O dono liga em Configurações → Geral. O endereço para colar na IA aparece ali.
+
+Para **fechar o conector para todos**, além de revogar a chave, tire `AI_CONNECTOR_KEY` da Vercel e publique de novo: a rota passa a responder 503. Só com a chave revogada, a IA fica pedindo login sem parar.
+
+Se o app parar depois da migração, desligue a conferência. As políticas `ia_*` continuam valendo:
+
+```sql
+alter role authenticator reset pgrst.db_pre_request;
+notify pgrst, 'reload config';
+```
 
 ## 6. Roteiro de teste em produção
 
