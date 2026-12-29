@@ -22,6 +22,8 @@ import type { Point } from "./polygon";
  * 6. borda em pé costurada só em outra parte do mesmo lado do corpo (boca do bolso, recorte) é o recorte, não a lateral;
  * 7. na perna, a borda costurada que encosta no gancho é o entrepernas; as outras costuradas, a lateral;
  *    a de baixo do cós, costurada na calça, é a costura da cintura.
+ * O capuz (`hoodNames`) tem regra própria: abertura do rosto, nuca (a costura das duas partes; a deitada em cima é
+ * o alto do capuz) e base do capuz; no corpo, a borda costurada nele é o decote, não o ombro nem a lateral.
  * A peça interna (`internal`) fica sem nomes.
  * Nomes repetidos na mesma parte ganham "trecho 1 de 2"…, de cima para baixo.
  */
@@ -64,11 +66,79 @@ export function crotchSegments(doc: PatternDocument): Record<string, boolean[]> 
   return out;
 }
 
+/** Altura mínima do capuz, em mm: mais baixa que isso, a parte é uma gola. */
+const HOOD_MIN_HEIGHT = 200;
+
+/** Com quem cada segmento da parte é costurado. */
+function partnersOf(doc: PatternDocument, piece: Piece): { piece: string; segment: number }[][] {
+  const out: { piece: string; segment: number }[][] = piece.outline.map(() => []);
+  for (const s of doc.seams) {
+    if (s.a.piece === piece.id) out[s.a.segment]?.push(s.b);
+    if (s.b.piece === piece.id) out[s.b.segment]?.push(s.a);
+  }
+  return out;
+}
+
+/**
+ * Nomes das bordas do capuz, ou null se a parte não é um. É capuz a parte na
+ * esquerda ou na direita do corpo, presa no alto, sem membro, com altura de
+ * capuz, que tem costura com a outra metade (o próprio par, ou a parte
+ * desenhada do outro lado), só é costurada na frente e nas costas pela borda
+ * de baixo, no alto delas, e tem a abertura do rosto (solta, ou costurada na
+ * vista ou no forro). A lateral de uma blusa em recortes e a gola em par não
+ * passam.
+ */
+function hoodNames(doc: PatternDocument, piece: Piece): EdgeName[] | null {
+  const at = piece.placement;
+  if (!at || piece.internal || at.arm || at.leg || isLower(piece) || (at.side !== "esquerda" && at.side !== "direita")) return null;
+  const c = chords(piece);
+  const top = Math.min(...c.map((s) => s.a.y));
+  const height = Math.max(...c.map((s) => s.a.y)) - top;
+  if (height < HOOD_MIN_HEIGHT) return null;
+  const byId = new Map(doc.pieces.map((p) => [p.id, p]));
+  const flat = (i: number) => Math.abs(c[i]!.b.y - c[i]!.a.y) <= 0.45 * Math.abs(c[i]!.b.x - c[i]!.a.x);
+  const low = (i: number) => (c[i]!.mid.y - top) / height >= 0.7;
+  const names: EdgeName[] = [];
+  for (const [i, ps] of partnersOf(doc, piece).entries()) {
+    if (ps.length === 0) {
+      names.push(flat(i) && low(i) ? null : "abertura do rosto");
+      continue;
+    }
+    const kinds = ps.map((p) => {
+      if (p.piece === piece.id) return p.segment === i ? "meio" : "outra";
+      const other = byId.get(p.piece);
+      const side = other?.placement?.side;
+      if (!other || !side) return "outra"; // vista ou forro, sem posição na Prova
+      if (other.placement!.arm || isLower(other)) return null;
+      if (side !== "frente" && side !== "costas") return side !== at.side ? "meio" : "outra";
+      const o = chords(other);
+      const ys = o.map((s) => s.a.y);
+      const rel = ((o[p.segment]?.mid.y ?? Infinity) - Math.min(...ys)) / Math.max(1, Math.max(...ys) - Math.min(...ys));
+      return low(i) && rel <= 0.5 ? "base" : null;
+    });
+    if (kinds.includes(null)) return null;
+    if (kinds.includes("base")) names.push("base do capuz");
+    else if (kinds.includes("meio")) names.push(flat(i) ? "alto do capuz" : "nuca");
+    else names.push(flat(i) ? null : "abertura do rosto");
+  }
+  const has = (...any: string[]) => any.some((n) => names.includes(n));
+  return has("base do capuz") && has("nuca", "alto do capuz") && has("abertura do rosto") ? names : null;
+}
+
 export function edgeNames(doc: PatternDocument): Record<string, EdgeName[]> {
   const byId = new Map(doc.pieces.map((p) => [p.id, p]));
   const isArm = (id: string) => !!byId.get(id)?.placement?.arm;
   const out: Record<string, EdgeName[]> = {};
+  const hoods = new Map(doc.pieces.flatMap((p) => {
+    const names = hoodNames(doc, p);
+    return names ? [[p.id, names] as const] : [];
+  }));
   for (const piece of doc.pieces) {
+    const hood = hoods.get(piece.id);
+    if (hood) {
+      out[piece.id] = numberRepeated(piece, hood);
+      continue;
+    }
     const n = piece.outline.length;
     const names: EdgeName[] = Array.from({ length: n }, () => null);
     if (piece.internal) {
@@ -80,15 +150,10 @@ export function edgeNames(doc: PatternDocument): Record<string, EdgeName[]> {
     const top = Math.min(...ys);
     const bottom = Math.max(...ys);
     const height = Math.max(1, bottom - top);
-    const lens = segmentLengths(piece);
     const arm = !!piece.placement?.arm;
     const lower = isLower(piece);
     // Com quem cada segmento é costurado.
-    const partners: { piece: string; segment: number }[][] = Array.from({ length: n }, () => []);
-    for (const s of doc.seams) {
-      if (s.a.piece === piece.id && s.a.segment < n) partners[s.a.segment]!.push(s.b);
-      if (s.b.piece === piece.id && s.b.segment < n) partners[s.b.segment]!.push(s.a);
-    }
+    const partners = partnersOf(doc, piece);
     const sewn = (i: number) => partners[i]!.length > 0;
     const flat = (i: number) => {
       const { a, b } = c[i]!;
@@ -113,6 +178,8 @@ export function edgeNames(doc: PatternDocument): Record<string, EdgeName[]> {
       else if (arm && ps.some((p) => !isArm(p.piece))) names[i] = "cabeça da manga";
       else if (arm && ps.some((p) => isArm(p.piece))) names[i] = "costura da manga";
       else if (!arm && ps.some((p) => isArm(p.piece))) names[i] = "cava";
+      // O decote costurado no capuz.
+      else if (ps.some((p) => hoods.get(p.piece)?.[p.segment] === "base do capuz")) names[i] = "decote";
     }
     // 4. Bordas deitadas no alto e embaixo.
     for (let i = 0; i < n; i++) {
@@ -220,17 +287,24 @@ export function edgeNames(doc: PatternDocument): Record<string, EdgeName[]> {
         names[i] = `${name} (lado ${high === backIsHigh ? "das costas" : "da frente"})`;
       }
     }
-    // Repetidos: trecho 1 de 2…, de cima para baixo.
-    const groups = new Map<string, number[]>();
-    names.forEach((name, i) => {
-      if (name) groups.set(name, [...(groups.get(name) ?? []), i]);
-    });
-    for (const [name, list] of groups) {
-      if (list.length < 2) continue;
-      list.sort((i, j) => c[i]!.mid.y - c[j]!.mid.y || lens[i]! - lens[j]!);
-      list.forEach((i, k) => (names[i] = `${name}, trecho ${k + 1} de ${list.length}`));
-    }
-    out[piece.id] = names;
+    out[piece.id] = numberRepeated(piece, names);
+  }
+  return out;
+}
+
+/** Nomes repetidos na parte: trecho 1 de 2…, de cima para baixo. */
+function numberRepeated(piece: Piece, names: readonly EdgeName[]): EdgeName[] {
+  const out = [...names];
+  const c = chords(piece);
+  const lens = segmentLengths(piece);
+  const groups = new Map<string, number[]>();
+  names.forEach((name, i) => {
+    if (name) groups.set(name, [...(groups.get(name) ?? []), i]);
+  });
+  for (const [name, list] of groups) {
+    if (list.length < 2) continue;
+    list.sort((i, j) => c[i]!.mid.y - c[j]!.mid.y || lens[i]! - lens[j]!);
+    list.forEach((i, k) => (out[i] = `${name}, trecho ${k + 1} de ${list.length}`));
   }
   return out;
 }

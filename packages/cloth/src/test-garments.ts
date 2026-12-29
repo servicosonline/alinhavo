@@ -261,3 +261,35 @@ export function testEaseEdges(
   return { list, lines, owner, gancho, t };
 }
 
+/**
+ * A camiseta de teste com capuz em par no decote (o moletom). O capuz é a
+ * metade esquerda vista de fora: o rosto em u = 0, a nuca à direita; a base
+ * mede o mesmo que cada meio decote (151,7 mm na frente, 94,5 mm nas costas).
+ * Capuz: 0 alto, 1 nuca, 2 base nas costas, 3 base na frente, 4 abertura do rosto.
+ */
+export function moletom(): PatternDocument {
+  const doc = camiseta();
+  doc.pieces.push({
+    id: "capuz",
+    name: "Capuz",
+    points: { T1: { x: 20, y: 0 }, T2: { x: 200, y: 15 }, N: { x: 246.2, y: 340 }, S: { x: 151.7, y: 340 }, F: { x: 0, y: 340 } },
+    start: "T1",
+    outline: [
+      { kind: "line", to: "T2" },
+      { kind: "cubic", c1: { x: 262, y: 30 }, c2: { x: 262, y: 220 }, to: "N" },
+      { kind: "line", to: "S" },
+      { kind: "line", to: "F" },
+      { kind: "line", to: "T1" },
+    ],
+    seamAllowance: 10,
+    cutPair: true,
+    placement: { side: "esquerda", anchor: "ombro", offset: 330 },
+  });
+  doc.seams.push(
+    { id: "alto", a: { piece: "capuz", segment: 0 }, b: { piece: "capuz", segment: 0 }, direction: "same" },
+    { id: "nuca", a: { piece: "capuz", segment: 1 }, b: { piece: "capuz", segment: 1 }, direction: "same" },
+    { id: "decote-costas", a: { piece: "capuz", segment: 2 }, b: { piece: "camiseta-costas", segment: 0 }, direction: "same" },
+    { id: "decote-frente", a: { piece: "capuz", segment: 3 }, b: { piece: "camiseta-frente", segment: 0 }, direction: "opposite" },
+  );
+  return doc;
+}
