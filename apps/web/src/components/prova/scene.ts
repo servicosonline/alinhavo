@@ -5,11 +5,14 @@ import { frontmostLine, nearestLine } from "@/lib/prova/edges";
 import { frameAt, frameOf } from "@/lib/prova/motion";
 import type { ProvaPart } from "@/lib/prova/protocol";
 import type { RenderQuality } from "@/lib/prova/quality";
+import { motionBetween, PROMO_SAMPLES } from "@/lib/prova/promo";
 import { turntableAngle, turntablePosition } from "@/lib/prova/video";
 import { HOLD_CLOTH_MM, sameWithin, STILL_CLOTH_MM } from "@/lib/prova/shot";
 import { BODY_FRAME_MARGIN, frameDistance, type StudioSettings } from "@/lib/prova/studio";
 import { DecalLayer } from "./decal-layer";
 import { grainGridTexture } from "./grain-texture";
+import { Dust } from "./dust";
+import { jpegBlob, recordFrames } from "./promo-video";
 import { ArtPainter, bodyMesh, disposeMesh, garmentGroups, garmentMesh, liftGarment, paintGarment, seatMesh, setGarmentQuality, Stage } from "./stage";
 
 /**
@@ -463,6 +466,86 @@ export class ProvaScene {
     });
   }
 
+  /**
+   * Vídeo de divulgação: a mesma volta, calculada quadro a quadro com desfoque leve e poeira, e depois gravada com
+   * o acabamento de cor (`promo-video.ts`). Nada disto passa pelas capturas nem pelo vídeo 360° da aprovação.
+   */
+  async recordPromo(opts: {
+    seconds: number;
+    fps: number;
+    width: number;
+    height: number;
+    bitrate: number;
+    type: string;
+    signal: AbortSignal;
+    onProgress: (fraction: number) => void;
+  }): Promise<Blob> {
+    const { camera, controls, stage } = this;
+    const position = camera.position.clone();
+    const target = controls.target.clone();
+    const highlightVisible = this.highlight?.visible ?? false;
+    const film = stage.film(PROMO_SAMPLES);
+    const endShot = stage.startShot();
+    const dust = new Dust();
+    const frames: Blob[] = [];
+    const total = Math.round(opts.seconds * opts.fps);
+    // Tocar os quadros leva o tempo do vídeo; calcular, umas quatro vezes isso.
+    const DRAWN = 0.8;
+    try {
+      if (this.highlight) this.highlight.visible = false;
+      controls.enabled = false;
+      stage.holdSize(opts.width, opts.height);
+      const { look, distance, height } = this.shotFrame(opts.width / opts.height);
+      controls.target.copy(look);
+      this.scene.add(dust.points);
+      for (let i = 0; i < total; i++) {
+        film.frame((shutter) => {
+          const t = (i + shutter) / opts.fps;
+          const angle = turntableAngle(t, opts.seconds);
+          const p = turntablePosition(angle, distance, height);
+          camera.position.set(p.x, p.y, p.z);
+          camera.lookAt(look);
+          dust.update(t / opts.seconds, angle, opts.height);
+          this.poseMotion(t);
+        });
+        // `toBlob` espera o navegador ficar à toa: levava mais de 1 s por quadro, contra 0,06 s assim.
+        frames.push(jpegBlob(this.renderer.domElement));
+        // A página respira entre os quadros: a barra anda e o Cancelar funciona.
+        await new Promise((r) => setTimeout(r));
+        opts.signal.throwIfAborted();
+        opts.onProgress((DRAWN * (i + 1)) / total);
+      }
+    } finally {
+      dust.points.removeFromParent();
+      dust.dispose();
+      film.end();
+      endShot();
+      if (this.highlight) this.highlight.visible = highlightVisible;
+      camera.position.copy(position);
+      controls.target.copy(target);
+      camera.lookAt(target);
+      stage.releaseSize();
+      controls.enabled = true;
+      controls.update();
+    }
+    return recordFrames(frames, { ...opts, onProgress: (f) => opts.onProgress(DRAWN + (1 - DRAWN) * f) });
+  }
+
+  /** O movimento que está tocando, no instante `t` (s), misturando os dois quadros guardados em volta. */
+  private poseMotion(t: number) {
+    const m = this.motion;
+    if (!m || m.frames < 2) return;
+    const { from, to, mix } = motionBetween(t, m.fps, m.frames);
+    const blend = (packed: Float32Array) => {
+      const a = frameOf(packed, m.frames, from);
+      const b = frameOf(packed, m.frames, to);
+      return a.map((x, i) => x + (b[i]! - x) * mix);
+    };
+    this.updateGarment(blend(m.garment));
+    this.setBodyPositions(blend(m.body));
+    m.last = -1;
+  }
+
   capture(angle: "atual" | "frente" | "costas" | "lado"): string {
     const W = 900;
     const H = 1200;
@@ -568,7 +651,7 @@ export class ProvaScene {
   private onPointerUp = (e: PointerEvent) => {
     const start = this.pointerStart;
     this.pointerStart = null;
-    if (!start || !this.pick || Math.hypot(e.clientX - start.x, e.clientY - start.y) > 5) return;
+    if (!start || !this.pick || this.stage.isFilming || Math.hypot(e.clientX - start.x, e.clientY - start.y) > 5) return;
     this.pick(this.pickAt(e.clientX, e.clientY));
   };
 

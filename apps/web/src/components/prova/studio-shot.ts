@@ -131,6 +131,11 @@ export class StudioShot {
     });
   }
 
+  /** Começa outra foto nos mesmos alvos (os quadros do vídeo de divulgação). */
+  reset() {
+    this.started.clear();
+  }
+
   /** Revela a foto no canvas, por cima do que está lá (`opacity` 1 = só a foto). */
   develop(opacity: number) {
     this.guard(() => {

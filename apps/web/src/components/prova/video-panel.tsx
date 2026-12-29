@@ -26,7 +26,7 @@ export type VideoPanelHandle = {
 
 const noSubscribe = () => () => {};
 /** O formato que este navegador grava (null no servidor ou sem gravação). */
-function useVideoType(): string | null {
+export function useVideoType(): string | null {
   return useSyncExternalStore(
     noSubscribe,
     () => (typeof MediaRecorder === "undefined" ? null : pickVideoType((t) => MediaRecorder.isTypeSupported(t))),

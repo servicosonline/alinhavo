@@ -10,6 +10,7 @@ import type { ProvaPart } from "@/lib/prova/protocol";
 import type { RenderQuality } from "@/lib/prova/quality";
 import { foldOcclusion, heatherOffsets, orientOutward, pieceComponents, vertexAdjacency, type Adjacency } from "@/lib/prova/shading";
 import { AMBIENT_SAMPLES, KEY_LIGHT_RADIUS, SHOT_SAMPLES, shotSamples, STILL_DELAY_MS, STILL_TOLERANCE, TOP_LIGHT_RADIUS } from "@/lib/prova/shot";
+import { shutterTimes } from "@/lib/prova/promo";
 import { coverRepeat, shownWrinkles, type StudioSettings } from "@/lib/prova/studio";
 import { ContactShadow } from "./contact-shadow";
 import { Backdrop, studioEnvironment } from "./studio-light";
@@ -107,6 +108,8 @@ export class Stage {
   contactCasters: () => THREE.Mesh[] = () => [];
   private environment: THREE.Texture;
   private frame = 0;
+  /** O vídeo de divulgação está sendo calculado (`film`): quem desenha é ele, não o laço. */
+  private filming = false;
   /** O tamanho do desenho está preso (`holdSize`). */
   private held = false;
   private resize: ResizeObserver;
@@ -214,6 +217,7 @@ export class Stage {
     this.fit();
     const loop = () => {
       this.frame = requestAnimationFrame(loop);
+      if (this.filming) return;
       this.controls.update();
       this.animate?.();
       this.beforeRender?.();
@@ -269,10 +273,61 @@ export class Stage {
     }
   }
 
-  /** Um dos quadros da foto: a cena com a luz deslocada, a sombra da cúpula e, nos primeiros, só a luz ambiente. */
-  private expose(shot: StudioShot, clear: THREE.DataTexture, i: number) {
+  /**
+   * Desenha um vídeo quadro a quadro, sem relógio. Em cada `frame`, `place` põe a câmera e a roupa em `count`
+   * instantes do obturador (0 a 1 = o quadro inteiro) e a soma deles vai para a tela, com a luz grande das fotos.
+   * Sem a luz da cúpula, que dobraria o tempo. `end` devolve a tela ao laço de sempre.
+   */
+  film(count: number): { frame: (place: (shutter: number) => void) => void; end: () => void } {
+    const backdrop = this.scene.background as THREE.DataTexture | null;
+    if (!this.canFilm || !backdrop) throw new Error("O vídeo de divulgação sai da vista Tecido, em qualidade Alta.");
+    this.touch();
+    this.filming = true;
+    const times = shutterTimes(count);
+    let clear: THREE.DataTexture | null = null;
+    let shot: StudioShot | null = null;
+    return {
+      frame: (place) => {
+        if (!this.canFilm || this.scene.background !== backdrop) throw new Error("A vista mudou no meio do vídeo. Monte de novo.");
+        for (let i = 0; i < count; i++) {
+          place(times[i]!);
+          if (!shot || !clear) {
+            // O fundo só depende da altura da câmera, que não muda na volta.
+            this.layBackdrop();
+            clear = clearBackdrop(backdrop);
+            shot = new StudioShot(this.renderer, clear, count, 1);
+          }
+          if (i === 0) shot.reset();
+          this.expose(shot, clear, i, count, false);
+        }
+        shot!.develop(1);
+      },
+      end: () => {
+        this.filming = false;
+        shot?.dispose();
+        clear?.dispose();
+        this.touch();
+      },
+    };
+  }
+
+  /** Se dá para calcular o vídeo de divulgação: vista Tecido em "alta". */
+  get canFilm() {
+    return this.studio !== null && this.quality === "alta";
+  }
+
+  /** Se ele está sendo calculado. */
+  get isFilming() {
+    return this.filming;
+  }
+
+  /**
+   * Um dos quadros da foto: a cena com a luz deslocada e, com `corners`, a sombra da cúpula e, nos primeiros, só a
+   * luz ambiente (o que escurece os cantos).
+   */
+  private expose(shot: StudioShot, clear: THREE.DataTexture, i: number, count = SHOT_SAMPLES, corners = true) {
     const backdrop = this.scene.background;
-    const { key, top, pixel } = shotSamples(SHOT_SAMPLES)[i]!;
+    const { key, top, pixel } = shotSamples(count)[i]!;
     const { width, height } = shot;
     const lights = [this.key, this.rim, this.top];
     const powers = lights.map((l) => l.intensity);
@@ -290,6 +345,7 @@ export class Stage {
       this.top.position.set(top.x * TOP_LIGHT_RADIUS, STUDIO_TOP_HEIGHT, top.y * TOP_LIGHT_RADIUS);
       this.camera.setViewOffset(width, height, pixel.x, pixel.y, width, height);
       shot.add("scene", () => this.renderer.render(this.scene, this.camera));
+      if (!corners) return;
       this.dome ??= new DomeLight();
       const dome = this.dome;
       shot.add("dome", () => dome.render(this.renderer, this.camera, this.contactCasters(), i, SHOT_SAMPLES));
