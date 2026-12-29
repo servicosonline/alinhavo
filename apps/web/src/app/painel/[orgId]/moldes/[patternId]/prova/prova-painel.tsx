@@ -38,6 +38,7 @@ export function ProvaPainel({
   measurementsBySize,
   estimatedBySize,
   canEdit,
+  canApprove,
   approvalLocked = null,
   lookOptions,
   catalog,
@@ -68,6 +69,8 @@ export function ProvaPainel({
   /** Medidas da tabela estendida (estimadas), por tamanho. */
   estimatedBySize: Record<string, string[]>;
   canEdit: boolean;
+  /** Pode pedir a aprovação da cliente (acesso próprio: não depende de editar o molde). */
+  canApprove: boolean;
   /** Aprovação fora do plano: o aviso no lugar do botão. */
   approvalLocked?: string | null;
   /** Outros moldes da organização para o look (versão atual de cada um). */
@@ -104,7 +107,7 @@ export function ProvaPainel({
   // A aprovação aponta para uma versão salva: com alterações do editor por salvar, não dá.
   const approval = useMemo<ApprovalRequester | undefined>(
     () =>
-      canEdit
+      canApprove
         ? {
             blocked: approvalLocked
               ? approvalLocked
@@ -126,7 +129,7 @@ export function ProvaPainel({
             },
           }
         : undefined,
-    [canEdit, approvalLocked, unsaved, orgId, patternId, saved.version],
+    [canApprove, approvalLocked, unsaved, orgId, patternId, saved.version],
   );
 
   const catalogPhoto = useMemo<CatalogPhotoRequester | undefined>(

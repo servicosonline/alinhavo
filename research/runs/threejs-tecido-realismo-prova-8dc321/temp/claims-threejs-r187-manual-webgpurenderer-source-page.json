@@ -1,0 +1,50 @@
+[
+ {
+  "claim": "WebGPURenderer does not support onBeforeCompile or ShaderMaterial customisations.",
+  "stance": "refutes",
+  "stance_target": "migrating to WebGPURenderer now",
+  "evidence_type": "empirical",
+  "scope_conditions": "three.js r187 WebGL2 unless stated",
+  "quoted_support": "Custom materials based on `ShaderMaterial`, `RawShaderMaterial` and modifications of built-in materials via `onBeforeCompile()`\n                are not supported in `WebGPURenderer`.",
+  "numbers": [],
+  "entities": [
+   "WebGPURenderer"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "threejs-r187-manual-webgpurenderer-source-page"
+ },
+ {
+  "claim": "The renderer is still experimental and may perform worse than WebGLRenderer.",
+  "stance": "refutes",
+  "stance_target": "migrating to WebGPURenderer now",
+  "evidence_type": "empirical",
+  "scope_conditions": "three.js r187 WebGL2 unless stated",
+  "quoted_support": "The renderer itself is still in an experimental state although its maturity level has been greatly improved in the last years.",
+  "numbers": [],
+  "entities": [
+   "WebGPURenderer"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "threejs-r187-manual-webgpurenderer-source-page"
+ },
+ {
+  "claim": "WebGLRenderer remains maintained but no larger features are planned.",
+  "stance": "neutral",
+  "stance_target": "adding this effect to the Prova 3D",
+  "evidence_type": "empirical",
+  "scope_conditions": "three.js r187 WebGL2 unless stated",
+  "quoted_support": "there are no plans to add larger new features to \n              the renderer",
+  "numbers": [],
+  "entities": [
+   "WebGLRenderer"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "threejs-r187-manual-webgpurenderer-source-page"
+ }
+]

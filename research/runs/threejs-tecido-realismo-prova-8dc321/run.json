@@ -1,0 +1,76 @@
+{
+  "manifest_version": 1,
+  "vault_tag": "threejs-tecido-realismo-prova-8dc321",
+  "profile": "full",
+  "profile_steps": [
+    "1",
+    "2",
+    "3",
+    "4",
+    "5",
+    "6",
+    "7",
+    "8",
+    "9",
+    "10",
+    "11",
+    "12",
+    "13",
+    "14",
+    "15",
+    "16"
+  ],
+  "status": "done",
+  "started_at": "2026-12-29T01:03:39.768832+00:00",
+  "updated_at": "2026-12-29T01:24:43.237499+00:00",
+  "budget_usd": null,
+  "max_sources": null,
+  "max_notes": null,
+  "counts_force_cleared": 0,
+  "counts_clear_baselines": {},
+  "blocked_on": null,
+  "steps": {
+    "1": {
+      "status": "done",
+      "started_at": "2026-12-29T01:05:13.644291+00:00",
+      "finished_at": "2026-12-29T01:05:37.943120+00:00"
+    },
+    "2": {
+      "status": "done",
+      "started_at": "2026-12-29T01:05:38.695072+00:00",
+      "finished_at": "2026-12-29T01:19:16.983748+00:00"
+    },
+    "10": {
+      "status": "done",
+      "started_at": "2026-12-29T01:19:17.638205+00:00",
+      "finished_at": "2026-12-29T01:21:40.537346+00:00"
+    },
+    "15": {
+      "status": "done",
+      "started_at": "2026-12-29T01:21:41.299838+00:00",
+      "finished_at": "2026-12-29T01:22:53.937454+00:00"
+    },
+    "16": {
+      "status": "done",
+      "started_at": "2026-12-29T01:22:54.505780+00:00",
+      "finished_at": "2026-12-29T01:24:40.765523+00:00"
+    }
+  },
+  "chapters": {},
+  "spend": {
+    "estimated_usd": 0.0,
+    "sources_fetched": 40,
+    "notes_written": 49,
+    "agents_spawned": 0
+  },
+  "levers": {
+    "register": "analyze",
+    "inference_depth": "surface",
+    "domain_notes": "Primary sources first: three.js docs, source code and release notes, original graphics papers (SIGGRAPH, JCGT, EGSR), glTF/Khronos specs, and library repositories with their licences. A measured GPU cost on named hardware outranks a claim of being fast; anything about three.js APIs older than about two years must be checked against r187, where PCFSoftShadowMap was removed. Relevance test: does it make a garment on a body look more real in a browser without changing the fabric colour the client approves?"
+  },
+  "verify": {
+    "passed": true,
+    "at": "2026-12-29T01:24:43.217038+00:00",
+    "failed_checks": []
+  }
+}

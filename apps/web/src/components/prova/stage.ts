@@ -1,6 +1,7 @@
 import * as THREE from "three";
-import type { GarmentTrim, Seat } from "@alinhavo/cloth";
+import type { GarmentArt, GarmentTrim, Seat } from "@alinhavo/cloth";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { ART_NONE, artLayout, artUv, type ArtLayout } from "@/lib/prova/art-sheet";
 import { clampLook } from "@/lib/prova/camera";
 import { hexToLinearRgb } from "@/lib/prova/colors";
 import { BACKING_MM, buildRim, RIM_ROWS, rimThickness, rimUv, seamStrength, updateRim, weld, weldScratch, type Rim, type WeldScratch } from "@/lib/prova/garment-edges";
@@ -8,11 +9,18 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import type { ProvaPart } from "@/lib/prova/protocol";
 import type { RenderQuality } from "@/lib/prova/quality";
 import { foldOcclusion, heatherOffsets, orientOutward, pieceComponents, vertexAdjacency, type Adjacency } from "@/lib/prova/shading";
+import { AMBIENT_SAMPLES, KEY_LIGHT_RADIUS, SHOT_SAMPLES, shotSamples, STILL_DELAY_MS, STILL_TOLERANCE, TOP_LIGHT_RADIUS } from "@/lib/prova/shot";
+import { shutterTimes } from "@/lib/prova/promo";
 import { coverRepeat, shownWrinkles, type StudioSettings } from "@/lib/prova/studio";
-import { backdropTexture, studioEnvironment } from "./studio-light";
-import { patchBodyShader } from "./body-shader";
-import { FabricLibrary, setSheenColor, setTrimMap, trimTexture, WEAVE_MAP_KEY } from "./fabric-materials";
-import { CLOTH_UV, TRIM_UV } from "./fabric-shader";
+import { ContactShadow } from "./contact-shadow";
+import { Backdrop, studioEnvironment } from "./studio-light";
+import { clearBackdrop, StudioShot } from "./studio-shot";
+import { DomeLight } from "./dome-light";
+import { patchBodyShader, patchSkinShader, SKIN } from "./body-shader";
+import { paintArtSheet, type ArtSheet } from "./art-sheet";
+import { BackLight } from "./back-light";
+import { FabricLibrary, setArtSheet, setSheenColor, setTrimMap, trimTexture, WEAVE_MAP_KEY } from "./fabric-materials";
+import { ART_UV, CLOTH_UV, FOLD_SHADE, TRIM_UV } from "./fabric-shader";
 
 /** Quanto a roupa é desenhada para fora da superfície dela, em mm (só visual). */
 const GARMENT_LIFT = 4;
@@ -25,6 +33,8 @@ const STUDIO_KEY = 2.5;
 const STUDIO_RIM = 1.1;
 const STUDIO_TOP = 0.4;
 const STUDIO_ENVIRONMENT = 0.45;
+/** Altura da luz de cima do estúdio, em metros. */
+const STUDIO_TOP_HEIGHT = 3.5;
 /** Altura da luz principal do estúdio, em graus acima do horizonte. */
 const STUDIO_KEY_HEIGHT = 32;
 
@@ -60,6 +70,10 @@ export class Stage {
   readonly camera = new THREE.PerspectiveCamera(32, 1, 0.05, 50);
   readonly controls: OrbitControls;
   readonly world = new THREE.Group();
+  /** O que tapa a luz de trás antes do tecido fino. */
+  private backLight = new BackLight();
+  /** 1 na vista Tecido em "alta": a pele do corpo realista esquenta perto da sombra (`patchSkinShader`). */
+  readonly skin = { value: 0 };
   /** Materiais de tecido (texturas da trama divididas pelas malhas deste palco). */
   readonly fabrics: FabricLibrary;
   private quality: RenderQuality = "alta";
@@ -76,9 +90,26 @@ export class Stage {
   /** Tirando captura ou gravando vídeo: as rugas só entram se a pessoa pediu. */
   private shooting = false;
   private studioEnv: THREE.Texture | null = null;
+  /** A parede e o chão do estúdio (`scene.background`). */
+  private backdrop: Backdrop | null = null;
   private studioFloor: THREE.ShadowMaterial | null = null;
+  /** Sombra de contato no chão, só no estúdio e em "alta". */
+  private contact: ContactShadow | null = null;
+  /** Luz da cúpula: escurece os cantos (cintura, barra, axila) nas fotos e na cena parada. */
+  private dome: DomeLight | null = null;
+  /** A foto se formando na cena parada; `reveal` = quanto dela já cobre a tela. */
+  private still: { shot: StudioShot; backdrop: THREE.DataTexture; step: number; reveal: number } | null = null;
+  /** A foto já cobre a tela inteira: nada a desenhar até a cena mudar. */
+  private rested = false;
+  /** Desde quando a cena não muda, e a câmera de então. */
+  private since = 0;
+  private stillView = { position: new THREE.Vector3(Infinity), target: new THREE.Vector3() };
+  /** Quem encosta no chão (o corpo, a roupa e o banco à vista): faz a sombra de contato e a dos cantos no estúdio. */
+  contactCasters: () => THREE.Mesh[] = () => [];
   private environment: THREE.Texture;
   private frame = 0;
+  /** O vídeo de divulgação está sendo calculado (`film`): quem desenha é ele, não o laço. */
+  private filming = false;
   /** O tamanho do desenho está preso (`holdSize`). */
   private held = false;
   private resize: ResizeObserver;
@@ -106,18 +137,16 @@ export class Stage {
     this.renderer.domElement.setAttribute("aria-label", ariaLabel);
     this.renderer.domElement.style.display = "block";
     container.appendChild(this.renderer.domElement);
-    this.fabrics = new FabricLibrary(this.renderer.capabilities.getMaxAnisotropy());
+    this.fabrics = new FabricLibrary(this.renderer.capabilities.getMaxAnisotropy(), this.backLight.uniforms);
 
     this.world.scale.setScalar(0.001);
     this.scene.add(this.world);
 
     // Luz de estúdio: ambiente refletido de uma sala clara (RoomEnvironment,
     // do próprio three, sem arquivo), luz principal com sombra e contraluz.
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    const room = new RoomEnvironment();
-    this.environment = pmrem.fromScene(room, 0.04).texture;
-    room.dispose();
-    pmrem.dispose();
+    this.environment = roomEnvironment(this.renderer);
+    // Escutado depois do three, que já refez o que é dele quando este roda.
+    this.renderer.domElement.addEventListener("webglcontextrestored", this.restore);
 
     this.key = new THREE.DirectionalLight(0xfff6ea);
     this.key.castShadow = true;
@@ -132,7 +161,7 @@ export class Stage {
     this.rim = new THREE.DirectionalLight(0xffffff, 0.8);
     this.scene.add(this.rim);
     this.top = new THREE.DirectionalLight(0xffffff, STUDIO_TOP);
-    this.top.position.set(0, 3.5, 0);
+    this.top.position.set(0, STUDIO_TOP_HEIGHT, 0);
     this.top.shadow.mapSize.set(1024, 1024);
     this.top.shadow.bias = -0.0004;
     this.top.shadow.normalBias = SHADOW_NORMAL_BIAS;
@@ -151,9 +180,10 @@ export class Stage {
     this.setFloor(0.9, 0.9);
     this.scene.add(this.floor);
 
-    this.camera.position.set(0.9, 1.25, 3.1);
+    // O corpo inteiro, com o pé e a sombra dele no chão.
+    this.camera.position.set(1, 1.12, 3.5);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
-    this.controls.target.set(0, 0.95, 0);
+    this.controls.target.set(0, 0.88, 0);
     this.controls.enableDamping = true;
     this.controls.minDistance = 0.4;
     this.controls.maxDistance = 6;
@@ -187,18 +217,214 @@ export class Stage {
     this.fit();
     const loop = () => {
       this.frame = requestAnimationFrame(loop);
+      if (this.filming) return;
       this.controls.update();
       this.animate?.();
       this.beforeRender?.();
-      this.render();
+      if (!this.rest()) this.render();
     };
     loop();
   }
 
+  /**
+   * A placa de vídeo reiniciou (pouca memória, notebook que dormiu). O three manda de novo malhas e
+   * texturas, mas o ambiente é desenhado na placa e se perde: sem refazer, a cena voltava escura.
+   */
+  private restore = () => {
+    this.environment.dispose();
+    this.environment = roomEnvironment(this.renderer);
+    this.studioEnv?.dispose();
+    this.studioEnv = this.studio ? studioEnvironment(this.renderer) : null;
+    this.scene.environment = this.studioEnv ?? this.environment;
+    this.contact?.forget();
+    this.backLight.forget();
+    this.onRestore.forEach((f) => f());
+    this.touch();
+  };
+  /** O que mais refazer quando a placa de vídeo volta (as folhas de arte: o canvas delas também se apaga). */
+  readonly onRestore = new Set<() => void>();
+
   /** Desenha um quadro com a câmera de agora (também a captura): a luz e o fundo do estúdio seguem a câmera. */
   render() {
+    this.layBackdrop();
     this.aimStudio();
+    this.contact?.update(this.renderer, this.contactCasters());
+    this.backLight.update(this.renderer, this.rim, this.studio ? this.rim.intensity : 0, this.contactCasters());
     this.renderer.render(this.scene, this.camera);
+  }
+
+  /**
+   * Desenha uma foto com a câmera de agora. No estúdio em "alta", é a média de vários quadros com a luz e a
+   * câmera um pouco deslocadas (`lib/prova/shot.ts`): sombra de luz grande e contorno liso, na mesma cor. Nas
+   * vistas de mapa e em "leve" (sem sombra), um quadro só, como na tela.
+   */
+  renderShot() {
+    const backdrop = this.scene.background as THREE.DataTexture | null;
+    if (!this.studio || this.quality !== "alta" || !backdrop) return this.render();
+    this.layBackdrop();
+    const clear = clearBackdrop(backdrop);
+    const shot = new StudioShot(this.renderer, clear, SHOT_SAMPLES, AMBIENT_SAMPLES);
+    try {
+      for (let i = 0; i < SHOT_SAMPLES; i++) this.expose(shot, clear, i);
+      shot.develop(1);
+    } finally {
+      shot.dispose();
+      clear.dispose();
+    }
+  }
+
+  /**
+   * Desenha um vídeo quadro a quadro, sem relógio. Em cada `frame`, `place` põe a câmera e a roupa em `count`
+   * instantes do obturador (0 a 1 = o quadro inteiro) e a soma deles vai para a tela, com a luz grande das fotos.
+   * Sem a luz da cúpula, que dobraria o tempo. `end` devolve a tela ao laço de sempre.
+   */
+  film(count: number): { frame: (place: (shutter: number) => void) => void; end: () => void } {
+    const backdrop = this.scene.background as THREE.DataTexture | null;
+    if (!this.canFilm || !backdrop) throw new Error("O vídeo de divulgação sai da vista Tecido, em qualidade Alta.");
+    this.touch();
+    this.filming = true;
+    const times = shutterTimes(count);
+    let clear: THREE.DataTexture | null = null;
+    let shot: StudioShot | null = null;
+    return {
+      frame: (place) => {
+        if (!this.canFilm || this.scene.background !== backdrop) throw new Error("A vista mudou no meio do vídeo. Monte de novo.");
+        for (let i = 0; i < count; i++) {
+          place(times[i]!);
+          if (!shot || !clear) {
+            // O fundo só depende da altura da câmera, que não muda na volta.
+            this.layBackdrop();
+            clear = clearBackdrop(backdrop);
+            shot = new StudioShot(this.renderer, clear, count, 1);
+          }
+          if (i === 0) shot.reset();
+          this.expose(shot, clear, i, count, false);
+        }
+        shot!.develop(1);
+      },
+      end: () => {
+        this.filming = false;
+        shot?.dispose();
+        clear?.dispose();
+        this.touch();
+      },
+    };
+  }
+
+  /** Se dá para calcular o vídeo de divulgação: vista Tecido em "alta". */
+  get canFilm() {
+    return this.studio !== null && this.quality === "alta";
+  }
+
+  /** Se ele está sendo calculado. */
+  get isFilming() {
+    return this.filming;
+  }
+
+  /**
+   * Um dos quadros da foto: a cena com a luz deslocada e, com `corners`, a sombra da cúpula e, nos primeiros, só a
+   * luz ambiente (o que escurece os cantos).
+   */
+  private expose(shot: StudioShot, clear: THREE.DataTexture, i: number, count = SHOT_SAMPLES, corners = true) {
+    const backdrop = this.scene.background;
+    const { key, top, pixel } = shotSamples(count)[i]!;
+    const { width, height } = shot;
+    const lights = [this.key, this.rim, this.top];
+    const powers = lights.map((l) => l.intensity);
+    const shadows = this.renderer.shadowMap.autoUpdate;
+    this.scene.background = clear;
+    try {
+      this.contact?.update(this.renderer, this.contactCasters());
+      this.aimStudio();
+      this.backLight.update(this.renderer, this.rim, this.rim.intensity, this.contactCasters());
+      // O disco da luz principal fica de frente para a roupa.
+      const up = new THREE.Vector3().subVectors(this.key.position, this.key.target.position);
+      const right = new THREE.Vector3(up.z, 0, -up.x).normalize();
+      up.cross(right).normalize();
+      this.key.position.addScaledVector(right, key.x * KEY_LIGHT_RADIUS).addScaledVector(up, key.y * KEY_LIGHT_RADIUS);
+      this.top.position.set(top.x * TOP_LIGHT_RADIUS, STUDIO_TOP_HEIGHT, top.y * TOP_LIGHT_RADIUS);
+      this.camera.setViewOffset(width, height, pixel.x, pixel.y, width, height);
+      shot.add("scene", () => this.renderer.render(this.scene, this.camera));
+      if (!corners) return;
+      this.dome ??= new DomeLight();
+      const dome = this.dome;
+      shot.add("dome", () => dome.render(this.renderer, this.camera, this.contactCasters(), i, SHOT_SAMPLES));
+      if (i < AMBIENT_SAMPLES) {
+        // Força zero, e não luz apagada: o número de luzes é o mesmo, então os shaders não são refeitos.
+        for (const light of lights) light.intensity = 0;
+        this.backLight.update(this.renderer, this.rim, 0, this.contactCasters());
+        this.renderer.shadowMap.autoUpdate = false;
+        const { x, y } = shotSamples(AMBIENT_SAMPLES)[i]!.pixel;
+        this.camera.setViewOffset(width, height, x, y, width, height);
+        shot.add("ambient", () => this.renderer.render(this.scene, this.camera));
+      }
+    } finally {
+      this.renderer.shadowMap.autoUpdate = shadows;
+      lights.forEach((l, k) => (l.intensity = powers[k]!));
+      this.camera.clearViewOffset();
+      this.top.position.set(0, STUDIO_TOP_HEIGHT, 0);
+      this.scene.background = backdrop;
+      this.aimStudio();
+    }
+  }
+
+  /** A cena mudou: a foto da cena parada sai da tela e o desenho de sempre volta no próximo quadro. */
+  touch() {
+    this.since = performance.now();
+    this.rested = false;
+    this.still?.shot.dispose();
+    this.still?.backdrop.dispose();
+    this.still = null;
+  }
+
+  /** Se a foto da cena parada pode aparecer aqui: vista Tecido em "alta", sem movimento nem gravação. */
+  get awaitsStill() {
+    return this.studio !== null && this.quality === "alta" && !this.held && !this.animate && !this.beforeRender;
+  }
+
+  /** Se ela já está se formando ou na tela. */
+  get holdsStill() {
+    return this.rested || this.still !== null;
+  }
+
+  /**
+   * Cena parada no estúdio em "alta": a mesma foto das capturas se forma por trás, um quadro por vez, e
+   * aparece aos poucos por cima do desenho. Com ela na tela, nada mais é desenhado. Devolve se este quadro já
+   * está resolvido; quem muda a cena chama `touch`.
+   */
+  private rest(): boolean {
+    const { position } = this.camera;
+    const { target } = this.controls;
+    if (position.distanceTo(this.stillView.position) > STILL_TOLERANCE || target.distanceTo(this.stillView.target) > STILL_TOLERANCE) {
+      this.stillView.position.copy(position);
+      this.stillView.target.copy(target);
+      this.touch();
+    }
+    const backdrop = this.scene.background as THREE.DataTexture | null;
+    if (!backdrop || !this.awaitsStill) {
+      this.touch();
+      return false;
+    }
+    if (this.rested) return true;
+    if (!this.still) {
+      if (performance.now() - this.since < STILL_DELAY_MS) return false;
+      this.layBackdrop();
+      const clear = clearBackdrop(backdrop);
+      this.still = { shot: new StudioShot(this.renderer, clear, SHOT_SAMPLES, AMBIENT_SAMPLES), backdrop: clear, step: 0, reveal: 0 };
+    }
+    const still = this.still;
+    if (still.step < SHOT_SAMPLES) {
+      this.expose(still.shot, still.backdrop, still.step++);
+      return true;
+    }
+    // Cada passada cobre mais do que está embaixo; a última cobre tudo.
+    still.reveal += 0.1;
+    still.shot.develop(Math.min(1, still.reveal));
+    if (still.reveal >= 1) {
+      this.touch();
+      this.rested = true;
+    }
+    return true;
   }
 
   /** A luz de sempre: principal quase de frente, contraluz fraca e sala clara. */
@@ -215,7 +441,7 @@ export class Stage {
   }
 
   /**
-   * Estúdio (vista Tecido): fundo com sombra projetada, luz de lado e o chão só com a sombra.
+   * Estúdio (vista Tecido): parede e chão com sombra projetada (`Backdrop`), luz de lado e, no piso, só a sombra.
    * null volta à luz neutra, onde as cores dos mapas são lidas.
    */
   setStudio(settings: StudioSettings | null) {
@@ -229,6 +455,7 @@ export class Stage {
       this.top.visible = false;
       this.floor.material = this.plainFloor;
       this.floor.visible = true;
+      this.showContact();
       this.sizeFloor();
       return;
     }
@@ -243,16 +470,30 @@ export class Stage {
     this.floor.material = this.studioFloor;
     // Sem o corpo a peça fica no ar: a sombra no chão, lá embaixo, só confundiria.
     this.floor.visible = !settings.garmentOnly;
+    this.showContact();
     this.sizeFloor();
     const same = before && before.backdrop === settings.backdrop && before.tone === settings.tone && before.lightSide === settings.lightSide;
     if (!same) {
       (this.scene.background as THREE.Texture | null)?.dispose();
-      this.scene.background = backdropTexture(settings);
+      this.backdrop = new Backdrop(settings);
+      this.scene.background = this.backdrop.texture;
     }
+  }
+
+  /** A sombra de contato é do chão do estúdio, em "alta": as vistas de mapa e a "leve" ficam como sempre. */
+  private showContact() {
+    const on = this.studio !== null && !this.studio.garmentOnly && this.quality === "alta";
+    if (on && !this.contact) {
+      this.contact = new ContactShadow();
+      this.scene.add(this.contact.plane);
+    }
+    if (this.contact) this.contact.plane.visible = on;
   }
 
   /** A trama com tom e as rugas são da vista Tecido: nas vistas de mapa a cor é lida lisa. */
   private syncSurface() {
+    this.touch();
+    this.skin.value = this.studio && this.quality === "alta" ? 1 : 0;
     this.fabrics.setSurface(this.studio !== null, shownWrinkles(this.studio, this.shooting));
   }
 
@@ -263,8 +504,24 @@ export class Stage {
     this.syncSurface();
     return () => {
       this.shooting = before;
+      // Também tira da tela a foto parada: a captura desenhou por cima dela.
       this.syncSurface();
     };
+  }
+
+  /**
+   * Põe o chão do fundo onde a câmera o vê ("Só a peça" fica no ar: só a parede). Não durante a exposição da
+   * foto: ela desconta o fundo com que começou.
+   */
+  private layBackdrop() {
+    if (!this.studio || !this.backdrop) return;
+    if (this.studio.garmentOnly) return this.backdrop.lay(null);
+    const { position, fov, aspect } = this.camera;
+    const look = this.camera.getWorldDirection(new THREE.Vector3());
+    const flat = Math.hypot(look.x, look.z) || 1;
+    // Do olho até o corpo (a origem), na direção em que a câmera olha.
+    const behind = Math.max(0, -(position.x * look.x + position.z * look.z) / flat);
+    this.backdrop.lay({ eye: position.y, behind, pitch: Math.atan2(-look.y, flat), fov, aspect });
   }
 
   /** O estúdio gira com a câmera (como a peça girando na frente da parede): toda vista tem a luz de lado. */
@@ -330,6 +587,8 @@ export class Stage {
     this.key.castShadow = alta;
     if (!this.held) this.applyPixelRatio();
     this.top.castShadow = alta;
+    this.showContact();
+    this.syncSurface();
     // Ligar ou desligar a sombra muda os shaders de todos os materiais.
     this.scene.traverse((obj) => {
       const material = (obj as THREE.Mesh).material;
@@ -371,6 +630,7 @@ export class Stage {
 
   private fit() {
     if (this.held) return;
+    this.touch();
     const w = Math.max(1, this.container.clientWidth);
     const h = Math.max(1, this.container.clientHeight);
     this.renderer.setSize(w, h, false);
@@ -391,11 +651,16 @@ export class Stage {
 
   dispose() {
     cancelAnimationFrame(this.frame);
+    this.renderer.domElement.removeEventListener("webglcontextrestored", this.restore);
     this.resize.disconnect();
     this.controls.dispose();
     this.floor.geometry.dispose();
     this.plainFloor.dispose();
     this.studioFloor?.dispose();
+    this.contact?.dispose();
+    this.backLight.dispose();
+    this.touch();
+    this.dome?.dispose();
     (this.scene.background as THREE.Texture | null)?.dispose();
     this.studioEnv?.dispose();
     this.key.shadow.dispose();
@@ -407,6 +672,15 @@ export class Stage {
   }
 }
 
+function roomEnvironment(renderer: THREE.WebGLRenderer): THREE.Texture {
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const room = new RoomEnvironment();
+  const { texture } = pmrem.fromScene(room, 0.04);
+  room.dispose();
+  pmrem.dispose();
+  return texture;
+}
+
 /** Libera a geometria e o material de uma malha (na roupa, também a tira das bordas, que usa os mesmos materiais). */
 export function disposeMesh(mesh: THREE.Mesh | null) {
   if (!mesh) return;
@@ -414,6 +688,10 @@ export function disposeMesh(mesh: THREE.Mesh | null) {
   const shading = shadingOf(mesh);
   shading?.rims.forEach((r) => r.mesh.geometry.dispose());
   shading?.trimMap?.dispose();
+  if (shading) {
+    shading.artJob++;
+    shading.art?.sheet.texture.dispose();
+  }
   const material = mesh.material;
   for (const m of Array.isArray(material) ? material : [material]) m.dispose();
 }
@@ -424,20 +702,21 @@ export const BODY_SUIT = "#6f6a64";
 
 /**
  * Malha do corpo. `cover` (corpo realista): os vértices do body neutro, pintados por vértice (a cor
- * acompanha o corpo em qualquer pose e no movimento, que só troca as posições).
+ * acompanha o corpo em qualquer pose e no movimento, que só troca as posições). `skin`: `Stage.skin`.
  */
-export function bodyMesh(positions: Float32Array, indices: Uint32Array, cover?: Uint8Array): THREE.Mesh {
+export function bodyMesh(positions: Float32Array, indices: Uint32Array, skin: { value: number }, cover?: Uint8Array): THREE.Mesh {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
   geometry.setIndex(new THREE.BufferAttribute(indices, 1));
   geometry.computeVertexNormals();
   const dressed = cover !== undefined && cover.length * 3 === positions.length;
   if (dressed) {
-    const skin = hexToLinearRgb(BODY_SKIN);
+    const bare = hexToLinearRgb(BODY_SKIN);
     const suit = hexToLinearRgb(BODY_SUIT);
     const colors = new Float32Array(positions.length);
-    for (let i = 0; i < cover.length; i++) colors.set(cover[i] ? suit : skin, i * 3);
+    for (let i = 0; i < cover.length; i++) colors.set(cover[i] ? suit : bare, i * 3);
     geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+    geometry.setAttribute(SKIN, new THREE.BufferAttribute(Float32Array.from(cover, (c) => (c ? 0 : 1)), 1));
   }
   const material = new THREE.MeshStandardMaterial({
     color: dressed ? 0xffffff : 0xd9d2c5,
@@ -445,7 +724,11 @@ export function bodyMesh(positions: Float32Array, indices: Uint32Array, cover?: 
     roughness: 0.85,
     metalness: 0,
   });
-  material.onBeforeCompile = patchBodyShader;
+  material.onBeforeCompile = (shader) => {
+    patchBodyShader(shader);
+    if (dressed) patchSkinShader(shader, skin);
+  };
+  material.customProgramCacheKey = () => (dressed ? "corpo-pele" : "corpo");
   const mesh = new THREE.Mesh(geometry, material);
   mesh.castShadow = true;
   mesh.receiveShadow = true;
@@ -485,13 +768,17 @@ export function garmentGroups(
 /**
  * Sombreado guardado na malha da roupa: a oclusão das dobras (só na
  * qualidade "alta"), as cores do mapa por cima das quais ela vai e os
- * vizinhos de cada vértice; e as bordas (`garmentTrim`): as emendas a fechar, a tira das bordas livres
- * e o mapa de distâncias.
+ * vizinhos de cada vértice; as bordas (`garmentTrim`): as emendas a fechar, a tira das bordas livres
+ * e o mapa de distâncias; e as estampas (`paintArt`).
  */
 type GarmentShading = { adjacency: Adjacency; ao: Float32Array | null; scratch: Float32Array; base: Float32Array | null; textured: boolean;
   seams: { trim: GarmentTrim; strength: Float32Array; scratch: WeldScratch } | null;
   rims: GarmentRim[];
   trimMap: THREE.DataTexture | null;
+  /** A folha das estampas ligada à roupa e o arranjo dela; null sem estampa (ou antes de as imagens abrirem). */
+  art: { layout: string; sheet: ArtSheet } | null;
+  /** A pintura em andamento: a que chegar atrasada é descartada. */
+  artJob: number;
 };
 
 /** Tira que acompanha a borda: a das bordas livres ou a margem sob a emenda (`backing`). */
@@ -509,7 +796,7 @@ function shadingOf(mesh: THREE.Mesh): GarmentShading | undefined {
  * Cada roupa do look é um grupo de triângulos com o material do seu tecido.
  * Os triângulos de cada parte são virados para fora (`orientOutward`), o
  * mesclado ganha o segundo UV (deslocado por parte) e a qualidade decide a
- * sombra recebida e a oclusão das dobras (`setGarmentQuality`).
+ * sombra recebida e a oclusão das dobras (`setGarmentQuality`). As estampas entram por `paintArt`.
  */
 export function garmentMesh(
   positions: Float32Array,
@@ -534,6 +821,8 @@ export function garmentMesh(
   }
   // O shader do tecido sempre lê o lugar no mapa das bordas; sem ele, o ponto "longe de tudo".
   geometry.setAttribute(TRIM_UV, new THREE.BufferAttribute(trim?.uv.length === vertexCount * 2 ? trim.uv : new Float32Array(vertexCount * 2), 2));
+  geometry.setAttribute(ART_UV, new THREE.BufferAttribute(new Float32Array(vertexCount * 2).fill(ART_NONE), 2));
+  geometry.setAttribute(FOLD_SHADE, new THREE.BufferAttribute(new Float32Array(vertexCount).fill(1), 1));
   groups.forEach((g, i) => geometry.addGroup(g.triStart * 3, g.triCount * 3, i));
   const mesh = new THREE.Mesh(
     geometry,
@@ -549,12 +838,122 @@ export function garmentMesh(
     seams: trim ? { trim, strength: new Float32Array(trim.linkWeight.length), scratch: weldScratch(vertexCount) } : null,
     rims: trim ? garmentRims(geometry, trim, groups, oriented) : [],
     trimMap: trim ? trimTexture(trim.map) : null,
+    art: null,
+    artJob: 0,
   };
   mesh.userData[SHADING_KEY] = shading;
   for (const r of shading.rims) mesh.add(r.mesh);
   setGarmentQuality(mesh, quality);
   liftGarment(mesh, positions);
   return mesh;
+}
+
+/**
+ * Pinta as estampas numa folha de até `side` pontos e a liga à roupa quando as imagens abrem; até lá
+ * fica a folha de antes. Não mexe na malha: é o que deixa a arte andar no 3D enquanto a pessoa a
+ * arrasta no molde (`ArtPainter`). Chame ao montar a roupa, ao mudar a arte e ao trocar a qualidade.
+ */
+export function paintArt(mesh: THREE.Mesh, stage: Stage, art: GarmentArt, side: number) {
+  const shading = shadingOf(mesh);
+  const uv = mesh.geometry.getAttribute("uv") as THREE.BufferAttribute | undefined;
+  if (!shading || !uv) return;
+  const job = ++shading.artJob;
+  const layout = artLayout(art, uv.array);
+  if (!layout) return applyArt(mesh, art, null, null);
+  const { maxTextureSize } = stage.renderer.capabilities;
+  void paintArtSheet(layout, art.prints, stage.fabrics.artImages, Math.min(side, maxTextureSize), stage.renderer.capabilities.getMaxAnisotropy()).then((sheet) => {
+    if (shading.artJob !== job) return sheet?.texture.dispose();
+    applyArt(mesh, art, layout, sheet);
+    // As imagens abrem depois: a foto da cena parada sairia sem a arte nova.
+    stage.touch();
+  });
+}
+
+/** Troca a folha e o lugar de cada vértice nela de uma vez: um sem o outro mostraria a arte fora do lugar. */
+function applyArt(mesh: THREE.Mesh, art: GarmentArt, layout: ArtLayout | null, sheet: ArtSheet | null) {
+  const shading = shadingOf(mesh)!;
+  const before = shading.art;
+  const next = layout && sheet ? { layout: JSON.stringify(layout), sheet } : null;
+  if (before?.layout !== next?.layout) {
+    const { geometry } = mesh;
+    const flat = (geometry.getAttribute("uv") as THREE.BufferAttribute).array;
+    const at = artUv(flat, art, next ? layout : null);
+    const put = (g: THREE.BufferGeometry, values: Float32Array) => {
+      const attr = g.getAttribute(ART_UV) as THREE.BufferAttribute;
+      (attr.array as Float32Array).set(values);
+      attr.needsUpdate = true;
+    };
+    put(geometry, at);
+    for (const { rim, mesh: strip } of shading.rims) put(strip.geometry, rimUv(rim, at, true, flat, geometry.index!.array));
+  }
+  shading.art = next;
+  linkArt(mesh);
+  before?.sheet.texture.dispose();
+  // Sem estampa a sombra das dobras não é escrita: a primeira arte precisa dela já, com a Prova parada também.
+  if (!before && next) writeColors(mesh);
+}
+
+function linkArt(mesh: THREE.Mesh) {
+  const sheet = shadingOf(mesh)?.art?.sheet ?? null;
+  for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) setArtSheet(m, sheet);
+}
+
+/** Lado da folha enquanto a arte se mexe, e a espera, parada, até a nítida. */
+const DRAFT_SIDE = 1024;
+const SHARP_DELAY_MS = 220;
+
+/**
+ * As estampas de uma roupa que mudam ao vivo: no máximo uma pintura por quadro, numa folha pequena,
+ * e a nítida quando a arte para.
+ */
+export class ArtPainter {
+  private art: GarmentArt | null = null;
+  private frame = 0;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+
+  constructor(
+    private readonly stage: Stage,
+    private readonly mesh: () => THREE.Mesh | null,
+    private readonly side: () => number,
+  ) {
+    stage.onRestore.add(this.repaint);
+  }
+
+  private repaint = () => this.paint();
+
+  /** Já nítida: roupa nova, qualidade nova. */
+  paint(art = this.art) {
+    this.cancel();
+    this.art = art;
+    const mesh = this.mesh();
+    if (mesh && art) paintArt(mesh, this.stage, art, this.side());
+    this.stage.touch();
+  }
+
+  /** A arte mudou na roupa que está na tela. */
+  update(art: GarmentArt) {
+    this.art = art;
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.paint(), SHARP_DELAY_MS);
+    if (this.frame) return;
+    this.frame = requestAnimationFrame(() => {
+      this.frame = 0;
+      const mesh = this.mesh();
+      if (mesh && this.art) paintArt(mesh, this.stage, this.art, Math.min(DRAFT_SIDE, this.side()));
+      this.stage.touch();
+    });
+  }
+
+  dispose() {
+    this.cancel();
+    this.stage.onRestore.delete(this.repaint);
+  }
+
+  private cancel() {
+    clearTimeout(this.timer);
+    cancelAnimationFrame(this.frame);
+    this.frame = 0;
+  }
 }
 
 /** As tiras das bordas: malhas filhas da roupa, com os mesmos materiais e o tecido seguindo pela borda. */
@@ -579,9 +978,10 @@ function rimMesh(garment: THREE.BufferGeometry, rim: Rim, groups: readonly Garme
   geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(count * 3), 3));
   geometry.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(count * 3), 3));
   geometry.setAttribute("color", new THREE.BufferAttribute(new Float32Array(count * 3).fill(1), 3));
+  geometry.setAttribute(FOLD_SHADE, new THREE.BufferAttribute(new Float32Array(count).fill(1), 1));
   geometry.setIndex(new THREE.BufferAttribute(rim.indices, 1));
   const flat = garment.getAttribute("uv") as THREE.BufferAttribute | undefined;
-  for (const name of ["uv", "uv1", CLOTH_UV, TRIM_UV]) {
+  for (const name of ["uv", "uv1", CLOTH_UV, TRIM_UV, ART_UV]) {
     const attr = garment.getAttribute(name) as THREE.BufferAttribute | undefined;
     if (attr && flat) geometry.setAttribute(name, new THREE.BufferAttribute(rimUv(rim, attr.array, name !== TRIM_UV, flat.array, triangles), 2));
   }
@@ -614,6 +1014,7 @@ export function setGarmentQuality(mesh: THREE.Mesh, quality: RenderQuality) {
   shading.ao = alta ? (shading.ao ?? new Float32Array(n).fill(1)) : null;
   if (alta) updateOcclusion(mesh);
   if (shading.trimMap) for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) setTrimMap(m, shading.trimMap);
+  linkArt(mesh);
   for (const { mesh: strip } of shading.rims) {
     strip.material = mesh.material;
     strip.receiveShadow = alta;
@@ -657,6 +1058,11 @@ function writeColors(mesh: THREE.Mesh) {
       for (let c = 0; c < 3; c++) out[i * 3 + c] = (base ? base[i * 3 + c]! : 1) * a;
     }
     attr.needsUpdate = true;
+    const fold = geometry.getAttribute(FOLD_SHADE) as THREE.BufferAttribute;
+    if (ao && shading.art) {
+      (fold.array as Float32Array).set(ao);
+      fold.needsUpdate = true;
+    }
     for (const { rim, mesh: strip } of shading.rims) {
       const color = strip.geometry.getAttribute("color") as THREE.BufferAttribute;
       const to = color.array as Float32Array;
@@ -665,6 +1071,10 @@ function writeColors(mesh: THREE.Mesh) {
         for (let r = 0; r < RIM_ROWS; r++) for (let c = 0; c < 3; c++) to[(i * RIM_ROWS + r) * 3 + c] = out[v + c]!;
       }
       color.needsUpdate = true;
+      if (!ao || !shading.art) continue;
+      const shade = strip.geometry.getAttribute(FOLD_SHADE) as THREE.BufferAttribute;
+      for (let i = 0; i < rim.vertex.length; i++) (shade.array as Float32Array).fill(ao[rim.vertex[i]!]!, i * RIM_ROWS, (i + 1) * RIM_ROWS);
+      shade.needsUpdate = true;
     }
   }
   const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];

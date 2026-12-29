@@ -1,4 +1,4 @@
-import type { BodyConditions, BodyKind, BodyMiss, BodyOverrides, BodyPose, BodySex, CrotchReading, Decal, EaseReading, FabricPreset, FabricTuning, GarmentTrim, MapSummary, MotionId, Seat, SitReading, SolverId } from "@alinhavo/cloth";
+import type { BodyConditions, BodyKind, BodyMiss, BodyOverrides, BodyPose, BodySex, CrotchReading, Decal, EaseReading, FabricPreset, FabricTuning, GarmentArt, GarmentTrim, MapSummary, MotionId, Seat, SitReading, SolverId } from "@alinhavo/cloth";
 import type { PatternDocument } from "@alinhavo/geometry";
 import type { ProvaEdges } from "./edges";
 import type { LookExtra } from "./look";
@@ -135,8 +135,10 @@ export type ReadyMessage = {
   parts: ProvaPart[];
   /** Avisos do look (ex.: roupa sem o tamanho, que vestiu o base dela). */
   lookNotes: string[];
-  /** Acabamentos (pesponto, zíper, etiqueta, estampa) presos à malha da roupa. */
+  /** Acabamentos com volume (pesponto, zíper, etiqueta, bordado, pedraria) presos à malha da roupa. */
   decals: Decal[];
+  /** Estampas, que a tela imprime no tecido: as partes na malha e cada arte no tecido plano. */
+  art: GarmentArt;
   /** Bordas do molde em prova ligadas aos segmentos do molde (para clicar e ajustar). */
   edges: ProvaEdges;
   /** Folga sentada e o veredito (Fase 12.14), pelo molde em prova; null fora da pose sentada. */

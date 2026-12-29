@@ -1,0 +1,41 @@
+[
+ {
+  "claim": "Linear and overlay blending of normal maps are wrong for combining detail; UDN is better even when GPU cycles are scarce.",
+  "stance": "supports",
+  "stance_target": "fabric surface realism in the browser 3D try-on",
+  "evidence_type": "expert-opinion",
+  "scope_conditions": "real-time or perceptual rendering of cloth, as stated by the source",
+  "quoted_support": "Linear and Overlay blending have no redeeming value when it comes to detail normal mapping. Even when GPU cycles are at a premium, UDN represents a better option",
+  "numbers": [],
+  "entities": [
+   "UDN",
+   "RNM"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "blending-in-detail"
+ },
+ {
+  "claim": "Reoriented Normal Mapping is r = normalize(t*dot(t,u) - u*t.z) with t = tex_base*(2,2,2)+(-1,-1,0) and u = tex_detail*(-2,-2,2)+(1,1,-1).",
+  "stance": "supports",
+  "stance_target": "fabric surface realism in the browser 3D try-on",
+  "evidence_type": "theoretical",
+  "scope_conditions": "real-time or perceptual rendering of cloth, as stated by the source",
+  "quoted_support": "float3 r = normalize(t*dot(t, u) - u*t.z);",
+  "numbers": [
+   "RNM 8 ALU",
+   "UDN 5",
+   "Whiteout 7",
+   "Linear 5",
+   "Overlay 9"
+  ],
+  "entities": [
+   "RNM"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "blending-in-detail"
+ }
+]

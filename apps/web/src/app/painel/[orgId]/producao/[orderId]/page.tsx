@@ -14,7 +14,7 @@ import { CONTRACTOR_LOT_COLUMNS, lotFromRow, lotState } from "@/lib/contractors"
 import { isMainFabricMarker, MARKER_ROLE_COLUMN, markerRoleLabel } from "@/lib/encaixe/marker-role";
 import { isUuid } from "@/lib/ids";
 import { sizesText } from "@/lib/lot-return";
-import { canManageProduction, canNest, getMyRole, getOrgPlan } from "@/lib/org-access";
+import { canManageProduction, canNest, getMember, getOrgPlan } from "@/lib/org-access";
 import { planAllows } from "@/lib/plans";
 import {
   daysAtStage,
@@ -31,6 +31,7 @@ import {
   productHasLaundry,
   readSizeCounts,
   remainingToSend,
+  rollUsagePending,
   daysText,
   reopenStage,
   stagesFor,
@@ -63,9 +64,9 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
   if (!isUuid(orgId) || !isUuid(orderId)) notFound();
   const user = await requireUser(`/painel/${orgId}/producao/${orderId}`);
   const supabase = await createClient();
-  const [orderRes, role, plan] = await Promise.all([
+  const [orderRes, member, plan] = await Promise.all([
     supabase.from("production_orders").select("*").eq("org_id", orgId).eq("id", orderId).maybeSingle(),
-    getMyRole(supabase, orgId, user.id),
+    getMember(supabase, orgId, user.id),
     getOrgPlan(supabase, orgId),
   ]);
   const o = orderRes.data;
@@ -214,7 +215,7 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
   const allSent = sumCounts(quantities) > 0 && sumCounts(remaining) === 0;
   const events = eventRes.data ?? [];
   const late = orderDaysLate({ stage: o.stage, dueOn: o.due_on }, today);
-  const canEdit = canManageProduction(role, plan);
+  const canEdit = canManageProduction(member, plan);
   const inStage = daysInStage(events.at(-1)?.entered_at ?? null);
 
   const reopenTo = reopenStage(events);
@@ -239,7 +240,7 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
   const reservedMeters = Math.round(openReservations.reduce((s, r) => s + Number(r.roll.meters), 0) * 100) / 100;
   const usedMeters = Math.round(confirmedReservations.reduce((s, r) => s + Number(r.used_m ?? 0), 0) * 100) / 100;
   const leavingCutNeedsUsage = o.stage === "corte" && openReservations.length > 0;
-  const usagePastCut = openReservations.length > 0 && o.stage !== "corte" && o.stage !== "cancelada";
+  const usagePastCut = rollUsagePending(o.stage, openReservations.length);
   const available = freeRolls(fabricRolls, reservedRollIds);
   const narrowRolls = openReservations.filter((r) => !rollFits(r.roll, requiredMm));
   // Refazer o encaixe na largura do rolo que não comporta o risco (reservado ou livre).
@@ -449,7 +450,7 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
               O risco nº {marker!.number} ocupa {formatCm(requiredMm!)} cm e não cabe nos rolos mais estreitos. Para usá-los, encaixe de novo na
               largura do rolo e troque o risco desta OP, em Ordem de Corte.
             </p>
-            {canNest(role, plan) ? (
+            {canNest(member, plan) ? (
               <p className="flex flex-wrap gap-3">
                 {renest.map((w) => (
                   <Link key={w} href={`/painel/${orgId}/produtos/${p.id}/encaixe?largura=${w}`} className={ui.link}>

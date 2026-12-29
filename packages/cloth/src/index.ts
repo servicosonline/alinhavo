@@ -12,6 +12,7 @@ export * from "./refine";
 export * from "./trim";
 export * from "./solver";
 export * from "./layers";
+export * from "./art";
 export * from "./decals";
 export * from "./place";
 export * from "./maps";

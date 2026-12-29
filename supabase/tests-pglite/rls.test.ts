@@ -309,7 +309,7 @@ describe("invariantes do esquema", () => {
     `);
     expect(pk.map((r) => r.column_name)).toEqual(["user_id"]);
     const { rows: pol } = await db.query<{ qual: string | null; with_check: string | null }>(
-      "select qual, with_check from pg_policies where schemaname = 'public' and tablename = 'profiles'",
+      "select qual, with_check from pg_policies where schemaname = 'public' and tablename = 'profiles' and permissive = 'PERMISSIVE'",
     );
     expect(pol.length).toBeGreaterThan(0);
     for (const p of pol) for (const expr of [p.qual, p.with_check]) if (expr) expect(expr).toMatch(/user_id = auth\.uid\(\)/);

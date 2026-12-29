@@ -1,0 +1,36 @@
+[
+ {
+  "claim": "r187 already applies geometric specular AA from the non-perturbed normal, so normal-map detail is not covered.",
+  "stance": "supports",
+  "stance_target": "fabric surface realism in three.js r187",
+  "evidence_type": "empirical",
+  "scope_conditions": "three.js r187 WebGLRenderer source",
+  "quoted_support": "vec3 dxy = max( abs( dFdx( nonPerturbedNormal ) ), abs( dFdy( nonPerturbedNormal ) ) );",
+  "numbers": [],
+  "entities": [
+   "three.js r187"
+  ],
+  "time_period": "r187",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "threejs-r187-physical-material-shaders-geometric-roughness-sheen-specular-occlus"
+ },
+ {
+  "claim": "r187 clamps material roughness to a minimum of 0.045 before adding geometric roughness.",
+  "stance": "supports",
+  "stance_target": "fabric surface realism in three.js r187",
+  "evidence_type": "empirical",
+  "scope_conditions": "three.js r187 WebGLRenderer source",
+  "quoted_support": "material.roughness = max( roughnessFactor, 0.045 );",
+  "numbers": [
+   "0.045"
+  ],
+  "entities": [
+   "three.js r187"
+  ],
+  "time_period": "r187",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "threejs-r187-physical-material-shaders-geometric-roughness-sheen-specular-occlus"
+ }
+]

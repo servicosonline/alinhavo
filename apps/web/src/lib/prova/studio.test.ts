@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BACKDROP_TONES, BACKDROPS, backdropPixels, coverRepeat, frameDistance, LIGHT_SIDE_MAX, STUDIO_DEFAULT } from "./studio";
+import { BODY_FRAME_MARGIN, BACKDROP_TONES, BACKDROPS, backdropPixels, coverRepeat, floorAt, type FloorView, frameDistance, LIGHT_SIDE_MAX, STUDIO_DEFAULT } from "./studio";
 
 const SIZE = 64;
 const mean = (px: Uint8Array, from: number, to: number) => {
@@ -52,6 +52,43 @@ describe("fundo do estúdio", () => {
   });
 });
 
+describe("chão do estúdio", () => {
+  // A câmera inicial da Prova: 1,12 m de altura, a 3,64 m, olhando para 0,88 m.
+  const home: FloorView = { eye: 1.12, behind: 3.64, pitch: Math.atan(0.24 / 3.64), fov: 32, aspect: 0.75 };
+
+  it("em cima é parede, embaixo é chão, e a passagem só cresce", () => {
+    expect(floorAt(home, 0)).toBe(0);
+    expect(floorAt(home, 1)).toBe(1);
+    for (let y = 0.01; y <= 1; y += 0.01) expect(floorAt(home, y)).toBeGreaterThanOrEqual(floorAt(home, y - 0.01));
+  });
+
+  it("o pé pisa no chão, e a sombra mais longa do corpo (3 m) também cabe nele", () => {
+    for (const aspect of [0.56, 0.75, 1, 1.8]) {
+      for (const back of [0, 3]) {
+        // Linha da tela em que se vê o ponto do chão a esta distância atrás do corpo.
+        const down = Math.atan(home.eye / (home.behind + back)) - home.pitch;
+        const screen = 0.5 + Math.tan(down) / (2 * Math.tan((home.fov * Math.PI) / 360));
+        const cover = coverRepeat(aspect).y;
+        expect(floorAt({ ...home, aspect }, 0.5 + (screen - 0.5) * cover)).toBe(1);
+      }
+    }
+  });
+
+  it("de cima vê-se só chão; com a câmera rente a ele, só parede no meio da tela", () => {
+    expect(floorAt({ ...home, eye: 5, behind: 1, pitch: 1.35 }, 0.1)).toBe(1);
+    for (const eye of [0.05, 0, -0.2]) expect(floorAt({ ...home, eye, pitch: -0.1 }, 0.5)).toBe(0);
+  });
+
+  it("o chão é liso e a parede acima dele fica como era", () => {
+    const wall = backdropPixels(STUDIO_DEFAULT, SIZE);
+    const px = backdropPixels(STUDIO_DEFAULT, SIZE, home);
+    const plain = backdropPixels({ ...STUDIO_DEFAULT, backdrop: "liso" }, SIZE, home);
+    const line = SIZE * 4;
+    expect(px.slice(-line * 16)).toEqual(wall.slice(-line * 16));
+    expect(px.slice(0, line * 8)).toEqual(plain.slice(0, line * 8));
+  });
+});
+
 describe("enquadramento", () => {
   it("o fundo cobre a tela sem esticar", () => {
     for (const aspect of [0.5, 0.75, 1, 1.8]) {
@@ -68,6 +105,8 @@ describe("enquadramento", () => {
         const visible = Math.tan((16 * Math.PI) / 180) * (d - radius);
         expect(visible).toBeGreaterThan(halfHeight);
         expect(visible * aspect).toBeGreaterThan(radius);
+        const body = frameDistance(radius, halfHeight, 32, aspect, BODY_FRAME_MARGIN);
+        expect(Math.tan((16 * Math.PI) / 180) * (body - radius)).toBeGreaterThan(halfHeight * 1.05);
       }
     }
   });

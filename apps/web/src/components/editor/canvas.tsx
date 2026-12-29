@@ -1,7 +1,10 @@
 "use client";
 
 import {
+  areaCorners,
+  finishArea,
   pieceAtSize,
+  pieceCenterX,
   seamAllowanceOutline,
   segmentLengths,
   segmentStart,
@@ -19,7 +22,8 @@ import { LabelLayer } from "./label-layer";
 import { NotchesAndDartsLayer } from "./notches-darts-layer";
 
 export type Selection =
-  | { kind: "piece"; pieceId: string }
+  /** `finishId`: a estampa, o bordado ou a etiqueta escolhida na parte. */
+  | { kind: "piece"; pieceId: string; finishId?: string }
   | { kind: "point"; pieceId: string; pointId: string }
   | { kind: "segment"; pieceId: string; index: number }
   | null;
@@ -27,7 +31,11 @@ export type Selection =
 export type DragTarget =
   | { kind: "point"; pieceId: string; pointId: string }
   | { kind: "handle"; pieceId: string; index: number; handle: "c1" | "c2" }
-  | { kind: "piece"; pieceId: string };
+  | { kind: "piece"; pieceId: string }
+  | FinishTarget;
+
+/** A arte pelo corpo (mover), por um canto (redimensionar) ou pela alça de cima (girar); `from`: onde o arrasto começou, em mm. */
+export type FinishTarget = { kind: "finish"; pieceId: string; finishId: string; grip: "body" | "rotate" | 0 | 1 | 2 | 3; from: Point };
 
 type Viewport = { cx: number; cy: number; scale: number }; // centro em mm, px por mm
 
@@ -39,7 +47,7 @@ type Viewport = { cx: number; cy: number; scale: number }; // centro em mm, px p
 export type EditorTool = "select" | "measure" | "line" | "hole" | "transfer";
 
 /** Alvo de um clique no quadro. */
-export type CanvasHit = DragTarget | { kind: "segment"; pieceId: string; index: number };
+export type CanvasHit = Exclude<DragTarget, FinishTarget> | { kind: "segment"; pieceId: string; index: number };
 
 const MIN_SCALE = 0.05;
 const MAX_SCALE = 40;
@@ -64,8 +72,8 @@ type Props = {
   overlay?: (px: (n: number) => number) => React.ReactNode;
   onSelect: (s: Selection) => void;
   onDragStart: (t: DragTarget) => void;
-  /** `delta` em mm desde o início do arrasto. */
-  onDragMove: (t: DragTarget, delta: Point) => void;
+  /** `delta` em mm desde o início do arrasto; `px`: um pixel da tela, em mm. */
+  onDragMove: (t: DragTarget, delta: Point, px: number) => void;
   onDragEnd: (t: DragTarget) => void;
 };
 
@@ -192,10 +200,12 @@ export function PatternCanvas({
   }
 
   function onPointerDown(e: React.PointerEvent) {
-    const hit = parseHit((e.target as Element).closest("[data-hit]"));
+    const at = toMm(e.clientX, e.clientY);
+    const hit = parseHit((e.target as Element).closest("[data-hit]"), at);
 
     if (tool !== "select") {
-      onToolClick?.({ hit, at: toMm(e.clientX, e.clientY) });
+      // Para as outras ferramentas, a arte é a parte que está debaixo dela.
+      onToolClick?.({ hit: hit?.kind === "finish" ? { kind: "piece", pieceId: hit.pieceId } : hit, at });
       if (!hit) {
         drag.current = { mode: "pan", startClient: { x: e.clientX, y: e.clientY }, startVp: vp };
         capture(e.pointerId);
@@ -216,11 +226,13 @@ export function PatternCanvas({
     }
     if (hit.kind === "handle") {
       onSelect({ kind: "segment", pieceId: hit.pieceId, index: hit.index });
+    } else if (hit.kind === "finish") {
+      onSelect({ kind: "piece", pieceId: hit.pieceId, finishId: hit.finishId });
     } else {
       onSelect(hit);
     }
     if (readOnly) return;
-    drag.current = { mode: "edit", target: hit, startMm: toMm(e.clientX, e.clientY), moved: false };
+    drag.current = { mode: "edit", target: hit, startMm: at, moved: false };
     capture(e.pointerId);
   }
 
@@ -242,7 +254,7 @@ export function PatternCanvas({
       d.moved = true;
       onDragStart(d.target);
     }
-    onDragMove(d.target, delta);
+    onDragMove(d.target, delta, 1 / vp.scale);
   }
 
   function onPointerUp(e: React.PointerEvent) {
@@ -341,7 +353,11 @@ export function PatternCanvas({
                     );
                   }),
               )}
-              <FinishesLayer piece={piece} px={px} />
+              <FinishesLayer
+                piece={piece}
+                px={px}
+                cursor={tool !== "select" ? "cursor-crosshair" : readOnly ? "cursor-pointer" : "cursor-move"}
+              />
               <InternalsLayer piece={piece} px={px} />
               <NotchesAndDartsLayer piece={piece} px={px} spots={spots} />
               {/* Faixa larga e invisível em cada segmento, para clicar com folga */}
@@ -387,6 +403,8 @@ export function PatternCanvas({
             );
           }),
         )}
+        {/* Por cima dos pontos: a alça da arte que cai num ponto continua fácil de pegar. */}
+        {tool === "select" && <FinishOverlay doc={doc} selection={selection} px={px} readOnly={readOnly} />}
         {overlay && <g className="pointer-events-none">{overlay(px)}</g>}
       </svg>
 
@@ -461,6 +479,60 @@ function SelectionOverlay({
   );
 }
 
+const CORNERS = [0, 1, 2, 3] as const;
+
+/** A arte escolhida: moldura, medida em cm, cantos para redimensionar, a alça de girar e a guia do meio da parte. */
+function FinishOverlay({ doc, selection, px, readOnly }: { doc: PatternDocument; selection: Selection; px: (n: number) => number; readOnly: boolean }) {
+  if (selection?.kind !== "piece" || !selection.finishId) return null;
+  const piece = doc.pieces.find((p) => p.id === selection.pieceId);
+  const area = finishArea(piece, selection.finishId);
+  if (!piece || !area) return null;
+  const { center, corners } = areaCorners(piece, area);
+  const middle = pieceCenterX(piece);
+  const ys = Object.values(piece.points).map((p) => p.y);
+  const top = { x: (corners[0].x + corners[1].x) / 2, y: (corners[0].y + corners[1].y) / 2 };
+  const up = { x: (corners[0].x - corners[3].x) / area.height, y: (corners[0].y - corners[3].y) / area.height };
+  const knob = { x: top.x + up.x * px(26), y: top.y + up.y * px(26) };
+  const low = Math.max(...corners.map((c) => c.y));
+  const grip = (key: string, at: Point, cursor: string, shape: React.ReactNode) => (
+    <g key={key} transform={`translate(${at.x} ${at.y})`} className={cursor} data-hit="finish" data-piece={piece.id} data-finish-id={area.id} data-grip={key}>
+      <circle r={px(12)} fill="transparent" />
+      {shape}
+    </g>
+  );
+  return (
+    <g data-finish-selected={area.id}>
+      <g className="pointer-events-none">
+        {Math.abs(center.x - middle) < 0.05 && (
+          <line x1={middle} x2={middle} y1={Math.min(...ys)} y2={Math.max(...ys)} stroke="var(--linha)" strokeWidth={1} strokeDasharray="4 3" vectorEffect="non-scaling-stroke" data-center-guide />
+        )}
+        <path d={polygonPath(corners)} fill="none" stroke="var(--linha)" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+        <g transform={`translate(${center.x} ${low + px(18)})`}>
+          <rect x={-px(48)} y={-px(10)} width={px(96)} height={px(17)} rx={px(3)} fill="var(--tinta)" />
+          <text textAnchor="middle" y={px(2.5)} fontSize={px(11)} fill="var(--papel)" data-finish-size>
+            {formatCm(area.width)} × {formatCm(area.height)} cm
+          </text>
+        </g>
+      </g>
+      {!readOnly && (
+        <>
+          <line x1={top.x} y1={top.y} x2={knob.x} y2={knob.y} stroke="var(--linha)" strokeWidth={1.5} vectorEffect="non-scaling-stroke" className="pointer-events-none" />
+          {grip("rotate", knob, "cursor-grab", <circle r={px(6)} fill="white" stroke="var(--linha)" strokeWidth={2} vectorEffect="non-scaling-stroke" />)}
+          {CORNERS.map((c) =>
+            grip(
+              String(c),
+              corners[c],
+              // A diagonal do canto na tela, com a arte girada.
+              (corners[c].x - center.x) * (corners[c].y - center.y) > 0 ? "cursor-nwse-resize" : "cursor-nesw-resize",
+              <rect x={-px(5)} y={-px(5)} width={px(10)} height={px(10)} fill="white" stroke="var(--linha)" strokeWidth={2} vectorEffect="non-scaling-stroke" />,
+            ),
+          )}
+        </>
+      )}
+    </g>
+  );
+}
+
 /** Etiqueta "dobra" do lado de fora da parte, para não cobrir o nome dela. */
 function FoldLabel({ piece, index, px }: { piece: PatternDocument["pieces"][number]; index: number; px: (n: number) => number }) {
   const t = foldText(piece, index, px);
@@ -471,10 +543,10 @@ function FoldLabel({ piece, index, px }: { piece: PatternDocument["pieces"][numb
   );
 }
 
-type Hit = CanvasHit;
+type Hit = CanvasHit | FinishTarget;
 
 /** Lê o alvo do clique a partir dos atributos data-* do elemento. */
-function parseHit(el: Element | null): Hit | null {
+function parseHit(el: Element | null, at: Point): Hit | null {
   if (!el) return null;
   const d = (el as SVGElement).dataset;
   const pieceId = d.piece;
@@ -485,6 +557,10 @@ function parseHit(el: Element | null): Hit | null {
       return { kind: "piece", pieceId };
     case "point":
       return d.point ? { kind: "point", pieceId, pointId: d.point } : null;
+    case "finish": {
+      const grip = d.grip === "rotate" ? "rotate" : (CORNERS.find((c) => String(c) === d.grip) ?? "body");
+      return d.finishId ? { kind: "finish", pieceId, finishId: d.finishId, grip, from: at } : null;
+    }
     case "segment":
       return Number.isInteger(index) ? { kind: "segment", pieceId, index } : null;
     case "handle":

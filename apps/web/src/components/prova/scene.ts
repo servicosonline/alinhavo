@@ -1,14 +1,19 @@
 import * as THREE from "three";
-import type { Decal, GarmentTrim, Seat } from "@alinhavo/cloth";
+import type { Decal, GarmentArt, GarmentTrim, Seat } from "@alinhavo/cloth";
+import { artSheetSide } from "@/lib/prova/art-sheet";
 import { frontmostLine, nearestLine } from "@/lib/prova/edges";
 import { frameAt, frameOf } from "@/lib/prova/motion";
 import type { ProvaPart } from "@/lib/prova/protocol";
 import type { RenderQuality } from "@/lib/prova/quality";
+import { motionBetween, PROMO_SAMPLES } from "@/lib/prova/promo";
 import { turntableAngle, turntablePosition } from "@/lib/prova/video";
-import { frameDistance, type StudioSettings } from "@/lib/prova/studio";
+import { HOLD_CLOTH_MM, sameWithin, STILL_CLOTH_MM } from "@/lib/prova/shot";
+import { BODY_FRAME_MARGIN, frameDistance, type StudioSettings } from "@/lib/prova/studio";
 import { DecalLayer } from "./decal-layer";
 import { grainGridTexture } from "./grain-texture";
-import { bodyMesh, disposeMesh, garmentGroups, garmentMesh, liftGarment, paintGarment, seatMesh, setGarmentQuality, Stage } from "./stage";
+import { Dust } from "./dust";
+import { jpegBlob, recordFrames } from "./promo-video";
+import { ArtPainter, bodyMesh, disposeMesh, garmentGroups, garmentMesh, liftGarment, paintGarment, seatMesh, setGarmentQuality, Stage } from "./stage";
 
 /**
  * Cena 3D da Prova de um tamanho: corpo, roupa, bordas clicáveis e capturas.
@@ -24,7 +29,7 @@ export class ProvaScene {
   private world: THREE.Group;
   private body: THREE.Mesh | null = null;
   private garment: THREE.Mesh | null = null;
-  /** Acabamentos sobre a roupa (pesponto, zíper, etiqueta, estampa). */
+  /** Acabamentos sobre a roupa (pesponto, zíper, etiqueta, bordado, pedraria). */
   private decals: DecalLayer | null = null;
   /** Posições da roupa como a simulação mandou (sem o afastamento visual). */
   private raw: Float32Array | null = null;
@@ -54,6 +59,7 @@ export class ProvaScene {
   private grainTexture: THREE.Texture | null = null;
   private quality: RenderQuality = "alta";
   /** Roupas da malha atual e a cor do tecido (para refazer os materiais ao trocar a qualidade). */
+  private readonly art: ArtPainter;
   private parts: readonly ProvaPart[] = [];
   private color = "#ffffff";
   /** Última pintura (para repintar depois de refazer os materiais). */
@@ -70,6 +76,12 @@ export class ProvaScene {
     this.camera = this.stage.camera;
     this.controls = this.stage.controls;
     this.world = this.stage.world;
+    this.stage.contactCasters = () => [this.body, this.garment, this.seat].filter((m) => m !== null);
+    this.art = new ArtPainter(
+      this.stage,
+      () => this.garment,
+      () => artSheetSide(this.quality, false),
+    );
 
     // Clique (sem arrastar) escolhe a borda; arrastar continua girando a câmera.
     const canvas = this.renderer.domElement;
@@ -103,6 +115,7 @@ export class ProvaScene {
   }
 
   private showBody() {
+    this.stage.touch();
     if (this.body) this.body.visible = !this.garmentOnly;
     if (this.seat) this.seat.visible = !this.garmentOnly;
   }
@@ -128,9 +141,25 @@ export class ProvaScene {
     this.controls.update();
   }
 
+  /** O corpo da cabeça ao chão, com a roupa e o banco, de qualquer lado: o pé cortado tirava a sombra dele da foto. */
+  private bodyFrame(aspect: number) {
+    const box = new THREE.Box3(new THREE.Vector3(), new THREE.Vector3());
+    this.world.updateMatrixWorld();
+    for (const mesh of [this.body, this.garment, this.seat]) {
+      if (!mesh) continue;
+      mesh.geometry.computeBoundingBox();
+      box.union(mesh.geometry.boundingBox!.clone().applyMatrix4(mesh.matrixWorld));
+    }
+    // A câmera gira em volta do eixo do corpo, não do meio da caixa.
+    const radius = Math.max(-box.min.x, box.max.x, -box.min.z, box.max.z, 0.2);
+    const look = new THREE.Vector3(0, (box.min.y + box.max.y) / 2, 0);
+    return { look, distance: frameDistance(radius, (box.max.y - box.min.y) / 2, this.camera.fov, aspect, BODY_FRAME_MARGIN), height: look.y + 0.2 };
+  }
+
   /** Enquadramento das capturas e do vídeo: o corpo inteiro ou, em "só a peça", a roupa. */
   private shotFrame(aspect: number): { look: THREE.Vector3; distance: number; height: number } {
-    const frame = this.garmentOnly ? this.garmentFrame(aspect) : null;
+    if (!this.garmentOnly) return this.bodyFrame(aspect);
+    const frame = this.garmentFrame(aspect);
     if (!frame) return { look: new THREE.Vector3(0, 0.95, 0), distance: 3.1, height: 1.15 };
     frame.look.x = 0;
     frame.look.z = 0;
@@ -138,6 +167,7 @@ export class ProvaScene {
   }
 
   private showSeat(seat: Seat | null) {
+    this.stage.touch();
     if (this.seat) {
       this.world.remove(this.seat);
       disposeMesh(this.seat);
@@ -154,7 +184,7 @@ export class ProvaScene {
     this.stopMotion(false);
     this.restSeat = seat;
     this.showSeat(seat);
-    this.body = this.replace(this.body, bodyMesh(positions, indices, cover));
+    this.body = this.replace(this.body, bodyMesh(positions, indices, this.stage.skin, cover));
     this.showBody();
   }
 
@@ -232,6 +262,7 @@ export class ProvaScene {
   private setBodyPositions(positions: Float32Array) {
     const attr = this.body?.geometry.getAttribute("position") as THREE.BufferAttribute | undefined;
     if (!this.body || !attr || attr.array.length !== positions.length) return;
+    this.stage.touch();
     (attr.array as Float32Array).set(positions);
     attr.needsUpdate = true;
     this.body.geometry.computeVertexNormals();
@@ -240,20 +271,21 @@ export class ProvaScene {
 
   /**
    * `uv`: lugar de cada vértice no tecido plano, em mm; `parts`: as roupas
-   * (cada uma com o material do seu tecido). Os dois vêm do Worker.
+   * (cada uma com o material do seu tecido); `art`: as estampas (`lib/prova/live-art.ts`).
    */
-  setGarment(positions: Float32Array, indices: Uint32Array, color: string, decals: readonly Decal[], uv: Float32Array, parts: readonly ProvaPart[], trim?: GarmentTrim) {
+  setGarment(positions: Float32Array, indices: Uint32Array, color: string, decals: readonly Decal[], uv: Float32Array, parts: readonly ProvaPart[], trim: GarmentTrim, art: GarmentArt) {
     this.stopMotion(false);
     this.parts = parts;
     this.color = color;
     const first = !this.garment;
     const groups = garmentGroups(this.stage.fabrics, parts, indices.length / 3, color, this.quality);
     this.garment = this.replace(this.garment, garmentMesh(positions, indices, groups, uv, this.quality, trim));
+    this.art.paint(art);
     if (this.decals) {
       this.world.remove(this.decals.group);
       this.decals.dispose();
     }
-    this.decals = new DecalLayer(decals);
+    this.decals = new DecalLayer(decals, () => this.stage.touch());
     this.world.add(this.decals.group);
     this.decals.update(this.garment);
     this.raw = positions;
@@ -266,11 +298,26 @@ export class ProvaScene {
    * volta à cor do tecido. `grain` mostra a grade do fio no lugar das cores.
    */
   setMapColors(colors: Float32Array | null, fabricColor: string, grain = false) {
+    const before = this.lastPaint;
     this.lastPaint = { colors, grain };
+    // A lavagem repinta a cada mapa novo: a mesma cor não tira da tela a foto da cena parada.
+    const same = before.colors && colors ? sameWithin(before.colors, colors, 0.002) : before.colors === colors;
+    if (!same || before.grain !== grain || this.color !== fabricColor) this.stage.touch();
     if (!this.garment) return;
     this.color = fabricColor;
     if (grain && !this.grainTexture) this.grainTexture = grainGridTexture(this.renderer.capabilities.getMaxAnisotropy());
     paintGarment(this.garment, colors, fabricColor, grain ? this.grainTexture : null);
+  }
+
+  /** As estampas mudaram (a pessoa mexe nelas no molde): a roupa e a simulação ficam como estão. */
+  setArt(art: GarmentArt) {
+    this.art.update(art);
+  }
+
+  /** As estampas são da vista Tecido: nas de mapa a arte cobriria as cores. */
+  setArtVisible(visible: boolean) {
+    this.stage.fabrics.setArtVisible(visible);
+    this.stage.touch();
   }
 
   /**
@@ -282,9 +329,11 @@ export class ProvaScene {
     this.quality = quality;
     this.stage.setQuality(quality);
     this.rebuildMaterials();
+    this.art.paint();
   }
 
   private rebuildMaterials() {
+    this.stage.touch();
     if (!this.garment) return;
     const old = this.garment.material;
     const groups = garmentGroups(this.stage.fabrics, this.parts, this.garment.geometry.index!.count / 3, this.color, this.quality);
@@ -322,7 +371,10 @@ export class ProvaScene {
 
   /** Novas posições da roupa (mesma topologia); o afastamento visual é o do `liftGarment`. */
   updateGarment(positions: Float32Array) {
+    // Roupa assentada: os quadros que chegam são iguais ao que já está na tela. Só no estúdio, onde a foto espera por isso.
+    if (this.raw && this.stage.awaitsStill && sameWithin(this.raw, positions, this.stage.holdsStill ? HOLD_CLOTH_MM : STILL_CLOTH_MM)) return;
     if (!this.garment || !liftGarment(this.garment, positions)) return;
+    this.stage.touch();
     this.decals?.update(this.garment);
     this.raw = positions;
     this.updateHighlight();
@@ -414,6 +466,86 @@ export class ProvaScene {
     });
   }
 
+  /**
+   * Vídeo de divulgação: a mesma volta, calculada quadro a quadro com desfoque leve e poeira, e depois gravada com
+   * o acabamento de cor (`promo-video.ts`). Nada disto passa pelas capturas nem pelo vídeo 360° da aprovação.
+   */
+  async recordPromo(opts: {
+    seconds: number;
+    fps: number;
+    width: number;
+    height: number;
+    bitrate: number;
+    type: string;
+    signal: AbortSignal;
+    onProgress: (fraction: number) => void;
+  }): Promise<Blob> {
+    const { camera, controls, stage } = this;
+    const position = camera.position.clone();
+    const target = controls.target.clone();
+    const highlightVisible = this.highlight?.visible ?? false;
+    const film = stage.film(PROMO_SAMPLES);
+    const endShot = stage.startShot();
+    const dust = new Dust();
+    const frames: Blob[] = [];
+    const total = Math.round(opts.seconds * opts.fps);
+    // Tocar os quadros leva o tempo do vídeo; calcular, umas quatro vezes isso.
+    const DRAWN = 0.8;
+    try {
+      if (this.highlight) this.highlight.visible = false;
+      controls.enabled = false;
+      stage.holdSize(opts.width, opts.height);
+      const { look, distance, height } = this.shotFrame(opts.width / opts.height);
+      controls.target.copy(look);
+      this.scene.add(dust.points);
+      for (let i = 0; i < total; i++) {
+        film.frame((shutter) => {
+          const t = (i + shutter) / opts.fps;
+          const angle = turntableAngle(t, opts.seconds);
+          const p = turntablePosition(angle, distance, height);
+          camera.position.set(p.x, p.y, p.z);
+          camera.lookAt(look);
+          dust.update(t / opts.seconds, angle, opts.height);
+          this.poseMotion(t);
+        });
+        // `toBlob` espera o navegador ficar à toa: levava mais de 1 s por quadro, contra 0,06 s assim.
+        frames.push(jpegBlob(this.renderer.domElement));
+        // A página respira entre os quadros: a barra anda e o Cancelar funciona.
+        await new Promise((r) => setTimeout(r));
+        opts.signal.throwIfAborted();
+        opts.onProgress((DRAWN * (i + 1)) / total);
+      }
+    } finally {
+      dust.points.removeFromParent();
+      dust.dispose();
+      film.end();
+      endShot();
+      if (this.highlight) this.highlight.visible = highlightVisible;
+      camera.position.copy(position);
+      controls.target.copy(target);
+      camera.lookAt(target);
+      stage.releaseSize();
+      controls.enabled = true;
+      controls.update();
+    }
+    return recordFrames(frames, { ...opts, onProgress: (f) => opts.onProgress(DRAWN + (1 - DRAWN) * f) });
+  }
+
+  /** O movimento que está tocando, no instante `t` (s), misturando os dois quadros guardados em volta. */
+  private poseMotion(t: number) {
+    const m = this.motion;
+    if (!m || m.frames < 2) return;
+    const { from, to, mix } = motionBetween(t, m.fps, m.frames);
+    const blend = (packed: Float32Array) => {
+      const a = frameOf(packed, m.frames, from);
+      const b = frameOf(packed, m.frames, to);
+      return a.map((x, i) => x + (b[i]! - x) * mix);
+    };
+    this.updateGarment(blend(m.garment));
+    this.setBodyPositions(blend(m.body));
+    m.last = -1;
+  }
+
   capture(angle: "atual" | "frente" | "costas" | "lado"): string {
     const W = 900;
     const H = 1200;
@@ -438,7 +570,7 @@ export class ProvaScene {
       this.renderer.setSize(W, H, false);
       this.camera.aspect = W / H;
       this.camera.updateProjectionMatrix();
-      this.stage.render();
+      this.stage.renderShot();
       return this.renderer.domElement.toDataURL("image/jpeg", 0.85);
     } finally {
       endShot();
@@ -469,6 +601,7 @@ export class ProvaScene {
   /** Destaca as bordas de um segmento do molde (as duas metades, se for peça dobrada). */
   setSelected(owner: number | null) {
     this.selected = owner;
+    this.stage.touch();
     if (this.highlight) {
       this.world.remove(this.highlight);
       for (const child of this.highlight.children) {
@@ -518,7 +651,7 @@ export class ProvaScene {
   private onPointerUp = (e: PointerEvent) => {
     const start = this.pointerStart;
     this.pointerStart = null;
-    if (!start || !this.pick || Math.hypot(e.clientX - start.x, e.clientY - start.y) > 5) return;
+    if (!start || !this.pick || this.stage.isFilming || Math.hypot(e.clientX - start.x, e.clientY - start.y) > 5) return;
     this.pick(this.pickAt(e.clientX, e.clientY));
   };
 
@@ -560,6 +693,7 @@ export class ProvaScene {
   }
 
   dispose() {
+    this.art.dispose();
     this.stopMotion(false);
     this.showSeat(null);
     this.setSelected(null);

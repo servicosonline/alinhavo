@@ -1,0 +1,42 @@
+[
+ {
+  "claim": "Appearance dominates dynamics in perception of animated cloth, except silk.",
+  "stance": "supports",
+  "stance_target": "fabric surface realism in the browser 3D try-on",
+  "evidence_type": "empirical",
+  "scope_conditions": "fabric identification and mismatch detection on draped cloth videos; not garments on a body",
+  "quoted_support": "appearance dominates over dynamics, except for the few cases where dynamics are very characteristic, such as in the case of silk.",
+  "numbers": [
+   "7 woven fabrics",
+   "3 camera distances"
+  ],
+  "entities": [
+   "Aliaga",
+   "O'Sullivan"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "sackcloth-or-silk-the-impact-of-appearance-vs-dynamics"
+ },
+ {
+  "claim": "Viewing distance did not change the result within the tested range.",
+  "stance": "supports",
+  "stance_target": "fabric surface realism in the browser 3D try-on",
+  "evidence_type": "empirical",
+  "scope_conditions": "fabric identification and mismatch detection on draped cloth videos; not garments on a body",
+  "quoted_support": "these effects are robust across different viewing distances.",
+  "numbers": [
+   "1728x1123",
+   "1000x650",
+   "520x338"
+  ],
+  "entities": [
+   "Aliaga"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "sackcloth-or-silk-the-impact-of-appearance-vs-dynamics"
+ }
+]

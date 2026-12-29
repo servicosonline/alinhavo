@@ -68,8 +68,13 @@ export const SUPPORT_FAQ: FaqItem[] = [
   },
   {
     q: "Como convido alguém da equipe?",
-    a: "No início da organização, clique em Equipe, convites e API, aba Convidar. Escolha o papel: modelista, estilista, só leitura ou admin. O valor de cada papel e a mensalidade com o convite aparecem antes de enviar. Marque \"Pode criar organizações próprias\" se a pessoa puder ter organizações dela; dá para mudar depois na aba Equipe.",
+    a: "No início da organização, clique em Equipe, convites e API, aba Convidar. Escolha o papel: modelista, estilista, só leitura ou admin. O valor de cada papel e a mensalidade com o convite aparecem antes de enviar. Marque \"Pode criar organizações próprias\" se a pessoa puder ter organizações dela; dá para mudar depois na aba Equipe, em Acessos.",
     tags: "convidar equipe usuário pessoa papel preço valor criar organização",
+  },
+  {
+    q: "Como escolho o que cada pessoa pode fazer?",
+    a: "O papel dá o ponto de partida. No convite, abra Personalizar, embaixo do papel, e marque ou desmarque os acessos: coleções, aprovação, encaixe, produção e pagamentos às facções. Para quem já está na equipe, vá em Configurações, aba Equipe, e clique em Acessos. O preço muda só pelo papel, nunca pelas caixas. Todos na organização continuam vendo tudo: os acessos limitam o que a pessoa faz, não o que ela vê.",
+    tags: "acesso acessos permissão permissões limitar bloquear equipe papel personalizar encaixe pagamento facção",
   },
   {
     q: "Quanto tempo dura o teste grátis?",

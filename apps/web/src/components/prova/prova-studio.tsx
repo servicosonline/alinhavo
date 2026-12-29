@@ -23,6 +23,7 @@ import { FABRIC_COLOR, garmentPaint } from "@/lib/prova/paint";
 import { defaultQuality, deviceHints, QUALITIES, type RenderQuality } from "@/lib/prova/quality";
 import { formatCm } from "@/lib/units";
 import { STUDIO_DEFAULT, type StudioSettings } from "@/lib/prova/studio";
+import { liveArt, onlyPrintsDiffer, withoutPrints } from "@/lib/prova/live-art";
 import { useKept } from "@/lib/use-kept";
 import { ui } from "../ui";
 import { StudioPanel } from "./studio-panel";
@@ -40,9 +41,11 @@ import { VirtualFittingRequest, type VirtualFittingRequester } from "./virtual-f
 import { CLOTH_STATES, clothStateNote, clothStateText, clothStateWarnings, wornDocument, type ClothState } from "@/lib/prova/cloth-state";
 import type { EditorFabric } from "@/lib/editor/shrinkage";
 import { easeNoteFrom, type VirtualFittingSetup } from "@/lib/prova/virtual-fitting";
+import { PromoPanel } from "./promo-panel";
 import { VideoPanel, type VideoPanelHandle } from "./video-panel";
 import { ApprovalKit } from "./approval-kit";
 import { captureViewWarning, KIT_ANGLES, KIT_VIEW, kitCaptures, VIEW_NAME, type KitResult, type ProvaView } from "@/lib/prova/kit";
+import { PROMO_BITRATE, PROMO_HEIGHT, PROMO_WIDTH, promoBlock, promoFileName } from "@/lib/prova/promo";
 import { VIDEO_BITRATE, VIDEO_FPS, VIDEO_HEIGHT, VIDEO_SECONDS, VIDEO_WIDTH, videoFileName } from "@/lib/prova/video";
 import { GradeView } from "./grade-view";
 import { FABRIC_NAME, LookPanel } from "./look-panel";
@@ -202,6 +205,10 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize: measurementsPr
   const [clothChosen, setClothChosen] = useState<ClothState>("lavada");
   const cloth: ClothState = doc.shrinkage ? clothChosen : "lavada";
   const worn = useMemo(() => wornDocument(doc, cloth), [doc, cloth]);
+  // O que o Worker costura: sem as estampas, que a tela imprime sobre a roupa pronta. Mexer só na arte
+  // não troca este molde, então a Prova não remonta e o Acabado fica.
+  const bare = useMemo(() => withoutPrints(worn), [worn]);
+  const sewn = useKept(bare);
   const clothWarnings = clothStateWarnings(doc, productFabric);
   const [edges, setEdges] = useState<ProvaEdges | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
@@ -365,12 +372,17 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize: measurementsPr
     vertices: 0,
   });
 
+  /** O molde com as estampas de agora, para quem monta a cena; `sewingRef`: a roupa na tela ainda é a do molde de antes. */
+  const artRef = useRef({ worn, size });
+  const sewingRef = useRef(false);
+
   /** Pinta a roupa conforme a vista escolhida (cada roupa do look com a sua cor e o seu limite). Só lê refs: é estável. */
   const paint = useCallback((scene: ProvaScene | null) => {
     if (!scene) return;
     const { maps: m, parts, vertices } = lastMapsRef.current;
     const v = viewModeRef.current;
     scene.setStudio(v === "tecido" ? studioRef.current : null);
+    scene.setArtVisible(v === "tecido");
     scene.setMapColors(v === "fio" ? null : garmentPaint(v, m, parts, vertices, washRef.current), colorRef.current, v === "fio");
   }, []);
 
@@ -378,7 +390,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize: measurementsPr
   const show = useCallback(
     (scene: ProvaScene, msg: ReadyMessage | FinishReadyMessage) => {
       scene.setBody(msg.body.positions, msg.body.indices, msg.seat ?? null, msg.body.cover);
-      scene.setGarment(msg.garment.positions, msg.garment.indices, colorRef.current, msg.decals, msg.garment.uv, msg.parts, msg.garment.trim);
+      scene.setGarment(msg.garment.positions, msg.garment.indices, colorRef.current, msg.decals, msg.garment.uv, msg.parts, msg.garment.trim, liveArt(msg.art, artRef.current.worn, artRef.current.size));
       scene.setEdges(msg.edges.lines, msg.edges.owner);
       paint(scene);
     },
@@ -419,6 +431,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize: measurementsPr
       else watchRef.current?.alive();
       const scene = sceneRef.current;
       if (msg.type === "ready") {
+        sewingRef.current = false;
         // A cena carrega à parte: o último "pronto" fica guardado até ela existir.
         lastReadyRef.current = msg;
         previewRef.current = { positions: null, maps: null };
@@ -524,12 +537,14 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize: measurementsPr
   }
 
   /** Grava a volta 360°: a simulação para durante a gravação (a roupa fica parada) e volta depois. */
+  const [videoBusy, setVideoBusy] = useState(false);
   const recordVideo = async (type: string, onProgress: (f: number) => void) => {
     const scene = sceneRef.current;
     if (!scene) throw new Error("A Prova ainda está montando.");
     const worker = workerRef.current;
     const wasRunning = status.kind === "running";
     if (wasRunning) worker?.postMessage({ type: "pause" } satisfies ToWorker);
+    setVideoBusy(true);
     try {
       return await scene.recordTurntable({
         seconds: VIDEO_SECONDS,
@@ -541,6 +556,26 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize: measurementsPr
         onProgress,
       });
     } finally {
+      setVideoBusy(false);
+      if (wasRunning && modeRef.current === "um") worker?.postMessage({ type: "play" } satisfies ToWorker);
+    }
+  };
+
+  /** O vídeo de divulgação fica só no painel dele: não vira `video`, que é o que vai para a cliente. */
+  const [promoBusy, setPromoBusy] = useState(false);
+  // O 360° grava o canvas da cena: a divulgação no meio dele entraria no vídeo da cliente.
+  const promoBlocked = promoBlock({ view, quality, busy: motionState.kind === "preparing" || finishPhase.kind === "running" || kitBusy || videoBusy, ready: status.kind === "running" || status.kind === "paused" });
+  const recordPromo = async (type: string, onProgress: (f: number) => void, signal: AbortSignal) => {
+    const scene = sceneRef.current;
+    if (!scene) throw new Error("A Prova ainda está montando.");
+    const worker = workerRef.current;
+    const wasRunning = status.kind === "running";
+    if (wasRunning) worker?.postMessage({ type: "pause" } satisfies ToWorker);
+    setPromoBusy(true);
+    try {
+      return await scene.recordPromo({ seconds: VIDEO_SECONDS, fps: VIDEO_FPS, width: PROMO_WIDTH, height: PROMO_HEIGHT, bitrate: PROMO_BITRATE, type, signal, onProgress });
+    } finally {
+      setPromoBusy(false);
       if (wasRunning && modeRef.current === "um") worker?.postMessage({ type: "play" } satisfies ToWorker);
     }
   };
@@ -598,14 +633,22 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize: measurementsPr
     if (!worker) return;
     // Outra roupa ou outro corpo: o Acabamento era da configuração de antes.
     dropFinish();
+    sewingRef.current = true;
     setStatus({ kind: "loading" });
     const measurements = measurementsBySize[size] ?? {};
     worker.postMessage({
       type: "init",
-      setup: { doc: worn, size, measurements, fabric, fabricTuning, pose, body, conditions: bodyConditions, bodyKind, sex, layer, extras, openZippers },
+      setup: { doc: sewn, size, measurements, fabric, fabricTuning, pose, body, conditions: bodyConditions, bodyKind, sex, layer, extras, openZippers },
     } satisfies ToWorker);
     watchRef.current?.expect();
-  }, [worn, size, fabric, fabricTuning, pose, body, bodyConditions, bodyKind, sex, measurementsBySize, color, layer, extras, openZippers, dropFinish]);
+  }, [sewn, size, fabric, fabricTuning, pose, body, bodyConditions, bodyKind, sex, measurementsBySize, color, layer, extras, openZippers, dropFinish]);
+
+  // Só as estampas mudaram: a roupa da tela recebe a arte nova. Com o molde mudando junto, a arte espera a costura (`show`).
+  useEffect(() => {
+    artRef.current = { worn, size };
+    const msg = finishShownRef.current ? finishReadyRef.current : lastReadyRef.current;
+    if (msg && !sewingRef.current) sceneRef.current?.setArt(liveArt(msg.art, worn, size));
+  }, [worn, size]);
 
   // A foto do tecido (ou a volta ao mesclado) muda só o material, não a simulação.
   useEffect(() => {
@@ -794,14 +837,15 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize: measurementsPr
     ...(washable(fabric) && !photo ? { wash: WASHES.find((w) => w.id === wash)?.name ?? wash } : {}),
     ...(doc.shrinkage ? { cloth } : {}),
   };
+  const easeSameDoc = useMemo(() => easeBefore !== null && onlyPrintsDiffer(easeBefore.doc, doc), [easeBefore, doc]);
   const easeEffect =
-    easeBefore && easeBefore.doc === doc && easeBefore.size === size && easeBefore.cloth === cloth && runCount > easeBefore.run && easeSettled && maps
+    easeBefore && easeSameDoc && easeBefore.size === size && easeBefore.cloth === cloth && runCount > easeBefore.run && easeSettled && maps
       ? easeChanges(easeBefore.readings, maps.ease)
       : null;
 
   /** A configuração de agora, como o Worker recebe. */
   const setupNow = (): ProvaSetup => ({
-    doc: worn,
+    doc: sewn,
     size,
     measurements: measurementsBySize[size] ?? {},
     fabric,
@@ -929,7 +973,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize: measurementsPr
 
   const stage = (
     <>
-      {mode === "grade" && <GradeView doc={worn} cloth={doc.shrinkage ? cloth : undefined} measurementsBySize={measurementsBySize} estimatedBySize={estimatedBySize} fabric={fabric} pose={pose} bodyKind={bodyKind} sex={sex} color={color} view={view === "fio" ? "tecido" : view} layer={layer} extras={extras} quality={quality} />}
+      {mode === "grade" && <GradeView doc={sewn} worn={worn} cloth={doc.shrinkage ? cloth : undefined} measurementsBySize={measurementsBySize} estimatedBySize={estimatedBySize} fabric={fabric} pose={pose} bodyKind={bodyKind} sex={sex} color={color} view={view === "fio" ? "tecido" : view} layer={layer} extras={extras} quality={quality} />}
       <div
         ref={viewRef}
         className={`${mode === "grade" ? "hidden" : "relative"} h-[50vh] min-h-[18rem] overflow-hidden rounded-lg border border-tinta/15 bg-papel ${split ? "lg:h-[calc(100vh-15rem)]" : "lg:h-[calc(100vh-10rem)]"}`}
@@ -956,6 +1000,8 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize: measurementsPr
 
   const controls = (
       <aside className="space-y-4" aria-label="Controles da Prova">
+        {/* Com o vídeo de divulgação sendo montado, nada mais mexe na cena. */}
+        <fieldset disabled={promoBusy} className="min-w-0 space-y-4">
         <div className={`${ui.card} space-y-3 p-4`}>
           <div className="grid grid-cols-2 gap-1" role="radiogroup" aria-label="Provar">
             {MODES.map((m) => (
@@ -1197,7 +1243,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize: measurementsPr
               )}
             </div>
           )}
-          {mode === "um" && !split && (
+          {mode === "um" && (
             <FinishPanel
               phase={finishPhase}
               shown={finishShown}
@@ -1476,6 +1522,15 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize: measurementsPr
         <p className="text-xs text-tinta-suave">
           Arraste para girar; segure o botão do meio (ou o direito) e arraste para subir e descer; a roda ou dois dedos aproximam.{mode === "um" ? " Clique numa borda para ajustar o molde." : ""}
         </p>
+        </fieldset>
+        {!split && mode === "um" && (
+          <PromoPanel
+            key={`divulgacao-${capturedFor.video}`}
+            record={recordPromo}
+            fileName={(type) => promoFileName("prova", size, type)}
+            blocked={promoBlocked}
+          />
+        )}
       </aside>
   );
 

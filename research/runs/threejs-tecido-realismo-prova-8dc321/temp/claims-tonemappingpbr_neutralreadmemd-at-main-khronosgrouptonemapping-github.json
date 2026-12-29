@@ -1,0 +1,39 @@
+[
+ {
+  "claim": "Base colour is exactly reproduced only for channels between 0.08 and 0.8.",
+  "stance": "supports",
+  "stance_target": "fabric colour fidelity",
+  "evidence_type": "theoretical",
+  "scope_conditions": "three.js r187 WebGL2 unless stated",
+  "quoted_support": "This gives the range of base colors for which the guarantee holds that the base color will be exactly reproduced in the output render",
+  "numbers": [
+   "0.08",
+   "0.8",
+   "0.04",
+   "0.15"
+  ],
+  "entities": [
+   "Khronos"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "tonemappingpbr_neutralreadmemd-at-main-khronosgrouptonemapping-github"
+ },
+ {
+  "claim": "PBR Neutral introduces no hue shifts.",
+  "stance": "supports",
+  "stance_target": "fabric colour fidelity",
+  "evidence_type": "theoretical",
+  "scope_conditions": "three.js r187 WebGL2 unless stated",
+  "quoted_support": "For all input colors, there are no hue shifts (angle around the white axis)",
+  "numbers": [],
+  "entities": [
+   "Khronos"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "tonemappingpbr_neutralreadmemd-at-main-khronosgrouptonemapping-github"
+ }
+]

@@ -1,0 +1,18 @@
+[
+ {
+  "claim": "OutputPass reads the renderer tone mapping, including NeutralToneMapping, so a composer keeps the current look when it ends with it.",
+  "stance": "neutral",
+  "stance_target": "adding this effect to the Prova 3D",
+  "evidence_type": "empirical",
+  "scope_conditions": "three.js r187 WebGL2 unless stated",
+  "quoted_support": "else if ( this._toneMapping === NeutralToneMapping ) this.material.defines.NEUTRAL_TONE_MAPPING",
+  "numbers": [],
+  "entities": [
+   "OutputPass"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "threejs-r187-outputpassjs-source"
+ }
+]

@@ -1,0 +1,18 @@
+[
+ {
+  "claim": "EffectComposer creates its default render target without MSAA samples.",
+  "stance": "neutral",
+  "stance_target": "adding a composer to the Prova 3D",
+  "evidence_type": "empirical",
+  "scope_conditions": "three.js r187 addons",
+  "quoted_support": "renderTarget = new WebGLRenderTarget( this._width * this._pixelRatio, this._height * this._pixelRatio, { type: HalfFloatType } );",
+  "numbers": [],
+  "entities": [
+   "EffectComposer"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "threejs-r187-effectcomposerjs-source"
+ }
+]

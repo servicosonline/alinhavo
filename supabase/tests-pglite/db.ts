@@ -15,9 +15,17 @@ export const SUPABASE_STUB = /* sql */ `
   create role anon nologin noinherit;
   create role authenticated nologin noinherit;
   create role service_role nologin noinherit bypassrls;
+  create role authenticator noinherit;
 
   create schema auth;
   create table auth.users (id uuid primary key, email text);
+  -- Os aplicativos de IA que a pessoa ligou (servidor OAuth do Supabase): só as colunas que usamos.
+  create table auth.oauth_consents (
+    id uuid primary key default gen_random_uuid(),
+    user_id uuid not null references auth.users (id) on delete cascade,
+    client_id uuid not null,
+    revoked_at timestamptz
+  );
 
   create function auth.jwt() returns jsonb language sql stable as $$
     select coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb

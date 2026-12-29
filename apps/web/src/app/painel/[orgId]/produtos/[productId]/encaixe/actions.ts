@@ -12,10 +12,11 @@ import { getSupabaseConfig } from "@/lib/supabase/config";
 import type { Json } from "@/lib/supabase/database.types";
 import { createClient } from "@/lib/supabase/server";
 import { otherBlock } from "@/lib/pattern-blocks";
+import { noAccessText } from "@/lib/member-access";
 
 // Permissão de verdade: RLS e create_marker (owner, admin e modelista, no plano Confecção).
 
-const NO_PERMISSION = "Só donos, admins e modelistas salvam encaixes.";
+const NO_PERMISSION = noAccessText("encaixe");
 
 export type SaveMarkerState = { error?: string; ok?: string; number?: number };
 

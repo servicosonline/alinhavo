@@ -1,0 +1,52 @@
+[
+ {
+  "claim": "PCSS penumbra width is (dReceiver - dBlocker) * wLight / dBlocker.",
+  "stance": "neutral",
+  "stance_target": "realismo do 3D da Prova sem mudar a cor do tecido",
+  "evidence_type": "theoretical",
+  "scope_conditions": "",
+  "quoted_support": "wPenumbra = (dReceiver – dBlocker) ⋅ wLight / dBlocker",
+  "numbers": [],
+  "entities": [
+   "PCSS"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "percentage-closer-soft-shadows"
+ },
+ {
+  "claim": "Shadows sharpen at contact and soften with distance.",
+  "stance": "neutral",
+  "stance_target": "realismo do 3D da Prova sem mudar a cor do tecido",
+  "evidence_type": "empirical",
+  "scope_conditions": "",
+  "quoted_support": "becoming  sharper  as  objects  contact  each \r\nother  and  more  blurry  (softer)  the  further  they  are  apart.",
+  "numbers": [],
+  "entities": [],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "percentage-closer-soft-shadows"
+ },
+ {
+  "claim": "About 75 fps on GeForce 7800 GTX at 640x480 with 36 blocker and 64 PCF samples.",
+  "stance": "neutral",
+  "stance_target": "realismo do 3D da Prova sem mudar a cor do tecido",
+  "evidence_type": "empirical",
+  "scope_conditions": "",
+  "quoted_support": "approximately 75 fps on an NVIDIA GeForce 7800 GTX at \r\n640 x 480 with 36 samples used for the blocker search and \r\n64 for the PCF step.",
+  "numbers": [
+   "75 fps",
+   "36",
+   "64"
+  ],
+  "entities": [
+   "GeForce 7800 GTX"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "percentage-closer-soft-shadows"
+ }
+]

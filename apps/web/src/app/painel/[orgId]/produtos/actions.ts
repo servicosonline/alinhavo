@@ -19,10 +19,11 @@ import { parseMoneyToCents, parseQuantity } from "@/lib/money";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import type { Json, TrimUnit } from "@/lib/supabase/database.types";
 import { createClient } from "@/lib/supabase/server";
+import { noAccessText } from "@/lib/member-access";
 
 // Permissão de verdade: RLS e create_tech_pack (owner, admin, modelista e estilista).
 
-const NO_PERMISSION = "Só donos, admins, modelistas e estilistas editam o produto.";
+const NO_PERMISSION = noAccessText("colecao");
 const UNITS: TrimUnit[] = ["un", "par", "m", "cm"];
 
 async function ctx(orgId: unknown, productId: unknown) {

@@ -1,0 +1,38 @@
+[
+ {
+  "claim": "With PCFShadowMap the library copies shadow depth every frame, adding overhead.",
+  "stance": "neutral",
+  "stance_target": "adding this effect to the Prova 3D",
+  "evidence_type": "empirical",
+  "scope_conditions": "three.js r187 WebGL2 unless stated",
+  "quoted_support": "When `PCFShadowMap` is used, Three.JS enables hardware shadow comparison mode on the depth texture, which is incompatible with the regular texture sampling needed by the godrays shader.",
+  "numbers": [
+   "60"
+  ],
+  "entities": [
+   "three-good-godrays",
+   "PCFShadowMap"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "readmemd"
+ },
+ {
+  "claim": "The effect requires shadow maps and the pmndrs postprocessing EffectComposer. (0.12.0 README, tested up to three 0.182.0; 0.12.2 package.json raises the peer range to <0.188.0.)",
+  "stance": "neutral",
+  "stance_target": "adding this effect to the Prova 3D",
+  "evidence_type": "empirical",
+  "scope_conditions": "three.js r187 WebGL2 unless stated",
+  "quoted_support": "Good godrays effect for three.js using the [pmndrs `postprocessing` library](https://github.com/pmndrs/postprocessing)",
+  "numbers": [],
+  "entities": [
+   "three-good-godrays",
+   "postprocessing"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "readmemd"
+ }
+]

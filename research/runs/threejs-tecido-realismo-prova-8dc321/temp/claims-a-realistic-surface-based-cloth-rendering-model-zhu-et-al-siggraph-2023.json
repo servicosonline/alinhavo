@@ -1,0 +1,39 @@
+[
+ {
+  "claim": "Surface-based cloth models look flat and opaque and miss fibre highlights.",
+  "stance": "supports",
+  "stance_target": "fabric surface realism in the browser 3D try-on",
+  "evidence_type": "expert-opinion",
+  "scope_conditions": "real-time or perceptual rendering of cloth, as stated by the source",
+  "quoted_support": "Surface-based methods are significantly more efficient to represent and render, but they result in a flat and opaque appearance",
+  "numbers": [],
+  "entities": [
+   "Zhu"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "a-realistic-surface-based-cloth-rendering-model-zhu-et-al-siggraph-2023"
+ },
+ {
+  "claim": "The model is path traced and needs an efficient level-of-detail solution before real-time use.",
+  "stance": "supports",
+  "stance_target": "fabric surface realism in the browser 3D try-on",
+  "evidence_type": "empirical",
+  "scope_conditions": "real-time or perceptual rendering of cloth, as stated by the source",
+  "quoted_support": "To apply our model to real-time rendering we need to derive an efficient level-of-detail solution",
+  "numbers": [
+   "~10% extra over Jin et al. 2022 baseline",
+   "256x256 input maps",
+   "AMD Ryzen 9 7950X CPU"
+  ],
+  "entities": [
+   "Zhu",
+   "SpongeCake"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "a-realistic-surface-based-cloth-rendering-model-zhu-et-al-siggraph-2023"
+ }
+]

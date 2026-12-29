@@ -8,9 +8,10 @@ import { parseRollMeters, readRollForm } from "@/lib/fabric-rolls";
 import { isUuid } from "@/lib/ids";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
+import { noAccessText } from "@/lib/member-access";
 
 const EXPIRED = "Sua sessão expirou ou o pedido é inválido.";
-const NO_PERMISSION = "Só donos, admins, modelistas e estilistas mexem no estoque de rolos, no plano Confecção.";
+const NO_PERMISSION = `${noAccessText("producao")} É do plano Confecção.`;
 
 async function ctx(orgId: unknown) {
   if (!getSupabaseConfig() || !isUuid(orgId)) return null;

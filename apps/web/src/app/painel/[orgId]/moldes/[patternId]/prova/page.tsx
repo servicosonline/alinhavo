@@ -7,7 +7,7 @@ import { Loading, NotConfigured, Trail } from "@/components/page-shell";
 import { ui } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { isUuid } from "@/lib/ids";
-import { canEditPatterns, canEditProducts, getMyRole, getOrgPlan, patternLockedByPlan } from "@/lib/org-access";
+import { canEditPatterns, canEditProducts, canRequestApproval, getMember, getOrgPlan, patternLockedByPlan } from "@/lib/org-access";
 import { PLAN_LOCK_TEXT, planAllows } from "@/lib/plans";
 import { currentVersionsFilter, LOOK_COLLECTION_MAX, LOOK_OPTIONS_MAX, lookFabrics, lookOptionsFrom, lookPatterns } from "@/lib/prova/look-options";
 import { editorFabric } from "@/lib/editor/shrinkage";
@@ -17,6 +17,7 @@ import { readSavedBodies } from "@/lib/prova/saved-bodies";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import { ProvaPainel } from "./prova-painel";
+import { noAccessText } from "@/lib/member-access";
 
 type Params = PageProps<"/painel/[orgId]/moldes/[patternId]/prova">["params"];
 
@@ -61,12 +62,12 @@ async function Prova({ params }: { params: Params }) {
     );
   }
 
-  const [versionRes, chartRes, role, plan, othersRes, productRes, photosRes, photoLimitRes, fabricsRes, bodiesRes] = await Promise.all([
+  const [versionRes, chartRes, member, plan, othersRes, productRes, photosRes, photoLimitRes, fabricsRes, bodiesRes] = await Promise.all([
     supabase.from("pattern_versions").select("document, message").eq("pattern_id", pattern.id).eq("number", pattern.current_version).maybeSingle(),
     pattern.size_chart_id
       ? supabase.from("size_charts").select("id, name").eq("id", pattern.size_chart_id).eq("org_id", orgId).maybeSingle()
       : Promise.resolve({ data: null }),
-    getMyRole(supabase, orgId, user.id),
+    getMember(supabase, orgId, user.id),
     getOrgPlan(supabase, orgId),
     // Look: os outros moldes da organização com versão salva, os mais recentes primeiro.
     supabase
@@ -148,7 +149,7 @@ async function Prova({ params }: { params: Params }) {
       ])
     : [{ data: [] as { pattern_id: string; number: number; document: unknown }[] }, { data: [] as { pattern_id: string | null; fabric_id: string | null }[] }];
   // No Grátis, só o primeiro molde da organização ganha versão nova (o ajuste da Prova também).
-  const canEdit = canEditPatterns(role) && !(await patternLockedByPlan(supabase, orgId, pattern.id, plan));
+  const canEdit = canEditPatterns(member) && !(await patternLockedByPlan(supabase, orgId, pattern.id, plan));
   const fabricOptions = fabricOptionsFrom(fabricsRes.data ?? []);
   const fabricOf = lookFabrics(otherProducts ?? [], fabricOptions);
   const lookOptions = lookOptionsFrom(
@@ -166,8 +167,8 @@ async function Prova({ params }: { params: Params }) {
         monthlyLimit: photoLimitRes.data ?? undefined,
         blocked: !planAllows(plan, "colecao")
           ? PLAN_LOCK_TEXT.colecao
-          : !canEditProducts(role, plan)
-          ? "Só donos, admins, modelistas e estilistas geram fotos do produto."
+          : !canEditProducts(member, plan)
+          ? noAccessText("colecao")
           : !process.env.OPENAI_API_KEY?.trim()
             ? "As fotos por IA ainda não foram configuradas neste ambiente."
             : null,
@@ -180,8 +181,8 @@ async function Prova({ params }: { params: Params }) {
         productName: product.name,
         blocked: !planAllows(plan, "colecao")
           ? PLAN_LOCK_TEXT.colecao
-          : !canEditProducts(role, plan)
-            ? "Só donos, admins, modelistas e estilistas registram provas no diário."
+          : !canEditProducts(member, plan)
+            ? noAccessText("colecao")
             : null,
       }
     : null;
@@ -220,6 +221,7 @@ async function Prova({ params }: { params: Params }) {
       <ProvaPainel
         orgId={orgId}
         canEdit={canEdit}
+        canApprove={canRequestApproval(member)}
         approvalLocked={planAllows(plan, "aprovacao") ? null : PLAN_LOCK_TEXT.aprovacao}
         patternId={pattern.id}
         version={pattern.current_version}

@@ -129,9 +129,11 @@ describe("heatherColor e FABRIC_LOOK", () => {
       expect(look.roughness).toBeGreaterThan(0);
       expect(look.roughness).toBeLessThanOrEqual(1);
     }
-    expect(FABRIC_LOOK.chiffon.transmission).toBeGreaterThan(FABRIC_LOOK.linho.transmission!);
-    expect(FABRIC_LOOK.linho.transmission).toBeGreaterThan(FABRIC_LOOK.viscose.transmission!);
-    expect(FABRIC_LOOK.jeans.transmission).toBeUndefined();
+    // A luz atravessa o chiffon mais que o linho e a viscose; ver através, só no chiffon (nos outros a parede manchava a cor).
+    expect(FABRIC_LOOK.chiffon.through).toBeGreaterThan(FABRIC_LOOK.linho.through!);
+    expect(FABRIC_LOOK.linho.through).toBeGreaterThan(FABRIC_LOOK.viscose.through!);
+    expect(FABRIC_LOOK.jeans.through).toBeUndefined();
+    expect(Object.keys(FABRIC_LOOK).filter((id) => FABRIC_LOOK[id as keyof typeof FABRIC_LOOK].transmission)).toEqual(["chiffon"]);
   });
 });
 

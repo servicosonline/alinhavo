@@ -1,0 +1,7 @@
+{"sub_questions":["Qual a faixa medida de espessura, gramatura, flexão e esticamento de cada tecido?","Como a espessura se relaciona com a rigidez à flexão?","Os presets da Prova estão dentro das faixas?","O que mudar?"],
+"entities":[{"name":"12 tecidos: malha jersey, plano leve, jeans, tricoline, viscose, linho, crepe, chiffon, sarja, jeans com elastano, ribana, moletom","type":"category","required_fields":["espessura","gramatura","flexão","esticamento"]}],
+"required_formats":["tabela"],"required_sections":[],
+"required_section_headings":["## 1. Resposta curta","## 2. Valores medidos por tecido","## 3. Espessura e rigidez à flexão","## 4. Comparação com os presets da Prova","## 5. O que recomendo mudar e o que falta medir"],
+"time_horizons":[],"time_periods":[],"scope_conditions":["tecidos de vestuário","sem mexer no código"],
+"pipeline_tier":"light","response_format":"short","citation_style":"inline",
+"levers":{"register":"analyze","register_confidence":"high","domain_notes":"Academic textile papers with measured tables first (KES-FB, FAST, ASTM D1388, ISO 5084). Always record test pressure for thickness and units for bending. Vendor or blog values are weak evidence; age of the paper does not matter.","inference_depth":"standard","rationale":{"register":"compara presets com medidas","inference_depth":"levantamento"}}}

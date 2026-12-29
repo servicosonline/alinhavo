@@ -1,0 +1,75 @@
+[
+ {
+  "claim": "GTAO costs 0.5 ms per frame on PS4 at 1080p, using half resolution plus temporal and spatial filtering.",
+  "stance": "neutral",
+  "stance_target": "realismo do 3D da Prova sem mudar a cor do tecido",
+  "evidence_type": "empirical",
+  "scope_conditions": "",
+  "quoted_support": "in just 0.5 ms\r\nper frame (on a Sony Playstation 4, for a game running at 1080p)",
+  "numbers": [
+   "0.5 ms",
+   "1080p"
+  ],
+  "entities": [
+   "GTAO",
+   "PS4"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "practical-realtime-strategies-for-accurate-indirect-occlusion"
+ },
+ {
+  "claim": "Multi-bounce fit: G(A,rho)=a A^3 - b A^2 + c A with a=2.0404rho-0.3324, b=4.7951rho-0.6417, c=2.7552rho+0.6903.",
+  "stance": "neutral",
+  "stance_target": "realismo do 3D da Prova sem mudar a cor do tecido",
+  "evidence_type": "theoretical",
+  "scope_conditions": "",
+  "quoted_support": "a(ρ) = 2.0404 ρ −0.3324,\r\nb(ρ) = 4.7951 ρ −0.6417,\r\nc(ρ) = 2.7552 ρ + 0.6903.",
+  "numbers": [
+   "2.0404",
+   "0.3324",
+   "4.7951",
+   "0.6417",
+   "2.7552",
+   "0.6903"
+  ],
+  "entities": [
+   "GTAO"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "practical-realtime-strategies-for-accurate-indirect-occlusion"
+ },
+ {
+  "claim": "Effective 96 sample directions per pixel from 4x4 bilateral neighbourhood and 6 temporal rotations.",
+  "stance": "neutral",
+  "stance_target": "realismo do 3D da Prova sem mudar a cor do tecido",
+  "evidence_type": "empirical",
+  "scope_conditions": "",
+  "quoted_support": "total of\r\n4 × 4 × 6 = 96 effective sampled directions per pixel",
+  "numbers": [
+   "96"
+  ],
+  "entities": [],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "practical-realtime-strategies-for-accurate-indirect-occlusion"
+ },
+ {
+  "claim": "Screen-space AO over-occludes thin features; a thickness heuristic is needed.",
+  "stance": "neutral",
+  "stance_target": "realismo do 3D da Prova sem mudar a cor do tecido",
+  "evidence_type": "empirical",
+  "scope_conditions": "",
+  "quoted_support": "since we cannot infer thickness from a depth buffer, thin\r\nfeatures tend to cast too much occlusion to be realistic.",
+  "numbers": [],
+  "entities": [],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "practical-realtime-strategies-for-accurate-indirect-occlusion"
+ }
+]
