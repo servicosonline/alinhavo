@@ -1,0 +1,37 @@
+[
+ {
+  "claim": "The shortening of averaged normals measures normal variation and can remove specular sparkling.",
+  "stance": "supports",
+  "stance_target": "fabric surface realism in the browser 3D try-on",
+  "evidence_type": "theoretical",
+  "scope_conditions": "real-time or perceptual rendering of cloth, as stated by the source",
+  "quoted_support": "how the shortening can be used as a measure of normal variation to eliminate the common problem of strobing/sparkling noise due to aliasing of specular highlights.",
+  "numbers": [
+   "sigma^2 = (1-|Na|)/|Na|",
+   "ft = |Na|/(|Na| + s(1-|Na|))"
+  ],
+  "entities": [
+   "Toksvig"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "technical-brief"
+ },
+ {
+  "claim": "A low average normal length makes the highlight wider and fainter (duller surface).",
+  "stance": "supports",
+  "stance_target": "fabric surface realism in the browser 3D try-on",
+  "evidence_type": "theoretical",
+  "scope_conditions": "real-time or perceptual rendering of cloth, as stated by the source",
+  "quoted_support": "This makes the specular highlight wider and fainter making the surface appear more dull.",
+  "numbers": [],
+  "entities": [
+   "Toksvig"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "technical-brief"
+ }
+]

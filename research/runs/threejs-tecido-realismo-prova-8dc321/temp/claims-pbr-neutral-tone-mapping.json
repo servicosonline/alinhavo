@@ -1,0 +1,55 @@
+[
+ {
+  "claim": "Under even white lighting any baseColor with channels below sRGB 231 is faithfully reproduced by PBR Neutral.",
+  "stance": "supports",
+  "stance_target": "fabric colour fidelity",
+  "evidence_type": "theoretical",
+  "scope_conditions": "three.js r187 WebGL2 unless stated",
+  "quoted_support": "Converting 0.8 to sRGB gives 231, so any baseColor with R, G, and B values below 231 will be faithfully reproduced under even, white lighting. The compression reduces 255 to 243",
+  "numbers": [
+   "231",
+   "243",
+   "0.8"
+  ],
+  "entities": [
+   "Khronos PBR Neutral"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "pbr-neutral-tone-mapping"
+ },
+ {
+  "claim": "ACES and AgX cause significant saturation loss for product colour.",
+  "stance": "refutes",
+  "stance_target": "switching tone mapper for a filmic look",
+  "evidence_type": "expert-opinion",
+  "scope_conditions": "three.js r187 WebGL2 unless stated",
+  "quoted_support": "The primary problem with ACES (and even AgX) tone mapping reported by e-commerce users is their significant loss of saturation.",
+  "numbers": [],
+  "entities": [
+   "ACES",
+   "AgX"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "pbr-neutral-tone-mapping"
+ },
+ {
+  "claim": "Using marketing-approved colour as baseColor with grayscale lighting avoids skewing it.",
+  "stance": "supports",
+  "stance_target": "neutral lighting",
+  "evidence_type": "expert-opinion",
+  "scope_conditions": "three.js r187 WebGL2 unless stated",
+  "quoted_support": "We decided instead to take the practical approach of using the marketing-approved color as baseColor, with simple grayscale lighting to avoid skewing it.",
+  "numbers": [],
+  "entities": [
+   "Google Store"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "pbr-neutral-tone-mapping"
+ }
+]

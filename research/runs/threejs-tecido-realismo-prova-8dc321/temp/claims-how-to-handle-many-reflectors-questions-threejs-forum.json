@@ -1,0 +1,21 @@
+[
+ {
+  "claim": "With about 6 or 7 Reflector objects an app became very laggy.",
+  "stance": "neutral",
+  "stance_target": "adding this effect to the Prova 3D",
+  "evidence_type": "anecdotal",
+  "scope_conditions": "2020, forum report, hardware not stated",
+  "quoted_support": "As soon an we reach about 6 or 7 Reflectors the App gets very laggy and the OrbitControls are barely usable.",
+  "numbers": [
+   "6-7",
+   "13"
+  ],
+  "entities": [
+   "three.js Reflector"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "low",
+  "source_note_id": "how-to-handle-many-reflectors-questions-threejs-forum"
+ }
+]

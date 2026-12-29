@@ -1,0 +1,35 @@
+[
+ {
+  "claim": "With multi-bounce AO, at AO 0.5 white darkens to 0.9 instead of 0.5 and black to 0.5.",
+  "stance": "supports",
+  "stance_target": "realismo do 3D da Prova sem mudar a cor do tecido",
+  "evidence_type": "empirical",
+  "scope_conditions": "",
+  "quoted_support": "At AO 0.5, white now darkens to 0.9 instead of 0.5, black still darkens to 0.5. Saturated colors stay saturated in crevices instead of turning grey.",
+  "numbers": [
+   "0.5",
+   "0.9"
+  ],
+  "entities": [
+   "three.js"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "meshstandardmaterial-use-multi-bounce-ambient-occlusion-by-mrdoob-pull-request-3"
+ },
+ {
+  "claim": "Sheen and clearcoat keep the plain AO value.",
+  "stance": "neutral",
+  "stance_target": "realismo do 3D da Prova sem mudar a cor do tecido",
+  "evidence_type": "empirical",
+  "scope_conditions": "",
+  "quoted_support": "Only `MeshStandardMaterial` and `MeshPhysicalMaterial`. Clearcoat and sheen keep the plain AO value.",
+  "numbers": [],
+  "entities": [],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "meshstandardmaterial-use-multi-bounce-ambient-occlusion-by-mrdoob-pull-request-3"
+ }
+]

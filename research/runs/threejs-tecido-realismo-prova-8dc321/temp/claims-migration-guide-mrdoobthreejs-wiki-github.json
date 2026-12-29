@@ -1,0 +1,179 @@
+[
+ {
+  "claim": "r182 deprecated PCFSoftShadowMap in WebGLRenderer.",
+  "stance": "neutral",
+  "stance_target": "realismo do 3D da Prova sem mudar a cor do tecido",
+  "evidence_type": "empirical",
+  "scope_conditions": "",
+  "quoted_support": "`PCFSoftShadowMap` with `WebGLRenderer` is now deprecated. Use `PCFShadowMap` which is now soft as well.",
+  "numbers": [
+   "r182"
+  ],
+  "entities": [
+   "three.js"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "migration-guide-mrdoobthreejs-wiki-github"
+ },
+ {
+  "claim": "r187 changed PMREM to cube render targets; materials look slightly different.",
+  "stance": "neutral",
+  "stance_target": "realismo do 3D da Prova sem mudar a cor do tecido",
+  "evidence_type": "empirical",
+  "scope_conditions": "",
+  "quoted_support": "PMREMs are now based on cube render targets",
+  "numbers": [
+   "r187"
+  ],
+  "entities": [
+   "PMREM"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "migration-guide-mrdoobthreejs-wiki-github"
+ },
+ {
+  "claim": "r188 removes GTAOPass, SAOPass, SSAOPass and their shaders for WebGLRenderer.",
+  "stance": "neutral",
+  "stance_target": "realismo do 3D da Prova sem mudar a cor do tecido",
+  "evidence_type": "empirical",
+  "scope_conditions": "",
+  "quoted_support": "`GTAOPass`, `SAOPass`, `SSAOPass`, `GTAOShader`, `SAOShader`, `SSAOShader`, `DepthLimitedBlurShader` and `PoissonDenoiseShader` have been removed",
+  "numbers": [
+   "r188",
+   "#36077"
+  ],
+  "entities": [
+   "three.js"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "migration-guide-mrdoobthreejs-wiki-github"
+ },
+ {
+  "claim": "r188 removes the WebGL ProgressiveLightMap.",
+  "stance": "neutral",
+  "stance_target": "realismo do 3D da Prova sem mudar a cor do tecido",
+  "evidence_type": "empirical",
+  "scope_conditions": "",
+  "quoted_support": "`ProgressiveLightMap` (`ProgressiveLightMap.js`) has been removed",
+  "numbers": [
+   "r188",
+   "#36061"
+  ],
+  "entities": [],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "migration-guide-mrdoobthreejs-wiki-github"
+ },
+ {
+  "claim": "r188 enables multi-bounce AO in Standard and Physical materials.",
+  "stance": "neutral",
+  "stance_target": "realismo do 3D da Prova sem mudar a cor do tecido",
+  "evidence_type": "empirical",
+  "scope_conditions": "",
+  "quoted_support": "now use multi-bounce ambient occlusion which noticeably weakens occlusion on bright and metallic surfaces for all AO sources",
+  "numbers": [
+   "r188",
+   "#35586"
+  ],
+  "entities": [],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "migration-guide-mrdoobthreejs-wiki-github"
+ },
+ {
+  "claim": "r188 removes SubsurfaceScatteringShader.",
+  "stance": "neutral",
+  "stance_target": "realismo do 3D da Prova sem mudar a cor do tecido",
+  "evidence_type": "empirical",
+  "scope_conditions": "",
+  "quoted_support": "`SubsurfaceScatteringShader` has been removed",
+  "numbers": [
+   "r188",
+   "#36046"
+  ],
+  "entities": [],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "migration-guide-mrdoobthreejs-wiki-github"
+ },
+ {
+  "claim": "r183 changed RoomEnvironment lighting.",
+  "stance": "neutral",
+  "stance_target": "realismo do 3D da Prova sem mudar a cor do tecido",
+  "evidence_type": "empirical",
+  "scope_conditions": "",
+  "quoted_support": "The scene position of `RoomEnvironment` has been updated.",
+  "numbers": [
+   "r183"
+  ],
+  "entities": [],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "migration-guide-mrdoobthreejs-wiki-github"
+ },
+ {
+  "claim": "r181 changed PBR indirect specular, energy conservation (rough materials brighter) and PMREM reflections.",
+  "stance": "neutral",
+  "stance_target": "realismo do 3D da Prova sem mudar a cor do tecido",
+  "evidence_type": "empirical",
+  "scope_conditions": "",
+  "quoted_support": "That means rough materials tend to be a bit brighter than in previous versions.",
+  "numbers": [
+   "r181",
+   "roughness > 0.5"
+  ],
+  "entities": [
+   "three.js"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "migration-guide-mrdoobthreejs-wiki-github"
+ },
+ {
+  "claim": "r180 renamed RGBELoader to HDRLoader.",
+  "stance": "neutral",
+  "stance_target": "realismo do 3D da Prova sem mudar a cor do tecido",
+  "evidence_type": "empirical",
+  "scope_conditions": "",
+  "quoted_support": "`RGBELoader` has been renamed to `HDRLoader`.",
+  "numbers": [
+   "r180"
+  ],
+  "entities": [
+   "HDRLoader"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "migration-guide-mrdoobthreejs-wiki-github"
+ },
+ {
+  "claim": "Inline tone mapping only applies when rendering to screen; post-processing needs OutputPass.",
+  "stance": "neutral",
+  "stance_target": "realismo do 3D da Prova sem mudar a cor do tecido",
+  "evidence_type": "empirical",
+  "scope_conditions": "",
+  "quoted_support": "The inline tone mapping controlled via `WebGLRenderer.toneMapping` only works when rendering to screen now",
+  "numbers": [
+   "r154"
+  ],
+  "entities": [
+   "OutputPass"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "migration-guide-mrdoobthreejs-wiki-github"
+ }
+]

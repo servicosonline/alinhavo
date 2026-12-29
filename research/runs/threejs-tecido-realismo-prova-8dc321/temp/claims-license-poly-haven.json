@@ -1,0 +1,48 @@
+[
+ {
+  "claim": "All Poly Haven assets are CC0.",
+  "stance": "neutral",
+  "stance_target": "realismo do 3D da Prova sem mudar a cor do tecido",
+  "evidence_type": "legal",
+  "scope_conditions": "",
+  "quoted_support": "Our assets are all licensed as [CC0](https://creativecommons.org/publicdomain/zero/1.0/)",
+  "numbers": [
+   "CC0"
+  ],
+  "entities": [
+   "Poly Haven"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "license-poly-haven"
+ },
+ {
+  "claim": "They can be redistributed inside a sold product.",
+  "stance": "neutral",
+  "stance_target": "realismo do 3D da Prova sem mudar a cor do tecido",
+  "evidence_type": "legal",
+  "scope_conditions": "",
+  "quoted_support": "**You can redistribute them** , share them around, include them when sharing your own work, or even in a product you sell.",
+  "numbers": [],
+  "entities": [],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "license-poly-haven"
+ },
+ {
+  "claim": "The public API has separate terms.",
+  "stance": "neutral",
+  "stance_target": "realismo do 3D da Prova sem mudar a cor do tecido",
+  "evidence_type": "legal",
+  "scope_conditions": "",
+  "quoted_support": "The use of the public API hosted at api.polyhaven.com is governed by separate",
+  "numbers": [],
+  "entities": [],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "license-poly-haven"
+ }
+]
