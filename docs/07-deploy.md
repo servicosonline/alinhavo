@@ -206,7 +206,7 @@ A migração `20261224110000_trava_login_de_ia.sql` liga uma função que a API 
 2. Um login de IA sem a chave: qualquer pedido à API volta 403.
 3. Com a chave no cabeçalho `x-conector-chave`: lê `products`, não lê `contractors`, não grava.
 4. Depois de renovar o login de IA, a marca `client_id` continua no token.
-5. O login de IA não consegue trocar e-mail nem senha no serviço de login. **Se conseguir, o conector não abre.** (Em 22/12/2026, no `alinhavo-testes`, os itens 2 a 5 passaram; do 1, entrar, abrir as telas, comentar e receber o comentário em tempo real também passaram; falta `/aprovar` pela tela e o Stripe.)
+5. O login de IA não consegue trocar e-mail nem senha no serviço de login. **Se conseguir, o conector não abre.** (Em 22/12/2026, no `alinhavo-testes`, os itens 2 a 5 passaram; do 1, entrar, abrir as telas, comentar e receber o comentário em tempo real também passaram; em 28/12/2026, `/aprovar` pela tela e o caminho do Stripe, com avisos assinados por nós.)
 
 Chave do conector, no *SQL Editor* (aparece uma vez só; guarde como segredo no servidor, nunca em `NEXT_PUBLIC_*`):
 

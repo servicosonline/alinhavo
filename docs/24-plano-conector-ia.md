@@ -177,7 +177,9 @@ Migração `20261224110000_trava_login_de_ia.sql`, ainda **sem publicar**. Ficou
 - Duas consultas: **Atrasos** e **Situação da OP**, com as mesmas contas das telas. As remessas às facções ainda não entram, e a resposta avisa.
 - Limite de 30 pedidos por minuto e 500 em 24 horas por pessoa, e registro de quem consultou o quê.
 
-**Falta para fechar a etapa A:** ligar um Claude de verdade. Ele não alcança o computador de desenvolvimento; precisa de um endereço público de teste, ligado ao `alinhavo-testes` e nunca à produção.
+**Testado com um Claude de verdade** (28/12/2026, pelo Paulo, com o Claude Code 2.1.358 no próprio computador e o app em `localhost`, ligado ao `alinhavo-testes`): permissão, Atrasos e Situação da OP iguais às telas; pedido para mudar a entrega recusado; depois de Desligar em Minha conta, a consulta seguinte já pediu novo login. O código de cliente foi cadastrado à mão e passado no comando (`--client-id`, `--callback-port`).
+
+**Falta conferir:** o Claude do site e do celular e o ChatGPT, que precisam de um endereço público de teste, ligado ao `alinhavo-testes` e nunca à produção.
 
 **Só dá para conferir no projeto de testes:** a função que roda antes de cada pedido na API de verdade, o cabeçalho chegando ao banco, a marca `client_id` depois de renovar o login, a revogação e a troca de e-mail ou senha. Resultado abaixo. Roteiro em `docs/07-deploy.md`.
 
@@ -185,7 +187,10 @@ Migração `20261224110000_trava_login_de_ia.sql`, ainda **sem publicar**. Ficou
 
 As 83 migrações entraram e 41 conferências passaram, com contas fictícias já apagadas:
 
-- **App comum:** criar organização, gravar e ler, isolamento entre pessoas, visitante e `service_role` funcionam com a trava ligada. Pelas telas: entrar, produção, coleções, comentar e receber comentário em tempo real. O Stripe e o `/aprovar` pela tela ainda não.
+- **App comum:** criar organização, gravar e ler, isolamento entre pessoas, visitante e `service_role` funcionam com a trava ligada. Pelas telas: entrar, produção, coleções, comentar e receber comentário em tempo real. Em 28/12/2026 passaram também:
+
+- **`/aprovar`:** link com três imagens e vídeo gerado pela Prova, aberto e respondido sem login; a resposta apareceu no molde.
+- **Stripe:** a função publicada no projeto de testes registrou uma fatura paga, não duplicou o aviso repetido e recusou assinatura falsa. Ativar e cancelar o plano passaram com o código da função e o banco de verdade, com a resposta do Stripe imitada. **Nenhum aviso saiu do próprio Stripe.**
 - **Login de IA:** sem a chave, ou com a chave errada, nada passa. Com ela, lê produtos, não lê facções nem perfis (com dados lá dentro), não grava e só chama a função liberada.
 - **Senha e e-mail:** o Supabase recusa o token de aplicativo (403, `no_authorization`), também para o segundo fator. **O bloqueio do piloto caiu.**
 - `client_id` continua no token depois de renovar.
