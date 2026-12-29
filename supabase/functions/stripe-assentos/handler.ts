@@ -18,10 +18,12 @@ import { sameSecret } from "../webhooks-dispatch/handler.ts";
 
 export const SYNC_BATCH = 20;
 
-/** Preço do assento Estilista quando ele entra numa assinatura que não o tinha (o de lib/plans.ts, conferido em teste). */
+/** Preço do assento Estilista quando ele entra numa assinatura que não o tinha: o de tabela (os de lib/plans.ts, conferidos em teste). */
 export const STYLIST_CENTS: Readonly<Record<"month" | "year", number>> = { month: 5900, year: 59000 };
+/** O mesmo assento para quem tem o preço fundador garantido. */
+export const FOUNDER_STYLIST_CENTS: typeof STYLIST_CENTS = { month: 5900, year: 59000 };
 
-export type SeatClaim = { org_id: string; subscription_id: string; full_people: number; stylists: number };
+export type SeatClaim = { org_id: string; subscription_id: string; full_people: number; stylists: number; founder: boolean };
 export type FormValue = string | number | boolean;
 
 export type Deps = {
@@ -41,7 +43,7 @@ export type Deps = {
 const productOf = (p: string | { id: string }) => (typeof p === "string" ? p : p.id);
 
 /** O que mudar na assinatura para a equipe de agora; null = já está certa. */
-export function seatChange(sub: StripeSubscription, team: { full_people: number; stylists: number }): Record<string, FormValue> | null {
+export function seatChange(sub: StripeSubscription, team: Pick<SeatClaim, "full_people" | "stylists" | "founder">): Record<string, FormValue> | null {
   const main = sub.items.data.find((i) => PLAN_PRODUCT[productOf(i.price.product)]);
   if (!main) throw new Error("assinatura sem um plano conhecido");
   const stylist = sub.items.data.find((i) => productOf(i.price.product) === STYLIST_PRODUCT);
@@ -60,7 +62,7 @@ export function seatChange(sub: StripeSubscription, team: { full_people: number;
       "[quantity]": stylists,
       "[price_data][currency]": sub.currency,
       "[price_data][product]": STYLIST_PRODUCT,
-      "[price_data][unit_amount]": STYLIST_CENTS[interval],
+      "[price_data][unit_amount]": Math.min(STYLIST_CENTS[interval], team.founder ? FOUNDER_STYLIST_CENTS[interval] : Infinity),
       "[price_data][recurring][interval]": interval,
     });
   }

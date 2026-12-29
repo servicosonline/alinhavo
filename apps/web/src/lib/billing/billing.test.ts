@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import * as edge from "../../../../../supabase/functions/stripe-webhook/handler";
 import { teamMonthlyCents, type TeamRole } from "../invite-price";
-import { ANNUAL_MONTHS, planById } from "../plans";
+import { ANNUAL_MONTHS, FOUNDER, PLANS, founderPlan, planById } from "../plans";
 import { parseBillingDetails } from "./details";
 import { PAYMENT_IN_FLIGHT, openCheckout, type CheckoutStore } from "./open-checkout";
 import { PLAN_PRODUCT, STYLIST_PRODUCT, paidPlans, quoteFor, type Quote } from "./quote";
@@ -39,6 +39,29 @@ describe("valor da assinatura", () => {
     expect(quoteFor("confeccao", "mensal", Array(50).fill("modelista")).ok).toBe(true);
     expect(quoteFor("confeccao", "mensal", Array(51).fill("modelista")).ok).toBe(false);
     expect(quoteFor("confeccao", "mensal", ["owner", ...Array(51).fill("estilista")]).ok).toBe(false);
+  });
+});
+
+describe("preço fundador", () => {
+  it("a tabela subiu: o fundador paga o de lançamento, os outros o novo; se ela baixar, vale o menor", () => {
+    const antes = PLANS.map((p) => ({ ...p }));
+    const tabela = (modelista: number, cheio: number, estilista: number) => {
+      planById("modelista").precoPorUsuarioCents = modelista;
+      Object.assign(planById("confeccao"), { precoPorUsuarioCents: cheio, precoEstilistaCents: estilista });
+    };
+    try {
+      tabela(9700, 14900, 7900);
+      expect(cotacao("modelista", "mensal", EQUIPE, true).totalCents).toBe(3 * 6900);
+      expect(cotacao("modelista", "mensal", EQUIPE).totalCents).toBe(3 * 9700);
+      expect(cotacao("confeccao", "anual", EQUIPE, true).totalCents).toBe((2 * 11900 + 5900) * ANNUAL_MONTHS);
+      expect(cotacao("confeccao", "anual", EQUIPE).totalCents).toBe((2 * 14900 + 7900) * ANNUAL_MONTHS);
+      tabela(5000, 9000, 4000);
+      expect(cotacao("confeccao", "mensal", EQUIPE, true).totalCents).toBe(2 * 9000 + 4000);
+    } finally {
+      PLANS.forEach((p, i) => Object.assign(p, antes[i]));
+    }
+    expect(founderPlan(planById("gratis"))).toBe(planById("gratis"));
+    expect(FOUNDER.precos).toEqual({ modelista: 6900, confeccao: 11900, estilista: 5900 });
   });
 });
 

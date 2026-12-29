@@ -9,7 +9,7 @@ import { paidPlans, quoteFor, type PaidPlanId } from "@/lib/billing/quote";
 import { formatDocument } from "@/lib/document";
 import type { TeamRole } from "@/lib/invite-price";
 import { formatMoney } from "@/lib/money";
-import { ANNUAL_MONTHS, planById, type Billing } from "@/lib/plans";
+import { ANNUAL_MONTHS, founderPlan, planById, type Billing } from "@/lib/plans";
 import { subscribe } from "./actions";
 
 const choice = "flex cursor-pointer items-start gap-3 rounded-xl border border-tinta/15 bg-white p-4 has-checked:border-tinta has-checked:ring-1 has-checked:ring-tinta";
@@ -17,12 +17,15 @@ const choice = "flex cursor-pointer items-start gap-3 rounded-xl border border-t
 /** Plano, ciclo, dados da nota e o total. O valor daqui é só para ver: o servidor refaz a conta. */
 export function SubscribeForm({
   orgId,
+  founder,
   roles,
   details,
   initialPlan,
   initialBilling,
 }: {
   orgId: string;
+  /** Paga o preço de lançamento (o servidor confere de novo). */
+  founder: boolean;
   roles: TeamRole[];
   details: BillingDetails | null;
   initialPlan: PaidPlanId;
@@ -32,7 +35,7 @@ export function SubscribeForm({
   const [plan, setPlan] = useState<PaidPlanId>(initialPlan);
   const [billing, setBilling] = useState<Billing>(initialBilling);
   const [country, setCountry] = useState(details?.country ?? "BR");
-  const quoted = quoteFor(plan, billing, roles);
+  const quoted = quoteFor(plan, billing, roles, founder);
   const open = OPEN_COUNTRIES.includes(country);
   const per = billing === "anual" ? "ano" : "mês";
 
@@ -46,7 +49,7 @@ export function SubscribeForm({
           </p>
           <div className="grid gap-3 sm:grid-cols-2">
             {paidPlans().map((id) => {
-              const p = planById(id);
+              const p = founder ? founderPlan(planById(id)) : planById(id);
               return (
                 <label key={id} className={choice}>
                   <input type="radio" name="plano" value={id} checked={plan === id} onChange={() => setPlan(id)} className="mt-1 accent-tinta" />

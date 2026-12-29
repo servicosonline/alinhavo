@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { STYLIST_CENTS } from "../../../../../supabase/functions/stripe-assentos/handler";
-import { planById, ANNUAL_MONTHS } from "../plans";
+import { FOUNDER_STYLIST_CENTS, STYLIST_CENTS } from "../../../../../supabase/functions/stripe-assentos/handler";
+import { planById, ANNUAL_MONTHS, FOUNDER } from "../plans";
 import { CARD_REFUSED, changeItems, confirmChange, currentPlan, previewChange, prorationCents, type ChangeInput } from "./manage";
 import { quoteFor } from "./quote";
 import { PORTAL_VERSION, STRIPE_VERSION, StripeError, encodeForm, stripeApi, type Invoice, type Param, type Subscription } from "./stripe";
@@ -41,7 +41,7 @@ function falso(sub: Subscription, recusa?: Error) {
   };
 }
 const agora = Date.parse("2026-12-22T12:00:00Z");
-const pedido = (over: Partial<ChangeInput> = {}): ChangeInput => ({ orgId: ORG, subscriptionId: "sub_1", planId: "modelista", roles: ["owner", "estilista"], now: agora, ...over });
+const pedido = (over: Partial<ChangeInput> = {}): ChangeInput => ({ orgId: ORG, subscriptionId: "sub_1", planId: "modelista", roles: ["owner", "estilista"], founder: false, now: agora, ...over });
 
 describe("itens da troca", () => {
   it("Confecção → Modelista: a estilista vira usuário e o assento dela sai", () => {
@@ -193,6 +193,25 @@ describe("pedidos ao Stripe", () => {
     expect([...criados].sort()).toEqual(["alinhavo_confeccao", "alinhavo_estilista", "alinhavo_modelista"]);
   });
 
+  it("a tabela subiu: o fundador troca de plano pelo preço de lançamento; os outros, pelo novo", async () => {
+    const modelista = planById("modelista");
+    const antes = modelista.precoPorUsuarioCents;
+    const cobrado = async (founder: boolean) => {
+      const f = falso(assinatura({}, "alinhavo_confeccao", 1));
+      const p = await previewChange(pedido({ founder }), f);
+      if (!p.ok) throw new Error(p.error);
+      await confirmChange(pedido({ founder }), { totalCents: p.preview.quote.totalCents, prorationDate: p.preview.prorationDate }, f);
+      return f.pedidos.map((x) => (x.items[0] as { price_data: { unit_amount: number } }).price_data.unit_amount);
+    };
+    try {
+      modelista.precoPorUsuarioCents = 9700;
+      expect(await cobrado(true)).toEqual([6900, 6900]);
+      expect(await cobrado(false)).toEqual([9700, 9700]);
+    } finally {
+      modelista.precoPorUsuarioCents = antes;
+    }
+  });
+
   it("portal: usa a nossa configuração; sem ela, cria uma que não troca plano nem quantidade", async () => {
     const lista = "GET billing_portal/configurations?active=true&limit=100";
     const tem = espia({ [lista]: { data: [{ id: "bpc_0", metadata: {} }, { id: "bpc_1", metadata: { alinhavo_portal: PORTAL_VERSION } }] }, "POST billing_portal/sessions": { url: "https://portal" } });
@@ -211,6 +230,7 @@ describe("pedidos ao Stripe", () => {
 
   it("a função dos assentos usa o preço de plans.ts e a mesma versão da API", () => {
     expect(STYLIST_CENTS).toEqual({ month: estilista, year: estilista * ANNUAL_MONTHS });
+    expect(FOUNDER_STYLIST_CENTS).toEqual({ month: FOUNDER.precos.estilista, year: FOUNDER.precos.estilista * ANNUAL_MONTHS });
     const entrada = readFileSync(join(import.meta.dirname, "../../../../../supabase/functions/stripe-assentos/index.ts"), "utf8");
     expect(entrada).toContain(`"${STRIPE_VERSION}"`);
     expect(encodeForm({ a: [{ b: false }] }).toString()).toBe("a%5B0%5D%5Bb%5D=false");

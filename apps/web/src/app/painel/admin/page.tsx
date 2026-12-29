@@ -7,6 +7,7 @@ import { STATUS_LABEL, planName, type SubscriptionStatus } from "@/lib/account";
 import { CLIENT_FILTERS, matchesFilter, packageMonthlyCents, potentialMonthlyCents, type ClientFilter } from "@/lib/admin";
 import { requirePlatform } from "@/lib/admin-server";
 import { formatMoney } from "@/lib/money";
+import { FOUNDER } from "@/lib/plans";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 
 export const metadata: Metadata = { title: "Superadmin · Alinhavo" };
@@ -23,12 +24,15 @@ export default function AdminClientesPage({ searchParams }: PageProps<"/painel/a
 const money0 = (cents: number) => formatMoney(cents).replace(/,00$/, "");
 const dia = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "short" });
 
+const mesAno = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", month: "2-digit", year: "numeric" });
+
 /** Todos os clientes: plano, status, pessoas por papel, valor do pacote e o último uso, com filtros. */
 async function Clientes({ searchParams }: { searchParams: PageProps<"/painel/admin">["searchParams"] }) {
   const { supabase } = await requirePlatform("/painel/admin");
   const raw = (await searchParams).filtro;
   const filter: ClientFilter = CLIENT_FILTERS.some((f) => f.id === raw) ? (raw as ClientFilter) : "todos";
-  const { data, error } = await supabase.rpc("platform_clients");
+  const [{ data, error }, { data: founders }] = await Promise.all([supabase.rpc("platform_clients"), supabase.rpc("platform_founders")]);
+  const founderOf = new Map(founders?.map((f) => [f.org_id, f]));
   const all = data ?? [];
   const clients = all.filter((c) => matchesFilter(c, filter));
 
@@ -61,6 +65,13 @@ async function Clientes({ searchParams }: { searchParams: PageProps<"/painel/adm
           <dd className="mt-1 font-display text-3xl font-semibold">{people}</dd>
         </div>
       </dl>
+
+      {founders && (
+        <p className={ui.muted} data-fundadores={founders.length}>
+          Preço fundador: {founders.length} de {FOUNDER.clientes} vagas ocupadas.
+          {founders.length >= FOUNDER.clientes && " A oferta acabou: tire a frase da página de preços."}
+        </p>
+      )}
 
       <nav aria-label="Filtrar clientes" className="flex flex-wrap gap-2">
         {CLIENT_FILTERS.map((f) => {
@@ -108,6 +119,11 @@ async function Clientes({ searchParams }: { searchParams: PageProps<"/painel/adm
                         {c.name}
                       </Link>
                       <span className="block text-xs text-tinta-suave">desde {dia.format(new Date(c.created_at))}</span>
+                      {founderOf.has(c.id) && (
+                        <span className="block text-xs text-tinta-suave">
+                          Fundador nº {founderOf.get(c.id)!.founder_number}, até {mesAno.format(new Date(founderOf.get(c.id)!.founder_until))}
+                        </span>
+                      )}
                     </td>
                     <td className="px-4 py-3">
                       {c.plan_id ? planName(c.plan_id) : "—"}
