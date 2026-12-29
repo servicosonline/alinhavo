@@ -21,6 +21,7 @@ import type { SavedBody, SavedBodyLibrary } from "@/lib/prova/saved-bodies";
 import { attachVirtualFittingVideo, deleteBodyPreset, fabricPhoto, registerVirtualFitting, requestApproval, saveBodyPreset } from "./actions";
 import { VersionNote } from "@/components/version-note";
 import { savedVersionNote } from "@/lib/version-note";
+import { clearDraftIfSame } from "@/lib/editor/draft";
 
 const noSubscribe = () => () => {};
 
@@ -31,6 +32,7 @@ const noSubscribe = () => () => {};
  */
 export function ProvaPainel({
   orgId,
+  userId,
   patternId,
   version: initialVersion,
   versionNote: initialNote,
@@ -60,6 +62,8 @@ export function ProvaPainel({
   /** Produto ligado ao molde, para as fotos de catálogo (sem produto, sem painel). */
   catalog: { productId: string; productName: string; blocked: string | null; usedThisMonth: number } | null;
   orgId: string;
+  /** Quem está logado: dono do rascunho do editor neste navegador. */
+  userId: string;
   patternId: string;
   version: number;
   /** A nota da versão atual (`pattern_versions.message`). */
@@ -96,12 +100,16 @@ export function ProvaPainel({
             unsaved: !!unsaved,
             onSave: async (next, message) => {
               const result = await savePatternVersion(orgId, patternId, saved.version, next, message, "prova");
-              if (result.ok) setSaved({ version: result.version, doc: next, note: savedVersionNote(message) });
+              if (result.ok) {
+                // O que estava por salvar no editor entrou nesta versão: o rascunho dele não volta.
+                clearDraftIfSame({ userId, patternId, version: saved.version }, doc);
+                setSaved({ version: result.version, doc: next, note: savedVersionNote(message) });
+              }
               return result;
             },
           }
         : { kind: "readonly" },
-    [canEdit, saved.version, unsaved, orgId, patternId],
+    [canEdit, saved.version, unsaved, orgId, patternId, userId, doc],
   );
 
   // A aprovação aponta para uma versão salva: com alterações do editor por salvar, não dá.

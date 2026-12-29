@@ -22,6 +22,16 @@ export const SUPPORT_FAQ: FaqItem[] = [
     tags: "base bases biblioteca bloco reaproveitar copiar molde",
   },
   {
+    q: "Como volto para uma versão antiga do molde?",
+    a: "No editor, clique em Versões. Em Comparar, a versão antiga aparece em azul tracejado por cima do molde, com a lista do que mudou. Voltar para a versão cria uma versão nova igual a ela: nenhuma é apagada. O que você ainda não salvou fica guardado neste computador e volta sozinho quando você abre o molde de novo.",
+    tags: "versao versoes historico voltar restaurar comparar desfazer perdi rascunho recuperar salvar",
+  },
+  {
+    q: "Como mexo em vários pontos do molde de uma vez?",
+    a: "Segure Shift e clique nos pontos ou nas partes, ou use a ferramenta Vários e arraste um retângulo em volta dos pontos. Depois arraste um deles ou use as setas do teclado: cada toque anda 1 mm; com Shift, 1 cm. Em Andar, no painel, você digita a distância. Arrastando com Shift, o ponto segue em linha reta; com Ctrl, ele não gruda nos outros.",
+    tags: "selecionar varios pontos partes setas teclado atalho mover alinhar ima",
+  },
+  {
     q: "Como copio a gradação para outro ponto ou outro molde?",
     a: "Clique num ponto e, na gradação dele, em Copiar para outros pontos: dá para copiar igual ou espelhado em X, para o outro lado da dobra. Para trazer a gradação de outro molde, sem nada selecionado, use Copiar a gradação de outro molde no painel Gradação: o editor casa as partes e os pontos pelo nome e mostra o que ficou de fora antes de aplicar. Os dois moldes precisam ter o tamanho base deste na grade.",
     tags: "gradacao graduar copiar ponto espelhar regra tamanhos grade",
