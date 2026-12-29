@@ -220,6 +220,7 @@ async function Prova({ params }: { params: Params }) {
       </div>
       <ProvaPainel
         orgId={orgId}
+        userId={user.id}
         canEdit={canEdit}
         canApprove={canRequestApproval(member)}
         approvalLocked={planAllows(plan, "aprovacao") ? null : PLAN_LOCK_TEXT.aprovacao}

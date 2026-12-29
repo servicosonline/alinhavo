@@ -166,7 +166,7 @@ export function top(): PatternDocument {
 
 /**
  * Camiseta de teste: frente e costas na dobra (ombro e cava, como a blusa do
- * app) e manga curta de cortar par no braço esquerdo (a cópia veste o direito).
+ * app) e manga curta (ou longa, `long`) de cortar par no braço esquerdo (a cópia veste o direito).
  * Corpo: 0 decote, 1 ombro, 2 cava, 3 lateral, 4 barra, 5 dobra.
  * Manga (centro em u = 0, vista de fora no braço esquerdo: u > 0 vai para as
  * costas): 0 cabeça de trás, 1 lateral de trás, 2 barra, 3 lateral da frente,
@@ -193,11 +193,13 @@ function camisetaCorpo(front: boolean): Piece {
   };
 }
 
-function camisetaManga(): Piece {
+function camisetaManga(long: boolean): Piece {
+  // A longa vai até o punho, com a barra de 19 cm da "Blusa com manga longa" do app.
+  const hem = long ? { x: 96, y: 580 } : { x: 150, y: 220 };
   return {
     id: "camiseta-manga",
     name: "Manga",
-    points: { T: { x: 0, y: 0 }, B1: { x: 158, y: 117 }, C1: { x: 150, y: 220 }, C2: { x: -150, y: 220 }, B2: { x: -158, y: 117 } },
+    points: { T: { x: 0, y: 0 }, B1: { x: 158, y: 117 }, C1: { ...hem }, C2: { x: -hem.x, y: hem.y }, B2: { x: -158, y: 117 } },
     start: "T",
     outline: [
       { kind: "cubic", c1: { x: 66, y: 0 }, c2: { x: 128, y: 56 }, to: "B1" },
@@ -212,9 +214,9 @@ function camisetaManga(): Piece {
   };
 }
 
-export function camiseta(): PatternDocument {
+export function camiseta({ long = false } = {}): PatternDocument {
   const doc = emptyDocument(["M"], "M");
-  doc.pieces = [camisetaCorpo(true), camisetaCorpo(false), camisetaManga()];
+  doc.pieces = [camisetaCorpo(true), camisetaCorpo(false), camisetaManga(long)];
   doc.seams = [
     { id: "ombro", a: { piece: "camiseta-frente", segment: 1 }, b: { piece: "camiseta-costas", segment: 1 }, direction: "same" },
     { id: "lateral", a: { piece: "camiseta-frente", segment: 3 }, b: { piece: "camiseta-costas", segment: 3 }, direction: "same" },
@@ -261,3 +263,35 @@ export function testEaseEdges(
   return { list, lines, owner, gancho, t };
 }
 
+/**
+ * A camiseta de teste com capuz em par no decote (o moletom). O capuz é a
+ * metade esquerda vista de fora: o rosto em u = 0, a nuca à direita; a base
+ * mede o mesmo que cada meio decote (151,7 mm na frente, 94,5 mm nas costas).
+ * Capuz: 0 alto, 1 nuca, 2 base nas costas, 3 base na frente, 4 abertura do rosto.
+ */
+export function moletom(): PatternDocument {
+  const doc = camiseta();
+  doc.pieces.push({
+    id: "capuz",
+    name: "Capuz",
+    points: { T1: { x: 20, y: 0 }, T2: { x: 200, y: 15 }, N: { x: 246.2, y: 340 }, S: { x: 151.7, y: 340 }, F: { x: 0, y: 340 } },
+    start: "T1",
+    outline: [
+      { kind: "line", to: "T2" },
+      { kind: "cubic", c1: { x: 262, y: 30 }, c2: { x: 262, y: 220 }, to: "N" },
+      { kind: "line", to: "S" },
+      { kind: "line", to: "F" },
+      { kind: "line", to: "T1" },
+    ],
+    seamAllowance: 10,
+    cutPair: true,
+    placement: { side: "esquerda", anchor: "ombro", offset: 330 },
+  });
+  doc.seams.push(
+    { id: "alto", a: { piece: "capuz", segment: 0 }, b: { piece: "capuz", segment: 0 }, direction: "same" },
+    { id: "nuca", a: { piece: "capuz", segment: 1 }, b: { piece: "capuz", segment: 1 }, direction: "same" },
+    { id: "decote-costas", a: { piece: "capuz", segment: 2 }, b: { piece: "camiseta-costas", segment: 0 }, direction: "same" },
+    { id: "decote-frente", a: { piece: "capuz", segment: 3 }, b: { piece: "camiseta-frente", segment: 0 }, direction: "opposite" },
+  );
+  return doc;
+}

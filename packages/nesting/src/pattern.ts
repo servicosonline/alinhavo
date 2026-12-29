@@ -226,7 +226,7 @@ export function blocksNestPieces(
 
 /**
  * As costuras dos dois lados do corpo. A roupa da Prova costura só a parte
- * desenhada quando um lado é aberto na dobra e o outro é um par sem membro
+ * desenhada quando um lado é aberto na dobra e o outro é um par sem lado nem membro
  * (frente na dobra, costas com costura no centro): aqui a outra metade casa
  * com o par também.
  */

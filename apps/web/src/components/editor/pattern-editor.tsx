@@ -3,6 +3,15 @@
 import {
   addDart,
   addFinish,
+  alignPoints,
+  movePieces,
+  movePoints,
+  moveSegment,
+  outwardAt,
+  removePoints,
+  segmentStart,
+  setCurveLength,
+  type CurveLengthMode,
   addAntiTwistNotches,
   edgeNames,
   notchPairIssues,
@@ -46,6 +55,7 @@ import {
   FABRIC_ROLE_PT,
   flipSeam,
   linearStep,
+  pieceAtSize,
   removeDart,
   removeFinish,
   removeNotch,
@@ -85,8 +95,6 @@ import {
   setSizes,
   splitSegment,
   toggleCurve,
-  translatePiece,
-  finishArea,
   moveArea,
   resizeArea,
   rotateArea,
@@ -101,7 +109,16 @@ import Link from "next/link";
 import { BrandSymbol } from "../brand-mark";
 import { ModuleIcon, type ModuleIconName } from "../icons";
 import { ui } from "../ui";
-import { PatternCanvas, type CanvasHit, type DragTarget, type EditorTool, type Selection } from "./canvas";
+import { PatternCanvas, type CanvasHit, type DragKeys, type DragTarget, type EditorTool, type Selection } from "./canvas";
+import { liveSelection, selectInBox, selectedPieces, selectedPoints, toggleSelection } from "@/lib/editor/selection";
+import { lockAxis, snapDrag, snapTargets, type Guide } from "@/lib/editor/snap";
+import { clearDraft, draftTime, type Draft, type DraftSlot } from "@/lib/editor/draft";
+import { comparePieces, restoredMessage } from "@/lib/editor/versions";
+import { sameDocument } from "@/lib/prova/handoff";
+import { CurveLength, MoveControl, PiecesInspector, PointsInspector } from "./quick-move";
+import { VersionsPanel, type Compared, type VersionSource } from "./versions-panel";
+import { useDraft } from "./use-draft";
+import { piecePath } from "./svg-path";
 import { measureReading, measureText, nextPicks, type MeasurePick } from "@/lib/editor/measure";
 import { looseAlerts } from "@/lib/editor/loose-alerts";
 import { formatSmall, notchPairAlerts, notchPairState, offWord, openSeamAlerts, seamFromHere, seamNumber } from "@/lib/editor/seam-alerts";
@@ -158,6 +175,10 @@ type Props = {
   splitBlocksLocked?: string | null;
   /** Moldes de onde copiar a gradação (Fase 12.13). Sem ele, só se copia de ponto para ponto. */
   gradingSources?: GradingSources;
+  /** Onde guardar o rascunho das alterações por salvar (Fase 20). Sem ele, nada fica guardado. */
+  draftSlot?: DraftSlot;
+  /** Versões salvas do molde, para comparar e voltar (Fase 20). Sem elas, o botão "Versões" não aparece. */
+  versions?: VersionSource;
 };
 
 /** Na tela dividida, o painel da direita mostra as propriedades do molde ou os controles da Prova. */
@@ -165,12 +186,16 @@ type SideTab = "molde" | "prova";
 
 export type EditorRailItem = { icon: ModuleIconName; label: string; href?: string; active?: boolean };
 
-/** Setas do teclado: para onde anda a arte escolhida. */
+/** Setas do teclado: para onde anda o que está escolhido. */
 const NUDGE: Record<string, Point | undefined> = { ArrowLeft: { x: -1, y: 0 }, ArrowRight: { x: 1, y: 0 }, ArrowUp: { x: 0, y: -1 }, ArrowDown: { x: 0, y: 1 } };
 
 const snapMm = (v: number) => Math.round(v); // arrastar encaixa no mm inteiro
 
-export function PatternEditor({ initialDocument, title, subtitle, headerNote, readOnly = false, onSave, chartGrade = null, onTryOn, trail, rail, approvalHref, sideProva, fabricComposition = null, exportLocked = null, labelInfo, fabric = null, onSplitBlocks, splitBlocksLocked = null, gradingSources }: Props) {
+/** Alcance do ímã: em pixels da tela, e nunca mais que isto em mm (de longe, ele pegaria de um palmo). */
+const SNAP_PX = 6;
+const SNAP_MAX_MM = 5;
+
+export function PatternEditor({ initialDocument, title, subtitle, headerNote, readOnly = false, onSave, chartGrade = null, onTryOn, trail, rail, approvalHref, sideProva, fabricComposition = null, exportLocked = null, labelInfo, fabric = null, onSplitBlocks, splitBlocksLocked = null, gradingSources, draftSlot, versions }: Props) {
   const history = useHistory(initialDocument);
   const doc = history.value;
   const [selection, setSelection] = useState<Selection>(null);
@@ -192,6 +217,11 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
   /** Nomes dos pontos no quadro, com os marcados, enquanto um painel de copiar gradação está aberto. */
   const [pointNames, setPointNames] = useState<ReadonlySet<string> | null>(null);
   const dragStart = useRef<PatternDocument | null>(null);
+  const [guides, setGuides] = useState<Guide[]>([]);
+  const [versionsOpen, setVersionsOpen] = useState(false);
+  const [compared, setCompared] = useState<Compared | null>(null);
+  /** Rascunho que partiu de outra versão: a pessoa decide. */
+  const [oldDraft, setOldDraft] = useState<Draft | null>(null);
   const [split, setSplit] = useState(false);
   const [sideTab, setSideTab] = useState<SideTab>("molde");
   /** Onde a Prova ao lado põe os controles (elemento do painel da direita). */
@@ -220,16 +250,9 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
         : null;
 
   // Seleção some se o item deixou de existir (desfazer, apagar).
-  const sel = useMemo<Selection>(() => {
-    if (!selection) return null;
-    const piece = doc.pieces.find((p) => p.id === selection.pieceId);
-    if (!piece) return null;
-    if (selection.kind === "point" && !(selection.pointId in piece.points)) return { kind: "piece", pieceId: piece.id };
-    if (selection.kind === "segment" && selection.index >= piece.outline.length) return { kind: "piece", pieceId: piece.id };
-    if (selection.kind === "piece" && selection.finishId && !finishArea(piece, selection.finishId)) return { kind: "piece", pieceId: piece.id };
-    return selection;
-  }, [selection, doc]);
-  const piece = sel ? doc.pieces.find((p) => p.id === sel.pieceId) : undefined;
+  const sel = liveSelection(doc, selection);
+  const piece = sel && "pieceId" in sel ? doc.pieces.find((p) => p.id === sel.pieceId) : undefined;
+  const many = sel?.kind === "points" || sel?.kind === "pieces" ? sel : null;
 
   const apply = useCallback(
     (next: PatternDocument) => {
@@ -247,6 +270,14 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
     setTransferFrom(null);
     setSewFrom(null);
   }, []);
+  /** O que está escolhido depois de andar `d` (null: não há o que andar com as setas). */
+  const nudged = (from: PatternDocument, d: Point): PatternDocument | null => {
+    if (sel?.kind === "piece" && sel.finishId) return moveArea(from, sel.pieceId, sel.finishId, d);
+    if (sel?.kind === "point" || sel?.kind === "points") return movePoints(from, selectedPoints(sel), d);
+    if (sel?.kind === "piece" || sel?.kind === "pieces") return movePieces(from, selectedPieces(sel), d);
+    if (sel?.kind === "segment" && piece) return movePoints(from, edgeEnds(piece, sel.index), d);
+    return null;
+  };
   // Linha e Furo editam o desenho: só no tamanho base e fora da leitura.
   const editTools = !readOnly && viewingBase;
   const activeTool: EditorTool =
@@ -324,10 +355,21 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty, onSave]);
 
+  /** O salvar mais recente, para o Ctrl+S depois de o campo aplicar o valor. */
+  const saveNow = useRef(() => {});
+
   // Atalhos de teclado (fora de campos de texto).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "s") {
+        // Vale também dentro de um campo: sair dele aplica o valor digitado, e o salvar vem depois.
+        e.preventDefault();
+        if (e.repeat) return;
+        el?.blur();
+        requestAnimationFrame(() => saveNow.current());
+        return;
+      }
       if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable)) return;
       const mod = e.ctrlKey || e.metaKey;
       if (mod && e.key.toLowerCase() === "z") {
@@ -337,23 +379,36 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
       } else if (mod && e.key.toLowerCase() === "y") {
         e.preventDefault();
         history.redo();
-      } else if ((e.key === "Delete" || e.key === "Backspace") && sel?.kind === "point" && !readOnly && viewingBase) {
+      } else if (mod && e.key.toLowerCase() === "a" && doc.pieces.length > 0) {
         e.preventDefault();
-        history.apply(removePoint(history.value, sel.pieceId, sel.pointId));
-      } else if (sel?.kind === "piece" && sel.finishId && !readOnly && viewingBase && (NUDGE[e.key] || e.key === "Delete" || e.key === "Backspace")) {
-        // Estampa, bordado ou etiqueta escolhida: as setas andam 1 mm (com Shift, 1 cm).
-        e.preventDefault();
-        const step = NUDGE[e.key];
+        setSelection({ kind: "pieces", ids: doc.pieces.map((p) => p.id) });
+      } else if ((e.key === "Delete" || e.key === "Backspace") && !readOnly && viewingBase && sel) {
+        if (sel.kind === "point" || sel.kind === "points") {
+          e.preventDefault();
+          history.apply(removePoints(history.value, selectedPoints(sel)));
+        } else if (sel.kind === "piece" && sel.finishId) {
+          e.preventDefault();
+          history.apply(removeFinish(history.value, sel.pieceId, sel.finishId));
+        }
+      } else if (NUDGE[e.key] && !mod && !readOnly && viewingBase) {
+        // As setas andam 1 mm (com Shift, 1 cm).
+        const step = NUDGE[e.key]!;
         const mm = e.shiftKey ? 10 : 1;
-        history.apply(
-          step ? moveArea(history.value, sel.pieceId, sel.finishId, { x: step.x * mm, y: step.y * mm }) : removeFinish(history.value, sel.pieceId, sel.finishId),
-        );
+        const next = nudged(history.value, { x: step.x * mm, y: step.y * mm });
+        if (!next) return;
+        e.preventDefault();
+        setStatus(null);
+        // Segurar a tecla é um movimento só: um Ctrl+Z desfaz tudo.
+        if (e.repeat) history.preview(next);
+        else history.apply(next);
       } else if (e.key === "Escape") {
         if (tool !== "select") setTool("select");
         else if (sewFrom) setSewFrom(null);
         else setSelection(null);
       } else if (!mod && e.key.toLowerCase() === "m") {
         setTool(tool === "measure" ? "select" : "measure");
+      } else if (!mod && e.key.toLowerCase() === "s") {
+        setTool(tool === "multi" ? "select" : "multi");
       } else if (!mod && e.key.toLowerCase() === "v") {
         setTool("select");
       } else if (!mod && e.key.toLowerCase() === "l" && !readOnly && viewingBase) {
@@ -364,7 +419,7 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [history, sel, readOnly, viewingBase, sewFrom, tool, setTool]);
+  });
 
   /**
    * Seleção vinda do quadro. No modo "Costurar com…", o próximo segmento
@@ -397,24 +452,36 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
   );
 
   // ---- arrastar ----
-  const onDragStart = useCallback(() => {
+  const chosenPoints = selectedPoints(sel);
+  const chosenPieces = selectedPieces(sel);
+  const onDragStart = (t: DragTarget) => {
     dragStart.current = history.value;
-  }, [history.value]);
+    // Arrastar com Shift um item de fora da escolha: ele passa a ser o escolhido.
+    if (t.kind === "point" && !chosenPoints.some((r) => r.pieceId === t.pieceId && r.pointId === t.pointId)) setSelection(t);
+    if (t.kind === "piece" && !chosenPieces.includes(t.pieceId)) setSelection(t);
+  };
 
-  const onDragMove = useCallback(
-    (t: DragTarget, d: Point, px: number) => {
+  const onDragMove = (t: DragTarget, moved: Point, px: number, keys: DragKeys) => {
       const base = dragStart.current;
       if (!base || readOnly) return;
       const p = base.pieces.find((x) => x.id === t.pieceId);
       if (!p) return;
+      const d = keys.lock && t.kind !== "finish" ? lockAxis(moved) : moved;
+      const reach = Math.min(SNAP_PX * px, SNAP_MAX_MM);
       if (t.kind === "point") {
-        const from = p.points[t.pointId]!;
-        history.preview(movePoint(base, t.pieceId, t.pointId, { x: snapMm(from.x + d.x), y: snapMm(from.y + d.y) }));
+        const refs = chosenPoints.some((r) => r.pieceId === t.pieceId && r.pointId === t.pointId) ? chosenPoints : [{ pieceId: t.pieceId, pointId: t.pointId }];
+        const snap = snapDrag(p.points[t.pointId]!, d, keys.free ? [] : snapTargets(base, refs), reach);
+        setGuides(snap.guides);
+        history.preview(movePoints(base, refs, snap.delta));
       } else if (t.kind === "handle") {
         const seg = p.outline[t.index];
         if (seg?.kind !== "cubic") return;
         const from = seg[t.handle];
-        history.preview(moveHandle(base, t.pieceId, t.index, t.handle, { x: snapMm(from.x + d.x), y: snapMm(from.y + d.y) }));
+        // A alça encaixa na altura e no prumo do ponto dela: a curva sai em esquadro.
+        const anchor = p.points[t.handle === "c1" ? segmentStart(p, t.index) : seg.to]!;
+        const snap = snapDrag(from, d, keys.free ? [] : [anchor], reach);
+        setGuides(snap.guides);
+        history.preview(moveHandle(base, t.pieceId, t.index, t.handle, { x: from.x + snap.delta.x, y: from.y + snap.delta.y }));
       } else if (t.kind === "finish") {
         const { pieceId, finishId, grip } = t;
         history.preview(
@@ -425,32 +492,86 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
               : resizeArea(base, pieceId, finishId, grip, d),
         );
       } else {
-        history.preview(translatePiece(base, t.pieceId, { x: snapMm(d.x), y: snapMm(d.y) }));
+        history.preview(movePieces(base, chosenPieces.includes(t.pieceId) ? chosenPieces : [t.pieceId], { x: snapMm(d.x), y: snapMm(d.y) }));
       }
-    },
-    [history, readOnly],
-  );
+  };
 
-  const onDragEnd = useCallback(() => {
+  const onDragEnd = () => {
     if (dragStart.current) history.commit(dragStart.current);
     dragStart.current = null;
+    setGuides([]);
     setStatus(null);
-  }, [history]);
+  };
 
-  async function save() {
-    if (!onSave || errors.length > 0 || saving) return;
+  async function save(next = doc, note = message) {
+    if (!onSave || saving) return;
     setSaving(true);
     setStatus(null);
-    const result = await onSave(doc, message);
+    // Sem internet, a ação falha com erro: a tela diz o que houve e as alterações continuam aqui.
+    const result = await onSave(next, note).catch(() => ({ ok: false as const, error: "Não deu para salvar: sem resposta do servidor. As alterações continuam na tela; tente de novo." }));
     setSaving(false);
     if (result.ok) {
-      setSaved(doc);
+      setSaved(next);
       setMessage("");
+      if (draftSlot) clearDraft(draftSlot);
       setStatus({ tone: "ok", text: `Versão ${result.version} salva.` });
     } else {
       setStatus({ tone: "error", text: result.error });
     }
   }
+  useEffect(() => {
+    saveNow.current = () => {
+      if (readOnly) return;
+      if (!onSave) setStatus({ tone: "ok", text: "Aqui o molde não é salvo em versões." });
+      else if (errors.length > 0) setStatus({ tone: "error", text: "Corrija os erros do molde antes de salvar." });
+      else if (!dirty) setStatus({ tone: "ok", text: "Nada para salvar: a versão já está em dia." });
+      else void save();
+    };
+  });
+
+  // O aviso de que deu certo some sozinho, para não cobrir o molde; o de erro fica até a próxima ação.
+  useEffect(() => {
+    if (status?.tone !== "ok") return;
+    const timer = setTimeout(() => setStatus(null), 8000);
+    return () => clearTimeout(timer);
+  }, [status]);
+
+  // ---- rascunho e versões (Fase 20) ----
+  const openDraft = (d: Draft) => {
+    history.apply(d.doc);
+    setMessage(d.message);
+  };
+  const drafted = useDraft({
+    slot: readOnly ? undefined : draftSlot,
+    doc,
+    dirty,
+    message,
+    onRestore: (d) => {
+      if (sameDocument(d.doc, saved)) return;
+      openDraft(d);
+      setStatus({ tone: "ok", text: `Recuperamos as alterações por salvar ${draftTime(d.savedAt)}. Para voltar à versão salva, use Desfazer.` });
+    },
+    onOld: (d) => {
+      if (sameDocument(d.doc, saved)) clearDraft({ ...draftSlot!, version: d.version });
+      else setOldDraft(d);
+    },
+  });
+  const dropOldDraft = () => {
+    if (oldDraft && draftSlot) clearDraft({ ...draftSlot, version: oldDraft.version });
+    setOldDraft(null);
+  };
+
+  const compareShapes = useMemo(
+    () => (compared ? (comparePieces(compared.doc, doc, viewSize) ?? []).map((p) => ({ key: p.id, d: piecePath(p) })) : undefined),
+    [compared, doc, viewSize],
+  );
+  const restore = (v: Compared) => {
+    const warn = dirty ? "\n\nAs alterações que você ainda não salvou ficam de fora." : "";
+    if (!window.confirm(`Voltar para a v${v.number}?\n\nO molde ganha uma versão nova, igual à v${v.number}. Nenhuma versão é apagada.${warn}`)) return;
+    apply(v.doc);
+    setSelection(null);
+    void save(v.doc, restoredMessage(v.number));
+  };
 
   return (
     // Moldura da prancha "Produto" do manual (marca/README.md §9): barra com a trilha e a ação principal,
@@ -470,7 +591,7 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
                 : !onSave
                   ? "Demonstração: nada é salvo"
                   : dirty
-                    ? "Alterações não salvas"
+                    ? `Alterações não salvas${drafted === "falhou" ? " (sem espaço para o rascunho: salve a versão)" : drafted ? ` · rascunho guardado ${draftTime(drafted)}` : ""}`
                     : "Tudo salvo"}
             </span>
           </h1>
@@ -543,6 +664,22 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
           <input type="checkbox" checked={showGrade} onChange={(e) => setShowGrade(e.target.checked)} />
           Sobrepor grade
         </label>
+        {versions && versions.current > 0 && (
+          <button
+            type="button"
+            className={ui.buttonGhost}
+            aria-pressed={versionsOpen}
+            onClick={() => {
+              setVersionsOpen(!versionsOpen);
+              setCompared(null);
+              setSideTab("molde");
+            }}
+            title="Ver as versões salvas, comparar e voltar"
+            data-versoes-botao
+          >
+            Versões
+          </button>
+        )}
         <div className="ml-auto">
           <ExportMenu
             doc={doc}
@@ -560,6 +697,39 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
           />
         </div>
       </div>
+      {oldDraft && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-tinta/10 bg-linha/5 px-4 py-2 text-xs text-tinta" role="status" data-rascunho-antigo>
+          <span>
+            Há alterações por salvar {draftTime(oldDraft.savedAt)}, feitas sobre a v{oldDraft.version}. Depois disso o molde ganhou outra versão. Se você abrir o rascunho e salvar, a versão nova fica sem o que mudou desde a v
+            {oldDraft.version}.
+          </span>
+          <span className="flex gap-3">
+            <button
+              type="button"
+              className="underline"
+              onClick={() => {
+                openDraft(oldDraft);
+                dropOldDraft();
+              }}
+            >
+              Abrir o rascunho
+            </button>
+            <button type="button" className="underline" onClick={dropOldDraft}>
+              Descartar
+            </button>
+          </span>
+        </div>
+      )}
+      {tool === "multi" && (
+        <p className="flex flex-wrap items-center justify-between gap-2 border-b border-tinta/10 bg-linha/5 px-4 py-2 text-xs text-tinta" role="status" data-tool-hint>
+          <span>
+            <strong>Vários</strong>: clique nos pontos ou nas partes, ou arraste um retângulo em volta dos pontos. Depois arraste um deles ou use as setas. Segurar Shift em Selecionar faz o mesmo.
+          </span>
+          <button type="button" className="underline" onClick={() => setTool("select")}>
+            Sair (Esc)
+          </button>
+        </p>
+      )}
       {tool === "measure" && (
         <p className="flex flex-wrap items-center justify-between gap-2 border-b border-tinta/10 bg-linha/5 px-4 py-2 text-xs text-tinta" role="status" data-measure-readout>
           <span>
@@ -654,7 +824,15 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
             </ul>
           </nav>
         )}
-        <div className="h-[60vh] min-h-[22rem] overflow-hidden lg:h-[calc(100vh-15rem)]">
+        <div className="relative h-[60vh] min-h-[22rem] overflow-hidden lg:h-[calc(100vh-15rem)]">
+          {/* Sobre o quadro: quem usa o teclado (Ctrl+S) não vê o fim do painel. No celular ele fica junto do botão. */}
+          {status && (
+            <div className="pointer-events-none absolute bottom-3 left-4 z-10 max-w-md rounded-lg bg-white shadow-sm max-lg:hidden" data-aviso-quadro>
+              <p className={status.tone === "ok" ? ui.success : ui.error} role={status.tone === "ok" ? "status" : "alert"}>
+                {status.text}
+              </p>
+            </div>
+          )}
           <PatternCanvas
             doc={doc}
             viewSize={viewSize}
@@ -677,6 +855,10 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
                 : toolOverlay
             }
             onSelect={onCanvasSelect}
+            onToggle={(hit) => setSelection(toggleSelection(sel, hit))}
+            onBox={(a, b) => setSelection(selectInBox(shownDoc(doc, viewSize), sel, a, b))}
+            guides={guides}
+            compare={compareShapes}
             onDragStart={onDragStart}
             onDragMove={onDragMove}
             onDragEnd={onDragEnd}
@@ -717,7 +899,44 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
           )}
           {split && <div ref={setProvaControls} className={sideTab === "prova" ? "" : "hidden"} data-prova-controls />}
           <div className={split && sideTab === "prova" ? "hidden" : "space-y-4"}>
-          {!piece && (
+          {versionsOpen && versions && (
+            <VersionsPanel
+              source={versions}
+              doc={doc}
+              viewSize={viewSize}
+              compared={compared}
+              onCompare={setCompared}
+              onRestore={onSave && !readOnly ? restore : undefined}
+              restoring={saving}
+              onClose={() => {
+                setVersionsOpen(false);
+                setCompared(null);
+              }}
+            />
+          )}
+          {many && (
+            <div className={`${ui.card} space-y-4 p-4`}>
+              <button type="button" className="text-xs text-tinta-suave hover:text-tinta" onClick={() => setSelection(null)}>
+                ← Todas as partes
+              </button>
+              {many.kind === "points" ? (
+                <PointsInspector
+                  count={many.refs.length}
+                  readOnly={readOnly || !viewingBase}
+                  onMove={(d) => apply(movePoints(doc, many.refs, d))}
+                  onAlign={(line) => apply(alignPoints(doc, many.refs, line))}
+                  onRemove={() => apply(removePoints(doc, many.refs))}
+                />
+              ) : (
+                <PiecesInspector
+                  names={many.ids.map((id) => doc.pieces.find((p) => p.id === id)?.name ?? "")}
+                  readOnly={readOnly || !viewingBase}
+                  onMove={(d) => apply(movePieces(doc, many.ids, d))}
+                />
+              )}
+            </div>
+          )}
+          {!piece && !many && (
             <GradePanel
               doc={doc}
               readOnly={readOnly}
@@ -753,7 +972,7 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
             />
           )}
 
-          {!piece && (
+          {!piece && !many && (
             <PiecesPanel
               doc={doc}
               readOnly={readOnly}
@@ -767,7 +986,7 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
             />
           )}
 
-          {!piece && <ShrinkagePanel key={doc.shrinkage?.appliedAt ?? "sem"} doc={doc} fabric={fabric} readOnly={readOnly} onApply={apply} />}
+          {!piece && !many && <ShrinkagePanel key={doc.shrinkage?.appliedAt ?? "sem"} doc={doc} fabric={fabric} readOnly={readOnly} onApply={apply} />}
 
           {piece && sel && (
             <div className={`${ui.card} space-y-4 p-4`}>
@@ -863,6 +1082,7 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
                   pointId={sel.pointId}
                   readOnly={readOnly || !viewingBase}
                   onMove={(p) => apply(movePoint(doc, piece.id, sel.pointId, p))}
+                  onStep={(d) => apply(movePoints(doc, selectedPoints(sel), d))}
                   onRemove={() => apply(removePoint(doc, piece.id, sel.pointId))}
                 />
               )}
@@ -930,6 +1150,17 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
                   }}
                   onSeam={(mm) => apply(setEdgeSeamAllowance(doc, piece.id, sel.index, mm))}
                   onLength={(mm) => apply(setSegmentLength(doc, piece.id, sel.index, mm))}
+                  onCurveLength={(mm, mode) => {
+                    const r = setCurveLength(doc, piece.id, sel.index, mm, mode);
+                    if (r.error) setStatus({ tone: "error", text: r.error });
+                    else apply(r.doc);
+                  }}
+                  onStep={(d) => apply(movePoints(doc, edgeEnds(piece, sel.index), d))}
+                  onOut={(mm) => {
+                    const next = moveSegment(doc, piece.id, sel.index, mm);
+                    if (next === doc) setStatus({ tone: "error", text: "Não deu para mover esta borda assim: ela passaria do outro lado da parte ou sairia da dobra." });
+                    else apply(next);
+                  }}
                   onAddNotch={(n) => {
                     const r = addNotch(doc, piece.id, n);
                     if (r.notchId) apply(r.doc);
@@ -1068,14 +1299,14 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
                   onChange={(e) => setMessage(e.target.value)}
                 />
               </label>
-              <button type="button" className={`${ui.buttonPrimary} w-full`} onClick={save} disabled={!dirty || saving || errors.length > 0}>
+              <button type="button" className={`${ui.buttonPrimary} w-full`} onClick={() => void save()} title="Ctrl+S" disabled={!dirty || saving || errors.length > 0}>
                 {saving ? "Salvando…" : "Salvar nova versão"}
               </button>
             </div>
           )}
 
           {status && (
-            <p className={status.tone === "ok" ? ui.success : ui.error} role={status.tone === "ok" ? "status" : "alert"}>
+            <p className={`lg:hidden ${status.tone === "ok" ? ui.success : ui.error}`} role={status.tone === "ok" ? "status" : "alert"}>
               {status.text}
             </p>
           )}
@@ -1513,16 +1744,20 @@ function PointInspector({
   pointId,
   readOnly,
   onMove,
+  onStep,
   onRemove,
 }: {
   piece: Piece;
   pointId: string;
   readOnly: boolean;
   onMove: (p: Point) => void;
+  /** Anda a partir de onde está. */
+  onStep: (d: Point) => void;
   onRemove: () => void;
 }) {
   const p = piece.points[pointId]!;
   const canRemove = piece.outline.length > 3;
+  const out = outwardAt(piece, pointId);
   return (
     <div className="space-y-4">
       <div>
@@ -1535,6 +1770,7 @@ function PointInspector({
         <CmField key={`x-${p.x}`} label="Horizontal (X)" valueMm={p.x} disabled={readOnly} onCommit={(mm) => mm !== null && onMove({ x: mm, y: p.y })} />
         <CmField key={`y-${p.y}`} label="Vertical (Y)" valueMm={p.y} disabled={readOnly} onCommit={(mm) => mm !== null && onMove({ x: p.x, y: mm })} />
       </div>
+      {!readOnly && <MoveControl onMove={onStep} onOut={out ? (mm) => onStep({ x: out.x * mm, y: out.y * mm }) : undefined} />}
       {!readOnly && (
         <button type="button" className={`${ui.buttonGhost} w-full`} onClick={onRemove} disabled={!canRemove} title="Delete">
           {canRemove ? "Apagar ponto" : "A parte precisa de pelo menos 3 pontos"}
@@ -1555,6 +1791,9 @@ function SegmentInspector({
   onSplit,
   onSeam,
   onLength,
+  onCurveLength,
+  onStep,
+  onOut,
   onStartSew,
   onSewPair,
   onUnsew,
@@ -1582,6 +1821,11 @@ function SegmentInspector({
   /** Comprimento exato só no tamanho base (os outros vêm da gradação). */
   viewingBase: boolean;
   onLength: (mm: number) => void;
+  onCurveLength: (mm: number, mode: CurveLengthMode) => void;
+  /** A borda inteira anda (as duas pontas juntas). */
+  onStep: (d: Point) => void;
+  /** Para fora (positivo) ou para dentro da parte, com as pontas escorregando pelas vizinhas. */
+  onOut: (mm: number) => void;
   onToggle: () => void;
   /** Espelha a parte inteira pela reta deste segmento (só segmento reto). */
   onMirror: () => void;
@@ -1631,6 +1875,8 @@ function SegmentInspector({
           onCommit={(mm) => mm !== null && onLength(mm)}
         />
       )}
+      {seg.kind === "cubic" && !readOnly && viewingBase && <CurveLength key={`curva-${piece.id}-${index}`} lengthMm={len} onLength={onCurveLength} />}
+      {!readOnly && viewingBase && <MoveControl onMove={onStep} onOut={isFold ? undefined : onOut} />}
       {seam ? (
         <>
           <SeamInfo
@@ -2136,6 +2382,16 @@ function PointGrading({
   );
 }
 
+/** As duas pontas de uma borda. */
+const edgeEnds = (piece: Piece, index: number) => [
+  { pieceId: piece.id, pointId: segmentStart(piece, index) },
+  { pieceId: piece.id, pointId: piece.outline[index]!.to },
+];
+
+/** O molde como está no quadro, no tamanho escolhido (o retângulo pega os pontos onde eles aparecem). */
+const shownDoc = (doc: PatternDocument, size: string): PatternDocument =>
+  size === doc.baseSize ? doc : { ...doc, pieces: doc.pieces.map((p) => pieceAtSize(p, size)) };
+
 /** Lugar livre para uma parte nova: à direita da última. */
 function freeSpot(doc: PatternDocument): Point {
   const xs = doc.pieces.flatMap((p) => Object.values(p.points).map((q) => q.x));
@@ -2145,6 +2401,7 @@ function freeSpot(doc: PatternDocument): Point {
 /** Ferramentas do quadro. Cada etapa da Fase 12 acrescenta as suas; as que editam (`edits`) só no tamanho base. */
 const TOOLS: { id: EditorTool; label: string; key: string; hint: string; edits?: boolean }[] = [
   { id: "select", label: "Selecionar", key: "V", hint: "Selecionar e arrastar pontos, alças e partes" },
+  { id: "multi", label: "Vários", key: "S", hint: "Escolher vários pontos ou partes para mexer juntos (ou Shift em Selecionar)" },
   { id: "measure", label: "Medir", key: "M", hint: "Medir entre dois pontos: reta, ΔX, ΔY e pelo contorno" },
   { id: "line", label: "Linha", key: "L", hint: "Linha interna: bolso, vinco, recorte (as duas pontas na mesma parte)", edits: true },
   { id: "hole", label: "Furo", key: "F", hint: "Furo de broca: ponta de pence, posição de bolso", edits: true },

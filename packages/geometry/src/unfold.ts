@@ -191,6 +191,17 @@ export function drawnHalfSide(piece: Piece): "esquerda" | "direita" | null {
   return side === "frente" ? (towardViewerRight ? "esquerda" : "direita") : towardViewerRight ? "direita" : "esquerda";
 }
 
+/**
+ * Lado do corpo em que fica a parte de cortar par (a desenhada, ou a cópia
+ * dela), quando a posição diz: o braço ou a perna que ela veste, ou o próprio
+ * lado esquerda/direita (capuz em par). Null na frente ou nas costas sem membro.
+ */
+export function pairSide(piece: Piece): "esquerda" | "direita" | null {
+  const at = piece.placement;
+  if (!at) return null;
+  return at.arm ?? at.leg ?? (at.side === "esquerda" || at.side === "direita" ? at.side : null);
+}
+
 /** Sufixo do id da cópia espelhada de uma parte de cortar par. */
 export const PAIR_SUFFIX = "~par";
 
@@ -198,7 +209,9 @@ export const PAIR_SUFFIX = "~par";
  * A segunda peça de um cortar par: a parte espelhada (x → −x em volta do
  * centro), percorrida ao contrário para manter o sentido do contorno. O
  * segmento i da cópia veio do segmento `origin[i].segment` da parte. Na
- * Prova ela veste o outro lado: a perna da posição é trocada.
+ * Prova ela veste o outro lado: a perna ou o braço da posição é trocado, e o
+ * lado do corpo esquerda ↔ direita também (capuz em par). Na manga o lado não
+ * conta (quem manda é o braço) e fica como está.
  */
 export function pairCopy(piece: Piece): UnfoldedPiece {
   const n = piece.outline.length;
@@ -265,8 +278,13 @@ export function pairCopy(piece: Piece): UnfoldedPiece {
     );
   }
   const other = (side: "esquerda" | "direita") => (side === "esquerda" ? "direita" : "esquerda");
-  if (piece.placement?.leg) copy.placement = { ...piece.placement, leg: other(piece.placement.leg) };
-  if (piece.placement?.arm) copy.placement = { ...(copy.placement ?? piece.placement), arm: other(piece.placement.arm) };
+  const at = piece.placement;
+  if (at) {
+    copy.placement = { ...at };
+    if (at.leg) copy.placement.leg = other(at.leg);
+    if (at.arm) copy.placement.arm = other(at.arm);
+    else if (at.side === "esquerda" || at.side === "direita") copy.placement.side = other(at.side);
+  }
   return { piece: copy, origin, reflect };
 }
 
@@ -279,13 +297,15 @@ export function pairCopy(piece: Piece): UnfoldedPiece {
  *   cada lado do corpo (id com "~espelho" na segunda); cada cópia é ligada
  *   à do mesmo lado do corpo (`drawnHalfSide`). Se só um lado foi
  *   espelhado, a cópia fica sem costura.
- * - Parte de par que veste um membro (`placement.arm` ou `leg`) com parte na
- *   dobra (manga na cava do corpo): a parte e o par são costurados cada um na
- *   metade aberta do mesmo lado do corpo.
+ * - Parte de par com lado (`pairSide`: veste um braço ou uma perna, ou está
+ *   na esquerda ou na direita do corpo) com parte na dobra (manga na cava,
+ *   capuz no decote): a parte e o par são costurados cada um na metade aberta
+ *   do mesmo lado do corpo.
  * - Cortar par: costura entre duas partes de par vira duas, parte com parte
  *   e par com par (id com "~par"); costura do segmento com ele mesmo liga a
  *   parte ao seu par (gancho). Entre uma parte de par e outra sem par nem
- *   dobra (ou sem membro), só a parte desenhada é costurada.
+ *   dobra (ou de par na frente ou nas costas, sem membro), só a parte
+ *   desenhada é costurada.
  *
  * `origin[pieceId][i]` diz de qual segmento do molde veio o segmento i da
  * peça da Prova, e `source[pieceId]` de qual parte do molde (a cópia do par
@@ -295,8 +315,7 @@ export function garmentAtSize(doc: PatternDocument, size: string): Garment {
   const where = new Map<string, Map<number, { plain?: number; mirror?: number }>>();
   const pairWhere = new Map<string, Map<number, number>>();
   const drawnSide = new Map(doc.pieces.map((p) => [p.id, drawnHalfSide(p)]));
-  /** Lado do corpo do membro que a parte de par veste (braço ou perna da posição). */
-  const memberSide = new Map(doc.pieces.map((p) => [p.id, p.placement?.arm ?? p.placement?.leg ?? null]));
+  const sideOfPair = new Map(doc.pieces.map((p) => [p.id, pairSide(p)]));
   const origins: Record<string, SegmentOrigin[]> = {};
   const source: Record<string, string> = {};
   const foldLine: Record<string, FoldLine> = {};
@@ -398,7 +417,7 @@ export function garmentAtSize(doc: PatternDocument, size: string): Garment {
       continue;
     }
 
-    // Parte de par (que veste um membro: manga, perna) com parte na dobra (o corpo):
+    // Parte de par com lado (manga, perna, capuz) com parte na dobra (o corpo):
     // cada cópia do par é costurada na metade aberta do mesmo lado do corpo.
     if ((pairA !== undefined) !== (pairB !== undefined)) {
       const pairIsA = pairA !== undefined;
@@ -407,11 +426,11 @@ export function garmentAtSize(doc: PatternDocument, size: string): Garment {
       const pairPos = (pairIsA ? a : b).plain!;
       const pairCopySeg = (pairIsA ? pairA : pairB)!;
       const fold = pairIsA ? b : a;
-      const limbSide = memberSide.get(pairEdge.piece);
+      const ownSide = sideOfPair.get(pairEdge.piece);
       const foldSide = drawnSide.get(foldEdge.piece);
-      if (limbSide && foldSide && fold.mirror !== undefined && fold.plain !== undefined) {
+      if (ownSide && foldSide && fold.mirror !== undefined && fold.plain !== undefined) {
         const flip = (d: Seam["direction"]): Seam["direction"] => (d === "same" ? "opposite" : "same");
-        const sameHalf = foldSide === limbSide;
+        const sameHalf = foldSide === ownSide;
         // Cópia espelhada da dobra e cópia do par andam ao contrário: cada uma inverte o sentido.
         // Parte com a metade desenhada (nenhuma invertida) ou cópia com a espelhada (as duas): mantém.
         // Cruzado (só uma invertida): inverte.

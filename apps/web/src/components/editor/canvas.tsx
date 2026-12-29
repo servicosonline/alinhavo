@@ -14,6 +14,8 @@ import {
 } from "@alinhavo/geometry";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { canvasTextObstacles, foldText, labelStep, notchSpots, seamRadius, segmentMid } from "@/lib/editor/canvas-labels";
+import { selectedPieces, selectedPoints, type Selection } from "@/lib/editor/selection";
+import type { Guide } from "@/lib/editor/snap";
 import { formatCm } from "@/lib/units";
 import { piecePath, polygonPath, segmentPath } from "./svg-path";
 import { FinishesLayer } from "./finishes-layer";
@@ -21,12 +23,7 @@ import { InternalsLayer } from "./internals-layer";
 import { LabelLayer } from "./label-layer";
 import { NotchesAndDartsLayer } from "./notches-darts-layer";
 
-export type Selection =
-  /** `finishId`: a estampa, o bordado ou a etiqueta escolhida na parte. */
-  | { kind: "piece"; pieceId: string; finishId?: string }
-  | { kind: "point"; pieceId: string; pointId: string }
-  | { kind: "segment"; pieceId: string; index: number }
-  | null;
+export type { Selection };
 
 export type DragTarget =
   | { kind: "point"; pieceId: string; pointId: string }
@@ -40,11 +37,15 @@ export type FinishTarget = { kind: "finish"; pieceId: string; finishId: string; 
 type Viewport = { cx: number; cy: number; scale: number }; // centro em mm, px por mm
 
 /**
- * Ferramenta do editor. Fora de "select", o clique não seleciona nem arrasta:
+ * Ferramenta do editor. "multi" escolhe vários itens (o mesmo que segurar
+ * Shift em "select"). Nas outras, o clique não seleciona nem arrasta:
  * vai para `onToolClick` com o alvo (ponto, segmento, parte ou nada) e a
  * posição em mm; arrastar o fundo continua movendo a vista.
  */
-export type EditorTool = "select" | "measure" | "line" | "hole" | "transfer";
+export type EditorTool = "select" | "multi" | "measure" | "line" | "hole" | "transfer";
+
+/** Teclas durante o arrasto: Shift trava num eixo, Ctrl solta o ímã. */
+export type DragKeys = { lock: boolean; free: boolean };
 
 /** Alvo de um clique no quadro. */
 export type CanvasHit = Exclude<DragTarget, FinishTarget> | { kind: "segment"; pieceId: string; index: number };
@@ -71,9 +72,17 @@ type Props = {
   /** Desenho da ferramenta por cima de tudo (`px` converte pixels de tela em mm). */
   overlay?: (px: (n: number) => number) => React.ReactNode;
   onSelect: (s: Selection) => void;
+  /** Clique que põe ou tira o item da escolha (Shift, ou a ferramenta Vários). */
+  onToggle?: (hit: { kind: "point"; pieceId: string; pointId: string } | { kind: "piece"; pieceId: string }) => void;
+  /** Retângulo arrastado no fundo: escolhe os pontos de dentro. */
+  onBox?: (a: Point, b: Point) => void;
+  /** Linhas do ímã durante o arrasto. */
+  guides?: readonly Guide[];
+  /** Contornos de outra versão, por baixo, para comparar. */
+  compare?: readonly { key: string; d: string }[];
   onDragStart: (t: DragTarget) => void;
   /** `delta` em mm desde o início do arrasto; `px`: um pixel da tela, em mm. */
-  onDragMove: (t: DragTarget, delta: Point, px: number) => void;
+  onDragMove: (t: DragTarget, delta: Point, px: number, keys: DragKeys) => void;
   onDragEnd: (t: DragTarget) => void;
 };
 
@@ -90,6 +99,10 @@ export function PatternCanvas({
   onToolClick,
   overlay,
   onSelect,
+  onToggle,
+  onBox,
+  guides,
+  compare,
   onDragStart,
   onDragMove,
   onDragEnd,
@@ -121,9 +134,15 @@ export function PatternCanvas({
   const [vp, setVp] = useState<Viewport>({ cx: 150, cy: 300, scale: 1 });
   const drag = useRef<
     | { mode: "pan"; startClient: Point; startVp: Viewport }
-    | { mode: "edit"; target: DragTarget; startMm: Point; moved: boolean }
+    /** `toggle`: com Shift, soltar sem arrastar põe ou tira da escolha. */
+    | { mode: "edit"; target: DragTarget; startMm: Point; moved: boolean; toggle: boolean }
+    | { mode: "box"; startMm: Point }
     | null
   >(null);
+  const [box, setBox] = useState<{ a: Point; b: Point } | null>(null);
+  const selecting = tool === "select" || tool === "multi";
+  const pointsSel = useMemo(() => new Set(selectedPoints(selection).map((r) => `${r.pieceId}:${r.pointId}`)), [selection]);
+  const piecesSel = useMemo(() => new Set(selectedPieces(selection)), [selection]);
 
   // Tamanho do quadro em px.
   useEffect(() => {
@@ -203,13 +222,22 @@ export function PatternCanvas({
     const at = toMm(e.clientX, e.clientY);
     const hit = parseHit((e.target as Element).closest("[data-hit]"), at);
 
-    if (tool !== "select") {
+    if (!selecting) {
       // Para as outras ferramentas, a arte é a parte que está debaixo dela.
       onToolClick?.({ hit: hit?.kind === "finish" ? { kind: "piece", pieceId: hit.pieceId } : hit, at });
       if (!hit) {
         drag.current = { mode: "pan", startClient: { x: e.clientX, y: e.clientY }, startVp: vp };
         capture(e.pointerId);
       }
+      return;
+    }
+
+    // Vários de uma vez: só no quadro que recebe a escolha (não esperando costura).
+    const many = !!onToggle && !sewing && (tool === "multi" || e.shiftKey);
+    if (!hit && many) {
+      drag.current = { mode: "box", startMm: at };
+      setBox({ a: at, b: at });
+      capture(e.pointerId);
       return;
     }
 
@@ -220,19 +248,34 @@ export function PatternCanvas({
       capture(e.pointerId);
       return;
     }
+    if (hit.kind === "point" || hit.kind === "piece") {
+      const chosen = hit.kind === "point" ? pointsSel.has(`${hit.pieceId}:${hit.pointId}`) : piecesSel.has(hit.pieceId);
+      // Pegar um item já escolhido arrasta a escolha inteira; com Shift, quem decide é o soltar.
+      if (!many && !(chosen && (selection?.kind === "points" || selection?.kind === "pieces"))) onSelect(hit);
+      if (readOnly) {
+        if (many) onToggle(hit);
+        return;
+      }
+      drag.current = { mode: "edit", target: hit, startMm: at, moved: false, toggle: many };
+      capture(e.pointerId);
+      return;
+    }
+    if (many && (hit.kind === "segment" || (hit.kind === "handle" && (tool === "multi" || pointsSel.size > 0)))) {
+      // Errou o ponto por pouco e pegou a borda ou a alça: vale como clique na parte, e a escolha fica.
+      onToggle({ kind: "piece", pieceId: hit.pieceId });
+      return;
+    }
     if (hit.kind === "segment") {
       onSelect({ kind: "segment", pieceId: hit.pieceId, index: hit.index });
       return;
     }
     if (hit.kind === "handle") {
       onSelect({ kind: "segment", pieceId: hit.pieceId, index: hit.index });
-    } else if (hit.kind === "finish") {
-      onSelect({ kind: "piece", pieceId: hit.pieceId, finishId: hit.finishId });
     } else {
-      onSelect(hit);
+      onSelect({ kind: "piece", pieceId: hit.pieceId, finishId: hit.finishId });
     }
     if (readOnly) return;
-    drag.current = { mode: "edit", target: hit, startMm: at, moved: false };
+    drag.current = { mode: "edit", target: hit, startMm: at, moved: false, toggle: false };
     capture(e.pointerId);
   }
 
@@ -248,20 +291,30 @@ export function PatternCanvas({
       return;
     }
     const now = toMm(e.clientX, e.clientY);
+    if (d.mode === "box") {
+      setBox({ a: d.startMm, b: now });
+      return;
+    }
     const delta = { x: now.x - d.startMm.x, y: now.y - d.startMm.y };
     if (!d.moved) {
       if (Math.hypot(delta.x, delta.y) * vp.scale < 3) return; // ignora tremidas de clique
       d.moved = true;
       onDragStart(d.target);
     }
-    onDragMove(d.target, delta, 1 / vp.scale);
+    onDragMove(d.target, delta, 1 / vp.scale, { lock: e.shiftKey, free: e.ctrlKey || e.metaKey });
   }
 
   function onPointerUp(e: React.PointerEvent) {
     const d = drag.current;
     drag.current = null;
     if (svgRef.current?.hasPointerCapture(e.pointerId)) svgRef.current.releasePointerCapture(e.pointerId);
-    if (d?.mode === "edit" && d.moved) onDragEnd(d.target);
+    if (d?.mode === "box") {
+      setBox(null);
+      if (e.type !== "pointercancel") onBox?.(d.startMm, toMm(e.clientX, e.clientY));
+    }
+    if (d?.mode !== "edit") return;
+    if (d.moved) onDragEnd(d.target);
+    else if (d.toggle && e.type !== "pointercancel" && (d.target.kind === "point" || d.target.kind === "piece")) onToggle?.(d.target);
   }
 
   const px = (n: number) => n / vp.scale; // n pixels de tela em mm
@@ -303,7 +356,7 @@ export function PatternCanvas({
         </g>
 
         {doc.pieces.map((piece) => {
-          const selectedPiece = selection?.pieceId === piece.id;
+          const selectedPiece = piecesSel.has(piece.id) || (selection !== null && "pieceId" in selection && selection.pieceId === piece.id);
           const cut = cutLines.find((c) => c.id === piece.id)?.d ?? "";
           return (
             <g key={piece.id}>
@@ -314,7 +367,7 @@ export function PatternCanvas({
                 stroke="var(--tinta)"
                 strokeWidth={selectedPiece ? 2 : 1.5}
                 vectorEffect="non-scaling-stroke"
-                className={tool !== "select" ? "cursor-crosshair" : readOnly ? "cursor-pointer" : "cursor-move"}
+                className={!selecting ? "cursor-crosshair" : readOnly ? "cursor-pointer" : "cursor-move"}
                 data-hit="piece"
                 data-piece={piece.id}
               >
@@ -356,7 +409,7 @@ export function PatternCanvas({
               <FinishesLayer
                 piece={piece}
                 px={px}
-                cursor={tool !== "select" ? "cursor-crosshair" : readOnly ? "cursor-pointer" : "cursor-move"}
+                cursor={!selecting ? "cursor-crosshair" : readOnly ? "cursor-pointer" : "cursor-move"}
               />
               <InternalsLayer piece={piece} px={px} />
               <NotchesAndDartsLayer piece={piece} px={px} spots={spots} />
@@ -384,7 +437,7 @@ export function PatternCanvas({
 
         {doc.pieces.map((piece) =>
           Object.entries(piece.points).map(([id, p]) => {
-            const sel = selection?.kind === "point" && selection.pieceId === piece.id && selection.pointId === id;
+            const sel = pointsSel.has(`${piece.id}:${id}`);
             return (
               <circle
                 key={`${piece.id}:${id}`}
@@ -395,7 +448,7 @@ export function PatternCanvas({
                 stroke="var(--tinta)"
                 strokeWidth={1.5}
                 vectorEffect="non-scaling-stroke"
-                className={tool !== "select" ? "cursor-crosshair" : readOnly ? "cursor-pointer" : "cursor-grab"}
+                className={!selecting ? "cursor-crosshair" : readOnly ? "cursor-pointer" : "cursor-grab"}
                 data-hit="point"
                 data-piece={piece.id}
                 data-point={id}
@@ -405,6 +458,39 @@ export function PatternCanvas({
         )}
         {/* Por cima dos pontos: a alça da arte que cai num ponto continua fácil de pegar. */}
         {tool === "select" && <FinishOverlay doc={doc} selection={selection} px={px} readOnly={readOnly} />}
+        {/* A outra versão, para comparar */}
+        {compare && compare.length > 0 && (
+          <g className="pointer-events-none" data-compare-overlay>
+            {compare.map((g) => (
+              <path key={g.key} d={g.d} fill="none" stroke="var(--costura)" strokeWidth={2} strokeDasharray="8 4" vectorEffect="non-scaling-stroke" />
+            ))}
+          </g>
+        )}
+
+        {guides && guides.length > 0 && (
+          <g className="pointer-events-none" data-snap-guides>
+            {guides.map((g, i) => (
+              <g key={i}>
+                <line x1={g.from.x} y1={g.from.y} x2={g.to.x} y2={g.to.y} stroke="var(--linha)" strokeWidth={1} strokeDasharray="4 3" vectorEffect="non-scaling-stroke" />
+                <circle cx={g.from.x} cy={g.from.y} r={px(7)} fill="none" stroke="var(--linha)" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+              </g>
+            ))}
+          </g>
+        )}
+        {box && (
+          <rect
+            className="pointer-events-none"
+            data-selection-box
+            x={Math.min(box.a.x, box.b.x)}
+            y={Math.min(box.a.y, box.b.y)}
+            width={Math.abs(box.a.x - box.b.x)}
+            height={Math.abs(box.a.y - box.b.y)}
+            fill="rgb(194 65 45 / 0.08)"
+            stroke="var(--linha)"
+            strokeWidth={1}
+            vectorEffect="non-scaling-stroke"
+          />
+        )}
         {overlay && <g className="pointer-events-none">{overlay(px)}</g>}
       </svg>
 
