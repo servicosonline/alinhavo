@@ -15,8 +15,9 @@ import { ContactShadow } from "./contact-shadow";
 import { backdropTexture, studioEnvironment } from "./studio-light";
 import { clearBackdrop, StudioShot } from "./studio-shot";
 import { DomeLight } from "./dome-light";
-import { patchBodyShader } from "./body-shader";
+import { patchBodyShader, patchSkinShader, SKIN } from "./body-shader";
 import { paintArtSheet, type ArtSheet } from "./art-sheet";
+import { BackLight } from "./back-light";
 import { FabricLibrary, setArtSheet, setSheenColor, setTrimMap, trimTexture, WEAVE_MAP_KEY } from "./fabric-materials";
 import { ART_UV, CLOTH_UV, FOLD_SHADE, TRIM_UV } from "./fabric-shader";
 
@@ -68,6 +69,10 @@ export class Stage {
   readonly camera = new THREE.PerspectiveCamera(32, 1, 0.05, 50);
   readonly controls: OrbitControls;
   readonly world = new THREE.Group();
+  /** O que tapa a luz de trás antes do tecido fino. */
+  private backLight = new BackLight();
+  /** 1 na vista Tecido em "alta": a pele do corpo realista esquenta perto da sombra (`patchSkinShader`). */
+  readonly skin = { value: 0 };
   /** Materiais de tecido (texturas da trama divididas pelas malhas deste palco). */
   readonly fabrics: FabricLibrary;
   private quality: RenderQuality = "alta";
@@ -127,7 +132,7 @@ export class Stage {
     this.renderer.domElement.setAttribute("aria-label", ariaLabel);
     this.renderer.domElement.style.display = "block";
     container.appendChild(this.renderer.domElement);
-    this.fabrics = new FabricLibrary(this.renderer.capabilities.getMaxAnisotropy());
+    this.fabrics = new FabricLibrary(this.renderer.capabilities.getMaxAnisotropy(), this.backLight.uniforms);
 
     this.world.scale.setScalar(0.001);
     this.scene.add(this.world);
@@ -226,6 +231,7 @@ export class Stage {
     this.studioEnv = this.studio ? studioEnvironment(this.renderer) : null;
     this.scene.environment = this.studioEnv ?? this.environment;
     this.contact?.forget();
+    this.backLight.forget();
     this.onRestore.forEach((f) => f());
     this.touch();
   };
@@ -236,6 +242,7 @@ export class Stage {
   render() {
     this.aimStudio();
     this.contact?.update(this.renderer, this.contactCasters());
+    this.backLight.update(this.renderer, this.rim, this.studio ? this.rim.intensity : 0, this.contactCasters());
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -270,6 +277,7 @@ export class Stage {
     try {
       this.contact?.update(this.renderer, this.contactCasters());
       this.aimStudio();
+      this.backLight.update(this.renderer, this.rim, this.rim.intensity, this.contactCasters());
       // O disco da luz principal fica de frente para a roupa.
       const up = new THREE.Vector3().subVectors(this.key.position, this.key.target.position);
       const right = new THREE.Vector3(up.z, 0, -up.x).normalize();
@@ -284,6 +292,7 @@ export class Stage {
       if (i < AMBIENT_SAMPLES) {
         // Força zero, e não luz apagada: o número de luzes é o mesmo, então os shaders não são refeitos.
         for (const light of lights) light.intensity = 0;
+        this.backLight.update(this.renderer, this.rim, 0, this.contactCasters());
         this.renderer.shadowMap.autoUpdate = false;
         const { x, y } = shotSamples(AMBIENT_SAMPLES)[i]!.pixel;
         this.camera.setViewOffset(width, height, x, y, width, height);
@@ -422,6 +431,7 @@ export class Stage {
   /** A trama com tom e as rugas são da vista Tecido: nas vistas de mapa a cor é lida lisa. */
   private syncSurface() {
     this.touch();
+    this.skin.value = this.studio && this.quality === "alta" ? 1 : 0;
     this.fabrics.setSurface(this.studio !== null, shownWrinkles(this.studio, this.shooting));
   }
 
@@ -501,6 +511,7 @@ export class Stage {
     if (!this.held) this.applyPixelRatio();
     this.top.castShadow = alta;
     this.showContact();
+    this.syncSurface();
     // Ligar ou desligar a sombra muda os shaders de todos os materiais.
     this.scene.traverse((obj) => {
       const material = (obj as THREE.Mesh).material;
@@ -570,6 +581,7 @@ export class Stage {
     this.plainFloor.dispose();
     this.studioFloor?.dispose();
     this.contact?.dispose();
+    this.backLight.dispose();
     this.touch();
     this.dome?.dispose();
     (this.scene.background as THREE.Texture | null)?.dispose();
@@ -613,20 +625,21 @@ export const BODY_SUIT = "#6f6a64";
 
 /**
  * Malha do corpo. `cover` (corpo realista): os vértices do body neutro, pintados por vértice (a cor
- * acompanha o corpo em qualquer pose e no movimento, que só troca as posições).
+ * acompanha o corpo em qualquer pose e no movimento, que só troca as posições). `skin`: `Stage.skin`.
  */
-export function bodyMesh(positions: Float32Array, indices: Uint32Array, cover?: Uint8Array): THREE.Mesh {
+export function bodyMesh(positions: Float32Array, indices: Uint32Array, skin: { value: number }, cover?: Uint8Array): THREE.Mesh {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
   geometry.setIndex(new THREE.BufferAttribute(indices, 1));
   geometry.computeVertexNormals();
   const dressed = cover !== undefined && cover.length * 3 === positions.length;
   if (dressed) {
-    const skin = hexToLinearRgb(BODY_SKIN);
+    const bare = hexToLinearRgb(BODY_SKIN);
     const suit = hexToLinearRgb(BODY_SUIT);
     const colors = new Float32Array(positions.length);
-    for (let i = 0; i < cover.length; i++) colors.set(cover[i] ? suit : skin, i * 3);
+    for (let i = 0; i < cover.length; i++) colors.set(cover[i] ? suit : bare, i * 3);
     geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+    geometry.setAttribute(SKIN, new THREE.BufferAttribute(Float32Array.from(cover, (c) => (c ? 0 : 1)), 1));
   }
   const material = new THREE.MeshStandardMaterial({
     color: dressed ? 0xffffff : 0xd9d2c5,
@@ -634,7 +647,11 @@ export function bodyMesh(positions: Float32Array, indices: Uint32Array, cover?: 
     roughness: 0.85,
     metalness: 0,
   });
-  material.onBeforeCompile = patchBodyShader;
+  material.onBeforeCompile = (shader) => {
+    patchBodyShader(shader);
+    if (dressed) patchSkinShader(shader, skin);
+  };
+  material.customProgramCacheKey = () => (dressed ? "corpo-pele" : "corpo");
   const mesh = new THREE.Mesh(geometry, material);
   mesh.castShadow = true;
   mesh.receiveShadow = true;

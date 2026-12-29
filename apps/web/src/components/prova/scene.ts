@@ -181,7 +181,7 @@ export class ProvaScene {
     this.stopMotion(false);
     this.restSeat = seat;
     this.showSeat(seat);
-    this.body = this.replace(this.body, bodyMesh(positions, indices, cover));
+    this.body = this.replace(this.body, bodyMesh(positions, indices, this.stage.skin, cover));
     this.showBody();
   }
 

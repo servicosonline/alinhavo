@@ -125,7 +125,7 @@ export class GradeScene {
   setBody(i: number, positions: Float32Array, indices: Uint32Array, seat: Seat | null = null, cover?: Uint8Array) {
     const slot = this.slots[i];
     if (!slot) return;
-    slot.body = this.replace(slot.group, slot.body, bodyMesh(positions, indices, cover));
+    slot.body = this.replace(slot.group, slot.body, bodyMesh(positions, indices, this.stage.skin, cover));
     if (slot.seat) {
       slot.group.remove(slot.seat);
       disposeMesh(slot.seat);
