@@ -3,6 +3,7 @@
 import { gradingSource, migratePattern, sizeRange, splitBlocks, validatePattern, type GradingSource, type PatternDocument } from "@alinhavo/geometry";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import type { VersionItem } from "@/lib/editor/versions";
 import type { SaveResult } from "@/components/editor/pattern-editor";
 import type { FormState } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
@@ -99,6 +100,51 @@ async function currentDocument(supabase: Awaited<ReturnType<typeof createClient>
   const { data } = await supabase.from("pattern_versions").select("document").eq("pattern_id", patternId).eq("number", version).maybeSingle();
   const doc = migratePattern(data?.document);
   return doc && validatePattern(doc).length === 0 ? doc : null;
+}
+
+/** Quantas versões a lista do editor mostra. */
+const VERSIONS_SHOWN = 100;
+
+/** As versões salvas do molde, da mais nova para a mais antiga, sem os documentos (Fase 20). Todo membro lê. */
+export async function listPatternVersions(orgId: string, patternId: string): Promise<{ ok: true; items: VersionItem[]; more: boolean } | { ok: false; error: string }> {
+  if (!getSupabaseConfig()) return { ok: false, error: "O Supabase ainda não foi configurado neste ambiente." };
+  if (!isUuid(orgId) || !isUuid(patternId)) return { ok: false, error: "Pedido inválido." };
+  const user = await getCurrentUser();
+  if (!user) return { ok: false, error: "Sua sessão expirou. Entre de novo." };
+  const supabase = await createClient();
+  const [rows, team] = await Promise.all([
+    supabase
+      .from("pattern_versions")
+      .select("number, message, origin, created_at, created_by")
+      .eq("pattern_id", patternId)
+      .eq("org_id", orgId)
+      .order("number", { ascending: false })
+      .limit(VERSIONS_SHOWN + 1),
+    supabase.rpc("org_team", { p_org_id: orgId }),
+  ]);
+  if (rows.error) return { ok: false, error: "Não foi possível ler as versões. Tente de novo." };
+  const nameOf = (id: string | null) => {
+    const m = id ? team.data?.find((t) => t.user_id === id) : undefined;
+    return m ? [m.first_name, m.last_name].filter(Boolean).join(" ") || m.email : null;
+  };
+  return {
+    ok: true,
+    more: rows.data.length > VERSIONS_SHOWN,
+    items: rows.data.slice(0, VERSIONS_SHOWN).map((v) => ({ number: v.number, message: v.message, origin: v.origin, createdAt: v.created_at, author: nameOf(v.created_by) })),
+  };
+}
+
+/** O documento de uma versão salva, para comparar no editor ou voltar para ela (Fase 20). */
+export async function loadPatternVersion(orgId: string, patternId: string, number: number): Promise<{ ok: true; doc: PatternDocument } | { ok: false; error: string }> {
+  if (!getSupabaseConfig()) return { ok: false, error: "O Supabase ainda não foi configurado neste ambiente." };
+  if (!isUuid(orgId) || !isUuid(patternId) || !Number.isInteger(number) || number < 1) return { ok: false, error: "Pedido inválido." };
+  const user = await getCurrentUser();
+  if (!user) return { ok: false, error: "Sua sessão expirou. Entre de novo." };
+  const supabase = await createClient();
+  const { data: pattern } = await supabase.from("patterns").select("id").eq("id", patternId).eq("org_id", orgId).maybeSingle();
+  if (!pattern) return { ok: false, error: "Molde não encontrado." };
+  const doc = await currentDocument(supabase, patternId, number);
+  return doc ? { ok: true, doc } : { ok: false, error: `A versão ${number} não pôde ser lida.` };
 }
 
 /** Marca ou desmarca o molde como base da biblioteca (Fase 12.13). Quem pode é a RLS que diz; o plano, o banco. */
