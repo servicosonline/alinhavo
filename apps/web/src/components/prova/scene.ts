@@ -6,7 +6,7 @@ import { frameAt, frameOf } from "@/lib/prova/motion";
 import type { ProvaPart } from "@/lib/prova/protocol";
 import type { RenderQuality } from "@/lib/prova/quality";
 import { turntableAngle, turntablePosition } from "@/lib/prova/video";
-import { frameDistance, type StudioSettings } from "@/lib/prova/studio";
+import { BODY_FRAME_MARGIN, frameDistance, type StudioSettings } from "@/lib/prova/studio";
 import { DecalLayer } from "./decal-layer";
 import { grainGridTexture } from "./grain-texture";
 import { ArtPainter, bodyMesh, disposeMesh, garmentGroups, garmentMesh, liftGarment, paintGarment, seatMesh, setGarmentQuality, Stage } from "./stage";
@@ -72,6 +72,7 @@ export class ProvaScene {
     this.camera = this.stage.camera;
     this.controls = this.stage.controls;
     this.world = this.stage.world;
+    this.stage.contactCasters = () => [this.body, this.garment, this.seat].filter((m) => m !== null);
     this.art = new ArtPainter(
       this.stage,
       () => this.garment,
@@ -135,9 +136,25 @@ export class ProvaScene {
     this.controls.update();
   }
 
+  /** O corpo da cabeça ao chão, com a roupa e o banco, de qualquer lado: o pé cortado tirava a sombra dele da foto. */
+  private bodyFrame(aspect: number) {
+    const box = new THREE.Box3(new THREE.Vector3(), new THREE.Vector3());
+    this.world.updateMatrixWorld();
+    for (const mesh of [this.body, this.garment, this.seat]) {
+      if (!mesh) continue;
+      mesh.geometry.computeBoundingBox();
+      box.union(mesh.geometry.boundingBox!.clone().applyMatrix4(mesh.matrixWorld));
+    }
+    // A câmera gira em volta do eixo do corpo, não do meio da caixa.
+    const radius = Math.max(-box.min.x, box.max.x, -box.min.z, box.max.z, 0.2);
+    const look = new THREE.Vector3(0, (box.min.y + box.max.y) / 2, 0);
+    return { look, distance: frameDistance(radius, (box.max.y - box.min.y) / 2, this.camera.fov, aspect, BODY_FRAME_MARGIN), height: look.y + 0.2 };
+  }
+
   /** Enquadramento das capturas e do vídeo: o corpo inteiro ou, em "só a peça", a roupa. */
   private shotFrame(aspect: number): { look: THREE.Vector3; distance: number; height: number } {
-    const frame = this.garmentOnly ? this.garmentFrame(aspect) : null;
+    if (!this.garmentOnly) return this.bodyFrame(aspect);
+    const frame = this.garmentFrame(aspect);
     if (!frame) return { look: new THREE.Vector3(0, 0.95, 0), distance: 3.1, height: 1.15 };
     frame.look.x = 0;
     frame.look.z = 0;
@@ -457,7 +474,7 @@ export class ProvaScene {
       this.renderer.setSize(W, H, false);
       this.camera.aspect = W / H;
       this.camera.updateProjectionMatrix();
-      this.stage.render();
+      this.stage.renderShot();
       return this.renderer.domElement.toDataURL("image/jpeg", 0.85);
     } finally {
       endShot();
