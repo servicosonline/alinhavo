@@ -2,13 +2,13 @@
  * As consultas do conector de IA: o texto que a IA recebe, com as mesmas contas das telas. Puro (sem banco):
  * quem lê é `read.ts`. Números e datas saem prontos, para a IA repetir em vez de recalcular.
  */
-import { activeProducts, daysLate, formatDay, PRODUCT_STATUS_LABEL, productDueState, milestoneState } from "../collection";
+import { formatDay, PRODUCT_STATUS_LABEL } from "../collection";
+import { lateMilestones, lateOrders, lateProducts, type InCollection, type MilestoneDates, type OrderDates, type ProductDates } from "../late";
 import {
   daysInStage,
   daysText,
   gradeText,
   isOpenStage,
-  isOrderLate,
   laundryDaysLate,
   orderDaysLate,
   PRODUCTION_STAGE_LABEL,
@@ -16,7 +16,6 @@ import {
   sumCounts,
   type ProductionStage,
 } from "../production";
-import type { ProductStatus, SketchBoardDecision } from "../supabase/database.types";
 
 /** Erro com texto para a pessoa. Qualquer outro erro vira um texto genérico. */
 export class ToolError extends Error {}
@@ -60,22 +59,9 @@ export const SHOW = 40;
 /** Quantos a leitura traz do banco, no máximo; acima disso a resposta diz que há mais. */
 export const READ = 500;
 
-type InCollection = { collections: { name: string; archived_at: string | null } | null };
-export type LateProduct = InCollection & {
-  name: string;
-  reference: string | null;
-  status: ProductStatus;
-  due_on: string | null;
-  sketch_board_decision: SketchBoardDecision;
-};
-export type LateMilestone = InCollection & { title: string; due_on: string; done_at: string | null };
-export type LateOrder = {
-  number: number;
-  stage: ProductionStage;
-  due_on: string | null;
-  laundry_due_on: string | null;
-  products: { name: string; reference: string | null } | null;
-};
+export type LateProduct = ProductDates & { name: string; reference: string | null };
+export type LateMilestone = MilestoneDates & { title: string };
+export type LateOrder = OrderDates & { number: number; products: { name: string; reference: string | null } | null };
 
 function section(title: string, lines: string[], cut: boolean): string {
   if (lines.length === 0 && !cut) return `${title}: nenhum.`;
@@ -91,31 +77,22 @@ export function lateText(
   data: { orders: LateOrder[]; products: LateProduct[]; milestones: LateMilestone[] },
   today: string,
 ): string {
-  const open = <T extends InCollection>(list: T[]) => list.filter((x) => !x.collections?.archived_at);
   const where = (x: InCollection) => (x.collections ? ` · coleção ${oneLine(x.collections.name)}` : "");
-  const orders = data.orders
-    .map((o) => ({
-      o,
-      daysLate: orderDaysLate({ stage: o.stage, dueOn: o.due_on }, today),
-      laundryDaysLate: laundryDaysLate({ stage: o.stage, laundryDueOn: o.laundry_due_on }, today),
-    }))
-    .filter(isOrderLate)
-    .sort((a, b) => Math.max(b.daysLate, b.laundryDaysLate) - Math.max(a.daysLate, a.laundryDaysLate))
-    .map(({ o, daysLate: late, laundryDaysLate: laundry }) =>
-      [
-        `OP ${o.number} · ${label(o.products)} · em ${PRODUCTION_STAGE_LABEL[o.stage]}`,
-        late > 0 && `entrega era ${formatDay(o.due_on)}, ${days(late)}`,
-        laundry > 0 && `volta da lavanderia era ${formatDay(o.laundry_due_on)}, ${days(laundry)}`,
-      ]
-        .filter(Boolean)
-        .join(" · "),
-    );
-  const products = open(activeProducts(data.products))
-    .filter((p) => productDueState(p.due_on, p.status, today) === "atrasada")
-    .map((p) => `${label(p)}${where(p)} · em ${PRODUCT_STATUS_LABEL[p.status]} · prazo era ${formatDay(p.due_on)}, ${days(daysLate(p.due_on!, null, today))}`);
-  const milestones = open(data.milestones)
-    .filter((m) => milestoneState(m.due_on, m.done_at, today) === "atrasada")
-    .map((m) => `${oneLine(m.title)}${where(m)} · prazo era ${formatDay(m.due_on)}, ${days(daysLate(m.due_on, m.done_at, today))}`);
+  const orders = lateOrders(data.orders, today).map(({ row: o, daysLate: late, laundryDaysLate: laundry }) =>
+    [
+      `OP ${o.number} · ${label(o.products)} · em ${PRODUCTION_STAGE_LABEL[o.stage]}`,
+      late > 0 && `entrega era ${formatDay(o.due_on)}, ${days(late)}`,
+      laundry > 0 && `volta da lavanderia era ${formatDay(o.laundry_due_on)}, ${days(laundry)}`,
+    ]
+      .filter(Boolean)
+      .join(" · "),
+  );
+  const products = lateProducts(data.products, today).map(
+    ({ row: p, daysLate: late }) => `${label(p)}${where(p)} · em ${PRODUCT_STATUS_LABEL[p.status]} · prazo era ${formatDay(p.due_on)}, ${days(late)}`,
+  );
+  const milestones = lateMilestones(data.milestones, today).map(
+    ({ row: m, daysLate: late }) => `${oneLine(m.title)}${where(m)} · prazo era ${formatDay(m.due_on)}, ${days(late)}`,
+  );
 
   return [
     `Atrasos em ${oneLine(org)}, em ${formatDay(today)}.`,

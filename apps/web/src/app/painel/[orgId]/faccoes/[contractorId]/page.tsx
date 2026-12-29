@@ -17,6 +17,7 @@ import { formatMoney } from "@/lib/money";
 import { canManageContractors, canPayContractors, canSeeContractorMoney, getMember, getOrgPlan } from "@/lib/org-access";
 import { planAllows } from "@/lib/plans";
 import { getOrigin } from "@/lib/origin";
+import { readAll } from "@/lib/read-all";
 import { readReceivedCounts, readSizeCounts } from "@/lib/production";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
@@ -44,20 +45,24 @@ async function Faccao({ params }: { params: PageProps<"/painel/[orgId]/faccoes/[
     supabase.from("contractors").select("id, name, contact, document, second_quality_pct, active, notes").eq("org_id", orgId).eq("id", contractorId).maybeSingle(),
     getMember(supabase, orgId, user.id),
     getOrgPlan(supabase, orgId),
-    supabase
-      .from("product_subcontract_lots")
-      .select(
-        `${CONTRACTOR_LOT_COLUMNS}, number, product_id, colorway_name, sent_on, returned_on, received_at, received_notes, declared_first_qty, declared_second_qty, declared_lost_qty, declared_by_size, declared_notes, declared_at, return_checked_at`,
-      )
-      .eq("org_id", orgId)
-      .eq("contractor_id", contractorId)
-      .order("sent_on", { ascending: false }),
-    supabase
-      .from("contractor_payments")
-      .select("id, paid_on, amount_cents, lot_id, note")
-      .eq("org_id", orgId)
-      .eq("contractor_id", contractorId)
-      .order("paid_on", { ascending: false }),
+    // Remessas e pagamentos inteiros, sem o limite de 1000 linhas do Supabase: o saldo é a soma deles (Fase 20.1).
+    readAll(() =>
+      supabase
+        .from("product_subcontract_lots")
+        .select(
+          `${CONTRACTOR_LOT_COLUMNS}, number, product_id, colorway_name, sent_on, returned_on, received_at, received_notes, declared_first_qty, declared_second_qty, declared_lost_qty, declared_by_size, declared_notes, declared_at, return_checked_at`,
+          { count: "exact" },
+        )
+        .eq("org_id", orgId)
+        .eq("contractor_id", contractorId),
+    ),
+    readAll(() =>
+      supabase
+        .from("contractor_payments")
+        .select("id, paid_on, amount_cents, lot_id, note", { count: "exact" })
+        .eq("org_id", orgId)
+        .eq("contractor_id", contractorId),
+    ),
     // Só quem cadastra facções lê o link (RLS); para os outros vem vazio.
     supabase
       .from("contractor_links")
@@ -70,8 +75,10 @@ async function Faccao({ params }: { params: PageProps<"/painel/[orgId]/faccoes/[
   ]);
   const c = conRes.data;
   if (!c) notFound();
-  const lots = lotRes.data ?? [];
-  const payments = payRes.data ?? [];
+  const showMoney = canSeeContractorMoney(member);
+  if (lotRes.error || (showMoney && payRes.error)) throw new Error("Facção: a leitura do banco falhou.");
+  const lots = lotRes.data.toSorted((a, b) => b.sent_on.localeCompare(a.sent_on));
+  const payments = (payRes.data ?? []).toSorted((a, b) => b.paid_on.localeCompare(a.paid_on));
   const productIds = [...new Set(lots.map((l) => l.product_id))];
   const { data: products } = productIds.length
     ? await supabase.from("products").select("id, name, reference").eq("org_id", orgId).in("id", productIds)
@@ -85,7 +92,6 @@ async function Faccao({ params }: { params: PageProps<"/painel/[orgId]/faccoes/[
     payments.map((p) => ({ contractorId: c.id, amountCents: p.amount_cents })),
     today,
   ).get(c.id)!;
-  const showMoney = canSeeContractorMoney(member);
   const canManage = canManageContractors(member, plan);
   const canPay = canPayContractors(member, plan);
   const link = linkRes.data && (!linkRes.data.expires_at || linkRes.data.expires_at > new Date().toISOString()) ? linkRes.data : null;

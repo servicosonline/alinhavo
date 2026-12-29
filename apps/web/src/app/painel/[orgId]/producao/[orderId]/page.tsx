@@ -31,6 +31,7 @@ import {
   productHasLaundry,
   readSizeCounts,
   remainingToSend,
+  rollUsagePending,
   daysText,
   reopenStage,
   stagesFor,
@@ -239,7 +240,7 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
   const reservedMeters = Math.round(openReservations.reduce((s, r) => s + Number(r.roll.meters), 0) * 100) / 100;
   const usedMeters = Math.round(confirmedReservations.reduce((s, r) => s + Number(r.used_m ?? 0), 0) * 100) / 100;
   const leavingCutNeedsUsage = o.stage === "corte" && openReservations.length > 0;
-  const usagePastCut = openReservations.length > 0 && o.stage !== "corte" && o.stage !== "cancelada";
+  const usagePastCut = rollUsagePending(o.stage, openReservations.length);
   const available = freeRolls(fabricRolls, reservedRollIds);
   const narrowRolls = openReservations.filter((r) => !rollFits(r.roll, requiredMm));
   // Refazer o encaixe na largura do rolo que não comporta o risco (reservado ou livre).
