@@ -7,7 +7,7 @@ import { ui } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { todayInBrazil } from "@/lib/collection";
 import { returnToCheck } from "@/lib/contractor-link";
-import { CONTRACTOR_LOT_COLUMNS, contractorSummaries, contractorTotals, formatPercent, lotFromRow, lotState, type ContractorSummary } from "@/lib/contractors";
+import { balanceText, CONTRACTOR_LOT_COLUMNS, contractorSummaries, contractorTotals, formatPercent, lotFromRow, lotState, type ContractorSummary } from "@/lib/contractors";
 import { isUuid } from "@/lib/ids";
 import { formatMoney } from "@/lib/money";
 import { canManageContractors, canPayContractors, canSeeContractorMoney, getMember, getOrgPlan } from "@/lib/org-access";
@@ -126,7 +126,7 @@ async function Faccoes({ params }: { params: PageProps<"/painel/[orgId]/faccoes"
             <div>
               <dt className="text-tinta-suave">Saldo a pagar</dt>
               <dd className="font-semibold" data-balance>
-                {s.balanceCents < 0 ? `${formatMoney(-s.balanceCents)} adiantado` : formatMoney(s.balanceCents)}
+                {balanceText(s.balanceCents)}
               </dd>
             </div>
           )}

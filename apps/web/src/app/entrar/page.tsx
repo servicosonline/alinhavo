@@ -7,6 +7,7 @@ import { ui } from "@/components/ui";
 import { TRIAL_DAYS } from "@/lib/plans";
 import { safeNext } from "@/lib/safe-next";
 import { homeFor, readOrigin, signupPitch, type SignupPitch } from "@/lib/signup-origin";
+import { siteUrl } from "@/lib/site-url";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { AuthPanel } from "./auth-panel";
 
@@ -20,9 +21,16 @@ const ERROS: Record<string, string> = {
   link: "Esse link de acesso não vale mais. Entre com a senha ou peça um novo link.",
 };
 
+/*
+ * O canônico vai como <link> na parte fixa da página: o título depende do endereço, então os metadados chegam
+ * depois do </head>, onde o Google ignora o canônico. O React leva esta marca para o <head>.
+ */
+const CANONICO = process.env.NEXT_PUBLIC_SITE_URL ? `${siteUrl}/entrar` : null;
+
 export default function EntrarPage({ searchParams }: PageProps<"/entrar">) {
   return (
     <PageShell>
+      {CANONICO && <link rel="canonical" href={CANONICO} />}
       <Container size="medium" className="grid items-center gap-12 lg:grid-cols-[1fr_26rem] lg:gap-16 lg:py-16">
         <div className="order-last lg:order-none">
           {/* Enquanto o endereço não chega, o texto de sempre segura o lugar sem aparecer: nada pisca nem pula. */}

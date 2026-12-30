@@ -1,6 +1,7 @@
 import { summarizeSubcontractLot, type ReturnBySize } from "@alinhavo/export/subcontract-pdf";
 import { daysLate } from "./collection";
 import { readReturnBySize, sizesText } from "./lot-return";
+import { formatMoney } from "./money";
 import { readReceivedCounts } from "./production";
 import type { SubcontractLotStatus } from "./supabase/database.types";
 
@@ -124,6 +125,33 @@ export function contractorSummaries(
   }
   for (const s of out.values()) s.balanceCents = s.earnedCents - s.paidCents;
   return out;
+}
+
+export type ContractorMoney = {
+  /** Saldo de cada facção, o mesmo de `contractorSummaries`. */
+  balances: Map<string, number>;
+  /** Quanto já foi pago por remessa; o pagamento sem remessa só entra no saldo da facção. */
+  paidByLot: Map<string, number>;
+};
+
+/** O dinheiro que as remessas de uma OP mostram (Fase 20.6): o saldo das facções dela e o pago por remessa. */
+export function contractorMoney(
+  contractorIds: readonly string[],
+  lots: readonly ContractorLot[],
+  payments: readonly (ContractorPayment & { lotId: string | null })[],
+  today: string,
+): ContractorMoney {
+  const summaries = contractorSummaries(contractorIds, lots, payments, today);
+  const paidByLot = new Map<string, number>();
+  for (const p of payments) {
+    if (p.lotId) paidByLot.set(p.lotId, (paidByLot.get(p.lotId) ?? 0) + Math.max(0, Math.trunc(p.amountCents)));
+  }
+  return { balances: new Map([...summaries].map(([id, s]) => [id, s.balanceCents])), paidByLot };
+}
+
+/** O saldo em texto: negativo é pagamento adiantado. */
+export function balanceText(cents: number): string {
+  return cents < 0 ? `${formatMoney(-cents)} adiantado` : formatMoney(cents);
 }
 
 export type ContractorTotals = Omit<ContractorSummary, "balanceCents"> & {

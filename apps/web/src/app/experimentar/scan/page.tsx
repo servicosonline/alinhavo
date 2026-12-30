@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
+import { canonical } from "@/lib/canonical";
 import { DemoHeader } from "@/components/demo-header";
 import { PageHeader } from "@/components/page-shell";
 import { ScanStudio } from "@/components/scan/scan-studio";
 import { TrialNudge } from "@/components/trial-nudge";
 
 export const metadata: Metadata = {
+  ...canonical("/experimentar/scan"),
   title: "Experimente o Scan de moldes",
   description: "Fotografe um molde de papel ao lado da folha de marcadores e baixe a peça em DXF. A foto é lida no navegador; nada é salvo.",
 };

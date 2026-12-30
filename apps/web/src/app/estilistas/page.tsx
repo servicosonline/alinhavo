@@ -2,6 +2,7 @@ import type { CSSProperties, ReactNode } from "react";
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
+import { canonical } from "@/lib/canonical";
 import { SHOWCASE_HREF, signupHref } from "@/lib/signup-origin";
 import { BrandLogo } from "@/components/brand-mark";
 import { Jaqueta } from "@/components/estilistas/jaqueta";
@@ -26,8 +27,7 @@ const descricao = `Coleção, cartela, prova 3D, diário de provas e variantes d
 export const metadata: Metadata = {
   title: { absolute: titulo },
   description: descricao,
-  // Sem o endereço do site definido, um canônico relativo apontaria para o lugar errado.
-  ...(process.env.NEXT_PUBLIC_SITE_URL ? { alternates: { canonical: "/estilistas" } } : {}),
+  ...canonical("/estilistas"),
   openGraph: { title: "Tire a coleção da cabeça", description: descricao, siteName: "Sartelia", locale: "pt_BR", type: "website" },
 };
 

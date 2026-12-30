@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
+import { canonical } from "@/lib/canonical";
 import { DemoHeader } from "@/components/demo-header";
 import { EditorDemo } from "./editor-demo";
 
 export const metadata: Metadata = {
+  ...canonical("/experimentar"),
   title: "Experimente o editor de moldes",
   description: "Edite uma saia, uma calça ou um conjunto calça + top no navegador e prove em 3D. Nada é salvo.",
 };

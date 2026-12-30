@@ -9,7 +9,7 @@ import { SubmitButton } from "@/components/submit-button";
 import { ui } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { formatDay, todayInBrazil } from "@/lib/collection";
-import { CONTRACTOR_LOT_COLUMNS, contractorSummaries, formatPercent, lotFromRow, lotState } from "@/lib/contractors";
+import { balanceText, CONTRACTOR_LOT_COLUMNS, contractorSummaries, formatPercent, lotFromRow, lotState } from "@/lib/contractors";
 import { contractorWhatsappUrl, receiptDiff, returnToCheck } from "@/lib/contractor-link";
 import { formatDocument } from "@/lib/document";
 import { isUuid } from "@/lib/ids";
@@ -217,7 +217,7 @@ async function Faccao({ params }: { params: PageProps<"/painel/[orgId]/faccoes/[
             <div className="rounded-2xl border border-tinta/10 bg-white px-5 py-4">
               <dt className={ui.eyebrow}>Saldo a pagar</dt>
               <dd className="mt-1 font-display text-2xl font-semibold" data-balance>
-                {summary.balanceCents < 0 ? `${formatMoney(-summary.balanceCents)} adiantado` : formatMoney(summary.balanceCents)}
+                {balanceText(summary.balanceCents)}
               </dd>
             </div>
           </>
