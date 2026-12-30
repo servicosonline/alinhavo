@@ -23,9 +23,11 @@ Em *Authentication → URL Configuration*:
 ### Login com senha
 O app entra com e-mail e senha (o link mágico fica como opção). Para criar conta sem receber e-mail nenhum, em *Authentication → Sign In / Providers → Email* desligue **Confirm email**. Se ficar ligado, o cadastro manda um link de confirmação uma vez; depois disso, entra-se só com a senha.
 
+> **Em produção, Confirm email está ligado** (conferido em 30/12/2026).
+>
 > Com **Confirm email** desligado, o e-mail da conta não é verificado: qualquer pessoa pode criar conta com um endereço que não é dela. O que protege a organização é a RLS e, no convite, o link secreto (token) que só o dono copia e envia. Antes de abrir para usuários de verdade, religue a confirmação, ou faça o convite exigir e-mail confirmado (migração em `accept_invite`).
 
-> O envio de e-mail embutido do Supabase manda poucos e-mails por hora e serve só para teste. Antes de chamar usuários de verdade, configure um SMTP próprio (ex.: Resend) em *Authentication → Emails → SMTP Settings*.
+> **E-mails do login (desde 30/12/2026):** saem pelo SMTP da Hostinger (`smtp.hostinger.com`, porta 465, usuário `contato@sartelia.com`, remetente `Sartelia <nao-responda@sartelia.com>`, que é um apelido da mesma caixa), em *Authentication → Emails → SMTP Settings*. Trocou a senha da caixa, troque lá também. Os 6 modelos em português ficam em `supabase/templates/` (o assunto é a primeira linha) e são colados à mão em *Emails → Templates*: mudou o arquivo, cole de novo. O limite começa em 30 e-mails por hora (*Rate Limits*).
 
 ## 2. Ligar o projeto local ao Supabase
 
