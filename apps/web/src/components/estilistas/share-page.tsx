@@ -2,24 +2,32 @@
 
 import { useState } from "react";
 
-const TEXTO = "Olha este software para a nossa coleção: cartela, prova 3D e ordem de corte com as variantes de cor.";
-
-/** Quem assina muitas vezes não é a estilista: manda a página para a modelista ou para a dona da confecção. */
-export function SharePage({ className = "" }: { className?: string }) {
+/** Quem assina muitas vezes não é quem está lendo: manda a página para o resto da equipe. */
+export function SharePage({
+  className = "",
+  path = "/estilistas",
+  title = "Sartelia para estilistas",
+  text = "Olha este software para a nossa coleção: cartela, prova 3D e ordem de corte com as variantes de cor.",
+}: {
+  className?: string;
+  path?: string;
+  title?: string;
+  text?: string;
+}) {
   const [aviso, setAviso] = useState("");
 
   async function enviar() {
-    const url = `${window.location.origin}/estilistas`;
+    const url = `${window.location.origin}${path}`;
     if (navigator.share) {
       try {
-        await navigator.share({ title: "Sartelia para estilistas", text: TEXTO, url });
+        await navigator.share({ title, text, url });
         return;
       } catch (e) {
         if (e instanceof DOMException && e.name === "AbortError") return; // a pessoa fechou a janela
       }
     }
     try {
-      await navigator.clipboard.writeText(`${TEXTO} ${url}`);
+      await navigator.clipboard.writeText(`${text} ${url}`);
       setAviso("Link copiado. Cole na conversa.");
     } catch {
       setAviso(`Copie o endereço: ${url}`);

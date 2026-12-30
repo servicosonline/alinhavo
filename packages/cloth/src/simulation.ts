@@ -1,6 +1,7 @@
 import type { Seam } from "@alinhavo/geometry";
 import { MAX_OVERESTIMATE, TRUSTED_CLEARANCE_MM, type Collider, type Vec3 } from "./collider";
 import { bendingRigidity, stretchCompliance, type Fabric } from "./fabrics";
+import { FIRM_STRETCH, firmBendFactor, firmEdgeKey, firmStretchLimits, type FirmEdge } from "./firm-edges";
 import { createLayerSolver, outwardSigns } from "./layers";
 import type { PieceMesh } from "./mesh";
 import { createSolver, type ConstraintPasses, type SolverId } from "./solver";
@@ -46,6 +47,8 @@ export type SimulationOptions = {
    * Fração do segmento no sentido da peça, como em `garmentAtSize(...).openings`.
    */
   openings?: SeamOpening[];
+  /** Bordas acabadas mais firmes (ver `firm-edges.ts`). Sem elas, simula igual número a número. */
+  firmEdges?: readonly FirmEdge[];
   colliders?: Collider[];
   /** mm/s². Padrão: 9810 para baixo (−y). */
   gravity?: Vec3;
@@ -197,19 +200,20 @@ export function createSimulation(pieces: SimPiece[], options: SimulationOptions)
         triangles.push(i);
       }
     }
+    const firmLimit = firmStretchLimits(mesh, options.firmEdges ?? []);
     for (let k = 0; k < mesh.edges.length; k += 2) {
       const a = mesh.edges[k]!;
       const b = mesh.edges[k + 1]!;
       stretchEdges.push(off + a, off + b);
       stretchRest.push(Math.hypot(mesh.positions[a * 2]! - mesh.positions[b * 2]!, mesh.positions[a * 2 + 1]! - mesh.positions[b * 2 + 1]!));
-      stretchMax.push(1 + Math.max(0, pf.maxStretch));
-      stretchAlpha.push(
-        stretchCompliance(
-          pf,
-          mesh.grainCoords[b * 2]! - mesh.grainCoords[a * 2]!,
-          mesh.grainCoords[b * 2 + 1]! - mesh.grainCoords[a * 2 + 1]!,
-        ),
+      const firm = firmLimit.get(firmEdgeKey(a, b));
+      stretchMax.push(1 + Math.min(Math.max(0, pf.maxStretch), firm ?? Infinity));
+      const compliance = stretchCompliance(
+        pf,
+        mesh.grainCoords[b * 2]! - mesh.grainCoords[a * 2]!,
+        mesh.grainCoords[b * 2 + 1]! - mesh.grainCoords[a * 2 + 1]!,
       );
+      stretchAlpha.push(firm === undefined ? compliance : Math.min(FIRM_STRETCH, compliance));
     }
     // Energia ½·(B ÷ (A1 + A2))·|Σ Kᵢxᵢ|² (ver collectCurvatureStencils);
     // tecido sem rigidez (comprimento 0) fica sem flexão.
@@ -217,8 +221,14 @@ export function createSimulation(pieces: SimPiece[], options: SimulationOptions)
     const areas: number[] = [];
     const before = curveIdx.length;
     collectCurvatureStencils(mesh, off, curveIdx, curveK, areas);
-    if (rigidity > 0) for (const a of areas) curveAlpha.push(a / rigidity);
-    else {
+    const firmBend = firmBendFactor(mesh, options.firmEdges ?? []);
+    if (rigidity > 0) {
+      areas.forEach((a, m) => {
+        const o = before + m * 4;
+        const bend = firmBend ? firmBend(curveIdx[o]! - off, curveIdx[o + 1]! - off, curveIdx[o + 2]! - off, curveIdx[o + 3]! - off) : 1;
+        curveAlpha.push(a / (rigidity * bend));
+      });
+    } else {
       curveIdx.length = before;
       curveK.length = before;
     }

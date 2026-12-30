@@ -26,13 +26,18 @@ import { FINISH_ITERATIONS, FINISH_MESH_SPACING, FINISH_SOLVER, FINISH_TIME, PRO
  * jeans marcava 122% do limite no manequim e 325% no corpo realista: o pé do
  * realista era um cone só, gordo até o tornozelo, e a barra ficava presa nele.
  *
- * Limite proposto: a pressão alta de um corpo não passa de 1,4 vez a do
- * outro (hoje 1,12 e 1,19; a folga é para as contas do Linux, no CI), e a área perto do limite não se afasta mais de 5 pontos. Os corpos são
- * diferentes de verdade (a coxa do realista tem 4 cm a mais com a mesma tabela,
- * e a cintura fica 3 cm mais baixa), então igual não seria o certo.
+ * Limite: a pressão alta de um corpo não passa de 1,7 vez a do outro, e a
+ * área perto do limite não se afasta mais de 7 pontos. Eram 1,4 e 5; em
+ * 29/12/2026, com o jeans de 1,1 mm, a razão foi de 1,24 a 1,54 e a área, de
+ * 2,5 a 5,8 pontos entre 12 comprimentos de flexão (35 a 60 mm), sem seguir a
+ * rigidez: os limites antigos caíam dentro da oscilação da medida. O defeito do
+ * pé dava 1,95 nesta calça (132% e 257%) e 2,7 na do relatório: quem o pega é a
+ * razão (a área dele não foi medida). Os corpos são diferentes de verdade (a
+ * coxa do realista tem 4 cm a mais com a mesma tabela, e a cintura fica 3 cm
+ * mais baixa), então igual não seria o certo.
  */
-const MAX_RATIO = 1.4;
-const MAX_AREA = 0.05;
+const MAX_RATIO = 1.7;
+const MAX_AREA = 0.07;
 
 const base = exampleDocument("calca");
 const asset = decodeMakeHuman(MAKEHUMAN_DATA);

@@ -133,14 +133,15 @@ describe("régua na borda da mesa", () => {
   // segurava tecido plano (toda tira caía quase reta). A de curvatura segura,
   // e a régua passou a ajustar a flexão.
   it("a tira plana se segura conforme o tecido: jeans cai bem menos que chiffon", () => {
-    // 100 mm para fora: 2 × o comprimento do jeans (a norma usa a tira caindo 41,5°).
+    // Para fora, 2 × o comprimento do jeans (a norma usa a tira caindo 41,5°).
     // Na malha de 30 mm a queda sai até ~25% maior que a da fórmula de Peirce
     // (só 3 triângulos no balanço); a calibração ajusta nesta malha mesmo.
-    const jeans = cantileverDrop(FABRICS.jeans, 100);
-    const chiffon = cantileverDrop(FABRICS.chiffon, 100);
-    expect(jeans.reachMm).toBeGreaterThan(50); // fica para fora da mesa
-    expect(chiffon.reachMm).toBeLessThan(10); // pende reto
-    expect(jeans.dropMm).toBeLessThan(chiffon.dropMm - 20);
+    const overhang = 2 * FABRICS.jeans.bendingLength;
+    const jeans = cantileverDrop(FABRICS.jeans, overhang);
+    const chiffon = cantileverDrop(FABRICS.chiffon, overhang);
+    expect(jeans.reachMm).toBeGreaterThan(overhang / 2); // fica para fora da mesa
+    expect(chiffon.reachMm).toBeLessThan(overhang / 10); // pende reto
+    expect(jeans.dropMm).toBeLessThan(chiffon.dropMm - 0.15 * overhang);
   });
 
   it("o ajuste acha de volta o comprimento de flexão pela queda", () => {
