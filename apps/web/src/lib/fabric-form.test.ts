@@ -31,6 +31,11 @@ describe("formulário de tecido", () => {
         rapport_weft_mm: null,
         selvage_mm: null,
         tubular: false,
+        ruler_overhang_mm: null,
+        ruler_drop_warp_mm: null,
+        ruler_drop_weft_mm: null,
+        ruler_measured_on: null,
+        bending_length_mm: null,
       },
     });
   });
@@ -58,6 +63,24 @@ describe("formulário de tecido", () => {
     const bads: Record<string, string>[] = [{ rapportWarp: "0,1" }, { rapportWeft: "101" }, { rapportWarp: "abc" }];
     for (const bad of bads) expect(readFabricForm(form({ name: "X", ...bad }))).toEqual({ error: expect.stringMatching(/Repetição/) });
     expect(readFabricForm(form({ name: "X", selvage: "11" }))).toEqual({ error: expect.stringMatching(/Ourela/) });
+  });
+
+  it("teste da régua: as medidas em cm e o resultado vão juntos; apagar limpa as cinco colunas", () => {
+    const medida = { name: "X", rulerOverhang: "15", rulerDropWarp: "9,5", rulerDropWeft: "10,2", rulerMeasuredOn: "2026-12-20", bendingLength: "61.3" };
+    const r = readFabricForm(form({ ...medida, drape: "4" }));
+    // O caimento de 1 a 5 continua guardado: volta a valer se a medida for apagada.
+    expect("fields" in r && r.fields).toMatchObject({ ruler_overhang_mm: 150, ruler_drop_warp_mm: 95, ruler_drop_weft_mm: 102, ruler_measured_on: "2026-12-20", bending_length_mm: 61.3, drape: 4 });
+    const apagada = readFabricForm(form({ name: "X", rulerOverhang: "", rulerDropWarp: "", rulerDropWeft: "", rulerMeasuredOn: "2026-12-20", bendingLength: "61.3" }));
+    expect("fields" in apagada && apagada.fields).toMatchObject({ ruler_overhang_mm: null, ruler_measured_on: null, bending_length_mm: null });
+    const semDia = readFabricForm(form({ ...medida, rulerMeasuredOn: "" }));
+    expect("fields" in semDia && semDia.fields.ruler_measured_on).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    const erro = (e: Record<string, string>) => readFabricForm(form({ ...medida, ...e }));
+    expect(erro({ bendingLength: "" })).toEqual({ error: expect.stringMatching(/Falta calcular/) });
+    expect(erro({ bendingLength: "200" })).toEqual({ error: expect.stringMatching(/Falta calcular/) });
+    expect(erro({ rulerDropWeft: "" })).toEqual({ error: expect.stringMatching(/três medidas/) });
+    expect(erro({ rulerDropWarp: "16" })).toEqual({ error: expect.stringMatching(/no fio/) });
+    expect(erro({ rulerMeasuredOn: "2999-01-01" })).toEqual({ error: expect.stringMatching(/dia da medida/) });
+    expect(erro({ rulerMeasuredOn: "2026-02-31" })).toEqual({ error: expect.stringMatching(/dia da medida/) });
   });
 
   it("foto sem largura usa 10 cm; sem foto, a largura some", () => {

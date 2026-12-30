@@ -128,7 +128,7 @@ O documento do molde guarda: partes, pontos, curvas, piques, fio, regras de grad
 - `patterns.is_base` (Fase 12.13): molde da biblioteca de bases, que aparece no "Começar de". Marca quem edita moldes, nos planos com mais de um molde; desmarcar vale em qualquer plano. Vai para `activity_log` (`molde_base`, `molde_base_desfeita`).
 - **Vínculos com `org_id`**: as chaves estrangeiras entre essas tabelas são compostas `(id, org_id)`. Nem quem participa de duas organizações consegue ligar o tamanho de uma à tabela da outra.
 - **Um tamanho base por tabela** (índice único parcial); troque com `set_base_size(size_id)`.
-- **Versões imutáveis**: só nascem por `save_pattern_version(molde, documento, origem, versão_esperada, mensagem)`, que numera 1, 2, 3… e recusa salvar se outra pessoa salvou antes (`versão_esperada` desatualizada). Nem o dono do banco altera uma versão (trigger).
+- **Versões imutáveis**: só nascem por `save_pattern_version(molde, documento, origem, versão_esperada, mensagem, ajustes_resolvidos)`, que numera 1, 2, 3… e recusa salvar se outra pessoa salvou antes (`versão_esperada` desatualizada). O último parâmetro é opcional (ver "Ajustes da prova"). Nem o dono do banco altera uma versão (trigger).
 - O documento precisa ter `schema` 1 a 9 (do 2 em diante, com `seams`; no 9, cada imagem fica uma vez em `images`), `unit` "mm", `sizes` e `pieces`, e menos de 2 MB. A validação completa (`validatePattern`) roda no app antes de salvar.
 - Medidas em mm, positivas e com nome em minúsculas, únicas por tamanho.
 
@@ -153,6 +153,36 @@ Tecido (`fabrics`): além de largura, gramatura e preço, o comportamento na Pro
 
 - **Aprovação (MVP):** criada só por `create_approval` (quem edita moldes), com as imagens de uma vez; o tipo da imagem vem dos primeiros bytes (JPEG ou PNG). Membros leem; quem edita apaga (revoga o link). Sem conta, só por `public_approval(token)` e `decide_approval(token, …)`: token errado e vencido respondem igual, a resposta vale uma vez e pedir ajustes exige comentário. Nada da organização sai pela parte pública. **Encerrar o link** (Fase 14.3, `close_approval`, quem edita moldes, sem trava de plano): grava `closed_at`/`closed_by` e guarda tudo (imagens, vídeo, resposta; o aprovado continua em Resultados); `public_approval` passa a devolver só `{ closed: true, pattern_name }`, `decide_approval` recusa ("Este link foi encerrado pela confecção.", 22023) e `approval_video_path` devolve null. Encerrar de novo não muda a data.
 - As imagens ficam no banco por enquanto; vão para o bucket `captures` com uma Edge Function quando entrar o vídeo 360° (`fittings`/`captures`).
+
+## Ajustes da prova (Fase 21.1)
+
+O que a prova pede para mudar no molde, como uma lista que quem modela resolve. Migração `20261231100000_ajustes_da_prova.sql`, testes em `ajustes-prova.test.ts`; listas, textos e leitura do formulário em `apps/web/src/lib/fitting-requests.ts`. Ainda sem telas.
+
+| Tabela | Campos principais |
+|---|---|
+| `fitting_requests` | O envio. id (criado pela tela), org_id, product_id, origin (`prova`, `prova_3d`), fitting_id, pattern_id + pattern_version (o provado), size, pilot_washed, note, adjustments (só na Prova 3D: bordas, valor, trecho e peça lavada, na ordem), created_by |
+| `fitting_request_items` | Cada ajuste. request_id, product_id, position, region, side, action, mm (vazio = não sabe quanto), measure (`volta`, `parte`, `borda`), label (só na Prova 3D: o nome das bordas), note, photo + photo_x/photo_y (0 a 1), previous_item_id, status, closed_by/closed_at, resolved_pattern_id + resolved_version, decline_reason, seal_revision, check_result, checked_by/checked_at |
+
+- **Situação:** `aberto` → `feito` (uma versão resolveu), `nao_feito` (com o motivo), `cancelado` ou `encerrado_no_lacre`. A conferência é à parte e só do que foi feito: `resolveu` ou `ainda_nao`, uma vez.
+- **Acesso:** todo membro lê; ninguém escreve direto; fechadas para o login de IA.
+
+| Função | Quem pode | O que faz |
+|---|---|---|
+| `register_fitting(...)` | edita produtos | A prova no corpo, a conferência dos ajustes anteriores e os novos: tudo ou nada. O número da rodada é do banco. Só há envio quando há ajustes, com o mesmo id da prova |
+| `request_pattern_adjustment(...)` | edita produtos | O pedido da Prova 3D, um item por ajuste. Não conta como prova. O banco confere só o formato; se a sequência se aplica à versão, quem confere é o servidor do app, **antes** de chamar |
+| `save_pattern_version(..., p_resolved_items)` | edita moldes | Grava a versão e marca os ajustes como feitos. Um ajuste que não está aberto ou não é deste molde recusa tudo |
+| `decline_fitting_item(item, motivo)` | edita moldes | "Não vou fazer" |
+| `cancel_fitting_item(item)` | edita produtos | Tira um ajuste em aberto |
+| `check_fitting_item(item, resposta, ajuste_novo, envio)` | edita produtos | Confere fora de uma prova. O envio do "ainda não" fica ligado à última prova e à versão que tinha resolvido |
+
+- **"Ainda não" pede um ajuste novo** ligado ao anterior (`previous_item_id`); só a prova descartada, que não manda ajustes, dispensa.
+- **Do que é o valor:** soltar ou apertar em frente e costas = total na volta (na coxa, no joelho, na boca, na manga e no punho, a volta de uma só); num lado só = total daquela parte; nas outras ações e na Prova 3D = quanto cada borda anda. `private.fitting_measure` e `fittingMeasure` são a mesma regra.
+- **A lista segue o produto:** o molde acha os ajustes pelo produto ligado a ele ou ao outro bloco (`private.pattern_other_block`), e qualquer um dos dois resolve. Produto sem molde guarda a lista até ligar um.
+- **Pedido repetido** com o mesmo id devolve o que já existe.
+- **Lacre:** a piloto lacrada não recebe ajuste novo (conferir como "resolveu" continua valendo), e `seal_product` encerra os que estavam em aberto, com a revisão do lacre. A função não pede confirmação: quem avisa antes é a tela.
+- **Avisos no sino:** o envio vai para as pessoas com papel Modelista (sem nenhuma, para o dono e os admins); a versão salva e a recusa, para quem pediu. Um por envio ou por versão, nunca para quem fez a ação.
+- **Atividade** (no produto): `ajustes_pedidos`, `ajustes_feitos`, `ajuste_recusado`, `ajuste_cancelado`, `ajustes_conferidos` e `ajustes_encerrados`, só com contagens. O recado e o motivo não vão para a Atividade nem para o sino.
+- O insert direto em `product_fittings` continua valendo para a tela de hoje.
 
 ## Encaixe
 

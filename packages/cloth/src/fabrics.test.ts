@@ -61,7 +61,21 @@ describe("tecido cadastrado sobre o preset", () => {
     expect(base.stretch.weft).toBe(FABRICS.tricoline.stretch.weft);
   });
 
+  it("a flexão medida na régua vale no lugar da do preset e do caimento; o resto do ajuste segue igual", () => {
+    const base = FABRICS.tricoline;
+    const rest = { weightGsm: 140, thicknessMm: 0.6, stretchPct: 8 };
+    expect(tuneFabric(base, { bendingLengthMm: 31.5 })).toEqual({ ...base, bendingLength: 31.5 });
+    for (const drape of [1, 3, 5]) {
+      expect(tuneFabric(base, { ...rest, drape, bendingLengthMm: 31.5 })).toEqual({ ...tuneFabric(base, rest), bendingLength: 31.5 });
+    }
+    // Sem medida, igual número a número ao de antes.
+    expect(tuneFabric(base, { drape: 5, bendingLengthMm: undefined }).bendingLength).toBe(base.bendingLength * 2.8 ** (-2 / 3));
+  });
+
   it("valores fora do plausível ficam nos limites; o que não é número é ignorado", () => {
+    expect(tuneFabric(FABRICS.malha, { bendingLengthMm: 900 }).bendingLength).toBe(FABRIC_TUNING_RANGE.bendingLengthMm[1]);
+    expect(tuneFabric(FABRICS.malha, { bendingLengthMm: 0 }).bendingLength).toBe(FABRIC_TUNING_RANGE.bendingLengthMm[0]);
+    expect(tuneFabric(FABRICS.malha, { bendingLengthMm: Number.NaN })).toEqual(FABRICS.malha);
     const t = tuneFabric(FABRICS.malha, { weightGsm: 99999, thicknessMm: 50, stretchPct: -3, drape: Number.NaN });
     expect(t.density).toBe(FABRIC_TUNING_RANGE.weightGsm[1]);
     expect(t.thickness).toBe(FABRIC_MAX_THICKNESS);

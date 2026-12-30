@@ -34,7 +34,7 @@ async function Tecido({ params }: { params: Params }) {
   const [fabricRes, member, plan, rollRes] = await Promise.all([
     supabase
       .from("fabrics")
-      .select("id, name, composition, width_mm, weight_gsm, price_cents, price_per_kg_cents, shrinkage_warp_pct, shrinkage_weft_pct, preset, stretch_pct, drape, thickness_mm, texture, texture_cm, rapport_warp_mm, rapport_weft_mm, selvage_mm, tubular")
+      .select("id, name, composition, width_mm, weight_gsm, price_cents, price_per_kg_cents, shrinkage_warp_pct, shrinkage_weft_pct, preset, stretch_pct, drape, thickness_mm, texture, texture_cm, rapport_warp_mm, rapport_weft_mm, selvage_mm, tubular, ruler_overhang_mm, ruler_drop_warp_mm, ruler_drop_weft_mm, ruler_measured_on, bending_length_mm")
       .eq("id", fabricId)
       .eq("org_id", orgId)
       .maybeSingle(),

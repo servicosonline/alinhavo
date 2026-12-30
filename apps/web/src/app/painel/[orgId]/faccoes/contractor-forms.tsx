@@ -72,17 +72,21 @@ export function PaymentForm({
   contractorId,
   today,
   lots = [],
+  lotId,
   compact = false,
 }: {
   orgId: string;
   contractorId: string;
   today: string;
   lots?: { id: string; label: string }[];
+  /** A remessa já escolhida (na OP): o pagamento vai ligado a ela, sem a lista. */
+  lotId?: string;
   compact?: boolean;
 }) {
   const [state, action, pending] = useActionState(registerPayment.bind(null, orgId, contractorId), undefined);
   return (
     <ActionForm action={action} state={state} pending={pending} className={`grid gap-3 ${compact ? "sm:grid-cols-3" : "sm:grid-cols-4"}`} data-form="pagamento">
+      {lotId && <input type="hidden" name="lotId" value={lotId} />}
       <label className="block">
         <span className={ui.label}>Valor pago (R$)</span>
         <input name="amount" required inputMode="decimal" placeholder="Ex.: 350,00" className={ui.input} />
