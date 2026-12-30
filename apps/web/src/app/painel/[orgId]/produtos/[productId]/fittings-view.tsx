@@ -225,6 +225,12 @@ function PhysicalEntry({ f, names, request }: { f: FittingWithUrls; names: Recor
   const photos = f.photoUrls.flatMap((p, i) => (p.url ? [{ path: p.path, url: p.url, number: i + 1 }] : []));
   const items = request?.items ?? [];
   const photoNumber = (path: string | null) => (path ? f.photos.indexOf(path) + 1 : 0);
+  // Na foto ampliada, uma tela por ajuste com ponto (o ponto é um só por vez); sem nenhum, a foto sozinha.
+  const views = photos.flatMap((p) => {
+    const own = items.flatMap((i, n) => (i.photo === p.path ? [{ text: `${n + 1}. ${i.text}`, point: { x: i.x, y: i.y } }] : []));
+    const view = { path: p.path, src: p.url, alt: `Foto ${p.number} da ${f.number}ª prova` };
+    return own.length > 0 ? own.map((o) => ({ ...view, caption: o.text, point: o.point })) : [{ ...view, caption: `Foto ${p.number}`, point: { x: null, y: null } }];
+  });
   return (
     <li className="rounded-md border border-tinta/10 bg-papel/40 p-3 space-y-2" data-fitting={f.number}>
       <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
@@ -276,8 +282,8 @@ function PhysicalEntry({ f, names, request }: { f: FittingWithUrls; names: Recor
       {f.note && <p className="text-xs text-tinta">{f.note}</p>}
       {photos.length > 0 && (
         <div className="flex flex-wrap items-start gap-2 pt-1">
-          {photos.map((p, index) => (
-            <button key={p.path} type="button" className="relative block w-20" onClick={() => setShown(index)} aria-label={`Ampliar a foto ${p.number} da ${f.number}ª prova`}>
+          {photos.map((p) => (
+            <button key={p.path} type="button" className="relative block w-20" onClick={() => setShown(views.findIndex((v) => v.path === p.path))} aria-label={`Ampliar a foto ${p.number} da ${f.number}ª prova`}>
               {/* eslint-disable-next-line @next/next/no-img-element -- URL assinada privada do Storage */}
               <img src={p.url} alt="" className="block h-auto w-full rounded border border-tinta/15" />
               {items.map((i, n) =>
@@ -298,11 +304,7 @@ function PhysicalEntry({ f, names, request }: { f: FittingWithUrls; names: Recor
       )}
       <PhotoDialog
         label={`Fotos da ${f.number}ª prova`}
-        photos={photos.map((p) => ({
-          src: p.url,
-          alt: `Foto ${p.number} da ${f.number}ª prova`,
-          caption: items.flatMap((i, n) => (i.photo === p.path ? [`${n + 1}. ${i.text}`] : [])).join(" · ") || `Foto ${p.number}`,
-        }))}
+        photos={views}
         index={shown}
         onIndex={setShown}
         onClose={() => setShown(null)}

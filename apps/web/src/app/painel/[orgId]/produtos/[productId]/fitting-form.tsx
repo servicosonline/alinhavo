@@ -4,6 +4,7 @@
  * Registrar a prova, pensado para o celular (Fase 21.3): os ajustes vão como lista para a modelista. O texto fica
  * neste aparelho até registrar (`lib/fitting-draft.ts`); as fotos sobem só no registro.
  */
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { ui } from "@/components/ui";
 import { useHydrated } from "@/components/use-hydrated";
@@ -19,6 +20,7 @@ import {
   type FittingDraft,
   type FittingPatternBlock,
 } from "@/lib/fitting-draft";
+import { discardFittingFiles, removeFittingFiles, type FittingFilesClient } from "@/lib/fitting-files";
 import { FITTING_ITEMS_MAX, readFittingRequest } from "@/lib/fitting-requests";
 import { FITTING_CRITERIA, FITTING_MAX_PHOTOS, FITTING_MAX_ROUNDS, FITTING_PHOTO_MAX_BYTES } from "@/lib/fittings";
 import type { FittingResult } from "@/lib/supabase/database.types";
@@ -93,6 +95,14 @@ function Form({ orgId, productId, userId, round, fittingIds, sealed, blocks }: P
   const [pending, startTransition] = useTransition();
   /** Foto da tela → caminho já enviado, para o reenvio usar os mesmos arquivos. */
   const paths = useRef(new Map<string, { path: string; round: number }>());
+  const router = useRouter();
+  const doneRef = useRef<HTMLParagraphElement>(null);
+  // No celular o botão fica no fim e o aviso no alto: leva a pessoa até ele.
+  useEffect(() => {
+    if (!done) return;
+    doneRef.current?.scrollIntoView({ block: "center" });
+    doneRef.current?.focus({ preventScroll: true });
+  }, [done]);
 
   const chosen = chosenBlock(blocks, draft);
   const discarded = draft.result === "descartar";
@@ -163,6 +173,19 @@ function Form({ orgId, productId, userId, round, fittingIds, sealed, blocks }: P
     setDraft(blankDraft(crypto.randomUUID()));
   }
 
+  async function startOver() {
+    if (!window.confirm("Apagar o que está anotado nesta prova?")) return;
+    const supabase = getBrowserClient();
+    const outcome = supabase ? await discardFittingFiles(supabase as unknown as FittingFilesClient, draft.id, draft.sent) : "sem-resposta";
+    if (outcome === "sem-resposta" && draft.sent.length > 0) return setError("Não deu para conferir agora. Tente de novo com internet.");
+    writeFittingDraft(userId, productId, blankDraft(draft.id));
+    reset();
+    if (outcome === "registrada") {
+      setDone("Esta prova já tinha sido registrada.");
+      router.refresh();
+    }
+  }
+
   async function send() {
     setError(null);
     setDone(null);
@@ -174,29 +197,33 @@ function Form({ orgId, productId, userId, round, fittingIds, sealed, blocks }: P
     const supabase = getBrowserClient();
     if (!supabase) return setError("O Supabase ainda não foi configurado neste ambiente.");
     const bucket = supabase.storage.from("provas");
-    const sending = new Map<string, string>();
-    const uploadedNow: string[] = [];
-    for (const p of photos) {
+    const planned = photos.map((p) => {
       const before = paths.current.get(p.id);
-      if (before?.round === round) {
-        sending.set(p.id, before.path);
-        continue;
-      }
-      const path = `${orgId}/${productId}/${round}/${hex()}.${p.ext}`;
-      const up = await bucket.upload(path, p.blob, { contentType: p.blob.type, upsert: false }).catch(() => ({ error: true }));
-      if (up.error) {
-        if (uploadedNow.length) await bucket.remove(uploadedNow).catch(() => {});
-        for (const [id, v] of paths.current) if (uploadedNow.includes(v.path)) paths.current.delete(id);
-        return setError("Não conseguimos enviar uma das fotos. Confira a internet e toque de novo em Registrar. O que você anotou continua aqui.");
-      }
-      uploadedNow.push(path);
-      paths.current.set(p.id, { path, round });
-      sending.set(p.id, path);
-    }
+      const reuse = before?.round === round;
+      return { photo: p, reuse, path: reuse ? before.path : `${orgId}/${productId}/${round}/${hex()}.${p.ext}` };
+    });
+    const sending = new Map(planned.map((x) => [x.photo.id, x.path]));
     const sent = [...new Set([...draft.sent, ...sending.values()])];
     const withSent = { ...draft, sent };
+    // Os caminhos vão para o aparelho antes de subir: a tela fechada no meio não perde de vista nenhum arquivo.
     setDraft(withSent);
     keep(withSent);
+    const uploaded: string[] = [];
+    for (const { photo, reuse, path } of planned) {
+      if (reuse) continue;
+      const up = await bucket.upload(path, photo.blob, { contentType: photo.blob.type, upsert: false }).catch(() => ({ error: true }));
+      if (up.error) {
+        // O que falhou também entra: ele pode ter chegado com a resposta perdida.
+        const attempted = [...uploaded, path];
+        if (await removeFittingFiles(supabase as unknown as FittingFilesClient, attempted)) {
+          for (const [id, v] of paths.current) if (attempted.includes(v.path)) paths.current.delete(id);
+          patch({ sent: draft.sent });
+        }
+        return setError("Não conseguimos enviar uma das fotos. Confira a internet e toque de novo em Registrar. O que você anotou continua aqui.");
+      }
+      uploaded.push(path);
+      paths.current.set(photo.id, { path, round });
+    }
 
     let state;
     try {
@@ -207,7 +234,7 @@ function Form({ orgId, productId, userId, round, fittingIds, sealed, blocks }: P
     if (state.photos) {
       // O que subiu e não ficou em prova nenhuma (tentativa anterior) sai do armazenamento.
       const orphans = sent.filter((p) => !state.photos!.includes(p));
-      if (orphans.length) await bucket.remove(orphans).catch(() => {});
+      await removeFittingFiles(supabase as unknown as FittingFilesClient, orphans);
       writeFittingDraft(userId, productId, blankDraft(withSent.id));
       reset();
       setDone(state.ok ?? "Prova registrada.");
@@ -221,7 +248,7 @@ function Form({ orgId, productId, userId, round, fittingIds, sealed, blocks }: P
   }
 
   const feedback = done && (
-    <p className={`${ui.success} text-sm`} role="status" data-fitting-done>
+    <p ref={doneRef} tabIndex={-1} className={`${ui.success} text-sm`} role="status" data-fitting-done>
       {done}
     </p>
   );
@@ -239,7 +266,7 @@ function Form({ orgId, productId, userId, round, fittingIds, sealed, blocks }: P
 
   return (
     <form
-      className="space-y-4 border-t border-tinta/10 pt-4"
+      className="border-t border-tinta/10 pt-4"
       data-form="prova"
       onSubmit={(e) => {
         e.preventDefault();
@@ -251,21 +278,14 @@ function Form({ orgId, productId, userId, round, fittingIds, sealed, blocks }: P
         if (e.key === "Enter" && e.target instanceof HTMLInputElement) e.preventDefault();
       }}
     >
+      {/* Travado enquanto envia: o que fosse digitado no meio se perderia. */}
+      <fieldset disabled={pending} className="min-w-0 space-y-4">
       {feedback}
       <h3 className={ui.eyebrow}>Registrar {round}ª prova</h3>
       {notice && (
         <p className="rounded-lg bg-papel p-3 text-sm" role="status" data-draft-restored>
           Recuperamos o que você tinha anotado neste aparelho.{notice.photosLost && " Escolha as fotos de novo e marque os pontos."}{" "}
-          <button
-            type="button"
-            className="underline underline-offset-2"
-            onClick={() => {
-              if (!window.confirm("Apagar o que está anotado nesta prova?")) return;
-              const orphans = draft.sent;
-              if (orphans.length) void getBrowserClient()?.storage.from("provas").remove(orphans);
-              reset();
-            }}
-          >
+          <button type="button" className="underline underline-offset-2" onClick={() => startTransition(startOver)}>
             Começar de novo
           </button>
         </p>
@@ -348,7 +368,7 @@ function Form({ orgId, productId, userId, round, fittingIds, sealed, blocks }: P
               </button>
             </figure>
           ))}
-          <label className={`${ui.buttonGhost} mb-9 cursor-pointer text-sm focus-within:ring-2 focus-within:ring-costura`}>
+          <label className={`${ui.buttonGhost} ${photos.length > 0 ? "mb-9" : ""} cursor-pointer text-sm focus-within:ring-2 focus-within:ring-costura`}>
             {reading ? "Preparando a foto…" : `Adicionar foto (${photos.length}/${FITTING_MAX_PHOTOS})`}
             <input
               type="file"
@@ -441,6 +461,7 @@ function Form({ orgId, productId, userId, round, fittingIds, sealed, blocks }: P
       <button type="submit" className={`${ui.buttonPrimary} w-full sm:w-auto`} disabled={pending || reading} aria-busy={pending}>
         {pending ? "Registrando…" : `Registrar ${round}ª prova`}
       </button>
+      </fieldset>
     </form>
   );
 }
