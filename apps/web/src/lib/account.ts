@@ -92,6 +92,28 @@ export interface OnboardingProgress {
   has_approval: boolean;
   has_invite: boolean;
   has_minute_cost: boolean;
+  has_collection: boolean;
+  has_colorway: boolean;
+  has_fitting: boolean;
+  has_cut_order: boolean;
+}
+
+/** Os dois caminhos dos primeiros passos: o de quem faz o molde (o de sempre) e o da estilista. */
+export type StepsTrack = "molde" | "estilista";
+/** A escolha fica no navegador (`?passos=` no /painel, guardado por `RememberSteps`): nada vai para o banco. */
+export const STEPS_COOKIE = "alv_passos";
+export const STEPS_DAYS = 30;
+
+export const readTrack = (value: unknown): StepsTrack | null => (value === "molde" || value === "estilista" ? value : null);
+
+/**
+ * Qual caminho mostrar. Quem só é estilista nas organizações onde está fica no dela (não edita molde, não convida e
+ * não vê o custo-minuto). Os outros escolhem; sem escolha, o de sempre. `canSwitch`: a tela oferece o outro.
+ */
+export function stepsTrack(roles: readonly string[], chosen: StepsTrack | null): { track: StepsTrack; canSwitch: boolean } {
+  const working = roles.filter((r) => r !== "leitura");
+  if (working.length > 0 && working.every((r) => r === "estilista")) return { track: "estilista", canSwitch: false };
+  return { track: (working.length > 0 && chosen) || "molde", canSwitch: working.length > 0 };
 }
 
 export interface OnboardingStep {
@@ -99,13 +121,18 @@ export interface OnboardingStep {
   title: string;
   hint: string;
   done: boolean;
-  /** Para onde o passo leva; `{org}` = a primeira organização. */
+  /** Para onde o passo leva; `{org}` = a primeira organização, `{peca}` = a peça mais recente. */
   href: string;
 }
 
-const STEPS: Omit<OnboardingStep, "done">[] = [
-  { id: "has_profile", title: "Complete o seu perfil", hint: "Nome e foto, para a equipe saber quem é quem.", href: "/painel/conta" },
-  { id: "has_org", title: "Crie a sua confecção ou ateliê", hint: "É onde ficam moldes, coleções e a equipe.", href: "/painel" },
+type StepDef = Omit<OnboardingStep, "done">;
+
+const PROFILE: StepDef = { id: "has_profile", title: "Complete o seu perfil", hint: "Nome e foto, para a equipe saber quem é quem.", href: "/painel/conta" };
+const ORG: StepDef = { id: "has_org", title: "Crie a sua confecção ou ateliê", hint: "É onde ficam moldes, coleções e a equipe.", href: "/painel" };
+
+const STEPS: StepDef[] = [
+  PROFILE,
+  ORG,
   { id: "has_pattern", title: "Abra um molde", hint: "Comece de um exemplo (saia, calça ou conjunto) ou do zero.", href: "/painel/{org}/moldes" },
   { id: "has_prova", title: "Prove em 3D", hint: "Veja a peça vestida no corpo da sua tabela.", href: "/painel/{org}/moldes" },
   { id: "has_approval", title: "Peça uma aprovação", hint: "Mande o link para a cliente aprovar sem criar conta.", href: "/painel/{org}/moldes" },
@@ -118,11 +145,41 @@ const STEPS: Omit<OnboardingStep, "done">[] = [
   },
 ];
 
-/** Os passos na ordem, marcados pelo que a pessoa já fez. Sem organização, os que dependem dela levam ao painel. */
-export function onboardingSteps(progress: OnboardingProgress, firstOrgId: string | null): OnboardingStep[] {
-  return STEPS.map((s) => ({
-    ...s,
-    done: progress[s.id],
-    href: s.href.includes("{org}") ? (firstOrgId ? s.href.replace("{org}", firstOrgId) : "/painel") : s.href,
-  }));
+const STYLIST_STEPS: StepDef[] = [
+  { id: "has_collection", title: "Crie a coleção", hint: "E adicione nela a peça que mais deu trabalho na última.", href: "/painel/{org}/colecoes" },
+  { id: "has_colorway", title: "Cadastre as cores da peça", hint: "Tecido, forro, zíper, viés e linha de cada cor, na aba Produção da peça.", href: "{peca}?aba=producao" },
+  { id: "has_fitting", title: "Anote a última prova", hint: "O que ficou bom e o que falta ajustar, na aba Provas da peça.", href: "{peca}?aba=provas" },
+  { id: "has_cut_order", title: "Gere a ordem de corte", hint: "Um PDF com um cartão por cor, para o corte e a facção.", href: "{peca}?aba=producao" },
+];
+
+const INVITE_MODELER: StepDef = {
+  id: "has_invite",
+  title: "Convide a modelista",
+  hint: "Ela trabalha no molde da mesma peça. Também dá para convidar só para leitura.",
+  href: "/painel/{org}/configuracoes?aba=convidar",
+};
+
+/** Onde estão as peças: a mais recente da pessoa; sem peça, a lista de coleções. */
+export type StepsTarget = { orgId: string | null; product?: { id: string; orgId: string } | null };
+
+/**
+ * Os passos na ordem, marcados pelo que a pessoa já fez. Sem organização, os que dependem dela levam ao painel. No
+ * caminho da estilista, `team: false` (quem só é estilista) tira criar a organização e convidar, que não são dela.
+ */
+export function onboardingSteps(
+  progress: Partial<OnboardingProgress>,
+  { orgId, product = null }: StepsTarget,
+  { track = "molde", team = true }: { track?: StepsTrack; team?: boolean } = {},
+): OnboardingStep[] {
+  const steps = track === "molde" ? STEPS : team ? [PROFILE, ORG, ...STYLIST_STEPS, INVITE_MODELER] : [PROFILE, ...STYLIST_STEPS];
+  const href = (s: StepDef) => {
+    if (s.href.startsWith("{peca}")) {
+      if (product) return s.href.replace("{peca}", `/painel/${product.orgId}/produtos/${product.id}`);
+      return orgId ? `/painel/${orgId}/colecoes` : "/painel";
+    }
+    if (!s.href.includes("{org}")) return s.href;
+    return orgId ? s.href.replace("{org}", orgId) : "/painel";
+  };
+  // O app pode chegar antes da migração: coluna que ainda não veio é passo por fazer.
+  return steps.map((s) => ({ ...s, done: progress[s.id] === true, href: href(s) }));
 }

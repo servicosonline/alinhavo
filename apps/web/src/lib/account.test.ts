@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanName, displayName, initials, onboardingSteps, planName, trialNotice } from "./account";
+import { cleanName, displayName, initials, onboardingSteps, planName, readTrack, stepsTrack, trialNotice, type OnboardingProgress, type OnboardingStep } from "./account";
 
 describe("perfil", () => {
   it("nome aparado, com limite; vazio vira null", () => {
@@ -48,18 +48,78 @@ describe("aviso do teste grátis", () => {
 });
 
 describe("primeiros passos", () => {
-  const nada = { has_profile: false, has_org: false, has_pattern: false, has_prova: false, has_approval: false, has_invite: false, has_minute_cost: false };
+  const nada: OnboardingProgress = {
+    has_profile: false,
+    has_org: false,
+    has_pattern: false,
+    has_prova: false,
+    has_approval: false,
+    has_invite: false,
+    has_minute_cost: false,
+    has_collection: false,
+    has_colorway: false,
+    has_fitting: false,
+    has_cut_order: false,
+  };
+  const org = { orgId: "org-1" };
+  const href = (steps: OnboardingStep[], id: string) => steps.find((s) => s.id === id)!.href;
 
-  it("seis passos na ordem, marcados pelo progresso", () => {
-    const s = onboardingSteps({ ...nada, has_profile: true }, "org-1");
+  it("sem escolha, os passos de sempre, na ordem e marcados pelo progresso", () => {
+    const s = onboardingSteps({ ...nada, has_profile: true, has_collection: true }, org);
     expect(s.map((x) => x.id)).toEqual(["has_profile", "has_org", "has_pattern", "has_prova", "has_approval", "has_invite", "has_minute_cost"]);
     expect(s.filter((x) => x.done).map((x) => x.id)).toEqual(["has_profile"]);
-    expect(s.find((x) => x.id === "has_pattern")!.href).toBe("/painel/org-1/moldes");
+    expect(href(s, "has_pattern")).toBe("/painel/org-1/moldes");
+    // Custo-minuto leva às Configurações da primeira organização (Fase 11.4).
+    expect(href(s, "has_minute_cost")).toBe("/painel/org-1/configuracoes#custo-minuto");
   });
 
   it("sem organização, os passos que dependem dela levam ao painel", () => {
-    expect(onboardingSteps(nada, null).find((x) => x.id === "has_pattern")!.href).toBe("/painel");
-    // Custo-minuto leva às Configurações da primeira organização (Fase 11.4).
-    expect(onboardingSteps(nada, "org-1").find((x) => x.id === "has_minute_cost")!.href).toBe("/painel/org-1/configuracoes#custo-minuto");
+    expect(href(onboardingSteps(nada, { orgId: null }), "has_pattern")).toBe("/painel");
+    const estilista = onboardingSteps(nada, { orgId: null }, { track: "estilista" });
+    expect([href(estilista, "has_collection"), href(estilista, "has_colorway")]).toEqual(["/painel", "/painel"]);
+  });
+
+  it("estilista: coleção, cores, prova e ordem de corte; com a organização dela, também criar e convidar", () => {
+    const quatro = ["has_collection", "has_colorway", "has_fitting", "has_cut_order"];
+    expect(onboardingSteps(nada, org, { track: "estilista" }).map((x) => x.id)).toEqual(["has_profile", "has_org", ...quatro, "has_invite"]);
+    expect(onboardingSteps(nada, org, { track: "estilista", team: false }).map((x) => x.id)).toEqual(["has_profile", ...quatro]);
+  });
+
+  it("os passos da peça abrem a peça na aba certa; sem peça, as coleções", () => {
+    const sem = onboardingSteps(nada, org, { track: "estilista" });
+    expect(href(sem, "has_colorway")).toBe("/painel/org-1/colecoes");
+    const com = onboardingSteps(nada, { orgId: "org-1", product: { id: "p-9", orgId: "org-2" } }, { track: "estilista" });
+    expect(href(com, "has_colorway")).toBe("/painel/org-2/produtos/p-9?aba=producao");
+    expect(href(com, "has_fitting")).toBe("/painel/org-2/produtos/p-9?aba=provas");
+    expect(href(com, "has_cut_order")).toBe("/painel/org-2/produtos/p-9?aba=producao");
+    expect(href(com, "has_collection")).toBe("/painel/org-1/colecoes");
+  });
+
+  it("app antes da migração: a coluna que não veio é passo por fazer", () => {
+    expect(onboardingSteps({ has_profile: true }, org, { track: "estilista" }).filter((x) => x.done).map((x) => x.id)).toEqual(["has_profile"]);
+  });
+});
+
+describe("caminho dos primeiros passos", () => {
+  it("quem só é estilista fica no caminho dela, qualquer que seja a escolha guardada", () => {
+    expect(stepsTrack(["estilista"], null)).toEqual({ track: "estilista", canSwitch: false });
+    expect(stepsTrack(["estilista", "leitura"], "molde")).toEqual({ track: "estilista", canSwitch: false });
+  });
+
+  it("dono, admin e modelista ficam nos passos de sempre e podem trocar", () => {
+    for (const role of ["owner", "admin", "modelista"]) expect(stepsTrack([role], null)).toEqual({ track: "molde", canSwitch: true });
+    expect(stepsTrack(["owner"], "estilista")).toEqual({ track: "estilista", canSwitch: true });
+    expect(stepsTrack(["owner", "estilista"], null)).toEqual({ track: "molde", canSwitch: true });
+  });
+
+  it("só leitura (ou sem organização) vê o de sempre, sem trocar", () => {
+    expect(stepsTrack(["leitura"], null)).toEqual({ track: "molde", canSwitch: false });
+    expect(stepsTrack([], null)).toEqual({ track: "molde", canSwitch: false });
+  });
+
+  it("só os dois caminhos valem no endereço e no navegador", () => {
+    expect(readTrack("estilista")).toBe("estilista");
+    expect(readTrack("molde")).toBe("molde");
+    for (const v of ["dono", "", undefined, ["estilista"]]) expect(readTrack(v)).toBeNull();
   });
 });

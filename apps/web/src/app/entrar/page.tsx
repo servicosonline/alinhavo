@@ -4,80 +4,97 @@ import { Suspense } from "react";
 import { Pique } from "@/components/icons";
 import { Container, Loading, NotConfigured, PageShell } from "@/components/page-shell";
 import { ui } from "@/components/ui";
+import { TRIAL_DAYS } from "@/lib/plans";
 import { safeNext } from "@/lib/safe-next";
+import { homeFor, readOrigin, signupPitch, type SignupPitch } from "@/lib/signup-origin";
 import { getSupabaseConfig } from "@/lib/supabase/config";
-import { LoginForm } from "./login-form";
+import { AuthPanel } from "./auth-panel";
 
-export const metadata: Metadata = { title: "Entrar" };
+type Props = Pick<PageProps<"/entrar">, "searchParams">;
+
+export async function generateMetadata({ searchParams }: PageProps<"/entrar">): Promise<Metadata> {
+  return { title: (await searchParams).modo === "criar" ? "Criar conta" : "Entrar" };
+}
 
 const ERROS: Record<string, string> = {
   link: "Esse link de acesso não vale mais. Entre com a senha ou peça um novo link.",
 };
-
-const PONTOS = [
-  "1 molde grátis para sempre, sem cartão",
-  "Molde, Prova 3D e encaixe no mesmo arquivo",
-  "O cliente aprova por link, sem criar conta",
-  "Nada para instalar: roda no navegador",
-];
 
 export default function EntrarPage({ searchParams }: PageProps<"/entrar">) {
   return (
     <PageShell>
       <Container size="medium" className="grid items-center gap-12 lg:grid-cols-[1fr_26rem] lg:gap-16 lg:py-16">
         <div className="order-last lg:order-none">
-          <p className="font-mono text-[12px] tracking-[0.14em] text-linha uppercase">Molde · Prova 3D · Encaixe</p>
-          <p className="mt-4 font-display text-5xl leading-[0.98] font-semibold tracking-[-0.03em] sm:text-6xl">
-            Prove antes
-            <br />
-            de cortar.
-          </p>
-          <span className="alinhavo mt-6 w-36" aria-hidden="true" />
-          <ul className="mt-7 space-y-3 text-[15px]">
-            {PONTOS.map((p) => (
-              <li key={p} className="flex items-center gap-3">
-                <Pique />
-                {p}
-              </li>
-            ))}
-          </ul>
-          <p className="mt-8 text-sm text-tinta-suave">
-            Quer ver antes?{" "}
-            <Link href="/experimentar" className={ui.link}>
-              Experimente sem cadastro
-            </Link>
-          </p>
+          {/* Enquanto o endereço não chega, o texto de sempre segura o lugar sem aparecer: nada pisca nem pula. */}
+          <Suspense
+            fallback={
+              <div className="invisible" aria-hidden="true">
+                <Apresentacao pitch={signupPitch(null, TRIAL_DAYS)} />
+              </div>
+            }
+          >
+            <ApresentacaoDaOrigem searchParams={searchParams} />
+          </Suspense>
         </div>
         <div>
-          <h1 className={ui.h1}>Entrar</h1>
-          <p className={`mt-2 ${ui.muted}`}>Com e-mail e senha. Primeira vez? Use a aba Criar conta.</p>
-          <div className={`mt-6 ${ui.card} shadow-[0_24px_50px_-32px_rgb(29_27_24/0.35)]`}>
-            {getSupabaseConfig() ? (
-              <Suspense fallback={<Loading label="Abrindo…" />}>
-                <Formulario searchParams={searchParams} />
-              </Suspense>
-            ) : (
-              <NotConfigured />
-            )}
-          </div>
+          {getSupabaseConfig() ? (
+            <Suspense fallback={<Loading label="Abrindo…" />}>
+              <Formulario searchParams={searchParams} />
+            </Suspense>
+          ) : (
+            <>
+              <h1 className={ui.h1}>Entrar</h1>
+              <div className={`mt-6 ${ui.card}`}>
+                <NotConfigured />
+              </div>
+            </>
+          )}
         </div>
       </Container>
     </PageShell>
   );
 }
 
-async function Formulario({ searchParams }: { searchParams: PageProps<"/entrar">["searchParams"] }) {
-  const params = await searchParams;
-  const next = safeNext(params.next);
-  const erro = typeof params.erro === "string" ? ERROS[params.erro] : undefined;
+function Apresentacao({ pitch }: { pitch: SignupPitch }) {
   return (
-    <div className="space-y-4">
-      {erro && (
-        <p className={ui.error} role="alert">
-          {erro}
-        </p>
-      )}
-      <LoginForm next={next} initialMode={params.modo === "criar" ? "criar" : "entrar"} />
-    </div>
+    <>
+      <p className="font-mono text-[12px] tracking-[0.14em] text-linha uppercase">{pitch.eyebrow}</p>
+      <p className="mt-4 font-display text-5xl leading-[0.98] font-semibold tracking-[-0.03em] sm:text-6xl">
+        {pitch.title[0]}
+        <br />
+        {pitch.title[1]}
+      </p>
+      <span className="alinhavo mt-6 w-36" aria-hidden="true" />
+      <ul className="mt-7 space-y-3 text-[15px]">
+        {pitch.points.map((p) => (
+          <li key={p} className="flex items-center gap-3">
+            <Pique />
+            {p}
+          </li>
+        ))}
+      </ul>
+      <p className="mt-8 text-sm text-tinta-suave">
+        Quer ver antes?{" "}
+        <Link href={pitch.demo.href} className={ui.link}>
+          {pitch.demo.label}
+        </Link>
+      </p>
+    </>
+  );
+}
+
+async function ApresentacaoDaOrigem({ searchParams }: Props) {
+  return <Apresentacao pitch={signupPitch(readOrigin((await searchParams).de), TRIAL_DAYS)} />;
+}
+
+async function Formulario({ searchParams }: Props) {
+  const params = await searchParams;
+  return (
+    <AuthPanel
+      next={safeNext(params.next, homeFor(readOrigin(params.de)))}
+      initialMode={params.modo === "criar" ? "criar" : "entrar"}
+      trialDays={TRIAL_DAYS}
+      error={typeof params.erro === "string" ? ERROS[params.erro] : undefined}
+    />
   );
 }

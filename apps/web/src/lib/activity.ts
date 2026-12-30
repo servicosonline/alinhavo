@@ -78,6 +78,8 @@ export function activityText(action: string, meta: Record<string, unknown>): str
       return "baixou uma ficha técnica";
     case "grade_aberta":
       return "provou a grade inteira";
+    case "ordem_corte_baixada":
+      return "baixou uma ordem de corte";
     case "prova_registrada":
       return `registrou a ${String(meta.rodada ?? "")}ª prova de caimento (${str(meta.resultado) || "prova"})`;
     // Ordens de produção (Fase 11.8).

@@ -2,6 +2,7 @@ import type { CSSProperties, ReactNode } from "react";
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
+import { SHOWCASE_HREF, signupHref } from "@/lib/signup-origin";
 import { BrandLogo } from "@/components/brand-mark";
 import { Jaqueta } from "@/components/estilistas/jaqueta";
 import { Prancha } from "@/components/estilistas/prancha";
@@ -36,7 +37,7 @@ const completo = reais(confeccao.precoPorUsuarioCents);
 const assento = reais(confeccao.precoEstilistaCents);
 const dupla = reais(planMonthlyCents(confeccao, { full: 1, stylists: 1 }));
 
-const CRIAR = "/entrar?modo=criar";
+const CRIAR = signupHref("estilistas");
 const h2 = "font-display text-4xl leading-[1.04] font-semibold tracking-[-0.025em] text-balance sm:text-5xl";
 const botao = "inline-flex min-h-12 items-center justify-center rounded-[10px] px-6 py-3 text-center font-medium";
 
@@ -264,7 +265,7 @@ export default function Estilistas() {
                 <Link href={CRIAR} className={`${botao} bg-linha text-white hover:bg-linha-escura`}>
                   Testar grátis por {TRIAL_DAYS} dias
                 </Link>
-                <Link href="/experimentar/prova" className={`${botao} border-[1.5px] border-tinta bg-papel hover:bg-papel-escuro`}>
+                <Link href={SHOWCASE_HREF} className={`${botao} border-[1.5px] border-tinta bg-papel hover:bg-papel-escuro`}>
                   Ver uma peça no 3D
                 </Link>
               </div>
