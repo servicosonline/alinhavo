@@ -112,6 +112,11 @@ export const SUPPORT_FAQ: FaqItem[] = [
     tags: "diario prova caimento piloto lacre lacrar liberar produção",
   },
   {
+    q: "Como crio uma ordem de produção (OP)?",
+    a: "Em Produção, clique em Nova OP e escolha o produto, a cor, a grade e a entrega. O app sugere o risco e mostra na hora as folhas, os metros, a sobra, se o tecido dos rolos livres dá e o custo da peça. Se nenhum risco serve, ele diz por quê e leva ao encaixe. Para fazer igual a uma anterior, abra a OP e clique em Repetir OP.",
+    tags: "nova op ordem produção criar repetir grade risco folhas metros tecido falta rolo",
+  },
+  {
     q: "Posso produzir sem a piloto lacrada?",
     a: "Pode, com o motivo escrito. Ao mudar o produto para Produção ou criar uma OP, o app mostra o que ainda falta e, sem a piloto lacrada, pede o motivo. Ele fica na aba Produção do produto, com o seu nome e a data, e a OP leva o selo Sem piloto lacrada até você lacrar. Produto comprado pronto (private label) não precisa de piloto.",
     tags: "piloto lacre lacrada motivo produção op ordem mandar mesmo assim private label",

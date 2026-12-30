@@ -8,18 +8,18 @@ export function OwnerDayList({ view, newOrderHref }: { view: OwnerDayView; newOr
   if (view.kind === "nada") return null;
   return (
     <section aria-labelledby="hoje" className="space-y-3" data-hoje={view.kind}>
-      <h2 id="hoje" className={ui.h2}>
-        Hoje
-      </h2>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 id="hoje" className={ui.h2}>
+          Hoje
+        </h2>
+        {newOrderHref && (
+          <Link href={newOrderHref} className={`${ui.buttonGhost} max-sm:min-h-11`}>
+            Nova OP
+          </Link>
+        )}
+      </div>
       {view.kind === "em-dia" ? (
-        <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-tinta/10 bg-white px-5 py-4">
-          <p className="text-[15px]">Nada atrasado e nada esperando você.</p>
-          {newOrderHref && (
-            <Link href={newOrderHref} className={ui.buttonPrimary}>
-              Nova OP
-            </Link>
-          )}
-        </div>
+        <p className="rounded-2xl border border-tinta/10 bg-white px-5 py-4 text-[15px]">Nada atrasado e nada esperando você.</p>
       ) : (
         <>
           {view.failed && (

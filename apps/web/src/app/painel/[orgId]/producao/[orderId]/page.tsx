@@ -277,7 +277,7 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
           .join(" · ")}
         actions={
           canEdit && (
-            <Link href={`/painel/${orgId}/producao?repetir=${o.id}#nova-op`} className={ui.buttonGhost} data-repeat-order>
+            <Link href={`/painel/${orgId}/producao/nova?repetir=${o.id}`} className={ui.buttonGhost} data-repeat-order>
               Repetir OP
             </Link>
           )

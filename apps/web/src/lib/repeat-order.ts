@@ -3,6 +3,7 @@
  * risco; entrega, observação, rolos e o motivo da piloto nunca vêm. Nada é trocado em silêncio: cada diferença
  * vira um aviso, e a OP só nasce quando a pessoa confirma. Puro.
  */
+import { markerStaleness, type MarkerVersionRow } from "./encaixe/marker-role";
 import { readSizeCounts, type OrderProductOption } from "./production";
 
 export type RepeatDraft = {
@@ -26,7 +27,7 @@ export function repeatDraft({
   order: { number: number; colorway_id: string | null; colorway_name: string | null; marker_id: string | null; quantities: unknown };
   product: OrderProductOption;
   /** O risco da OP, como está hoje. */
-  marker: { number: number; pattern_id: string | null; pattern_version: number; block_pattern_id: string | null; block_version: number | null } | null;
+  marker: ({ number: number } & MarkerVersionRow) | null;
   /** O molde ligado ao produto hoje. */
   pattern: Version | null;
   /** O outro bloco que entrou no risco, se houver. */
@@ -40,16 +41,17 @@ export function repeatDraft({
     notices.push(`A cor "${order.colorway_name}" foi apagada do produto. A OP está sem variante de cor: escolha outra, se for o caso.`);
   }
 
+  const stale = marker && markerStaleness(marker, pattern, block);
   if (!marker) {
     // O banco solta o risco apagado da OP sem guardar o número: não dá para saber se ela já nasceu sem.
     notices.push(`A OP nº ${order.number} está sem risco: ou foi criada assim, ou o risco foi apagado. ${product.markers.length > 0 ? "Escolha um risco para ter folhas e metros." : "Sem ele, a Ordem de Corte fica sem folhas e metros."}`);
-  } else if (pattern && marker.pattern_id !== pattern.id) {
+  } else if (stale === "outro-molde") {
     notices.push(`O risco nº ${marker.number} foi feito com outro molde, não com o que está ligado ao produto hoje. Troque o risco ou rode o encaixe de novo.`);
-  } else if (pattern && marker.pattern_version !== pattern.current_version) {
+  } else if (stale === "versao-antiga") {
     notices.push(
-      `O risco nº ${marker.number} é da versão ${marker.pattern_version} do molde, e a atual é a ${pattern.current_version}. Troque o risco ou rode o encaixe de novo antes de cortar.`,
+      `O risco nº ${marker.number} é da versão ${marker.pattern_version} do molde, e a atual é a ${pattern!.current_version}. Troque o risco ou rode o encaixe de novo antes de cortar.`,
     );
-  } else if (marker.block_pattern_id && block?.current_version !== marker.block_version) {
+  } else if (stale === "outro-bloco") {
     notices.push(`O outro bloco do molde mudou depois do risco nº ${marker.number}. Troque o risco ou rode o encaixe de novo antes de cortar.`);
   }
 
