@@ -162,7 +162,7 @@ describe("conferir na prova seguinte", () => {
     expect(stale.error).toMatch(/já foi conferido/);
   });
 
-  it("o lacre encerra o que está em aberto, só com a confirmação de tudo o que a pessoa viu", async () => {
+  it("o app só libera o lacre com a confirmação de todos os ajustes em aberto que a pessoa viu", async () => {
     const form = (seen: string[], confirmed: boolean) => {
       const fd = new FormData();
       for (const id of seen) fd.append("open_item", id);
