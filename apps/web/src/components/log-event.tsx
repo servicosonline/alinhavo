@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import { getBrowserClient } from "@/lib/supabase/client";
 
-export type ScreenEvent = "prova_aberta" | "molde_exportado" | "risco_exportado" | "ficha_baixada" | "grade_aberta";
+export type ScreenEvent = "prova_aberta" | "molde_exportado" | "risco_exportado" | "ficha_baixada" | "grade_aberta" | "ordem_corte_baixada";
 
 /** Registra um evento de tela no registro de atividade (log_event), uma vez ao abrir. Falha calada: não atrapalha a tela. */
 export function logEvent(orgId: string, action: ScreenEvent, entityId?: string) {

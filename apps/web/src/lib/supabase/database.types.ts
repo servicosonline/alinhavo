@@ -456,6 +456,14 @@ type FabricProvaColumns = {
   texture: string | null;
   /** Largura real que a foto mostra, em cm. */
   texture_cm: number | null;
+  /** Teste da régua (as cinco juntas ou nenhuma): tira para fora da mesa e queda da ponta, mm. */
+  ruler_overhang_mm: number | null;
+  ruler_drop_warp_mm: number | null;
+  ruler_drop_weft_mm: number | null;
+  /** AAAA-MM-DD */
+  ruler_measured_on: string | null;
+  /** Comprimento de flexão calculado, mm: vale na Prova no lugar de `drape`. */
+  bending_length_mm: number | null;
 };
 /** O tecido no Encaixe (Fase 12.17), mm. */
 type FabricEncaixeColumns = {
@@ -1769,6 +1777,10 @@ export type Database = {
           has_approval: boolean;
           has_invite: boolean;
           has_minute_cost: boolean;
+          has_collection: boolean;
+          has_colorway: boolean;
+          has_fitting: boolean;
+          has_cut_order: boolean;
         }[];
       };
       org_team: {

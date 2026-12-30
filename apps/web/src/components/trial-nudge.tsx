@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState, useSyncExternalStore } from "react";
+import { signupHref, type SignupOrigin } from "@/lib/signup-origin";
 import { ui } from "./ui";
 
 const KEY = "alinhavo:convite-teste-fechado";
@@ -11,7 +12,7 @@ const noSubscribe = () => () => {};
  * Cartão discreto do /experimentar que convida para o teste de 15 dias. Fechado, some até o fim da aba
  * (sessionStorage). No servidor não aparece, para não piscar para quem já fechou.
  */
-export function TrialNudge({ text }: { text: string }) {
+export function TrialNudge({ text, origin = null }: { text: string; origin?: SignupOrigin | null }) {
   const closedBefore = useSyncExternalStore(
     noSubscribe,
     () => sessionStorage.getItem(KEY) === "1",
@@ -35,7 +36,7 @@ export function TrialNudge({ text }: { text: string }) {
         <b className="font-display text-lg font-semibold">Gostou?</b> {text}
       </p>
       <div className="flex items-center gap-2">
-        <Link href="/entrar?modo=criar" className={ui.buttonAccentSm}>
+        <Link href={signupHref(origin)} className={ui.buttonAccentSm}>
           Testar 15 dias grátis
         </Link>
         <button type="button" onClick={close} className={ui.buttonGhost} aria-label="Fechar o convite">

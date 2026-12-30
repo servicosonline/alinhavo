@@ -5,6 +5,7 @@ import type { TechPackColorway, TechPackMarker } from "@alinhavo/export/tech-pac
 import { useActionState, useState } from "react";
 import { ActionForm } from "@/components/action-form";
 import { SubmitButton } from "@/components/submit-button";
+import { logEvent } from "@/components/log-event";
 import { ui } from "@/components/ui";
 import { HOMOLOGATION_STATUS_LABEL, HOMOLOGATION_STATUSES } from "@/lib/collection";
 import { deleteColorway, saveColorway } from "../actions";
@@ -116,9 +117,11 @@ export function SpreadPlanBox({ plan }: { plan: SpreadPlan }) {
 }
 
 export function DownloadCutOrderButton({
+  orgId,
   input,
   fileName,
 }: {
+  orgId: string;
   input: Omit<CutOrderInput, "generatedAt">;
   fileName: string;
 }) {
@@ -146,6 +149,7 @@ export function DownloadCutOrderButton({
             a.download = fileName;
             a.click();
             setTimeout(() => URL.revokeObjectURL(url), 10_000);
+            logEvent(orgId, "ordem_corte_baixada");
           } catch {
             setError("Não foi possível gerar o PDF da Ordem de Corte.");
           } finally {
@@ -423,6 +427,7 @@ export function ColorwaysSection({
         </div>
         {colorways.length > 0 && (
           <DownloadCutOrderButton
+            orgId={orgId}
             input={cutOrderInput}
             fileName={`ordem-corte-${productMeta.fileBase}.pdf`}
           />

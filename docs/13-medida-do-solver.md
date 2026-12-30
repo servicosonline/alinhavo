@@ -50,7 +50,7 @@ Consequências:
 
    Calibrado nele, o tecido fica igual em qualquer malha a partir de 15 mm e em qualquer número de iterações. No `xpbd`, a calibração vale para uma combinação só.
 3. **O `xpbd-lambda` é o mais mole, e é ele que respeita o tecido declarado** (conferido na régua, 15/12/2026):
-   - a régua da bancada (`cantileverDrop`) prende só a ponta de trás, e a parte sobre a mesa levanta com o peso do balanço. Com a tira presa sobre a mesa inteira, como no aparelho da ASTM D1388, a fórmula de Peirce devolve **92 a 96% do comprimento de flexão declarado** a 15 e a 10 mm (sarja, c = 38 e 75 mm), igual com 8, 16, 32 ou 64 iterações. Solta, devolve ~82%;
+   - a régua da bancada (`cantileverDrop`) prende só a ponta de trás, e a parte sobre a mesa levanta com o peso do balanço. Com a tira presa sobre a mesa inteira, como no aparelho da ASTM D1388, a fórmula de Peirce devolve **92 a 96% do comprimento de flexão declarado** a 15 e a 10 mm (sarja, c = 38 e 75 mm), igual com 8, 16, 32 ou 64 iterações. Solta, devolve ~82%. (Desde 30/12/2026 a régua da bancada prende a tira até a borda; ver `docs/10`);
    - a energia da flexão num cilindro dá 95 a 101% da da placa contínua a 15 mm, nas duas direções (folha de 300 mm);
    - o `xpbd` a 30 × 2 acerta a régua solta (c = 75 → 76) só porque o endurecimento compensa a tira que levanta.
 

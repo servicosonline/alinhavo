@@ -28,6 +28,8 @@ export type FabricProvaRow = {
   stretch_pct: number | string | null;
   drape: number | string | null;
   thickness_mm: number | string | null;
+  /** Comprimento de flexão do teste da régua (vale no lugar do caimento). */
+  bending_length_mm: number | string | null;
   /** Ausente quando a lista veio sem as fotos (a tela busca depois). */
   texture?: string | null;
   texture_cm: number | string | null;
@@ -55,7 +57,7 @@ const num = (v: number | string | null | undefined): number | undefined => {
 };
 
 /** Ajuste do tecido a partir do cadastro (o que estiver fora do plausível fica de fora). */
-export function tuningFrom(row: Pick<FabricProvaRow, "weight_gsm" | "stretch_pct" | "drape" | "thickness_mm">): FabricTuning {
+export function tuningFrom(row: Pick<FabricProvaRow, "weight_gsm" | "stretch_pct" | "drape" | "thickness_mm" | "bending_length_mm">): FabricTuning {
   const out: FabricTuning = {};
   const put = (key: keyof FabricTuning, value: number | undefined) => {
     const [lo, hi] = FABRIC_TUNING_RANGE[key];
@@ -65,6 +67,7 @@ export function tuningFrom(row: Pick<FabricProvaRow, "weight_gsm" | "stretch_pct
   put("stretchPct", num(row.stretch_pct));
   put("drape", num(row.drape));
   put("thicknessMm", num(row.thickness_mm));
+  put("bendingLengthMm", num(row.bending_length_mm));
   return out;
 }
 

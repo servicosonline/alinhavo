@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { Suspense } from "react";
 import { Container } from "@/components/page-shell";
 import { trialNotice } from "@/lib/account";
@@ -8,7 +7,7 @@ import { isUuid } from "@/lib/ids";
 import { getMyRole } from "@/lib/org-access";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
-import { ModuleNav } from "./module-nav";
+import { OrgBarView } from "./org-bar";
 
 /** Painel de uma organização: barra com o nome e os módulos, e a coluna de conteúdo. */
 export default function OrgLayout({ children, params }: LayoutProps<"/painel/[orgId]">) {
@@ -43,31 +42,18 @@ async function OrgBar({ params }: { params: LayoutProps<"/painel/[orgId]">["para
   // Na tolerância nada mudou para a equipe: só quem administra vê que o pagamento falhou.
   const showNotice = notice !== null && !(overdue && plan?.[0]?.status === "ativa" && role !== "owner" && role !== "admin");
   return (
-    <div className="border-b border-tinta/10 bg-papel">
-      <div className="flex w-full flex-col gap-x-6 px-4 sm:flex-row sm:items-center sm:px-6 lg:px-10">
-        <div className="flex min-w-0 items-center gap-2 pt-3 sm:pt-0">
-          <span className="truncate font-display text-lg font-semibold" data-org-name>
-            {data.name}
-          </span>
-          <Link
-            href="/painel"
-            className="shrink-0 rounded-md px-1.5 py-0.5 font-mono text-[11px] tracking-wide text-tinta-suave uppercase hover:bg-papel-escuro hover:text-tinta"
-          >
-            Trocar
-          </Link>
-        </div>
-        <ModuleNav orgId={orgId} />
-        {showNotice && (
-          <Link
-            href={canSubscribe ? `/painel/${orgId}/assinar` : "/painel/conta"}
-            className={`mb-3 self-start rounded-full px-3 py-1 font-mono text-[11px] whitespace-nowrap sm:mb-0 sm:ml-auto sm:self-center ${notice.tone === "alerta" ? "bg-linha/10 text-linha" : "border border-tinta/15 text-tinta-suave hover:text-tinta"}`}
-            data-trial
-          >
-            {notice.text}
-            {canSubscribe && <strong className="font-semibold underline underline-offset-2"> {overdue ? "Acertar" : "Assinar"}</strong>}
-          </Link>
-        )}
-      </div>
-    </div>
+    <OrgBarView
+      orgId={orgId}
+      name={data.name}
+      notice={
+        showNotice
+          ? {
+              ...notice,
+              href: canSubscribe ? `/painel/${orgId}/assinar` : "/painel/conta",
+              action: !canSubscribe ? "Ver o plano" : overdue ? "Acertar" : "Assinar",
+            }
+          : null
+      }
+    />
   );
 }

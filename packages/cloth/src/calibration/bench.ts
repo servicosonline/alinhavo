@@ -25,8 +25,13 @@ const EPS = 1e-6;
 
 /** Largura da tira na simulação, em mm. A queda e o esticamento por largura não dependem dela. */
 export const BENCH_STRIP_WIDTH = 90;
-/** Pedaço da tira da régua que fica sobre a mesa, em mm (a ponta de trás fica presa: o livro). */
-export const BENCH_ON_TABLE = 60;
+/**
+ * Fileiras de triângulos no pedaço para fora da régua, no mínimo. Com 150 mm
+ * é a malha da Prova (30 mm). Num pedaço curto, a de 30 mm põe 2 fileiras e
+ * não distingue os tecidos fluidos: uma tira de verdade com c = 14 mm e 60 mm
+ * para fora voltava como 22 (~4× a rigidez). Com 5, volta com até ~10% de erro.
+ */
+export const BENCH_RULER_ROWS = 5;
 /** Comprimento da tira do peso na simulação, em mm (as marcas ficam no meio, como na real). */
 export const BENCH_HANG_LENGTH = 300;
 /** Disco de 18 cm e círculo de 30 cm (Cusick caseiro). */
@@ -148,18 +153,27 @@ function settle(sim: Simulation, maxSeconds: number, tol = 0.05): { seconds: num
 export type CantileverResult = { dropMm: number; reachMm: number; settled: boolean; seconds: number };
 
 /**
- * Régua na borda da mesa: tira de BENCH_STRIP_WIDTH deitada no tampo, com
- * `overhangMm` para fora, a ponta de trás presa. Devolve quanto a ponta caiu
- * abaixo do tampo (média da borda da ponta).
+ * Régua na borda da mesa: tira de BENCH_STRIP_WIDTH deitada no tampo, presa
+ * até a borda (o livro encostado nela, como no aparelho da ASTM D1388), com
+ * `overhangMm` para fora. Devolve quanto a ponta caiu abaixo do tampo (média
+ * da borda da ponta).
+ *
+ * Até 30/12/2026 só a ponta de trás ficava presa: o pedaço sobre a mesa
+ * levantava com o peso do balanço, a ponta caía mais que a de verdade, e o
+ * ajuste devolvia um tecido mais armado do que o medido (40 virava ~51).
  */
 export function cantileverDrop(fabric: Fabric, overhangMm: number, options: BenchOptions = {}): CantileverResult {
-  const spacing = options.spacing ?? CALIBRATION_SPACING;
-  const length = BENCH_ON_TABLE + overhangMm;
-  const mesh = meshPiece(rect(BENCH_STRIP_WIDTH, length, "fio"), { spacing });
+  const rows = Math.max(BENCH_RULER_ROWS, Math.round(overhangMm / (options.spacing ?? CALIBRATION_SPACING)));
+  const spacing = overhangMm / rows;
+  const length = 2 * overhangMm;
+  // Um pedaço igual sobre a mesa e o eixo da malha na borda: uma fileira de
+  // pontos cai exatamente ali, e o balanço da simulação é o medido.
+  const mirror = { from: { x: 0, y: overhangMm }, to: { x: BENCH_STRIP_WIDTH, y: overhangMm } };
+  const mesh = meshPiece(rect(BENCH_STRIP_WIDTH, length, "fio"), { spacing, mirror });
   const surface = TOP + fabric.thickness;
   // O Y do molde (comprimento) vai para +z; a borda da mesa fica em z = 0.
   const placement: Placement = {
-    origin: { x: -BENCH_STRIP_WIDTH / 2, y: surface, z: -BENCH_ON_TABLE },
+    origin: { x: -BENCH_STRIP_WIDTH / 2, y: surface, z: -overhangMm },
     xAxis: { x: 1, y: 0, z: 0 },
     yAxis: { x: 0, y: 0, z: 1 },
   };
@@ -173,7 +187,7 @@ export function cantileverDrop(fabric: Fabric, overhangMm: number, options: Benc
   const tip: number[] = [];
   for (let i = 0; i < mesh.positions.length / 2; i++) {
     const v = mesh.positions[i * 2 + 1]!;
-    if (v <= EPS) sim.pin(i);
+    if (v <= overhangMm + EPS) sim.pin(i);
     if (v >= length - EPS) tip.push(i);
   }
   const { settled, seconds } = settle(sim, options.maxSeconds ?? 20);

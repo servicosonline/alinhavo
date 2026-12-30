@@ -10,6 +10,8 @@ import { dbErrorMessage } from "@/lib/db-error";
 import { parseDocument } from "@/lib/document";
 import { isUuid } from "@/lib/ids";
 import { readReturnForm } from "@/lib/lot-return";
+import { canManageContractors, getMember, getOrgPlan } from "@/lib/org-access";
+import { getOrigin } from "@/lib/origin";
 import { parseMoneyToCents } from "@/lib/money";
 import { sumCounts } from "@/lib/production";
 import { getSupabaseConfig } from "@/lib/supabase/config";
@@ -126,6 +128,35 @@ export async function createContractorLink(orgId: string, contractorId: string, 
   return { ok: "Link pronto. Mande para a facção." };
 }
 
+/**
+ * O link para avisar uma remessa (Fase 20.5): o que está ativo ou, sem nenhum, um novo. **Nunca troca um
+ * link ativo** (criar outro derruba o que a facção guardou no celular), e se a leitura falhar não cria.
+ */
+export async function ensureContractorLink(orgId: string, contractorId: string): Promise<{ url: string } | { error: string }> {
+  const c = await ctx(orgId);
+  const user = await getCurrentUser();
+  if (!c || !user || !isUuid(contractorId)) return { error: EXPIRED };
+  const [member, plan] = await Promise.all([getMember(c.supabase, orgId, user.id), getOrgPlan(c.supabase, orgId)]);
+  if (!canManageContractors(member, plan)) return { error: NO_PERMISSION };
+  const current = await c.supabase
+    .from("contractor_links")
+    .select("token, expires_at")
+    .eq("org_id", orgId)
+    .eq("contractor_id", contractorId)
+    .is("revoked_at", null)
+    .maybeSingle();
+  if (current.error) return { error: "Não foi possível conferir o link da facção. Tente de novo." };
+  let token = current.data && (!current.data.expires_at || current.data.expires_at > new Date().toISOString()) ? current.data.token : null;
+  if (!token) {
+    const { data, error } = await c.supabase.rpc("create_contractor_link", { p_contractor_id: contractorId, p_days: null });
+    token = data?.[0]?.token ?? null;
+    if (error || !token) return { error: dbErrorMessage(error, { noPermission: NO_PERMISSION, fallback: "Não foi possível criar o link." }) };
+    revalidate(orgId, contractorId);
+    revalidatePath(`/painel/${orgId}/producao`, "layout");
+  }
+  return { url: `${await getOrigin()}/faccao/${token}` };
+}
+
 /** Cancela o link da facção (ela deixa de ver as remessas). */
 export async function revokeContractorLink(formData: FormData) {
   const orgId = String(formData.get("orgId") ?? "");
@@ -149,7 +180,7 @@ export async function checkLotReturn(orgId: string, contractorId: string, lotId:
   if ("error" in ret) return { error: ret.error };
   const { data: lot } = await c.supabase
     .from("product_subcontract_lots")
-    .select(`${CONTRACTOR_LOT_COLUMNS}, product_id, returned_on`)
+    .select(`${CONTRACTOR_LOT_COLUMNS}, product_id, returned_on, declared_at`)
     .eq("id", lotId)
     .eq("org_id", orgId)
     .eq("contractor_id", contractorId)
@@ -161,8 +192,12 @@ export async function checkLotReturn(orgId: string, contractorId: string, lotId:
   // Por tamanho, quem confere o limite é o banco; nos totais vale a mesma regra, o maior entre enviado e recebido.
   const limit = Math.max(s.sentTotal, row.receivedQuantities ? sumCounts(row.receivedQuantities) : 0);
   if (!ret.bySize && s.accountedTotal > limit) return { error: `O retorno (${s.accountedTotal}) passa das ${limit} peças da remessa.` };
+  // O "Conferir" da OP abre zerado quando a facção não informou nada: enviar assim não pode virar retorno parcial.
+  if (s.accountedTotal === 0 && !lot.declared_at && row.returnedFirstQty + row.returnedSecondQty + row.lostQty === 0) {
+    return { error: "Preencha as peças que voltaram antes de conferir." };
+  }
   const done = s.pendingQty === 0;
-  const { error } = await c.supabase
+  const { data: updated, error } = await c.supabase
     .from("product_subcontract_lots")
     .update({
       ...(ret.bySize ? { returned_by_size: ret.bySize } : { returned_first_qty: first, returned_second_qty: second, lost_qty: lost }),
@@ -170,8 +205,11 @@ export async function checkLotReturn(orgId: string, contractorId: string, lotId:
       returned_on: lot.returned_on ?? todayInBrazil(),
     })
     .eq("id", lotId)
-    .eq("org_id", orgId);
+    .eq("org_id", orgId)
+    .select("id");
   if (error) return { error: dbErrorMessage(error, { noPermission: NO_PERMISSION, fallback: "Não foi possível conferir o retorno." }) };
+  // A RLS não dá erro quando recusa a mudança: sem linha de volta, nada foi gravado.
+  if (!updated || updated.length === 0) return { error: NO_PERMISSION };
   revalidate(orgId, contractorId);
   revalidatePath(`/painel/${orgId}/produtos/${lot.product_id}`);
   revalidatePath(`/painel/${orgId}/producao`, "layout");

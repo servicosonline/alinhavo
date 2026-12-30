@@ -1,5 +1,7 @@
 # Calibração dos tecidos da Prova 3D
 
+**Fase E pronta (30/12/2026):** o teste da régua está no cadastro do tecido (ver "O teste da régua no cadastro").
+
 **Status (16/11/2026):** fase B pronta (arquivo de medidas, script de ajuste e testes em `packages/cloth/src/calibration/`). A flexão passou a ser **de curvatura**, com o **comprimento de flexão** (mm) por tecido, ajustado pela régua (ver "Flexão de curvatura" abaixo). Nenhuma medida real ainda: falta a fase A, e os 12 comprimentos de flexão de `fabrics.ts` são estimativas.
 
 ## O que a fase B descobriu (antes de qualquer medida)
@@ -14,7 +16,7 @@ A flexão de `packages/cloth/src/simulation.ts` é a energia quadrática de curv
 
 O tecido diz o **comprimento de flexão** `bendingLength` (mm), o número que o teste da régua mede (Peirce; ASTM D1388). A rigidez é B = gramatura × gravidade × comprimento³. Com o mesmo comprimento, o caimento não muda com a gramatura. Na régua simulada, a fórmula de Peirce devolve o comprimento dado com 1 a 6% de erro com 150 mm para fora; com só 100 mm para fora, a malha de 30 mm põe 3 triângulos no balanço e o erro chega a ~11%. O ajuste é feito na malha da Prova, o que compensa isso.
 
-Os 12 comprimentos de hoje são **estimativa**: só a ordem de grandeza tem referência (a ASTM D1388 dimensiona a tira para tecidos de 1 a 3+ cm, e o exemplo de algodão dos manuais do teste dá 2,5 a 2,7 cm). Do mais fluido ao mais armado: chiffon 10, malha 14, viscose 16, crepe 18, ribana 20, plano leve, tricoline e linho 22, moletom 30, jeans com elastano 34, sarja 38, jeans 40. **Em 29/12/2026, malha, jeans, jeans com elastano, linho e tricoline mudaram de espessura e de flexão** pelos valores medidos em publicações (faixas, contas e fontes em `research/notes/final_report_tecidos-espessura-rigidez-2bf9b8.md`): são estimativas com fonte, ainda não calibração. A exceção é a flexão da malha: o publicado para uma malha de 145 g/m² é 10,4 a 11,6 mm, mas com 11 a barra da manga da camiseta de exemplo (M, manequim) murchava e enrolava no Acabado, e com 14 fica aberta e lisa. O 14 foi escolhido de olho, por essa manga; a causa provável, não testada, é a simulação não contar a barra dobrada e costurada como mais firme. Uma amostra medida substitui esse valor. O jeans ficou em 40, o valor do urdume na sarja pesada de algodão medida: com 35, a calça de exemplo ampliada para o encolhimento descia ~2 cm na cintura e a Prova lia a coxa 3 cm menor (`cloth-state.test.ts`). O caimento 1–5 do cadastro (`drape`) divide a rigidez por 2,8 a cada ponto (o comprimento, pela raiz cúbica).
+Os 12 comprimentos de hoje são **estimativa**: só a ordem de grandeza tem referência (a ASTM D1388 dimensiona a tira para tecidos de 1 a 3+ cm, e o exemplo de algodão dos manuais do teste dá 2,5 a 2,7 cm). Do mais fluido ao mais armado: chiffon 10, malha 14, viscose 16, crepe 18, ribana 20, plano leve, tricoline e linho 22, moletom 30, jeans com elastano 34, sarja 38, jeans 40. **Em 29/12/2026, malha, jeans, jeans com elastano, linho e tricoline mudaram de espessura e de flexão** pelos valores medidos em publicações (faixas, contas e fontes em `research/notes/final_report_tecidos-espessura-rigidez-2bf9b8.md`): são estimativas com fonte, ainda não calibração. A exceção é a flexão da malha: o publicado para uma malha de 145 g/m² é 10,4 a 11,6 mm, mas com 11 a barra da manga da camiseta de exemplo (M, manequim) murchava e enrolava no Acabado, e com 14 fica aberta e lisa. O 14 foi escolhido de olho, por essa manga; a causa provável era a simulação não contar a barra dobrada e costurada como mais firme. Isso foi testado em 29 e 30/12/2026: com a malha em 11 mm, a barra 2 vezes mais firme deu abertura das mangas de 68% e 52%, e a 4 vezes, 73% e 64%. Não resolve de todo, e o 14 continua. Uma amostra medida substitui esse valor. O jeans ficou em 40, o valor do urdume na sarja pesada de algodão medida: com 35, a calça de exemplo ampliada para o encolhimento descia ~2 cm na cintura e a Prova lia a coxa 3 cm menor (`cloth-state.test.ts`). O caimento 1–5 do cadastro (`drape`) divide a rigidez por 2,8 a cada ponto (o comprimento, pela raiz cúbica).
 
 ## Malha mais fina: o que travou (16/11/2026)
 
@@ -100,12 +102,12 @@ Dobre o quadrado em 4 camadas e meça com o paquímetro apertando só até encos
 
 Para as tiras de 25 × 250 mm, no fio e na trama:
 
-1. Ponha a tira sobre a mesa com **150 mm para fora da borda** e segure o resto com um livro.
+1. Ponha a tira sobre a mesa com **100 mm para fora da borda** (tecido armado; 60 mm no médio, 40 mm no fluido) e segure o resto com um livro **encostado na borda da mesa** (senão a tira levanta e a ponta cai mais).
 2. Fotografe de lado, com o celular na altura da mesa e a régua em pé na borda.
 3. Meça na foto **quanto a ponta caiu** (mm abaixo do tampo) e o **ângulo da ponta**.
 4. Vire a tira (o direito para baixo) e repita. Use a média dos dois lados.
 
-Por que essa versão e não a da norma (ASTM D1388, que procura o comprimento em que a ponta toca uma rampa de 41,5°): com o pedaço para fora fixo, o mesmo teste é fácil de montar na simulação (uma tira presa numa ponta) e a comparação fica direta. O teste diferencia melhor com uns **2 × o comprimento de flexão** para fora: 150 mm para um tecido armado (jeans, sarja); para um tecido fluido (chiffon, viscose, malha), use 60 a 80 mm, senão a ponta cai na vertical e o teste não diferencia.
+Por que essa versão e não a da norma (ASTM D1388, que procura o comprimento em que a ponta toca uma rampa de 41,5°): com o pedaço para fora fixo, o mesmo teste é fácil de montar na simulação (uma tira presa numa ponta) e a comparação fica direta. O teste diferencia melhor com uns **2 a 3 × o comprimento de flexão** para fora: 100 mm para um tecido armado (jeans, sarja), 60 mm para um médio (tricoline, linho) e 40 mm para um fluido (malha, viscose). Até 30/12/2026 este protocolo pedia 150 mm e 60 a 80 mm, e era demais: na régua da bancada, a sarja da biblioteca cai 95% com 150 mm e a malha 95% com 60 mm, e a tela recusa acima de 94%. Com 100, 60 e 40 mm, jeans, sarja, tricoline, linho, malha e viscose caem de 75% a 83%. Um tecido tão fluido quanto o chiffon da biblioteca (10 mm) cai ~94% já com 40 mm: a régua quase não o mede.
 
 A simulação de hoje tem **uma flexão só** (igual em todas as direções). Medimos fio e trama para saber o tamanho do erro; o ajuste usa a média. Se a diferença passar de 2×, isso vira um item para a flexão por direção.
 
@@ -180,7 +182,7 @@ Para cada amostra (cerca de 35 s cada):
 
 1. Gramatura, espessura (até 2,5 mm, o que a Prova aceita), atrito e limite entram direto. O limite é o maior esticamento com 2 kg, e nunca abaixo do medido com 500 g.
 2. **Tira com peso:** tira de 90 × 300 mm presa em cima, carga na borda de baixo na mesma proporção por largura da tira real. É resolvida como **equilíbrio estático** (Newton) das mesmas restrições da simulação: esticamento por aresta pela direção do fio e o limite (a flexão de curvatura não age com a tira plana). Rodar a simulação com 500 g pendurados numa tira de ~1 g não converge com 2 iterações por subpasso, e a tira esticaria por erro numérico, não pelo tecido. As três complacências andam juntas: a cada rodada, cada uma é multiplicada pela razão medido ÷ simulado da sua direção.
-3. **Régua:** a tira deitada na mesa, presa atrás, com o mesmo pedaço para fora da medida, na malha da Prova e com a gravidade, até assentar. Bissecção do comprimento de flexão em escala logarítmica (de 2 a 300 mm) até a queda medida.
+3. **Régua:** a tira deitada na mesa, presa até a borda, com o mesmo pedaço para fora da medida e com a gravidade, até assentar. A malha é a da Prova com 150 mm para fora; num pedaço menor ela afina, para ter sempre 5 fileiras no balanço (`BENCH_RULER_ROWS`). Bissecção do comprimento de flexão em escala logarítmica (de 2 a 300 mm) até a queda medida.
 4. **Disco:** a simulação da Prova como ela roda, até assentar, só para conferir o CC e as ondas.
 
 O resultado vai para `packages/cloth/calibration/resultado.json`: os valores por amostra, o simulado contra o medido, a média por preset (média geométrica nas complacências, aritmética no resto), o preset atual ao lado e o disco também numa malha de 10 mm.
@@ -238,9 +240,21 @@ A comparação do passo 5 é da **modelista ou da estilista**, não de quem escr
 | B | `medidas.json`, script de ajuste e os testes (**pronta**, 16/11/2026) | engenharia | feito |
 | C | Ajustar os 3, rodar o disco e a prova da saia; revisar o protocolo e as tolerâncias | engenharia + modelista | 1–2 dias |
 | D | Medir os outros 9 (2 amostras cada) e atualizar `fabrics.ts` | Paulo ou parceira + engenharia | 1 semana |
-| E | No cadastro do tecido (`/tecidos/[id]`), oferecer o "teste da régua": a confecção mede a queda da tira e a Prova ajusta o comprimento de flexão daquele tecido (o disco de conferência) | produto + engenharia | a decidir |
+| E | No cadastro do tecido (`/tecidos/[id]`), oferecer o "teste da régua": a confecção mede a queda da tira e a Prova ajusta o comprimento de flexão daquele tecido (**pronta**, 30/12/2026; sem o disco) | produto + engenharia | feito |
 
-A fase E é o que transforma a calibração em diferencial: hoje o cadastro ajusta o caimento numa escala de 1 a 5 de olho (`drape` em `tuneFabric`). Com a régua, a confecção mede o tecido dela em 15 minutos com uma régua e uma mesa, e a Prova usa o valor medido. O ajuste pela régua é uma bissecção de poucos segundos e pode rodar no navegador, num Worker.
+A fase E é o que transforma a calibração em diferencial: sem ela, o cadastro ajusta o caimento numa escala de 1 a 5 de olho (`drape` em `tuneFabric`). Com a régua, a confecção mede o tecido dela em 15 minutos com uma régua e uma mesa, e a Prova usa o valor medido.
+
+## O teste da régua no cadastro (fase E, 30/12/2026)
+
+Em `/painel/[org]/tecidos/[id]`, seção "Na Prova 3D". A pessoa digita o pedaço para fora e a queda no fio e na trama (em cm), e o navegador calcula o comprimento de flexão num Web Worker. Ele vale no lugar do preset e do caimento de 1 a 5; apagar a medida volta aos dois. O recurso segue o de Tecidos (plano Confecção).
+
+- **A conta** (`packages/cloth/src/calibration/ruler.ts`, `fitRuler`): o mesmo ajuste da calibração, pela queda média de fio e trama. As duas direções também são ajustadas sozinhas, só para o aviso: rigidez (comprimento ao cubo) mais de 2× diferente. É outra conta que a do script, que compara as quedas.
+- **Limites:** 40 a 300 mm para fora; queda de 8% a 94% do pedaço (com aviso acima de 90%); resultado de 5 a 80 mm, a faixa que preset e caimento já alcançavam.
+- **A régua da bancada estava errada, e a calibração usava a mesma.** Comparada com a solução exata de uma tira pesada (a elástica), que não depende da simulação:
+  - a tira era presa só atrás, e o pedaço sobre a mesa levantava. Um tecido de 40 mm medido de verdade voltava ~51 (2× a rigidez). Agora ela é presa até a borda;
+  - com pedaço curto, a malha de 30 mm punha 2 fileiras no balanço: 14 mm com 60 mm para fora voltava 22 (~4× a rigidez). Agora são 5 fileiras, no mínimo. Isso deixa a régua mais fina que a malha da Prova nos pedaços curtos, de propósito: os presets e o Acabado usam o comprimento de flexão físico, e compensar a malha de 30 mm deixaria o Acabado duro demais.
+- **Precisão da conta:** o tecido volta com até 15% de erro no comprimento de flexão (teste em `ruler.test.ts`, de 40 a 150 mm para fora). Some-se a leitura da régua. Não é calibração do preset: nenhuma amostra real foi medida ainda.
+- **Limite conhecido:** a Prova (malha de 30 mm) continua mostrando os tecidos fluidos mais caídos que o Acabado, com ou sem medida.
 
 Feito em 16/11/2026, antes da fase D: a flexão por distância foi trocada pela **de curvatura** (ver acima), que segura tecido plano. Uma flexão pelo ângulo entre os triângulos (diedro) também seguraria, mas custa mais e fica instável com o tecido dobrado quase por inteiro.
 
