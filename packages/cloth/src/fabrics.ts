@@ -8,11 +8,14 @@
  * as relações entre eles (jeans mais firme que malha; trama e viés cedem
  * mais que o urdume).
  *
- * Comprimento de flexão (`bendingLength`): ESTIMATIVA, sem amostra medida.
+ * Comprimento de flexão (`bendingLength`): ESTIMATIVA, sem amostra nossa medida.
  * Só a ordem de grandeza tem referência: a ASTM D1388 dimensiona a tira para
  * tecidos de 1 a 3+ cm, e o exemplo de algodão dos manuais do teste da régua
- * dá 2,5 a 2,7 cm. A ordem entre os tecidos é de olho (chiffon o mais fluido,
- * jeans o mais armado; malhas abaixo dos planos de mesmo peso).
+ * dá 2,5 a 2,7 cm. A ordem entre os tecidos é de olho, menos em malha, jeans,
+ * jeans com elastano, linho e tricoline: nesses, espessura e flexão vêm de
+ * faixas publicadas (29/12/2026, fontes em `docs/10-calibracao-tecidos.md`).
+ * Exceção: a flexão da malha (14) foi ajustada de olho pela manga da camiseta
+ * no Acabado; com os 11 mm publicados, a barra da manga murchava e enrolava.
  */
 export type Fabric = {
   id: string;
@@ -49,8 +52,8 @@ export const FABRICS = {
     name: "Malha",
     density: 180,
     stretch: { warp: 2e-5, weft: 1.2e-4, bias: 6e-5 },
-    bendingLength: 18,
-    thickness: 1,
+    bendingLength: 14,
+    thickness: 0.7,
     friction: 0.4,
     maxStretch: 0.25,
   },
@@ -69,8 +72,8 @@ export const FABRICS = {
     name: "Jeans",
     density: 380,
     stretch: { warp: 2e-7, weft: 4e-7, bias: 4e-6 },
-    bendingLength: 50,
-    thickness: 1.5,
+    bendingLength: 40,
+    thickness: 1.1,
     friction: 0.5,
     maxStretch: 0.03,
   },
@@ -80,8 +83,8 @@ export const FABRICS = {
     name: "Tricoline",
     density: 120,
     stretch: { warp: 8e-7, weft: 1.5e-6, bias: 1.5e-5 },
-    bendingLength: 28,
-    thickness: 0.4,
+    bendingLength: 22,
+    thickness: 0.3,
     friction: 0.35,
     maxStretch: 0.04,
   },
@@ -100,8 +103,8 @@ export const FABRICS = {
     name: "Linho",
     density: 170,
     stretch: { warp: 5e-7, weft: 1e-6, bias: 1e-5 },
-    bendingLength: 32,
-    thickness: 0.6,
+    bendingLength: 22,
+    thickness: 0.5,
     friction: 0.4,
     maxStretch: 0.035,
   },
@@ -140,8 +143,8 @@ export const FABRICS = {
     name: "Jeans com elastano",
     density: 330,
     stretch: { warp: 4e-7, weft: 2e-5, bias: 2e-5 },
-    bendingLength: 42,
-    thickness: 1.3,
+    bendingLength: 34,
+    thickness: 0.8,
     friction: 0.5,
     maxStretch: 0.15,
   },
