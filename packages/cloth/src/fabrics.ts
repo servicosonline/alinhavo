@@ -193,15 +193,19 @@ export const FABRIC_MAX_THICKNESS = 2.5;
  * - `weightGsm`: gramatura (g/m²);
  * - `thicknessMm`: espessura;
  * - `stretchPct`: quanto estica na trama (%), o limite do mapa de pressão;
- * - `drape`: caimento de 1 (armado) a 5 (fluido); 3 é o do preset.
+ * - `drape`: caimento de 1 (armado) a 5 (fluido); 3 é o do preset;
+ * - `bendingLengthMm`: comprimento de flexão medido no teste da régua. Vale no
+ *   lugar do caimento e do preset.
  */
-export type FabricTuning = { weightGsm?: number; thicknessMm?: number; stretchPct?: number; drape?: number };
+export type FabricTuning = { weightGsm?: number; thicknessMm?: number; stretchPct?: number; drape?: number; bendingLengthMm?: number };
 
 export const FABRIC_TUNING_RANGE = {
   weightGsm: [20, 800],
   thicknessMm: [0.1, FABRIC_MAX_THICKNESS],
   stretchPct: [1, 100],
   drape: [1, 5],
+  // Do chiffon no caimento 5 ao jeans no 1: o que o cadastro já alcançava sem medir.
+  bendingLengthMm: [5, 80],
 } as const satisfies Record<keyof FabricTuning, readonly [number, number]>;
 
 /** Caimento do preset (o meio da escala). */
@@ -218,7 +222,8 @@ const clampTo = (v: number, [lo, hi]: readonly [number, number]) => Math.min(hi,
  * O tecido do preset ajustado pelo cadastro. Gramatura e espessura entram
  * direto; a elasticidade vira o limite de esticamento e cede a trama e o
  * viés na mesma proporção (o urdume fica); o caimento divide a rigidez à
- * flexão (5 = mais fluido). Valores fora do plausível ficam nos limites.
+ * flexão (5 = mais fluido), a não ser que haja a flexão medida na régua, que
+ * vale no lugar dos dois. Valores fora do plausível ficam nos limites.
  */
 export function tuneFabric(base: Fabric, tuning: FabricTuning = {}): Fabric {
   const out: Fabric = { ...base, stretch: { ...base.stretch } };
@@ -232,7 +237,9 @@ export function tuneFabric(base: Fabric, tuning: FabricTuning = {}): Fabric {
     out.stretch.weft = base.stretch.weft * ratio;
     out.stretch.bias = base.stretch.bias * ratio;
   }
-  if (ok(tuning.drape)) {
+  if (ok(tuning.bendingLengthMm)) {
+    out.bendingLength = clampTo(tuning.bendingLengthMm, FABRIC_TUNING_RANGE.bendingLengthMm);
+  } else if (ok(tuning.drape)) {
     const steps = clampTo(tuning.drape, FABRIC_TUNING_RANGE.drape) - DRAPE_DEFAULT;
     out.bendingLength = base.bendingLength * DRAPE_STEP ** (-steps / 3);
   }

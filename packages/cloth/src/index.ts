@@ -36,6 +36,7 @@ export {
   type PoseAngles,
   type LimbId,
 } from "./body/mannequin";
+export * from "./calibration/ruler";
 export { CALIBRATION_ITERATIONS, CALIBRATION_SPACING } from "./calibration/settings";
 export * from "./body/motion";
 export {

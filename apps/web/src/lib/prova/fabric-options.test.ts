@@ -1,4 +1,4 @@
-import { FABRIC_PRESETS } from "@alinhavo/cloth";
+import { FABRIC_PRESETS, FABRICS, tuneFabric } from "@alinhavo/cloth";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_PHOTO_CM, fabricOptionsFrom, isFabricPhoto, optionChoice, presetChoice, resolveFabric, tuningFrom } from "./fabric-options";
 
@@ -11,6 +11,7 @@ const row = (over: Partial<Parameters<typeof fabricOptionsFrom>[0][number]> = {}
   stretch_pct: 6,
   drape: 5,
   thickness_mm: "0.4",
+  bending_length_mm: null,
   texture: FOTO,
   texture_cm: "20.0",
   ...over,
@@ -50,7 +51,13 @@ describe("tecidos da Prova", () => {
   });
 
   it("ajuste fora do plausível fica de fora (o preset vale)", () => {
-    expect(tuningFrom({ weight_gsm: 5000, stretch_pct: 0, drape: 9, thickness_mm: null })).toEqual({});
+    expect(tuningFrom({ weight_gsm: 5000, stretch_pct: 0, drape: 9, thickness_mm: null, bending_length_mm: 200 })).toEqual({});
+  });
+
+  it("a flexão medida na régua chega ao tecido da Prova e vale no lugar do caimento", () => {
+    const [o] = fabricOptionsFrom([row({ bending_length_mm: "21.5" })]);
+    expect(o!.tuning).toMatchObject({ bendingLengthMm: 21.5, drape: 5 });
+    expect(tuneFabric(FABRICS.viscose, o!.tuning).bendingLength).toBe(21.5);
   });
 
   it("o seletor resolve preset e tecido cadastrado; o que sumiu volta ao padrão", () => {

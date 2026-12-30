@@ -1126,6 +1126,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize: measurementsPr
               <span className="mt-1 block text-[11px] text-tinta-suave" data-fabric-note>
                 Comportamento de {FABRIC_NAME[fabric]}
                 {fabricTuning && Object.keys(fabricTuning).length > 0 ? ", ajustado pelo cadastro" : ""}
+                {fabricTuning?.bendingLengthMm !== undefined ? ", com o caimento medido na régua" : ""}
                 {photo ? `; com a foto do tecido (${formatCm(photo.cm * 10)} cm)` : pendingId ? "; buscando a foto…" : ""}.
               </span>
             )}
