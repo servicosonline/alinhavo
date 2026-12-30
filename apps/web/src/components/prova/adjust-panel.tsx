@@ -16,7 +16,14 @@ import { ui } from "../ui";
  * - readonly: mostra, mas não aplica (quem só tem leitura).
  */
 export type ProvaSaveMode =
-  | { kind: "save"; nextVersion: number; unsaved: boolean; onSave: (doc: PatternDocument, message: string) => Promise<SaveResult> }
+  | {
+      kind: "save";
+      nextVersion: number;
+      unsaved: boolean;
+      onSave: (doc: PatternDocument, message: string) => Promise<SaveResult>;
+      /** Na barra "Ajuste em prova", acima do botão de salvar (ajustes da prova a marcar). */
+      extra?: React.ReactNode;
+    }
   | { kind: "local" }
   | { kind: "editor"; onApply: (doc: PatternDocument, message: string) => void }
   | { kind: "readonly" };

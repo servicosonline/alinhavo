@@ -7,6 +7,8 @@ export interface ViewerPhoto {
   alt: string;
   caption?: string;
   downloadHref?: string | null;
+  /** Um ponto marcado na foto, de 0 a 1 a partir da esquerda e do alto. */
+  point?: { x: number | null; y: number | null };
 }
 
 /**
@@ -19,12 +21,15 @@ export function PhotoDialog({
   onIndex,
   onClose,
   actions,
+  label = "Foto de catálogo",
 }: {
   photos: ViewerPhoto[];
   index: number | null;
   onIndex: (i: number) => void;
   onClose: () => void;
   actions?: (i: number) => React.ReactNode;
+  /** Nome do modal para o leitor de tela. */
+  label?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const open = index !== null && photos[index] !== undefined;
@@ -50,15 +55,25 @@ export function PhotoDialog({
         if (e.key === "ArrowLeft") go(-1);
       }}
       onClick={(e) => e.target === ref.current && onClose()}
-      aria-label="Foto de catálogo"
+      aria-label={label}
       className="m-auto max-h-[94vh] w-[min(96vw,44rem)] overflow-hidden rounded-2xl border border-tinta/10 bg-tinta p-0 text-papel shadow-[0_40px_90px_-30px_rgb(0_0_0/0.7)] backdrop:bg-tinta/70"
       data-photo-dialog
     >
       {photo && (
         <div className="flex max-h-[94vh] flex-col">
           <div className="relative min-h-0 flex-1 bg-black">
-            {/* eslint-disable-next-line @next/next/no-img-element -- endereço assinado do Storage, que vence */}
-            <img src={photo.src} alt={photo.alt} className="mx-auto max-h-[78vh] w-auto object-contain" />
+            {/* Do tamanho exato da imagem, para o ponto cair no lugar. */}
+            <div className="relative mx-auto w-fit">
+              {/* eslint-disable-next-line @next/next/no-img-element -- endereço assinado do Storage, que vence */}
+              <img src={photo.src} alt={photo.alt} className="block max-h-[78vh] w-auto max-w-full" />
+              {photo.point && photo.point.x !== null && photo.point.y !== null && (
+                <span
+                  aria-hidden
+                  className="absolute size-5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-linha shadow"
+                  style={{ left: `${photo.point.x * 100}%`, top: `${photo.point.y * 100}%` }}
+                />
+              )}
+            </div>
             {many && (
               <>
                 <button

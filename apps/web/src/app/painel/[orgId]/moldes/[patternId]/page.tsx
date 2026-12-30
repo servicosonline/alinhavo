@@ -16,6 +16,7 @@ import { ApprovalsList } from "./approvals-list";
 import { BaseToggle } from "./base-toggle";
 import { EditorClient } from "./editor-client";
 import { otherBlockDocument } from "@/lib/pattern-blocks";
+import { loadOpenAdjustments } from "@/lib/fitting-adjustments-read";
 import type { EditorRailItem } from "@/components/editor/pattern-editor";
 import { editorFabric } from "@/lib/editor/shrinkage";
 
@@ -136,6 +137,8 @@ async function Molde({ params }: { params: Params }) {
   }
   // Fase 12.10: o outro bloco (regular ou plus), com a faixa de tamanhos da versão atual dele.
   const block = pattern.block_label ? await otherBlockDocument(supabase, orgId, pattern.id) : null;
+  // Fase 21.2: o que a prova pediu e ainda não foi respondido.
+  const openAdjustments = await loadOpenAdjustments(supabase, orgId, pattern.id);
 
   return (
     // O editor usa a largura da tela (data-largura, ver Container).
@@ -193,6 +196,8 @@ async function Molde({ params }: { params: Params }) {
         splitLocked={planAllows(plan, "moldes") ? null : PLAN_LOCK_TEXT.moldes}
         userId={user.id}
         otherBlockSizes={block?.doc.sizes}
+        openAdjustments={openAdjustments}
+        canAnswer={canEditPatterns(member)}
         gradingPatterns={(gradingPatterns ?? []).map((p) => ({ id: p.id, name: p.name, isBase: p.is_base }))}
       />
       <ApprovalsList supabase={supabase} orgId={orgId} patternId={pattern.id} canEdit={canApprove} />

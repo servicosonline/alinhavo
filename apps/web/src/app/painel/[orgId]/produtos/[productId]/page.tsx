@@ -98,6 +98,7 @@ import { ApprovalsList } from "../../moldes/[patternId]/approvals-list";
 import { TrackingShare } from "@/components/tracking-share";
 import { activeTrackingLinks } from "../../tracking-links";
 import { shrinkageWarning } from "@/lib/fittings";
+import { openItemsText } from "@/lib/fitting-requests";
 import { sealCheck } from "@/lib/seal-check";
 import { FittingsView } from "./fittings-view";
 import { ColorwaysSection } from "./colorways-view";
@@ -232,6 +233,7 @@ async function Produto({
     ordersRes,
     markerListRes,
     overridesRes,
+    openAdjustments,
   ] = await Promise.all([
     supabase
       .from("fabrics")
@@ -316,6 +318,8 @@ async function Produto({
       .eq("org_id", orgId)
       .eq("product_id", p.id)
       .order("created_at"),
+    // Ajustes da prova em aberto (Fase 21.2): só o número.
+    supabase.from("fitting_request_items").select("id", { count: "exact", head: true }).eq("org_id", orgId).eq("product_id", p.id).eq("status", "aberto"),
   ]);
   // Medidas da peça pronta (Fase 12.11): a tabela ao vivo, pela versão atual do molde.
   const chartFabric = (fabRes.data ?? []).find((f) => f.id === p.fabric_id) ?? null;
@@ -343,6 +347,7 @@ async function Produto({
   const trims = trimRes.data ?? [];
   const packs = packRes.data ?? [];
   const fittingsRaw = fittingsRes.data ?? [];
+  const openAdjustmentsCount = openAdjustments.count ?? 0;
   const virtualRaw = virtualRes.data ?? [];
   const seals = sealsRes.data ?? [];
   const subcontractLots = (subcontractRes.data ?? []).map(subcontractLotItem);
@@ -509,6 +514,17 @@ async function Produto({
                 Piloto lacrada
               </span>
             )}
+            {openAdjustmentsCount > 0 &&
+              (pattern ? (
+                <Link href={`/painel/${orgId}/moldes/${pattern.id}#ajustes-da-prova`} className={ui.tagAlert} data-open-adjustments>
+                  {openItemsText(openAdjustmentsCount)}
+                </Link>
+              ) : (
+                <span className={ui.tagAlert} data-open-adjustments>
+                  {openItemsText(openAdjustmentsCount)}
+                </span>
+              ))}
+            {openAdjustments.error && <span className={ui.tag}>Não deu para ler os ajustes da prova</span>}
             {p.mix_tier && (
               <span className={ui.tag} data-product-mix={p.mix_tier}>
                 {PRODUCT_MIX_LABEL[p.mix_tier]}
