@@ -131,7 +131,7 @@ export function ScanStudio({ mode }: { mode: Mode }) {
 
   const downloadSheet = async () => {
     const [{ exportScanSheetPdf }, { A4_SHEET }] = await Promise.all([import("@alinhavo/export/scan-sheet-pdf"), import("@alinhavo/scan")]);
-    download((await exportScanSheetPdf(A4_SHEET)) as BlobPart, "application/pdf", "alinhavo-folha-de-marcadores.pdf");
+    download((await exportScanSheetPdf(A4_SHEET)) as BlobPart, "application/pdf", "sartelia-folha-de-marcadores.pdf");
   };
 
   const downloadDxf = async () => {

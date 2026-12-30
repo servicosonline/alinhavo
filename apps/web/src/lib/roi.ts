@@ -9,7 +9,7 @@ import { effectivePlan, type PlanId } from "./plans";
 import { savedFabricMm } from "./roi-cuts";
 
 export interface RoiBaseline {
-  /** Pilotos cortados por mês antes do Alinhavo. */
+  /** Pilotos cortados por mês antes da Sartelia. */
   pilotsPerMonth: number;
   fabricPerPilotMm: number;
   pricePerMeterCents: number;
@@ -34,7 +34,7 @@ export interface RoiMonthInput {
    * Fase 14.5). Sem ela, o tecido poupado sai do aproveitamento médio, pelo preço de antes.
    */
   nesting?: { savedMm: number; savedCents: number };
-  /** Mensalidade do Alinhavo no mês, em centavos; null = plano sem preço (a conta fica só bruta). */
+  /** Mensalidade da Sartelia no mês, em centavos; null = plano sem preço (a conta fica só bruta). */
   feeCents?: number | null;
   /**
    * A mensalidade é cobrada de verdade (plano ativo). Em teste e cortesia (false) ela aparece à parte e a
@@ -69,7 +69,7 @@ export interface RoiMonth {
 /**
  * Economia estimada do mês:
  * - pilotos: (pilotos de antes − pilotos cortados) × (tecido + horas de cada piloto);
- * - mensalidade: a líquida desconta o que a organização paga pelo Alinhavo no mês;
+ * - mensalidade: a líquida desconta o que a organização paga pela Sartelia no mês;
  * - encaixe: só o tecido cortado nas OPs do mês (Fase 13.11). Com o aproveitamento de antes, as mesmas
  *   peças gastariam mais: tecido economizado = cortado × (agora ÷ antes − 1). Pior que antes não vira prejuízo:
  *   o piso de zero vale para os metros e para os reais, cada um por si (com preços diferentes por OP, a soma

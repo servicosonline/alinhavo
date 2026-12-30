@@ -22,7 +22,7 @@ export function PageShell({
     <div className="flex flex-1 flex-col">
       <header className="border-b border-tinta/10 bg-papel">
         <div className="flex h-16 w-full items-center gap-4 px-4 sm:px-6 lg:px-10">
-          <Link href={homeHref} aria-label="Alinhavo, início" className="rounded-md">
+          <Link href={homeHref} aria-label="Sartelia, início" className="rounded-md">
             <BrandLogo size="sm" />
           </Link>
           {aside && <div className="ml-auto flex items-center gap-3">{aside}</div>}
@@ -33,7 +33,7 @@ export function PageShell({
         <div className="flex w-full flex-wrap items-center gap-x-6 gap-y-2 px-4 py-5 text-sm text-tinta-suave sm:px-6 lg:px-10">
           <span className="font-display text-base text-tinta">Prove antes de cortar.</span>
           <InstallApp />
-          <span className="ml-auto font-mono text-[12px]">alinhavo · molde, prova 3D e encaixe no navegador</span>
+          <span className="ml-auto font-mono text-[12px]">sartelia · molde, prova 3D e encaixe no navegador</span>
         </div>
       </footer>
     </div>

@@ -1000,7 +1000,7 @@ async function Produto({
               Sequência operacional de costura e minuto costurado
             </h2>
             <p className="text-xs text-tinta-suave">
-              Cadastre a ordem das operações, a máquina (overloque, galoneira, reta, travete…), a margem de costura e o tempo padrão em minutos. O Alinhavo soma o tempo total, calcula o custo de mão de obra pelo custo-minuto da fábrica e alerta quando o valor pago na facção está abaixo do custo-minuto.
+              Cadastre a ordem das operações, a máquina (overloque, galoneira, reta, travete…), a margem de costura e o tempo padrão em minutos. A Sartelia soma o tempo total, calcula o custo de mão de obra pelo custo-minuto da fábrica e alerta quando o valor pago na facção está abaixo do custo-minuto.
             </p>
             {canEdit && !sealed ? (
               <OperationalSequenceForm

@@ -11,7 +11,7 @@ import { loadSupportThread } from "@/lib/support-server";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 
-export const metadata: Metadata = { title: "Conversa com o suporte · Alinhavo" };
+export const metadata: Metadata = { title: "Conversa com o suporte" };
 
 export default function ConversaPage({ params }: PageProps<"/painel/suporte/[threadId]">) {
   return (

@@ -115,7 +115,7 @@ export type Invoice = {
  */
 export const PORTAL_VERSION = "1";
 export const PORTAL_CONFIG: Record<string, Param> = {
-  name: `Alinhavo ${PORTAL_VERSION}`,
+  name: `Sartelia ${PORTAL_VERSION}`,
   metadata: { alinhavo_portal: PORTAL_VERSION },
   features: {
     customer_update: { enabled: false },

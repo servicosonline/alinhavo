@@ -8,7 +8,7 @@ import { getSupabaseConfig } from "@/lib/supabase/config";
 import { adminDeleteAnnouncement } from "../actions";
 import { AnnouncementForm } from "../notification-forms";
 
-export const metadata: Metadata = { title: "Novidades · Superadmin · Alinhavo" };
+export const metadata: Metadata = { title: "Novidades · Superadmin" };
 
 export default function AdminNovidadesPage() {
   if (!getSupabaseConfig()) return <NotConfigured />;

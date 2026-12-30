@@ -9,10 +9,10 @@ export type PaidPlanId = "modelista" | "confeccao";
 
 /** Produtos no Stripe: o plano que o aviso libera sai daqui (os mesmos ids da Edge Function stripe-webhook). */
 export const PLAN_PRODUCT: Record<PaidPlanId, { id: string; name: string }> = {
-  modelista: { id: "alinhavo_modelista", name: "Alinhavo Modelista" },
-  confeccao: { id: "alinhavo_confeccao", name: "Alinhavo Confecção" },
+  modelista: { id: "alinhavo_modelista", name: "Sartelia Modelista" },
+  confeccao: { id: "alinhavo_confeccao", name: "Sartelia Confecção" },
 };
-export const STYLIST_PRODUCT = { id: "alinhavo_estilista", name: "Alinhavo Confecção, assento Estilista" };
+export const STYLIST_PRODUCT = { id: "alinhavo_estilista", name: "Sartelia Confecção, assento Estilista" };
 
 export type QuoteItem = { product: string; label: string; quantity: number; unitCents: number };
 export type Quote = { planId: PaidPlanId; billing: Billing; items: QuoteItem[]; totalCents: number };

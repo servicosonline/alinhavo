@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Fraunces, Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
+import { BRAND, BRAND_TITLE } from "@/lib/brand";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -25,15 +26,16 @@ export const metadata: Metadata = {
   // As imagens de compartilhamento (opengraph-image.png, geradas por marca/compartilhar/gerar.sh) precisam
   // de endereço absoluto: o do site se estiver definido; senão o Next usa o da Vercel.
   ...(site ? { metadataBase: new URL(site) } : {}),
-  title: "Alinhavo · prove antes de cortar",
+  // As telas dizem só o próprio nome ("Entrar"); o do produto entra aqui.
+  title: { default: BRAND_TITLE, template: `%s · ${BRAND}` },
   description:
     "Modelagem, prova virtual em 3D e encaixe para confecções, direto no navegador.",
   // App instalável no iPhone ("Adicionar à Tela de Início"); o resto vem de app/manifest.ts.
-  appleWebApp: { capable: true, title: "Alinhavo", statusBarStyle: "default" },
+  appleWebApp: { capable: true, title: BRAND, statusBarStyle: "default" },
   openGraph: {
-    title: "Alinhavo · prove antes de cortar",
+    title: BRAND_TITLE,
     description: "Desenhe o molde, vista no corpo em 3D e veja onde aperta. Tudo no navegador.",
-    siteName: "Alinhavo",
+    siteName: BRAND,
     locale: "pt_BR",
     type: "website",
   },

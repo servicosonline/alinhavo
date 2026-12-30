@@ -7,7 +7,7 @@ import { requirePlatform } from "@/lib/admin-server";
 import { THREAD_STATUS_LABEL } from "@/lib/support-faq";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 
-export const metadata: Metadata = { title: "Suporte · Superadmin · Alinhavo" };
+export const metadata: Metadata = { title: "Suporte · Superadmin" };
 
 const FILTERS = [
   { value: "", label: "Todas" },

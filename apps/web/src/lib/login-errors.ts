@@ -10,7 +10,7 @@ export function otpErrorMessage(error: OtpError): string {
   }
   if (error.code === "email_address_invalid") return "Digite um e-mail válido.";
   if (error.code === "email_address_not_authorized") {
-    return "Este e-mail ainda não pode receber o link de acesso. Fale com quem administra o Alinhavo.";
+    return "Este e-mail ainda não pode receber o link de acesso. Fale com quem administra a Sartelia.";
   }
   return "Não conseguimos enviar o link agora. Tente de novo em instantes.";
 }

@@ -16,7 +16,7 @@ import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import { BaselineForm, PilotsCutForm, type BaselineValues } from "./forms";
 
-export const metadata: Metadata = { title: "Resultados · Alinhavo" };
+export const metadata: Metadata = { title: "Resultados" };
 
 export default function ResultadosPage({ params }: PageProps<"/painel/[orgId]/resultados">) {
   if (!getSupabaseConfig()) return <NotConfigured />;
@@ -168,7 +168,7 @@ async function Resultados({ params }: { params: PageProps<"/painel/[orgId]/resul
     <div className="space-y-8">
       <PageHeader
         title="Resultados"
-        description="Quanto o Alinhavo está deixando no caixa, comparado com como era antes. A conta usa os números que vocês informam: é uma estimativa, não uma medição."
+        description="Quanto a Sartelia está deixando no caixa, comparado com como era antes. A conta usa os números que vocês informam: é uma estimativa, não uma medição."
       />
 
       <div className="grid items-start gap-6 xl:grid-cols-[1.2fr_0.8fr]">
@@ -179,7 +179,7 @@ async function Resultados({ params }: { params: PageProps<"/painel/[orgId]/resul
             </h2>
             {!baseline ? (
               <p className="mt-4 font-display text-2xl leading-snug font-semibold">
-                Preencha &ldquo;Como era antes&rdquo; para o Alinhavo calcular a economia de cada mês.
+                Preencha &ldquo;Como era antes&rdquo; para a Sartelia calcular a economia de cada mês.
               </p>
             ) : now.roi!.empty ? (
               <div data-mes-vazio>
@@ -190,10 +190,10 @@ async function Resultados({ params }: { params: PageProps<"/painel/[orgId]/resul
                   {canEdit ? (
                     <>
                       Informe em <a href="#pilotos-mes" className="underline underline-offset-2 hover:text-papel">Este mês</a>. Com os pilotos, ou com uma OP
-                      cortada com o risco do encaixe, o Alinhavo calcula a economia do mês.
+                      cortada com o risco do encaixe, a Sartelia calcula a economia do mês.
                     </>
                   ) : (
-                    "O dono ou um admin informa os pilotos do mês. Com eles, ou com uma OP cortada com o risco do encaixe, o Alinhavo calcula a economia."
+                    "O dono ou um admin informa os pilotos do mês. Com eles, ou com uma OP cortada com o risco do encaixe, a Sartelia calcula a economia."
                   )}
                 </p>
                 <Forecast forecast={forecast} oldPrice={baseline.pricePerMeterCents} />
@@ -337,7 +337,7 @@ async function Resultados({ params }: { params: PageProps<"/painel/[orgId]/resul
 
           <section aria-labelledby="medido" className={`${ui.card} space-y-4`}>
             <h2 id="medido" className={ui.eyebrow}>
-              O que o Alinhavo mediu
+              O que a Sartelia mediu
             </h2>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[34rem] text-sm">
@@ -396,9 +396,9 @@ async function Resultados({ params }: { params: PageProps<"/painel/[orgId]/resul
           )}
           <section className={`${ui.card} space-y-4`} aria-labelledby="antes">
             <h2 id="antes" className={ui.eyebrow}>
-              Como era antes do Alinhavo
+              Como era antes da Sartelia
             </h2>
-            <p className="text-sm text-tinta-suave">Os números de um mês normal antes de usar o Alinhavo. Servem de base para a comparação. O tecido da produção por mês só entra na economia prevista de quem ainda não usa a Ordem de Produção.</p>
+            <p className="text-sm text-tinta-suave">Os números de um mês normal antes de usar a Sartelia. Servem de base para a comparação. O tecido da produção por mês só entra na economia prevista de quem ainda não usa a Ordem de Produção.</p>
             <BaselineForm orgId={orgId} v={values} readOnly={!canEdit} />
             {!canEdit && <p className={ui.muted}>Só dono e admin mudam estes números.</p>}
           </section>

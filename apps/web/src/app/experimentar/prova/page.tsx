@@ -6,7 +6,7 @@ import { TrialNudge } from "@/components/trial-nudge";
 import { ProvaDemo } from "./prova-demo";
 
 export const metadata: Metadata = {
-  title: "Prova 3D · Alinhavo",
+  title: "Prova 3D",
   description: "Veja o molde costurado e vestido num manequim, simulado no seu navegador. Nada é salvo.",
 };
 

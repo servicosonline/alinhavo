@@ -1,4 +1,5 @@
 import type { MetadataRoute } from "next";
+import { BRAND, BRAND_TITLE } from "@/lib/brand";
 
 /**
  * App instalável (PWA): com este manifesto o Chrome e o Edge oferecem "Instalar" no computador e no Android,
@@ -9,8 +10,8 @@ import type { MetadataRoute } from "next";
 export default function manifest(): MetadataRoute.Manifest {
   return {
     id: "/painel",
-    name: "Alinhavo · prove antes de cortar",
-    short_name: "Alinhavo",
+    name: BRAND_TITLE,
+    short_name: BRAND,
     description: "Modelagem, prova virtual em 3D e encaixe para confecções.",
     lang: "pt-BR",
     dir: "ltr",

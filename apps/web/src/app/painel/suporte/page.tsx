@@ -8,7 +8,7 @@ import { THREAD_STATUS_LABEL } from "@/lib/support-faq";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 
-export const metadata: Metadata = { title: "Suporte · Alinhavo" };
+export const metadata: Metadata = { title: "Suporte" };
 
 export default function SuportePage() {
   return (
@@ -39,7 +39,7 @@ async function Conversas() {
   const threads = data ?? [];
   return (
     <div className="space-y-6">
-      <PageHeader title="Minhas conversas" description="Com o suporte do Alinhavo. Para abrir uma nova, use o botão Ajuda na barra do alto." />
+      <PageHeader title="Minhas conversas" description="Com o suporte da Sartelia. Para abrir uma nova, use o botão Ajuda na barra do alto." />
       {threads.length === 0 ? (
         <EmptyState icon="inicio" title="Nenhuma conversa ainda">
           Dúvida ou problema? O botão Ajuda tem as perguntas frequentes e o caminho para falar com a gente.

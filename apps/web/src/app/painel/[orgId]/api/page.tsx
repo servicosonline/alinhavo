@@ -128,7 +128,7 @@ async function Api({ params }: { params: PageProps<"/painel/[orgId]/api">["param
                 Webhooks
               </h2>
               <p className={`mt-1 text-sm ${ui.muted}`}>
-                O Alinhavo avisa o seu sistema (POST com JSON assinado) quando um produto é aprovado, uma ficha técnica é gerada ou um risco é salvo.
+                A Sartelia avisa o seu sistema (POST com JSON assinado) quando um produto é aprovado, uma ficha técnica é gerada ou um risco é salvo.
                 Falhou? Tenta de novo em 1 min, 5 min, 30 min, 2 h e 12 h. Até {WEBHOOK_MAX} por organização.
               </p>
             </div>

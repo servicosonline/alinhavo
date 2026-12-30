@@ -42,7 +42,7 @@ export function CreateWebhook({ orgId, disabled }: { orgId: string; disabled: bo
             inputMode="url"
             value={url}
             maxLength={500}
-            placeholder="https://erp.suaempresa.com.br/alinhavo"
+            placeholder="https://erp.suaempresa.com.br/sartelia"
             onChange={(e) => setUrl(e.target.value)}
             disabled={disabled}
             required
@@ -79,7 +79,7 @@ export function CreateWebhook({ orgId, disabled }: { orgId: string; disabled: bo
         <div className={`${ui.success} space-y-2`} role="status" data-webhook-secret>
           <p className="text-sm font-medium">Copie o segredo de assinatura agora: ele não aparece de novo.</p>
           <CopyLink link={secret} label="Segredo de assinatura" />
-          <p className="text-xs text-tinta-suave">Com ele, o seu sistema confere que o aviso veio do Alinhavo (cabeçalho X-Alinhavo-Signature).</p>
+          <p className="text-xs text-tinta-suave">Com ele, o seu sistema confere que o aviso veio da Sartelia (cabeçalho X-Sartelia-Signature).</p>
         </div>
       )}
     </div>

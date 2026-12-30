@@ -1,7 +1,7 @@
 /** O conector de IA ("na sua IA"): o que é igual em toda parte. Puro. Fase 19, docs/24-plano-conector-ia.md. */
 
 /** O nome do produto nos textos do conector: um lugar só. */
-export const CONNECTOR_PRODUCT = "Alinhavo";
+export const CONNECTOR_PRODUCT = "Sartelia";
 export const CONNECTOR_PATH = "/api/mcp";
 export const METADATA_PATH = `/.well-known/oauth-protected-resource${CONNECTOR_PATH}`;
 

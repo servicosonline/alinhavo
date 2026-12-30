@@ -267,7 +267,7 @@ export async function exportPdf(doc: PatternDocument, options: PdfOptions): Prom
 
   const pdf = await PDFDocument.create();
   pdf.setTitle(latin1(`${options.title} - ${what}`));
-  pdf.setCreator("Alinhavo");
+  pdf.setCreator("Sartelia");
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
 

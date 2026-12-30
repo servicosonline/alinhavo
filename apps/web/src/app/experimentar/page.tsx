@@ -3,7 +3,7 @@ import { DemoHeader } from "@/components/demo-header";
 import { EditorDemo } from "./editor-demo";
 
 export const metadata: Metadata = {
-  title: "Experimente o editor de moldes · Alinhavo",
+  title: "Experimente o editor de moldes",
   description: "Edite uma saia, uma calça ou um conjunto calça + top no navegador e prove em 3D. Nada é salvo.",
 };
 

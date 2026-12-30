@@ -233,7 +233,7 @@ export async function exportSubcontractNotePdf(input: SubcontractNoteInput): Pro
     minuteCostCents: input.minuteCostCents,
   });
 
-  drawLine(ctx, `ALINHAVO · ROMANEIO DE REMESSA E RETORNO DE FACCAO Nº ${lot.number}`, { size: 8.5, bold: true, color: SOFT });
+  drawLine(ctx, `SARTELIA · ROMANEIO DE REMESSA E RETORNO DE FACCAO Nº ${lot.number}`, { size: 8.5, bold: true, color: SOFT });
   const title = `${product.reference ? `${product.reference} · ` : ""}${product.name}`;
   drawLine(ctx, title, { size: 16, bold: true });
 

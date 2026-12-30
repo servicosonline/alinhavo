@@ -163,7 +163,7 @@ export function SubscribeForm({
             <SubmitButton variant="accent" block pendingText="Abrindo o pagamento…" disabled={!open}>
               Ir para o pagamento
             </SubmitButton>
-            <p className="text-xs text-tinta-suave">O cartão é digitado na página do Stripe, que processa o pagamento. O Alinhavo não vê o número dele.</p>
+            <p className="text-xs text-tinta-suave">O cartão é digitado na página do Stripe, que processa o pagamento. A Sartelia não vê o número dele.</p>
           </>
         ) : (
           <p className={ui.error} role="alert">

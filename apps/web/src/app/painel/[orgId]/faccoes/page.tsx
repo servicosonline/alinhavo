@@ -211,7 +211,7 @@ async function Faccoes({ params }: { params: PageProps<"/painel/[orgId]/faccoes"
       {showMoney && contractors.length > 0 && (
         <p className={ui.muted}>
           Saldo = 1ª escolha conferida × valor por peça + 2ª escolha × valor × a % combinada na remessa − os pagamentos registrados. É
-          um controle: o Alinhavo não faz o pagamento.
+          um controle: a Sartelia não faz o pagamento.
         </p>
       )}
 

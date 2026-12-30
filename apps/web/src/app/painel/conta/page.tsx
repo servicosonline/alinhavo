@@ -15,7 +15,7 @@ import { AiAppsSection } from "./ai-apps-section";
 import { PasswordForm, ProfileForm } from "./account-forms";
 
 import { ReferralSection } from "./referral-section";
-export const metadata: Metadata = { title: "Minha conta · Alinhavo" };
+export const metadata: Metadata = { title: "Minha conta" };
 
 export default function ContaPage({ searchParams }: PageProps<"/painel/conta">) {
   return (

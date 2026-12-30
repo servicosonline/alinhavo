@@ -59,7 +59,7 @@ export function SupportConversation({
             <li key={m.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
               <div className={`max-w-[85%] rounded-2xl px-4 py-3 ${mine ? "rounded-br-sm bg-tinta text-papel" : "rounded-bl-sm border border-tinta/10 bg-white"}`}>
                 <p className={`mb-1 font-mono text-[10px] tracking-wide uppercase ${mine ? "text-papel/70" : "text-tinta-suave"}`}>
-                  {m.fromAdmin ? "Suporte Alinhavo" : side === "suporte" ? "Cliente" : "Você"} · {m.when}
+                  {m.fromAdmin ? "Suporte Sartelia" : side === "suporte" ? "Cliente" : "Você"} · {m.when}
                 </p>
                 <p className="text-sm whitespace-pre-line">{m.body}</p>
               </div>
