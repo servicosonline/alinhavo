@@ -51,3 +51,15 @@ describe("registro de atividade na tela", () => {
     expect(activityWho("u2", people)).toBe("Alguém");
   });
 });
+
+describe("ajustes da prova", () => {
+  it("diz só contagens e a versão", () => {
+    expect(activityText("ajustes_pedidos", { quantidade: 3, origem: "prova" })).toBe("pediu 3 ajustes da prova ao molde na prova");
+    expect(activityText("ajustes_pedidos", { quantidade: 1, origem: "prova_3d" })).toBe("pediu 1 ajuste da prova ao molde pela Prova 3D");
+    expect(activityText("ajustes_feitos", { quantidade: 2, versao: 6 })).toBe("marcou 2 ajustes da prova como feitos na versão 6 do molde");
+    expect(activityText("ajuste_recusado", {})).toBe("avisou que não vai fazer um ajuste da prova");
+    expect(activityText("ajuste_cancelado", {})).toBe("cancelou um ajuste da prova");
+    expect(activityText("ajustes_conferidos", { resolveu: 2, ainda_nao: 1 })).toBe("conferiu ajustes da prova: 2 resolvidos, 1 ainda não");
+    expect(activityText("ajustes_encerrados", { quantidade: 1, revisao: 1 })).toBe("encerrou 1 ajuste da prova em aberto ao lacrar a peça-piloto");
+  });
+});

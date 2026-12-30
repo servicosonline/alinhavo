@@ -541,6 +541,7 @@ export type ProductSubcontractLotRow = {
   due_on: string | null;
   returned_on: string | null;
   status: SubcontractLotStatus;
+  /** Pode vir nulo do banco = valor a combinar (Fase 18.5); o tipo passa a `number | null` quando as telas tratarem esse caso. */
   rate_cents: number;
   /** Objeto JSON `{ "P": 20, "M": 40 }` com peças enviadas por tamanho. */
   sent_quantities: Json;
@@ -1410,7 +1411,7 @@ export type Database = {
           colorway_name?: string | null;
           sent_on?: string;
           due_on?: string | null;
-          rate_cents?: number;
+          rate_cents?: number | null;
           sent_quantities?: Json;
           seam_notes?: string | null;
           contractor_id?: string | null;
@@ -1424,7 +1425,7 @@ export type Database = {
           due_on?: string | null;
           returned_on?: string | null;
           status?: SubcontractLotStatus;
-          rate_cents?: number;
+          rate_cents?: number | null;
           returned_first_qty?: number;
           returned_second_qty?: number;
           lost_qty?: number;
@@ -1861,6 +1862,50 @@ export type Database = {
         };
         Returns: { id: string; token: string; expires_at: string }[];
       };
+      /** Ver valores (Fase 18.5): cada uma confere o acesso e, sem ele, volta vazia. Com `id`, dá para ler tudo por `readAll`. */
+      fabric_values: { Args: { p_org_id: string; p_ids?: string[] | null }; Returns: { id: string; price_cents: number | null; price_per_kg_cents: number | null }[] };
+      trim_values: { Args: { p_org_id: string; p_product_id?: string | null }; Returns: { id: string; product_id: string; unit_price_cents: number | null }[] };
+      product_values: {
+        Args: { p_org_id: string; p_ids?: string[] | null };
+        Returns: { id: string; sewing_cents: number | null; laundry_cents: number | null; target_price_cents: number | null; cost_ceiling_cents: number | null }[];
+      };
+      collection_values: { Args: { p_org_id: string; p_ids?: string[] | null }; Returns: { id: string; cost_ceiling_cents: number | null }[] };
+      org_values: { Args: { p_org_id: string }; Returns: { id: string; minute_cost_cents: number | null }[] };
+      roi_values: {
+        Args: { p_org_id: string };
+        Returns: { org_id: string; price_per_meter_cents: number; hour_rate_cents: number; goal_monthly_cents: number | null }[];
+      };
+      /** `rate_cents` nulo = valor a combinar. */
+      subcontract_lot_values: { Args: { p_org_id: string; p_product_id?: string | null }; Returns: { id: string; product_id: string; rate_cents: number | null }[] };
+      /** Contato, documento e observações das facções: pedem o acesso de Produção. */
+      contractor_details: { Args: { p_org_id: string; p_ids?: string[] | null }; Returns: { id: string; contact: string | null; document: string | null; notes: string | null }[] };
+      subcontract_lot_contacts: { Args: { p_org_id: string; p_product_id?: string | null }; Returns: { id: string; product_id: string; contractor_contact: string | null }[] };
+      /** A ficha para todo membro; sem Ver valores, `values_hidden` e os campos `...Cents` vazios. */
+      tech_pack_data: { Args: { p_org_id: string; p_ids: string[] }; Returns: { id: string; data: Json; values_hidden: boolean }[] };
+      /** A última ficha de cada produto, só com pattern, consumption, trims, materialCentsBySize e operations. */
+      tech_pack_summaries: {
+        Args: { p_org_id: string; p_product_ids: string[] };
+        Returns: { id: string; product_id: string; number: number; data: Json; values_hidden: boolean }[];
+      };
+      tech_pack_sketch: { Args: { p_org_id: string; p_product_id: string }; Returns: Json | null };
+      products_laundry: { Args: { p_org_id: string; p_ids?: string[] | null }; Returns: { id: string; has_laundry: boolean }[] };
+      /** Herdar da caixa (reedição): copia custos e aviamentos do modelo de origem; devolve quantos aviamentos entraram. */
+      inherit_product_box: { Args: { p_product_id: string; p_from_product_id: string }; Returns: number };
+      save_roi_settings: {
+        Args: {
+          p_org_id: string;
+          p_pilots_per_month: number;
+          p_fabric_per_pilot_mm: number;
+          p_price_per_meter_cents: number;
+          p_hours_per_pilot: number;
+          p_hour_rate_cents: number;
+          p_monthly_fabric_mm: number;
+          p_efficiency_pct?: number | null;
+          p_goal_monthly_cents?: number | null;
+        };
+        Returns: undefined;
+      };
+      /** Gera a ficha; pede também o acesso Ver valores (Fase 18.5). */
       create_tech_pack: { Args: { p_product_id: string; p_pattern_version: number; p_data: Json }; Returns: TechPackRow };
       /** Lacra a piloto (exige a última prova aprovada e, com medida fora da tolerância, o motivo); devolve a revisão. */
       seal_product: { Args: { p_product_id: string; p_deviations?: Json | null; p_reason?: string | null }; Returns: number };

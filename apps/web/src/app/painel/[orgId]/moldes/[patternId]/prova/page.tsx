@@ -17,6 +17,7 @@ import { readSavedBodies } from "@/lib/prova/saved-bodies";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import { ProvaPainel } from "./prova-painel";
+import { loadOpenAdjustments } from "@/lib/fitting-adjustments-read";
 import { noAccessText } from "@/lib/member-access";
 
 type Params = PageProps<"/painel/[orgId]/moldes/[patternId]/prova">["params"];
@@ -110,6 +111,7 @@ async function Prova({ params }: { params: Params }) {
     ? await supabase.from("measurements").select("size_id, name, value_mm, estimated").in("size_id", sizeIds).eq("org_id", orgId)
     : { data: [] as { size_id: string; name: string; value_mm: number; estimated: boolean }[] };
   const measurements = measurementsBySize(doc.sizes, chartSizes ?? [], rows ?? []);
+  const openAdjustments = await loadOpenAdjustments(supabase, orgId, pattern.id);
 
   // Look da coleção (Fase 10.4): os moldes dos outros produtos da mesma coleção vêm primeiro, mesmo
   // que não estejam entre os mais recentes da organização.
@@ -237,6 +239,7 @@ async function Prova({ params }: { params: Params }) {
         productFabric={product ? editorFabric((fabricsRes.data ?? []).find((f) => f.id === product.fabric_id) ?? null) : undefined}
         defaultFabricId={productRes.data?.fabric_id ?? null}
         savedBodies={readSavedBodies(bodiesRes.data ?? [])}
+        openAdjustments={openAdjustments}
       />
     </div>
   );

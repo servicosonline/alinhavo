@@ -10,6 +10,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { weightWarning } from "@/lib/editor/document-weight";
 import { dbErrorMessage } from "@/lib/db-error";
 import { EXAMPLES, exampleDocument, isExampleId } from "@/lib/examples";
+import { itemsChangedError, readResolvedIds, resolvedArgs } from "@/lib/fitting-adjustments";
 import { isUuid } from "@/lib/ids";
 import { baseStartId, baseStartMessage } from "@/lib/pattern-bases";
 import { MAX_IMPORTED_PIECES } from "@/lib/import-dxf";
@@ -259,9 +260,13 @@ export async function savePatternVersion(
   document: PatternDocument,
   message: string,
   origin: SaveOrigin = "editor",
+  /** Ajustes da prova que esta versão resolve (Fase 21.2). Sem nenhum, a chamada ao banco é a de sempre. */
+  resolvedItems: string[] = [],
 ): Promise<SaveResult> {
   if (!getSupabaseConfig()) return { ok: false, error: "O Supabase ainda não foi configurado neste ambiente." };
+  const resolved = readResolvedIds(resolvedItems);
   if (
+    !resolved ||
     !isUuid(orgId) ||
     !isUuid(patternId) ||
     !Number.isInteger(expectedVersion) ||
@@ -286,9 +291,13 @@ export async function savePatternVersion(
     p_origin: origin,
     p_expected_version: expectedVersion,
     p_message: message.trim().slice(0, 500) || null,
+    ...resolvedArgs(resolved),
   });
 
   if (error || !data) {
+    // Um ajuste marcado já foi respondido por outra pessoa: nada foi salvo, e a tela recarrega a lista.
+    const changed = itemsChangedError(resolved, error);
+    if (changed) return { ok: false, error: changed, itemsChanged: true };
     if (error?.code === "40001") {
       return { ok: false, error: "Outra pessoa salvou este molde enquanto você editava. Recarregue a página para ver a versão nova." };
     }
@@ -299,6 +308,8 @@ export async function savePatternVersion(
   }
 
   revalidatePath(`/painel/${orgId}/moldes`);
+  // O número de ajustes em aberto aparece na página do produto.
+  if (resolved.length > 0) revalidatePath(`/painel/${orgId}/produtos/[productId]`, "page");
   return { ok: true, version: data.number };
 }
 

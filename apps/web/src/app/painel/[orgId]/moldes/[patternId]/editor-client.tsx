@@ -8,6 +8,9 @@ import { clearForProva, sameDocument, saveForProva } from "@/lib/prova/handoff";
 import { measurementsBySize, type ChartSizeRow, type MeasurementRow } from "@/lib/prova/measurements";
 import { PatternEditor, type ChartGrade, type EditorRailItem } from "@/components/editor/pattern-editor";
 import { listPatternVersions, loadGradingSource, loadPatternVersion, savePatternVersion, splitPatternBlocks } from "../actions";
+import { declineFittingItem, listOpenAdjustments } from "../fitting-actions";
+import { useFittingAdjustments } from "@/components/editor/use-fitting-adjustments";
+import type { OpenAdjustments } from "@/lib/fitting-adjustments";
 import type { VersionSource } from "@/components/editor/versions-panel";
 import type { DraftSlot } from "@/lib/editor/draft";
 import type { GradingSources } from "@/components/editor/copy-grading";
@@ -38,6 +41,8 @@ export function EditorClient({
   gradingPatterns = [],
   userId,
   otherBlockSizes,
+  openAdjustments,
+  canAnswer,
 }: {
   orgId: string;
   patternId: string;
@@ -71,6 +76,10 @@ export function EditorClient({
   userId: string;
   /** Tamanhos do outro bloco, quando o molde foi separado (a versão de antes não volta). */
   otherBlockSizes?: string[];
+  /** Ajustes da prova em aberto do produto ligado ao molde. */
+  openAdjustments: OpenAdjustments;
+  /** Quem edita moldes responde "Não vou fazer", também com o molde travado pelo plano. */
+  canAnswer: boolean;
 }) {
   const [version, setVersion] = useState(initialVersion);
   const [savedDoc, setSavedDoc] = useState(initialDocument);
@@ -88,6 +97,13 @@ export function EditorClient({
   const versionList = useCallback(() => listPatternVersions(orgId, patternId), [orgId, patternId]);
   const versions: VersionSource = { current: version, list: versionList, load: (n) => loadPatternVersion(orgId, patternId, n), otherBlockSizes };
   const router = useRouter();
+  const adjustments = useFittingAdjustments({
+    initial: openAdjustments,
+    patternId,
+    version,
+    load: () => listOpenAdjustments(orgId, patternId),
+    decline: canAnswer ? (itemId, reason) => declineFittingItem(orgId, itemId, reason) : undefined,
+  });
   return (
     <PatternEditor
       initialDocument={initialDocument}
@@ -129,9 +145,12 @@ export function EditorClient({
               router.push(`/painel/${orgId}/moldes/${patternId}/prova`);
             }
       }
-      onSave={async (doc, message) => {
-        const result = await savePatternVersion(orgId, patternId, version, doc, message);
+      adjustments={adjustments}
+      onSave={async (doc, message, resolved) => {
+        const result = await savePatternVersion(orgId, patternId, version, doc, message, "editor", resolved);
+        if (!result.ok && result.itemsChanged) await adjustments.reload();
         if (result.ok) {
+          adjustments.resolved(resolved);
           setVersion(result.version);
           setSavedDoc(doc);
           clearForProva(patternId);
