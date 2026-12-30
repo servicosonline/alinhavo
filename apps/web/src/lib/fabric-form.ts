@@ -1,4 +1,6 @@
 import { FABRIC_TUNING_RANGE } from "@alinhavo/cloth";
+import { todayInBrazil } from "./collection";
+import { isBendingLength, readRuler } from "./fabric-ruler";
 import { RAPPORT_MAX, RAPPORT_MIN, SELVAGE_MAX } from "./fabric-limits";
 import { parseMoneyToCents } from "./money";
 import { isFabricPhoto, isFabricPreset } from "./prova/fabric-options";
@@ -29,6 +31,11 @@ export type FabricFields = {
   rapport_weft_mm: number | null;
   selvage_mm: number | null;
   tubular: boolean;
+  ruler_overhang_mm: number | null;
+  ruler_drop_warp_mm: number | null;
+  ruler_drop_weft_mm: number | null;
+  ruler_measured_on: string | null;
+  bending_length_mm: number | null;
 };
 
 /**
@@ -57,6 +64,7 @@ const decimal = (form: FormData, key: string): number | null => {
   if (!t) return null;
   return /^-?\d+(\.\d+)?$/.test(t) ? Number(t) : Number.NaN;
 };
+const isDay = (t: string) => /^\d{4}-\d{2}-\d{2}$/.test(t) && !Number.isNaN(Date.parse(`${t}T12:00:00Z`)) && new Date(`${t}T12:00:00Z`).toISOString().startsWith(t);
 const inRange = (v: number | null, lo: number, hi: number) => v === null || (Number.isFinite(v) && v >= lo && v <= hi);
 
 export function readFabricForm(form: FormData): { fields: FabricFields } | { error: string } {
@@ -105,6 +113,13 @@ export function readFabricForm(form: FormData): { fields: FabricFields } | { err
   if (!inRange(textureCm, 1, 300)) return { error: "A foto mostra de 1 a 300 cm de tecido." };
   const texture = text(form, "texture");
   if (texture && !isFabricPhoto(texture)) return { error: "A foto do tecido não pôde ser lida. Escolha a imagem de novo." };
+  // Teste da régua: as medidas e o resultado calculado na tela andam juntos; em branco, apaga tudo.
+  const ruler = readRuler({ overhang: text(form, "rulerOverhang"), warp: text(form, "rulerDropWarp"), weft: text(form, "rulerDropWeft") });
+  if (ruler && "error" in ruler) return { error: ruler.error };
+  const bending = ruler ? decimal(form, "bendingLength") : null;
+  const measuredOn = ruler ? text(form, "rulerMeasuredOn") || todayInBrazil() : null;
+  if (ruler && !isBendingLength(bending)) return { error: "Falta calcular o teste da régua: toque em “Calcular o caimento” antes de salvar, ou apague a medida." };
+  if (measuredOn !== null && !(isDay(measuredOn) && measuredOn >= "2000-01-01" && measuredOn <= todayInBrazil())) return { error: "O dia da medida da régua precisa ser hoje ou antes." };
 
   return {
     fields: {
@@ -126,6 +141,11 @@ export function readFabricForm(form: FormData): { fields: FabricFields } | { err
       rapport_weft_mm: rapportWeft,
       selvage_mm: selvage,
       tubular: text(form, "tubular") === "sim",
+      ruler_overhang_mm: ruler?.measure.overhangMm ?? null,
+      ruler_drop_warp_mm: ruler?.measure.warpDropMm ?? null,
+      ruler_drop_weft_mm: ruler?.measure.weftDropMm ?? null,
+      ruler_measured_on: measuredOn,
+      bending_length_mm: bending === null ? null : Math.round(bending * 10) / 10,
     },
   };
 }

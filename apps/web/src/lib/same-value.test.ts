@@ -43,7 +43,7 @@ describe("keepSame", () => {
 });
 
 describe("o que a Prova recebe depois de a página atualizar", () => {
-  const row: FabricProvaRow = { id: "f1", name: "Linho", preset: "linho", weight_gsm: 180, stretch_pct: 3, drape: 3, thickness_mm: 0.4, texture_cm: null };
+  const row: FabricProvaRow = { id: "f1", name: "Linho", preset: "linho", weight_gsm: 180, stretch_pct: 3, drape: 3, thickness_mm: 0.4, bending_length_mm: null, texture_cm: null };
   const tuning = (rows: FabricProvaRow[]) => resolveFabric(optionChoice("f1"), fabricOptionsFrom(rows)).tuning;
   const same = <T,>(a: T, b: T) => keepSame({ seen: a, kept: a }, b).kept === a;
 

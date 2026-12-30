@@ -9,11 +9,12 @@ import { prepareFinishImage } from "@/lib/finish-image";
 import { formatMoney } from "@/lib/money";
 import { formatCm, formatCmFine } from "@/lib/units";
 import { createFabric, updateFabric } from "./actions";
+import { RulerTest, type SavedRuler } from "./ruler-test";
 
 /** Os presets da biblioteca, para o "Comportamento na Prova". */
-function PresetSelect({ defaultValue = "" }: { defaultValue?: string }) {
+function PresetSelect({ defaultValue = "", onChange }: { defaultValue?: string; onChange?: (preset: string) => void }) {
   return (
-    <select name="preset" defaultValue={defaultValue} className={ui.input} data-fabric-preset>
+    <select name="preset" defaultValue={defaultValue} onChange={(e) => onChange?.(e.target.value)} className={ui.input} data-fabric-preset>
       <option value="">Escolher depois</option>
       {FABRIC_PRESETS.map((id) => (
         <option key={id} value={id}>
@@ -110,7 +111,7 @@ export type EditableFabric = {
   rapport_weft_mm: number | null;
   selvage_mm: number | null;
   tubular: boolean;
-};
+} & SavedRuler;
 
 const numText = (v: number | string | null) => (v === null || v === "" ? "" : String(Number(v)).replace(".", ","));
 const DRAPE_LABEL = ["", "Armado", "Firme", "Médio", "Macio", "Fluido"];
@@ -121,7 +122,10 @@ export function FabricEditForm({ orgId, fabric, canEdit }: { orgId: string; fabr
   const [texture, setTexture] = useState(fabric.texture ?? "");
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [drape, setDrape] = useState(fabric.drape === null ? "" : String(fabric.drape));
-  const preset = fabric.preset && fabric.preset in FABRICS ? FABRICS[fabric.preset as keyof typeof FABRICS] : null;
+  const [measured, setMeasured] = useState(fabric.bending_length_mm !== null);
+  // O comportamento escolhido na tela, mesmo antes de salvar: a régua compara com ele.
+  const [presetId, setPresetId] = useState(fabric.preset ?? "");
+  const preset = presetId in FABRICS ? FABRICS[presetId as keyof typeof FABRICS] : null;
   const [sLo, sHi] = FABRIC_TUNING_RANGE.stretchPct;
   const [tLo, tHi] = FABRIC_TUNING_RANGE.thicknessMm;
 
@@ -135,7 +139,7 @@ export function FabricEditForm({ orgId, fabric, canEdit }: { orgId: string; fabr
         </label>
         <label className="block">
           <span className={ui.label}>Comportamento na Prova</span>
-          <PresetSelect defaultValue={fabric.preset ?? ""} />
+          <PresetSelect defaultValue={fabric.preset ?? ""} onChange={setPresetId} />
         </label>
         <label className="block sm:col-span-3">
           <span className={ui.label}>Composição</span>
@@ -251,7 +255,9 @@ export function FabricEditForm({ orgId, fabric, canEdit }: { orgId: string; fabr
               </option>
             ))}
           </select>
-          <span className="mt-1 block text-[11px] text-tinta-suave">De 1, armado (fica em pé), a 5, fluido (cai colado).</span>
+          <span className="mt-1 block text-[11px] text-tinta-suave" data-drape-note>
+            {measured ? "Não está valendo: a medida do teste da régua, abaixo, vale no lugar." : "De 1, armado (fica em pé), a 5, fluido (cai colado)."}
+          </span>
         </label>
         <label className="block">
           <span className={ui.label}>Espessura (mm)</span>
@@ -266,6 +272,8 @@ export function FabricEditForm({ orgId, fabric, canEdit }: { orgId: string; fabr
             De {String(tLo).replace(".", ",")} a {String(tHi).replace(".", ",")} mm.
           </span>
         </label>
+
+        <RulerTest saved={fabric} preset={presetId} canEdit={canEdit} onActive={setMeasured} />
 
         <div className="space-y-2 sm:col-span-3" data-fabric-photo>
           <span className={ui.label}>Foto do tecido</span>
