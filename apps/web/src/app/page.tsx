@@ -183,6 +183,7 @@ function Notebook() {
           height={800}
           alt="Tela real da Prova 3D da Sartelia: conjunto calça e top em jeans no corpo realista"
           sizes="(min-width: 1280px) 680px, (min-width: 1024px) 55vw, 92vw"
+          loading="eager"
         />
       </div>
       <div className="lp-base" aria-hidden="true" />
@@ -195,7 +196,7 @@ function CelularMini() {
   return (
     <div className="lp-phone-mini" aria-hidden="true">
       <div>
-        <Image src="/landing/moletom-frente.jpg" width={900} height={1200} sizes="150px" alt="" className="h-full w-full object-cover" />
+        <Image src="/landing/moletom-frente.jpg" width={900} height={1200} sizes="230px" alt="" className="h-full w-full object-cover" />
         <span className="absolute inset-x-2 bottom-2 rounded-md bg-tinta py-1 text-center text-[10px] font-medium text-papel">
           Aprovado ✓
         </span>
