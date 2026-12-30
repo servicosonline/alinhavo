@@ -69,14 +69,20 @@ export const SUPABASE_STUB = /* sql */ `
   alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
 `;
 
-export async function createDb(): Promise<PGlite> {
+/** `before`: para antes desta migração, para testar o que ela faz com o que já existe (`applyMigration`). */
+export async function createDb(before?: string): Promise<PGlite> {
   const db = new PGlite();
   await db.exec(SUPABASE_STUB);
   const files = (await readdir(MIGRATIONS_DIR)).filter((f) => f.endsWith(".sql")).sort();
   for (const file of files) {
-    await db.exec(await readFile(join(MIGRATIONS_DIR, file), "utf8"));
+    if (before && file >= before) break;
+    await applyMigration(db, file);
   }
   return db;
+}
+
+export async function applyMigration(db: PGlite, file: string) {
+  await db.exec(await readFile(join(MIGRATIONS_DIR, file), "utf8"));
 }
 
 export type User = { id: string; email: string };

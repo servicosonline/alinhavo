@@ -2,14 +2,19 @@
  * O que cada pessoa pode fazer na organização: o papel dá o mínimo e o padrão; quem convida liga e desliga o
  * resto (docs/21-plano-acessos-por-pessoa.md). Guarda-se só a diferença em relação ao papel. Puro.
  *
- * É a mesma tabela de `private.access_rule` no banco (migração 20261223125000_acessos_por_pessoa.sql): mudou
+ * É a mesma tabela de `private.access_rule` no banco (migração 20261231110000_acesso_ver_valores.sql): mudou
  * uma, mude a outra (`supabase/tests-pglite/acessos.test.ts` compara). O plano vale por cima, à parte.
  */
 import type { TeamRole } from "./invite-price";
 import { planAllows, type PlanFeature, type PlanId } from "./plans";
 
-export const ACCESS_KEYS = ["moldes", "colecao", "aprovacao", "encaixe", "producao", "pagamentos"] as const;
+export const ACCESS_KEYS = ["moldes", "colecao", "aprovacao", "encaixe", "producao", "valores", "pagamentos"] as const;
 export type AccessKey = (typeof ACCESS_KEYS)[number];
+/**
+ * Os acessos que o convite e a equipe mostram. "Ver valores" entra aqui na última parte da Fase 18.5. Nessa hora, a
+ * tela precisa mandar `valores` sempre (true ou false): sem a chave no pedido, `set_member_access` mantém o que havia.
+ */
+export const SHOWN_ACCESS_KEYS: readonly AccessKey[] = ACCESS_KEYS.filter((k) => k !== "valores");
 /** Só o que foge do padrão do papel; vazio = igual ao papel. */
 export type AccessDiff = Partial<Record<AccessKey, boolean>>;
 /** minimo: sempre tem. ligado e desligado: o ponto de partida, dá para mudar. bloqueado: pede outro papel. */
@@ -21,11 +26,12 @@ export const ACCESS_NAME: Record<AccessKey, string> = {
   aprovacao: "Aprovação da cliente",
   encaixe: "Encaixe",
   producao: "Produção e facções",
+  valores: "Ver valores",
   pagamentos: "Pagamentos às facções",
 };
 
-/** Produção pede coleções (criar a OP muda o status do produto) e pagamentos pede produção. */
-export const ACCESS_REQUIRES: Partial<Record<AccessKey, AccessKey>> = { producao: "colecao", pagamentos: "producao" };
+/** Produção pede coleções (criar a OP muda o status do produto) e pagamentos pede produção e ver valores. */
+export const ACCESS_REQUIRES: Partial<Record<AccessKey, readonly AccessKey[]>> = { producao: ["colecao"], pagamentos: ["producao", "valores"] };
 
 const every = (rule: AccessRule): Record<AccessKey, AccessRule> => ({
   moldes: rule,
@@ -33,6 +39,7 @@ const every = (rule: AccessRule): Record<AccessKey, AccessRule> => ({
   aprovacao: rule,
   encaixe: rule,
   producao: rule,
+  valores: rule,
   pagamentos: rule,
 });
 
@@ -40,8 +47,9 @@ const RULES: Record<TeamRole, Record<AccessKey, AccessRule>> = {
   owner: every("minimo"),
   admin: every("minimo"),
   modelista: { ...every("ligado"), moldes: "minimo", pagamentos: "desligado" },
-  estilista: { ...every("desligado"), moldes: "bloqueado", colecao: "minimo", producao: "ligado" },
-  leitura: every("bloqueado"),
+  estilista: { ...every("desligado"), moldes: "bloqueado", colecao: "minimo", producao: "ligado", valores: "ligado" },
+  // Só vê: o único opcional é o que ela vê. Continua sem escrita, e o assento continua grátis.
+  leitura: { ...every("bloqueado"), valores: "desligado" },
 };
 
 export const accessRule = (role: TeamRole, key: AccessKey): AccessRule => RULES[role][key];
@@ -51,8 +59,7 @@ export function roleCan(role: TeamRole, diff: AccessDiff, key: AccessKey): boole
   const rule = accessRule(role, key);
   if (rule === "bloqueado") return false;
   if (rule !== "minimo" && !(diff[key] ?? rule === "ligado")) return false;
-  const need = ACCESS_REQUIRES[key];
-  return need === undefined || roleCan(role, diff, need);
+  return (ACCESS_REQUIRES[key] ?? []).every((need) => roleCan(role, diff, need));
 }
 
 /** A diferença limpa, como o banco guarda: só o que foge do padrão, com as dependências resolvidas. */
@@ -103,6 +110,9 @@ export const canManageLots = (m: OrgMember | null, plan: PlanId) => canEditProdu
 export const canSeeContractorMoney = (m: OrgMember | null) => has(m, "pagamentos");
 export const canPayContractors = (m: OrgMember | null, plan: PlanId) => has(m, "pagamentos") && planAllows(plan, "producao");
 
+/** Preços, custos, metas em reais e o valor das remessas. Sem o plano: ler o que já existe não depende dele. */
+export const canSeeValues = (m: OrgMember | null) => has(m, "valores");
+
 /** O aviso quando falta o acesso (o plano que não libera tem o texto dele, `PLAN_LOCK_TEXT`). */
 export const noAccessText = (key: AccessKey) => `Você não tem o acesso "${ACCESS_NAME[key]}". Peça ao dono ou a um admin da organização.`;
 
@@ -113,10 +123,11 @@ export const ACCESS_HINT: Record<AccessKey, string> = {
   aprovacao: "Mandar a peça para a cliente aprovar pelo link",
   encaixe: "Calcular e salvar riscos, e a fila de encaixes",
   producao: "Ordens de produção, rolos e remessas às facções",
+  valores: "Preços, custos, margem e o valor pago por peça",
   pagamentos: "Ver e registrar o que foi pago às facções",
 };
 
-/** O recurso do plano que cada acesso pede; sem ele, o acesso não aparece na lista. Moldes vale em todos. */
+/** O recurso do plano que cada acesso pede; sem ele, o acesso não aparece na lista. Moldes e valores valem em todos. */
 const ACCESS_FEATURE: Partial<Record<AccessKey, PlanFeature>> = {
   colecao: "colecao",
   aprovacao: "aprovacao",
@@ -126,7 +137,7 @@ const ACCESS_FEATURE: Partial<Record<AccessKey, PlanFeature>> = {
 };
 
 export const accessKeysFor = (plan: PlanId): AccessKey[] =>
-  ACCESS_KEYS.filter((k) => {
+  SHOWN_ACCESS_KEYS.filter((k) => {
     const feature = ACCESS_FEATURE[k];
     return feature === undefined || planAllows(plan, feature);
   });
@@ -138,9 +149,11 @@ export function toggleAccess(role: TeamRole, diff: AccessDiff, key: AccessKey, o
     next[key] = false;
     return accessDiff(role, next);
   }
-  for (let k: AccessKey | undefined = key; k; k = ACCESS_REQUIRES[k]) {
+  const turnOn = (k: AccessKey) => {
     if (accessRule(role, k) !== "bloqueado") next[k] = true;
-  }
+    ACCESS_REQUIRES[k]?.forEach(turnOn);
+  };
+  turnOn(key);
   return accessDiff(role, next);
 }
 
@@ -153,11 +166,12 @@ const NAME_IN_LIST: Record<AccessKey, string> = {
   aprovacao: "aprovação",
   encaixe: "encaixe",
   producao: "produção",
+  valores: "valores",
   pagamentos: "pagamentos",
 };
 
 /** "Moldes, coleções e encaixe": o que a pessoa faz, entre os acessos dados; sem nenhum, só ver e comentar. */
-export function accessSummary(role: TeamRole, diff: AccessDiff, keys: readonly AccessKey[] = ACCESS_KEYS): string {
+export function accessSummary(role: TeamRole, diff: AccessDiff, keys: readonly AccessKey[] = SHOWN_ACCESS_KEYS): string {
   const names = keys.filter((k) => roleCan(role, diff, k)).map((k) => NAME_IN_LIST[k]);
   if (names.length === 0) return "Só ver e comentar";
   const text = names.length === 1 ? names[0]! : `${names.slice(0, -1).join(", ")} e ${names[names.length - 1]}`;
@@ -165,7 +179,7 @@ export function accessSummary(role: TeamRole, diff: AccessDiff, keys: readonly A
 }
 
 /** "sem encaixe · com pagamentos": o que foge do padrão do papel; null quando é igual a ele. */
-export function accessExceptions(role: TeamRole, diff: AccessDiff, keys: readonly AccessKey[] = ACCESS_KEYS): string | null {
+export function accessExceptions(role: TeamRole, diff: AccessDiff, keys: readonly AccessKey[] = SHOWN_ACCESS_KEYS): string | null {
   const clean = accessDiff(role, diff);
   const parts = keys.filter((k) => clean[k] !== undefined).map((k) => `${clean[k] ? "com" : "sem"} ${NAME_IN_LIST[k]}`);
   return parts.length ? parts.join(" · ") : null;
