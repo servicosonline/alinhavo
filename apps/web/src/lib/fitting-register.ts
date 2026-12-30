@@ -69,6 +69,7 @@ export async function registerFittingWith(supabase: Supabase, orgId: string, pro
     p_pattern_version: version,
     p_pilot_washed: washed === "sim" ? true : washed === "nao" ? false : null,
     p_items: request.items,
+    p_checks: request.checks,
   });
 
   let saved = data;
@@ -92,5 +93,7 @@ export async function registerFittingWith(supabase: Supabase, orgId: string, pro
       : ` ${count === 1 ? "1 ajuste foi anotado" : `${count} ajustes foram anotados`}${
           patternId ? " para o molde." : ". Eles aparecem no molde quando você ligar um a este produto."
         }`;
-  return { ok: `Prova ${saved.number} registrada.${items}`, photos: saved.photos };
+  const checked = request.checks.length;
+  const checks = checked === 0 ? "" : ` ${checked === 1 ? "1 ajuste conferido." : `${checked} ajustes conferidos.`}`;
+  return { ok: `Prova ${saved.number} registrada.${checks}${items}`, photos: saved.photos };
 }

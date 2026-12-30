@@ -57,6 +57,7 @@ describe("registrar a prova", () => {
       p_pattern_id: PATTERN,
       p_pattern_version: 6,
       p_pilot_washed: true,
+      p_checks: [],
       p_items: [
         { region: "quadril", side: "ambos", action: "soltar", mm: 20, photo: photo(1), x: 0.5, y: 0.25 },
         { region: "barra", side: "frente", action: "encurtar", mm: 15, photo: photo(2) },

@@ -61,6 +61,7 @@ export function draftItemText(i: DraftItem): string {
 
 export function FittingItemCard({
   number,
+  title,
   item,
   open,
   regions,
@@ -72,6 +73,8 @@ export function FittingItemCard({
   onRemove,
 }: {
   number: number;
+  /** No lugar do número (o ajuste novo de um "Ainda não"). */
+  title?: string;
   item: DraftItem;
   open: boolean;
   regions: FittingPatternBlock["regions"];
@@ -96,7 +99,8 @@ export function FittingItemCard({
     <li className="rounded-xl border border-tinta/15 bg-papel/40 p-3" data-draft-item={number}>
       <div className="flex items-start justify-between gap-2">
         <p className="min-w-0 text-sm font-medium wrap-anywhere" data-draft-item-text>
-          {number}. {draftItemText(item)}
+          {title ?? `${number}. `}
+          {draftItemText(item)}
           {!open && photo && <span className="block text-xs font-normal text-tinta-suave">Foto {photoIndex + 1}</span>}
           {!open && item.note && <span className="block text-xs font-normal text-tinta-suave">“{item.note}”</span>}
         </p>

@@ -103,6 +103,7 @@ import { shrinkageWarning } from "@/lib/fittings";
 import { openItemsText } from "@/lib/fitting-requests";
 import { sealCheck } from "@/lib/seal-check";
 import { FittingsView } from "./fittings-view";
+import { NO_ADJUSTMENTS } from "@/lib/fitting-diary";
 import { loadDiaryAdjustments, loadFittingBlocks } from "@/lib/fitting-proofs-read";
 import { ColorwaysSection } from "./colorways-view";
 import { MinuteCostForm } from "@/app/painel/[orgId]/configuracoes/settings-forms";
@@ -451,7 +452,7 @@ async function Produto({
           canEdit ? loadFittingBlocks(supabase, orgId, pattern, patterns) : [],
           loadDiaryAdjustments(supabase, orgId, p.id),
         ])
-      : [[], { byFitting: {}, failed: false }];
+      : [[], NO_ADJUSTMENTS];
   const fileBase = productFileBase(p);
   const lastPackSizes = (packs[0]?.data as unknown as TechPackData | undefined)?.pattern?.sizes;
   const packSizes = lastPackSizes?.length ? lastPackSizes : null;

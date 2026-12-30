@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import type { FormState } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
 import { dbErrorMessage } from "@/lib/db-error";
+import { checkFittingItemWith, sealOpenError, type CheckFittingState } from "@/lib/fitting-check";
 import { registerFittingWith, type RegisterFittingState } from "@/lib/fitting-register";
 import { readGarmentChart } from "@/lib/garment-chart-server";
 import { isUuid } from "@/lib/ids";
@@ -46,6 +47,17 @@ export async function registerFitting(orgId: string, productId: string, formData
   // Também no erro: o mais comum é outra pessoa ter registrado a rodada, e a tela precisa saber.
   revalidatePath(c.path);
   if (state.ok) revalidatePath(`/painel/${orgId}/moldes`, "layout");
+  return state;
+}
+
+/** Confere um ajuste feito, direto no diário, sem registrar prova (Fase 21.4). */
+export async function checkFittingItem(orgId: string, productId: string, formData: FormData): Promise<CheckFittingState> {
+  const c = await ctx(orgId, productId);
+  if (!c) return { error: "Sua sessão expirou ou o pedido é inválido." };
+  const state = await checkFittingItemWith(c.supabase, formData);
+  // Também no erro: o mais comum é outra pessoa já ter respondido, e a tela precisa saber.
+  revalidatePath(c.path);
+  if (state.asked) revalidatePath(`/painel/${orgId}/moldes`, "layout");
   return state;
 }
 
@@ -130,6 +142,14 @@ export async function sealProduct(orgId: string, productId: string, _prev: FormS
     revalidatePath(c.path);
     return { error: `Fora da tolerância: ${check.out.map(deviationText).join("; ")}. Escreva o motivo para lacrar mesmo assim.` };
   }
+  // O lacre encerra os ajustes em aberto: quem lacra precisa ter visto a lista de agora (Fase 21.4).
+  const open = await c.supabase.from("fitting_request_items").select("id").eq("org_id", orgId).eq("product_id", productId).eq("status", "aberto");
+  if (open.error) return { error: "Não foi possível conferir os ajustes em aberto. Tente de novo." };
+  const openError = sealOpenError((open.data ?? []).map((i) => i.id), formData);
+  if (openError) {
+    revalidatePath(c.path);
+    return { error: openError };
+  }
   const { data, error } = await c.supabase.rpc("seal_product", {
     p_product_id: productId,
     p_deviations: sealDeviations(check, pilot),
@@ -137,6 +157,7 @@ export async function sealProduct(orgId: string, productId: string, _prev: FormS
   });
   if (error) return { error: dbErrorMessage(error, TEXTS) };
   revalidatePath(c.path);
+  if (open.data?.length) revalidatePath(`/painel/${orgId}/moldes`, "layout");
 
   const sealed = `Piloto lacrada (revisão ${data}).`;
   if (!pattern) return { ok: `${sealed} Sem molde com versão salva, não há ficha para gerar.` };
