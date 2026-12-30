@@ -3,6 +3,7 @@
 import {
   addDart,
   addFinish,
+  addImageFinish,
   alignPoints,
   movePieces,
   movePoints,
@@ -57,6 +58,7 @@ import {
   linearStep,
   pieceAtSize,
   removeDart,
+  pruneImages,
   removeFinish,
   removeNotch,
   removeSeam,
@@ -89,6 +91,7 @@ import {
   segmentLengths,
   setBaseSize,
   setEdgeSeamAllowance,
+  setFinishImage,
   setPointGrading,
   setPointStepGrading,
   setSeamAllowance,
@@ -126,15 +129,21 @@ import { fabricHasShrinkage, fieldsMatchFabric, parseShrinkageFields, shrinkageA
 import { InternalsPanel, ParallelLineControl } from "./internals-panel";
 import { SpreadControl } from "./spread-panel";
 import { ExportMenu } from "./export-menu";
+import { weightWarning } from "@/lib/editor/document-weight";
 import { FinishesPanel } from "./finishes-panel";
 import { SegmentNotchesAndDartsPanel } from "./notches-darts-panel";
 import { CopyGradingFrom, CopyPointGrading, PointNamesOverlay, type GradingSources, type ShowPointNames } from "./copy-grading";
 import { GradePresetChips, SeamPresetChips } from "./presets";
 import { ProvaSide, type SideProva } from "./prova-side";
 import { CmField, TextField } from "../fields";
+import { FittingAdjustmentsPanel } from "./fitting-adjustments-panel";
+import type { FittingAdjustmentsState } from "./use-fitting-adjustments";
+import { adjustmentNote } from "@/lib/fitting-adjustments";
+import { openItemsText } from "@/lib/fitting-requests";
 import { useHistory } from "./use-history";
 
-export type SaveResult = { ok: true; version: number } | { ok: false; error: string };
+/** `itemsChanged`: um ajuste da prova marcado já tinha sido respondido; nada foi salvo. */
+export type SaveResult = { ok: true; version: number } | { ok: false; error: string; itemsChanged?: boolean };
 
 /** Grade da tabela de medidas ligada ao molde. */
 export type ChartGrade = { name: string; sizes: string[]; baseSize: string | null };
@@ -147,8 +156,10 @@ type Props = {
   /** Abaixo do título: a nota da versão (o que mudou). */
   headerNote?: React.ReactNode;
   readOnly?: boolean;
-  /** Sem onSave, o editor funciona só no navegador (modo demonstração). */
-  onSave?: (doc: PatternDocument, message: string) => Promise<SaveResult>;
+  /** Sem onSave, o editor funciona só no navegador (modo demonstração). `resolved`: ajustes da prova marcados. */
+  onSave?: (doc: PatternDocument, message: string, resolved: string[]) => Promise<SaveResult>;
+  /** Ajustes da prova em aberto do produto ligado ao molde (Fase 21.2; só no painel). */
+  adjustments?: FittingAdjustmentsState;
   /** Tabela de medidas ligada ao molde: o editor oferece adotar a grade dela. */
   chartGrade?: ChartGrade | null;
   /** Abre a Prova 3D com o documento atual. Sem ele, o botão "Provar" não aparece. */
@@ -195,7 +206,7 @@ const snapMm = (v: number) => Math.round(v); // arrastar encaixa no mm inteiro
 const SNAP_PX = 6;
 const SNAP_MAX_MM = 5;
 
-export function PatternEditor({ initialDocument, title, subtitle, headerNote, readOnly = false, onSave, chartGrade = null, onTryOn, trail, rail, approvalHref, sideProva, fabricComposition = null, exportLocked = null, labelInfo, fabric = null, onSplitBlocks, splitBlocksLocked = null, gradingSources, draftSlot, versions }: Props) {
+export function PatternEditor({ initialDocument, title, subtitle, headerNote, readOnly = false, onSave, chartGrade = null, onTryOn, trail, rail, approvalHref, sideProva, fabricComposition = null, exportLocked = null, labelInfo, fabric = null, onSplitBlocks, splitBlocksLocked = null, gradingSources, draftSlot, versions, adjustments }: Props) {
   const history = useHistory(initialDocument);
   const doc = history.value;
   const [selection, setSelection] = useState<Selection>(null);
@@ -204,6 +215,8 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
   const [message, setMessage] = useState("");
+  /** A pessoa escreveu a nota: os ajustes marcados não mexem mais nela. */
+  const [noteTyped, setNoteTyped] = useState(false);
   const [viewSizeChoice, setViewSize] = useState<string | null>(null);
   const [showGrade, setShowGrade] = useState(false);
   /** Segmento esperando o par para virar costura ("Costurar com…"). */
@@ -230,7 +243,13 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
   const viewingBase = viewSize === doc.baseSize;
 
   const dirty = doc !== saved;
+  const marked = readOnly || !adjustments ? [] : adjustments.items.filter((i) => adjustments.marked.has(i.id));
+  // Sem nota escrita, a da versão são os ajustes marcados (o rascunho guarda só a escrita à mão).
+  const note = noteTyped ? message : adjustmentNote(marked);
+  // Marcar sem mexer no desenho também salva: é o caso de quem ajustou antes e esqueceu de marcar.
+  const canSave = dirty || marked.length > 0;
   const errors = useMemo(() => validatePattern(doc), [doc]);
+  const heavy = useMemo(() => weightWarning(doc), [doc]);
   const seamAlerts = useMemo(() => [...openSeamAlerts(doc), ...notchPairAlerts(doc)], [doc]);
   const loose = useMemo(() => looseAlerts(doc), [doc]);
   /** Atalho do aviso de parte solta: abre a parte e leva o foco ao que falta (o lado do corpo ou as bordas para costurar). */
@@ -258,7 +277,8 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
     (next: PatternDocument) => {
       if (readOnly) return;
       setStatus(null);
-      history.apply(next);
+      // Cada passo do Desfazer leva as imagens dele: a que ficou sem uso pode sair já.
+      history.apply(pruneImages(next));
     },
     [history, readOnly],
   );
@@ -385,10 +405,10 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
       } else if ((e.key === "Delete" || e.key === "Backspace") && !readOnly && viewingBase && sel) {
         if (sel.kind === "point" || sel.kind === "points") {
           e.preventDefault();
-          history.apply(removePoints(history.value, selectedPoints(sel)));
+          history.apply(pruneImages(removePoints(history.value, selectedPoints(sel))));
         } else if (sel.kind === "piece" && sel.finishId) {
           e.preventDefault();
-          history.apply(removeFinish(history.value, sel.pieceId, sel.finishId));
+          history.apply(pruneImages(removeFinish(history.value, sel.pieceId, sel.finishId)));
         }
       } else if (NUDGE[e.key] && !mod && !readOnly && viewingBase) {
         // As setas andam 1 mm (com Shift, 1 cm).
@@ -503,16 +523,17 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
     setStatus(null);
   };
 
-  async function save(next = doc, note = message) {
+  async function save(next = doc, text = note, resolved = marked.map((i) => i.id)) {
     if (!onSave || saving) return;
     setSaving(true);
     setStatus(null);
     // Sem internet, a ação falha com erro: a tela diz o que houve e as alterações continuam aqui.
-    const result = await onSave(next, note).catch(() => ({ ok: false as const, error: "Não deu para salvar: sem resposta do servidor. As alterações continuam na tela; tente de novo." }));
+    const result = await onSave(next, text, resolved).catch(() => ({ ok: false as const, error: "Não deu para salvar: sem resposta do servidor. As alterações continuam na tela; tente de novo." }));
     setSaving(false);
     if (result.ok) {
       setSaved(next);
       setMessage("");
+      setNoteTyped(false);
       if (draftSlot) clearDraft(draftSlot);
       setStatus({ tone: "ok", text: `Versão ${result.version} salva.` });
     } else {
@@ -524,7 +545,7 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
       if (readOnly) return;
       if (!onSave) setStatus({ tone: "ok", text: "Aqui o molde não é salvo em versões." });
       else if (errors.length > 0) setStatus({ tone: "error", text: "Corrija os erros do molde antes de salvar." });
-      else if (!dirty) setStatus({ tone: "ok", text: "Nada para salvar: a versão já está em dia." });
+      else if (!canSave) setStatus({ tone: "ok", text: "Nada para salvar: a versão já está em dia." });
       else void save();
     };
   });
@@ -540,6 +561,7 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
   const openDraft = (d: Draft) => {
     history.apply(d.doc);
     setMessage(d.message);
+    setNoteTyped(d.message !== "");
   };
   const drafted = useDraft({
     slot: readOnly ? undefined : draftSlot,
@@ -570,7 +592,8 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
     if (!window.confirm(`Voltar para a v${v.number}?\n\nO molde ganha uma versão nova, igual à v${v.number}. Nenhuma versão é apagada.${warn}`)) return;
     apply(v.doc);
     setSelection(null);
-    void save(v.doc, restoredMessage(v.number));
+    // Voltar a uma versão antiga não resolve ajuste nenhum.
+    void save(v.doc, restoredMessage(v.number), []);
   };
 
   return (
@@ -598,6 +621,11 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
           {headerNote}
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {adjustments && adjustments.items.length > 0 && (
+            <a href="#ajustes-da-prova" className={ui.buttonGhost} onClick={() => setSideTab("molde")} data-adjustments-link>
+              {openItemsText(adjustments.items.length)}
+            </a>
+          )}
           {approvalHref && (
             <Link href={approvalHref} className={ui.buttonGhost} data-pedir-aprovacao>
               Pedir aprovação
@@ -899,6 +927,7 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
           )}
           {split && <div ref={setProvaControls} className={sideTab === "prova" ? "" : "hidden"} data-prova-controls />}
           <div className={split && sideTab === "prova" ? "hidden" : "space-y-4"}>
+          {adjustments && <FittingAdjustmentsPanel {...adjustments} canMark={!readOnly && !!onSave} />}
           {versionsOpen && versions && (
             <VersionsPanel
               source={versions}
@@ -1066,6 +1095,18 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
                     // Arte nova já escolhida, com as alças para arrastar.
                     if (r.finishId && "anchor" in f) setSelection({ kind: "piece", pieceId: piece.id, finishId: r.finishId });
                     return r.finishId !== null;
+                  }}
+                  onAddImage={(f, image) => {
+                    const r = addImageFinish(doc, piece.id, f, image);
+                    if (!r.finishId) return false;
+                    apply(r.doc);
+                    setSelection({ kind: "piece", pieceId: piece.id, finishId: r.finishId });
+                    return true;
+                  }}
+                  onReplaceImage={(id, image) => {
+                    const next = setFinishImage(doc, piece.id, id, image);
+                    if (next !== doc) apply(next);
+                    return next !== doc;
                   }}
                   onUpdate={(id, patch) => {
                     const next = updateFinish(doc, piece.id, id, patch);
@@ -1276,6 +1317,12 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
             </div>
           ))}
 
+          {heavy && !readOnly && (
+            <p className="rounded-xl bg-linha/10 px-3.5 py-3 text-sm text-linha" role="status" data-document-weight>
+              {heavy}
+            </p>
+          )}
+
           {errors.length > 0 && (
             <div className={ui.error} role="alert">
               <p className="font-medium">Corrija antes de salvar:</p>
@@ -1291,15 +1338,27 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
             <div className={`${ui.card} space-y-3 p-4`}>
               <label className="block text-xs">
                 <span className="font-medium">Descrição da versão (opcional)</span>
-                <input
-                  className={`${ui.input} text-sm`}
-                  value={message}
-                  maxLength={500}
-                  placeholder="Ex.: barra +4 cm depois da prova"
-                  onChange={(e) => setMessage(e.target.value)}
-                />
+                {(() => {
+                  const field = {
+                    className: `${ui.input} text-sm`,
+                    value: note,
+                    maxLength: 500,
+                    placeholder: "Ex.: barra +4 cm depois da prova",
+                    onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+                      setMessage(e.target.value);
+                      setNoteTyped(true);
+                    },
+                  };
+                  // Com ajustes marcados a nota é comprida: precisa aparecer inteira para conferir.
+                  return marked.length > 0 ? <textarea {...field} rows={4} /> : <input {...field} />;
+                })()}
               </label>
-              <button type="button" className={`${ui.buttonPrimary} w-full`} onClick={() => void save()} title="Ctrl+S" disabled={!dirty || saving || errors.length > 0}>
+              {marked.length > 0 && (
+                <p className="text-xs text-tinta-suave" data-adjustments-marked>
+                  {marked.length === 1 ? "Esta versão marca 1 ajuste da prova como feito." : `Esta versão marca ${marked.length} ajustes da prova como feitos.`}
+                </p>
+              )}
+              <button type="button" className={`${ui.buttonPrimary} w-full`} onClick={() => void save()} title="Ctrl+S" disabled={!canSave || saving || errors.length > 0}>
                 {saving ? "Salvando…" : "Salvar nova versão"}
               </button>
             </div>

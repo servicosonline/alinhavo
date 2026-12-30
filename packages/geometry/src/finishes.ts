@@ -1,5 +1,6 @@
 import { flattenCubic } from "./bezier";
-import type { Finish, FinishArea, FinishKind, PatternDocument, Piece } from "./pattern";
+import { imageData } from "./images";
+import { PAIR_MODES, type Finish, type FinishArea, type FinishKind, type PatternDocument, type PatternImage, type Piece } from "./pattern";
 import { distance, signedArea, type Point } from "./polygon";
 
 /**
@@ -14,10 +15,10 @@ import { distance, signedArea, type Point } from "./polygon";
 export const FINISH_ROW_GAP = 6;
 /** Largura da faixa do zíper desenhada, em mm. */
 export const ZIPPER_WIDTH = 10;
-/** Tamanho máximo da imagem da estampa em data URL, em caracteres (cerca de 150 KB). */
-export const FINISH_IMAGE_MAX = 200_000;
 /** Texto da etiqueta, até quantos caracteres. */
 export const LABEL_TEXT_MAX = 40;
+/** Nome da estampa (camada), até quantos caracteres. */
+export const PRINT_NAME_MAX = 60;
 /** Diâmetro da pedra, em mm (de chaton miúdo a pedra grande). */
 export const STONE_RANGE = { min: 2, max: 12 } as const;
 /** Distância máxima entre os centros das pedras, em mm. */
@@ -41,11 +42,9 @@ export function finishName(f: Pick<Finish, "kind"> & { invisible?: boolean }): s
   return f.kind === "ziper" && f.invisible ? "Zíper invisível" : FINISH_NAME[f.kind];
 }
 
-const IMAGE_PREFIX = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/;
-
 const finitePoint = (p: Point | undefined) => !!p && Number.isFinite(p.x) && Number.isFinite(p.y);
 
-/** Problemas dos acabamentos de uma parte, em português. */
+/** Problemas dos acabamentos de uma parte, em português. Se a imagem está no molde, quem confere é `validateImages`. */
 export function validateFinishes(piece: Piece): string[] {
   if (piece.finishes === undefined) return [];
   const nome = piece.name || piece.id;
@@ -106,13 +105,35 @@ export function validateFinishes(piece: Piece): string[] {
       if (f.kind === "etiqueta" && (typeof f.text !== "string" || f.text.length > LABEL_TEXT_MAX)) {
         erros.push(`${qual}: o texto da etiqueta tem até ${LABEL_TEXT_MAX} caracteres.`);
       }
-      if ((f.kind === "estampa" || f.kind === "bordado") && (typeof f.image !== "string" || f.image.length > FINISH_IMAGE_MAX || !IMAGE_PREFIX.test(f.image))) {
-        erros.push(`${qual}: a imagem ${f.kind === "bordado" ? "do bordado" : "da estampa"} precisa ser PNG, JPEG ou WebP de até ${Math.round((FINISH_IMAGE_MAX * 3) / 4 / 1000)} KB.`);
+      if ((f.kind === "estampa" || f.kind === "bordado") && (typeof f.imageId !== "string" || f.imageId === "")) {
+        erros.push(`${qual}: falta a imagem ${f.kind === "bordado" ? "do bordado" : "da estampa"}.`);
       }
+      if (f.kind === "estampa") erros.push(...printErrors(f, qual));
       return;
     }
     erros.push(`${qual}: tipo desconhecido.`);
   });
+  return erros;
+}
+
+/** Problemas dos campos opcionais da estampa. */
+function printErrors(f: Extract<Finish, { kind: "estampa" }>, qual: string): string[] {
+  const erros: string[] = [];
+  const outside = (v: number | undefined, min: number, max: number) => v !== undefined && (!Number.isFinite(v) || v < min || v > max);
+  const flag = (v: unknown) => v === undefined || v === true;
+  if (f.name !== undefined && (typeof f.name !== "string" || f.name.length > PRINT_NAME_MAX)) erros.push(`${qual}: o nome da estampa tem até ${PRINT_NAME_MAX} caracteres.`);
+  if (!flag(f.hidden)) erros.push(`${qual}: estampa escondida inválida.`);
+  if (outside(f.opacity, 0, 1)) erros.push(`${qual}: opacidade entre 0 e 1.`);
+  if (f.pairMode !== undefined && !PAIR_MODES.includes(f.pairMode)) erros.push(`${qual}: modo da estampa no par inválido.`);
+  const a = f.adjust;
+  if (a === undefined) return erros;
+  if (!a || typeof a !== "object") return [...erros, `${qual}: ajuste da imagem inválido.`];
+  const c = a.crop;
+  const cropped =
+    c === undefined ||
+    (!!c && [c.x, c.y, c.width, c.height].every((v) => Number.isFinite(v)) && c.x >= 0 && c.y >= 0 && c.width >= 0.01 && c.height >= 0.01 && c.x + c.width <= 1 + 1e-6 && c.y + c.height <= 1 + 1e-6);
+  const colored = a.color === undefined || (typeof a.color === "string" && HEX_COLOR.test(a.color));
+  if (!cropped || !colored || !flag(a.flipX) || !flag(a.flipY) || outside(a.hue, -180, 180) || outside(a.saturation, 0, 2)) erros.push(`${qual}: ajuste da imagem inválido.`);
   return erros;
 }
 
@@ -397,31 +418,33 @@ export type GarmentFinish = {
   finishId: string;
   shape: FinishShape;
   mirrored: boolean;
-  /** Estampa: a imagem. */
+  /** Estampa e bordado: a imagem em data URL. */
   image?: string;
   /** Etiqueta: o texto. */
   text?: string;
 };
 
 /**
- * O desenho com cada ponto passado por `fn`. Num espelho, a etiqueta troca a
- * ordem dos cantos para o texto continuar legível; a estampa fica espelhada,
- * como a peça (é o que sai no tecido cortado em par).
+ * O desenho com cada ponto passado por `fn`. Num espelho (`mirror`), a etiqueta e a arte com `legible` trocam a
+ * ordem dos cantos: a posição é a espelhada e o texto continua legível. O resto sai espelhado, como a peça.
  */
-export function mapFinishShape(shape: FinishShape, fn: (p: Point) => Point, mirror: boolean): FinishShape {
+export function mapFinishShape(shape: FinishShape, fn: (p: Point) => Point, mirror: boolean, legible = shape.kind === "etiqueta"): FinishShape {
   const line = (l: readonly Point[]) => l.map(fn);
   if (shape.kind === "pesponto") return { ...shape, lines: shape.lines.map(line) };
   if (shape.kind === "ziper") return { ...shape, band: line(shape.band), axis: line(shape.axis) };
   if (shape.kind === "pedraria") return { ...shape, stones: line(shape.stones) };
   const c = shape.corners.map(fn) as [Point, Point, Point, Point];
-  const corners: [Point, Point, Point, Point] = mirror && shape.kind === "etiqueta" ? [c[1], c[0], c[3], c[2]] : c;
+  const corners: [Point, Point, Point, Point] = mirror && legible ? [c[1], c[0], c[3], c[2]] : c;
   return { ...shape, corners, center: fn(shape.center) };
 }
 
 /** Imagem e texto do acabamento, para acompanhar o desenho. */
-export function finishExtras(piece: Piece, finishId: string): { image?: string; text?: string } {
+export function finishExtras(piece: Piece, finishId: string, images: readonly PatternImage[] | undefined): { image?: string; text?: string } {
   const f = piece.finishes?.find((x) => x.id === finishId);
-  if (f?.kind === "estampa" || f?.kind === "bordado") return { image: f.image };
+  if (f?.kind === "estampa" || f?.kind === "bordado") {
+    const image = imageData(images, f.imageId);
+    return image ? { image } : {};
+  }
   if (f?.kind === "etiqueta") return { text: f.text };
   return {};
 }

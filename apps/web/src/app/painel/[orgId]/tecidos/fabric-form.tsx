@@ -5,7 +5,7 @@ import { useActionState, useState } from "react";
 import { ActionForm } from "@/components/action-form";
 import { SubmitButton } from "@/components/submit-button";
 import { ui } from "@/components/ui";
-import { prepareFinishImage } from "@/lib/finish-image";
+import { FABRIC_IMAGE_SIDE, prepareFinishImage } from "@/lib/finish-image";
 import { formatMoney } from "@/lib/money";
 import { formatCm, formatCmFine } from "@/lib/units";
 import { createFabric, updateFabric } from "./actions";
@@ -296,7 +296,7 @@ export function FabricEditForm({ orgId, fabric, canEdit }: { orgId: string; fabr
                   e.target.value = "";
                   if (!file) return;
                   setPhotoError(null);
-                  const r = await prepareFinishImage(file, "da foto do tecido");
+                  const r = await prepareFinishImage(file, "da foto do tecido", FABRIC_IMAGE_SIDE);
                   if ("error" in r) return setPhotoError(r.error);
                   setTexture(r.image);
                 }}

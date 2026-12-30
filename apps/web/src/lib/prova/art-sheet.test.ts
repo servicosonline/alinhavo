@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addFinish, emptyDocument, garmentAtSize, type FinishShape, type PatternDocument, type Piece, type Point } from "@alinhavo/geometry";
+import { addImageFinish, emptyDocument, garmentAtSize, type FinishShape, type PairMode, type PatternDocument, type Piece, type Point } from "@alinhavo/geometry";
 import { garmentArt, garmentDecals, garmentUv, meshPiece, type GarmentArt } from "@alinhavo/cloth";
 import { ART_BLEED_MM, ART_GAP_MM, ART_NONE, artLayout, artScale, artSheetSide, artUv, printTransform } from "./art-sheet";
 
@@ -18,12 +18,12 @@ function piece(id: string, extra: Partial<Piece> = {}): Piece {
   };
 }
 
-type Print = { piece: string; x: number; y: number; width: number; height: number; rotation?: number };
+type Print = { piece: string; x: number; y: number; width: number; height: number; rotation?: number; pairMode?: PairMode };
 
 function build(pieces: Piece[], prints: Print[]) {
   let doc: PatternDocument = { ...emptyDocument(["M"], "M"), pieces };
   for (const p of prints) {
-    doc = addFinish(doc, p.piece, { kind: "estampa", anchor: "A", offset: { x: p.x, y: p.y }, width: p.width, height: p.height, rotation: p.rotation ?? 0, image: PNG }).doc;
+    doc = addImageFinish(doc, p.piece, { kind: "estampa", anchor: "A", offset: { x: p.x, y: p.y }, width: p.width, height: p.height, rotation: p.rotation ?? 0, pairMode: p.pairMode }, { data: PNG }).doc;
   }
   const garment = garmentAtSize(doc, "M");
   const meshes = garment.pieces.map((p) => meshPiece(p, { spacing: 30, mirror: garment.foldLine[p.id] }));
@@ -87,8 +87,11 @@ describe("lugar da arte na roupa", () => {
     expectInPlace(b);
   });
 
-  it("cortar par: a arte sai nas duas peças, espelhada na segunda", () => {
-    const b = build([piece("a", { cutPair: true })], [{ piece: "a", x: 60, y: 100, width: 80, height: 40, rotation: 10 }]);
+  it.each([
+    [undefined, "legível nas duas", 1],
+    ["espelhar", "espelhada na segunda", -1],
+  ] as const)("cortar par (%s): a arte sai %s", (pairMode, _como, segunda) => {
+    const b = build([piece("a", { cutPair: true })], [{ piece: "a", x: 60, y: 100, width: 80, height: 40, rotation: 10, pairMode }]);
     expect(b.art.prints).toHaveLength(2);
     expect(b.layout!.cells).toHaveLength(2);
     expectInPlace(b);
@@ -96,7 +99,7 @@ describe("lugar da arte na roupa", () => {
       const [a, bb, c, d] = printTransform(p, { dx: 0, dy: 0 }, 1);
       return Math.sign(a * d - bb * c);
     });
-    expect(turn[0]).toBe(-turn[1]!);
+    expect(turn[1]! * turn[0]!).toBe(segunda);
   });
 
   it("peça com o fio girado", () => {
@@ -163,9 +166,9 @@ describe("folha de arte", () => {
 describe("a estampa deixa de ser decalque", () => {
   it("só o bordado continua como malha solta", () => {
     let doc: PatternDocument = { ...emptyDocument(["M"], "M"), pieces: [piece("a")] };
-    const area = { anchor: "A", offset: { x: 100, y: 100 }, width: 60, height: 40, rotation: 0, image: PNG };
-    doc = addFinish(doc, "a", { kind: "estampa", ...area }).doc;
-    doc = addFinish(doc, "a", { kind: "bordado", ...area }).doc;
+    const area = { anchor: "A", offset: { x: 100, y: 100 }, width: 60, height: 40, rotation: 0 };
+    doc = addImageFinish(doc, "a", { kind: "estampa", ...area }, { data: PNG }).doc;
+    doc = addImageFinish(doc, "a", { kind: "bordado", ...area }, { data: PNG }).doc;
     const g = garmentAtSize(doc, "M");
     const mesh = meshPiece(g.pieces[0]!, { spacing: 30 });
     const offsets = new Map([["a", 0]]);

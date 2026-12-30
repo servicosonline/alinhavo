@@ -1,5 +1,5 @@
 import { artPrints, type GarmentArt } from "@alinhavo/cloth";
-import { garmentAtSize, type PatternDocument } from "@alinhavo/geometry";
+import { garmentAtSize, pruneImages, type PatternDocument } from "@alinhavo/geometry";
 import { sameValue } from "../same-value";
 
 /**
@@ -8,10 +8,13 @@ import { sameValue } from "../same-value";
  * (`liveArt`), sem recosturar e sem perder o Acabado.
  */
 
-/** O molde sem as estampas: o que decide a costura e a simulação. O próprio molde se não houver nenhuma. */
+/**
+ * O molde sem as estampas e sem as imagens que só elas usam: o que decide a costura e a simulação. O próprio
+ * molde se não houver nenhuma. Imagem de estampa que ficasse aqui faria a Prova recosturar ao trocar a arte.
+ */
 export function withoutPrints(doc: PatternDocument): PatternDocument {
-  if (!doc.pieces.some((p) => p.finishes?.some((f) => f.kind === "estampa"))) return doc;
-  return {
+  if (!doc.pieces.some((p) => p.finishes?.some((f) => f.kind === "estampa"))) return pruneImages(doc);
+  return pruneImages({
     ...doc,
     pieces: doc.pieces.map((p) => {
       if (!p.finishes?.some((f) => f.kind === "estampa")) return p;
@@ -19,7 +22,7 @@ export function withoutPrints(doc: PatternDocument): PatternDocument {
       const kept = finishes.filter((f) => f.kind !== "estampa");
       return kept.length > 0 ? { ...piece, finishes: kept } : piece;
     }),
-  };
+  });
 }
 
 /** Só as estampas mudaram de um molde para o outro (ou nada)? */

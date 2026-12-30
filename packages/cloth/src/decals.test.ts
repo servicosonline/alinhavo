@@ -129,8 +129,8 @@ describe("bordado e pedraria", () => {
   const PNG = "data:image/png;base64,iVBORw0KGgo=";
 
   it("bordado vira malha com a imagem; pedraria, um ponto por pedra no lugar dela, com cor e tamanho", () => {
-    let d = doc(retangulo());
-    d = addFinish(d, "r", { kind: "bordado", anchor: "A", offset: { x: 100, y: 100 }, width: 60, height: 40, rotation: 0, image: PNG }).doc;
+    let d: PatternDocument = { ...doc(retangulo()), images: [{ id: "arte", data: PNG }] };
+    d = addFinish(d, "r", { kind: "bordado", anchor: "A", offset: { x: 100, y: 100 }, width: 60, height: 40, rotation: 0, imageId: "arte" }).doc;
     d = addFinish(d, "r", { kind: "pedraria", segment: 2, distance: 10, from: 0, to: 1, stone: 5, spacing: 20, color: "#ddeeff" }).doc;
     const g = garmentAtSize(d, "M");
     const mesh = meshPiece(g.pieces[0]!, { spacing: 30 });

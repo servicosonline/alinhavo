@@ -202,6 +202,20 @@ export function pairSide(piece: Piece): "esquerda" | "direita" | null {
   return at.arm ?? at.leg ?? (at.side === "esquerda" || at.side === "direita" ? at.side : null);
 }
 
+/**
+ * Em quais das duas peças de um cortar par o acabamento sai, e se a cópia sai legível em vez de espelhada. Sem
+ * lado na posição (frente e costas em par), a parte desenhada é a esquerda, como na Prova. A etiqueta de marca é
+ * uma por roupa, então só vai na desenhada.
+ */
+export function finishOnPair(piece: Piece, finishId: string): { drawn: boolean; copy: boolean; legible: boolean } {
+  const f = piece.finishes?.find((x) => x.id === finishId);
+  if (f?.kind === "etiqueta") return { drawn: true, copy: false, legible: true };
+  if (f?.kind !== "estampa") return { drawn: true, copy: true, legible: false };
+  const only = f.pairMode === "esquerda" || f.pairMode === "direita" ? f.pairMode : null;
+  const side = pairSide(piece) ?? "esquerda";
+  return { drawn: !only || only === side, copy: !only || only !== side, legible: f.pairMode !== "espelhar" };
+}
+
 /** Sufixo do id da cópia espelhada de uma parte de cortar par. */
 export const PAIR_SUFFIX = "~par";
 
@@ -331,8 +345,10 @@ export function garmentAtSize(doc: PatternDocument, size: string): Garment {
     // Acabamentos: desenhados na parte (no tamanho); a peça aberta não os leva
     // na lista (os índices de segmento mudaram), vão prontos em `finishes`.
     const shapes = finishShapes(graded);
+    const paired = p.cutPair === true && p.fold === undefined;
     for (const shape of shapes) {
-      finishes.push({ piece: p.id, finishId: shape.id, shape, mirrored: false, ...finishExtras(graded, shape.id) });
+      if (paired && !finishOnPair(p, shape.id).drawn) continue;
+      finishes.push({ piece: p.id, finishId: shape.id, shape, mirrored: false, ...finishExtras(graded, shape.id, doc.images) });
       // Pesponto, zíper e pedraria de borda seguem a borda nas duas metades; os de área ficam uma vez
       // (o retângulo posto sobre a dobra já cobre as duas metades da peça aberta).
       if (reflect && (shape.kind === "pesponto" || shape.kind === "ziper" || (shape.kind === "pedraria" && shape.edge))) {
@@ -357,7 +373,7 @@ export function garmentAtSize(doc: PatternDocument, size: string): Garment {
       if (at?.plain !== undefined) openings.push({ finishId: z.id, piece: p.id, segment: at.plain, from: z.from, to: z.to });
       if (at?.mirror !== undefined) openings.push({ finishId: z.id, piece: p.id, segment: at.mirror, from: 1 - z.to, to: 1 - z.from });
     }
-    if (p.cutPair && p.fold === undefined) {
+    if (paired) {
       const pair = pairCopy(graded);
       origins[pair.piece.id] = pair.origin;
       source[pair.piece.id] = p.id;
@@ -367,16 +383,16 @@ export function garmentAtSize(doc: PatternDocument, size: string): Garment {
         if (i >= 0) openings.push({ finishId: z.id, piece: pair.piece.id, segment: i, from: 1 - z.to, to: 1 - z.from });
       }
       const { finishes: _pairOwn, ...pairPiece } = pair.piece;
-      // O par leva tudo espelhado (é a outra peça cortada), menos a etiqueta de marca: uma por roupa,
-      // não uma em cada parte do par.
+      // O par é a outra peça cortada: leva os acabamentos espelhados, menos o que `finishOnPair` diz.
       for (const shape of shapes) {
-        if (shape.kind === "etiqueta") continue;
+        const { copy, legible } = finishOnPair(p, shape.id);
+        if (!copy) continue;
         finishes.push({
           piece: pairPiece.id,
           finishId: shape.id,
-          shape: mapFinishShape(shape, pair.reflect!, true),
+          shape: mapFinishShape(shape, pair.reflect!, true, legible),
           mirrored: true,
-          ...finishExtras(graded, shape.id),
+          ...finishExtras(graded, shape.id, doc.images),
         });
       }
       pieces.push(pairPiece);
