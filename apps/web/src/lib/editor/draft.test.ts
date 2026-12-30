@@ -29,6 +29,19 @@ describe("rascunho do molde", () => {
     expect(readDraft(slot, s)).toBeNull();
   });
 
+  it("rascunho do app antigo (formato 8, imagem dentro do acabamento) volta convertido", () => {
+    const s = memory();
+    const [first] = doc.pieces;
+    const data = "data:image/png;base64,iVBORw0KGgo=";
+    const art = { id: "A1", kind: "estampa", anchor: first!.start, offset: { x: 20, y: 20 }, width: 50, height: 50, rotation: 0, image: data };
+    writeDraft(slot, { ...doc, schema: 8, pieces: [{ ...first!, finishes: [art] }] } as never, "", 1000, s);
+    pruneDrafts(1000, s);
+    const back = readDraft(slot, s)!.doc;
+    expect(back.schema).toBe(9);
+    expect(back.images).toEqual([{ id: expect.any(String), data }]);
+    expect(back.pieces[0]!.finishes).toEqual([expect.objectContaining({ imageId: back.images![0]!.id })]);
+  });
+
   it("é de uma pessoa, de um molde e de uma versão", () => {
     const s = memory();
     writeDraft(slot, doc, "", 1000, s);

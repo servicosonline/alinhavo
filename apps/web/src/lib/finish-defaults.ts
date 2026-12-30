@@ -1,4 +1,4 @@
-import { LABEL_TEXT_MAX, segmentLengths, type NewFinish, type Piece, type Point } from "@alinhavo/geometry";
+import { LABEL_TEXT_MAX, segmentLengths, type NewFinish, type NewImageFinish, type Piece, type Point } from "@alinhavo/geometry";
 
 /**
  * Valores iniciais de um acabamento novo no editor: pesponto e zíper no
@@ -42,11 +42,11 @@ export function defaultLabel(piece: Piece): NewFinish {
   return { kind: "etiqueta", anchor: piece.start, offset: toMiddle(piece), width: 50, height: 25, rotation: 0, text: "" };
 }
 
-/** Estampa com a imagem; a altura segue a proporção da imagem (largura de até 15 cm). */
-export function defaultPrint(piece: Piece, image: string, imageWidth: number, imageHeight: number): NewFinish {
+/** Estampa nova, sem a imagem (`addImageFinish` a põe no molde); a altura segue a proporção da imagem (largura de até 15 cm). */
+export function defaultPrint(piece: Piece, imageWidth: number, imageHeight: number): NewImageFinish {
   const width = 150;
   const height = Math.max(5, Math.min(1000, Math.round((width * imageHeight) / Math.max(1, imageWidth))));
-  return { kind: "estampa", anchor: piece.start, offset: toMiddle(piece), width, height, rotation: 0, image };
+  return { kind: "estampa", anchor: piece.start, offset: toMiddle(piece), width, height, rotation: 0 };
 }
 
 /** Acabamentos prontos: um clique põe o acabamento com os valores de uso comum (a modelista ajusta depois). */
@@ -92,11 +92,11 @@ export function presetFinish(piece: Piece, id: FinishPresetId, composition?: str
   return { finish: { kind: "ziper", segment, from: 0, to, invisible: true }, edgeAllowanceMm: INVISIBLE_ZIPPER_ALLOWANCE };
 }
 
-/** Bordado com a imagem: como a estampa, menor (largura de até 8 cm), a altura na proporção da imagem. */
-export function defaultEmbroidery(piece: Piece, image: string, imageWidth: number, imageHeight: number): NewFinish {
+/** Bordado novo: como a estampa, menor (largura de até 8 cm), a altura na proporção da imagem. */
+export function defaultEmbroidery(piece: Piece, imageWidth: number, imageHeight: number): NewImageFinish {
   const width = 80;
   const height = Math.max(5, Math.min(1000, Math.round((width * imageHeight) / Math.max(1, imageWidth))));
-  return { kind: "bordado", anchor: piece.start, offset: toMiddle(piece), width, height, rotation: 0, image };
+  return { kind: "bordado", anchor: piece.start, offset: toMiddle(piece), width, height, rotation: 0 };
 }
 
 /** Cor inicial da pedra (cristal). */

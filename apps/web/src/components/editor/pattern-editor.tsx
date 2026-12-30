@@ -3,6 +3,7 @@
 import {
   addDart,
   addFinish,
+  addImageFinish,
   alignPoints,
   movePieces,
   movePoints,
@@ -57,6 +58,7 @@ import {
   linearStep,
   pieceAtSize,
   removeDart,
+  pruneImages,
   removeFinish,
   removeNotch,
   removeSeam,
@@ -89,6 +91,7 @@ import {
   segmentLengths,
   setBaseSize,
   setEdgeSeamAllowance,
+  setFinishImage,
   setPointGrading,
   setPointStepGrading,
   setSeamAllowance,
@@ -126,6 +129,7 @@ import { fabricHasShrinkage, fieldsMatchFabric, parseShrinkageFields, shrinkageA
 import { InternalsPanel, ParallelLineControl } from "./internals-panel";
 import { SpreadControl } from "./spread-panel";
 import { ExportMenu } from "./export-menu";
+import { weightWarning } from "@/lib/editor/document-weight";
 import { FinishesPanel } from "./finishes-panel";
 import { SegmentNotchesAndDartsPanel } from "./notches-darts-panel";
 import { CopyGradingFrom, CopyPointGrading, PointNamesOverlay, type GradingSources, type ShowPointNames } from "./copy-grading";
@@ -231,6 +235,7 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
 
   const dirty = doc !== saved;
   const errors = useMemo(() => validatePattern(doc), [doc]);
+  const heavy = useMemo(() => weightWarning(doc), [doc]);
   const seamAlerts = useMemo(() => [...openSeamAlerts(doc), ...notchPairAlerts(doc)], [doc]);
   const loose = useMemo(() => looseAlerts(doc), [doc]);
   /** Atalho do aviso de parte solta: abre a parte e leva o foco ao que falta (o lado do corpo ou as bordas para costurar). */
@@ -258,7 +263,8 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
     (next: PatternDocument) => {
       if (readOnly) return;
       setStatus(null);
-      history.apply(next);
+      // Cada passo do Desfazer leva as imagens dele: a que ficou sem uso pode sair já.
+      history.apply(pruneImages(next));
     },
     [history, readOnly],
   );
@@ -385,10 +391,10 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
       } else if ((e.key === "Delete" || e.key === "Backspace") && !readOnly && viewingBase && sel) {
         if (sel.kind === "point" || sel.kind === "points") {
           e.preventDefault();
-          history.apply(removePoints(history.value, selectedPoints(sel)));
+          history.apply(pruneImages(removePoints(history.value, selectedPoints(sel))));
         } else if (sel.kind === "piece" && sel.finishId) {
           e.preventDefault();
-          history.apply(removeFinish(history.value, sel.pieceId, sel.finishId));
+          history.apply(pruneImages(removeFinish(history.value, sel.pieceId, sel.finishId)));
         }
       } else if (NUDGE[e.key] && !mod && !readOnly && viewingBase) {
         // As setas andam 1 mm (com Shift, 1 cm).
@@ -1067,6 +1073,18 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
                     if (r.finishId && "anchor" in f) setSelection({ kind: "piece", pieceId: piece.id, finishId: r.finishId });
                     return r.finishId !== null;
                   }}
+                  onAddImage={(f, image) => {
+                    const r = addImageFinish(doc, piece.id, f, image);
+                    if (!r.finishId) return false;
+                    apply(r.doc);
+                    setSelection({ kind: "piece", pieceId: piece.id, finishId: r.finishId });
+                    return true;
+                  }}
+                  onReplaceImage={(id, image) => {
+                    const next = setFinishImage(doc, piece.id, id, image);
+                    if (next !== doc) apply(next);
+                    return next !== doc;
+                  }}
                   onUpdate={(id, patch) => {
                     const next = updateFinish(doc, piece.id, id, patch);
                     if (next !== doc) apply(next);
@@ -1275,6 +1293,12 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
               {a.pieces.length > 4 && <p className="text-xs">E mais {a.pieces.length - 4}.</p>}
             </div>
           ))}
+
+          {heavy && !readOnly && (
+            <p className="rounded-xl bg-linha/10 px-3.5 py-3 text-sm text-linha" role="status" data-document-weight>
+              {heavy}
+            </p>
+          )}
 
           {errors.length > 0 && (
             <div className={ui.error} role="alert">

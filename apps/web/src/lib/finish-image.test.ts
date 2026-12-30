@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ENCODINGS, fitWithin } from "./finish-image";
+import { ENCODINGS, encodingsFor, fitWithin, hasTransparency } from "./finish-image";
 
 describe("fitWithin", () => {
   it("reduz pelo maior lado e mantém a proporção", () => {
@@ -16,5 +16,11 @@ describe("ENCODINGS", () => {
   it("tenta PNG primeiro (transparência) e só formatos que a estampa aceita", () => {
     expect(ENCODINGS[0]!.type).toBe("image/png");
     expect(ENCODINGS.every((e) => /^image\/(png|webp|jpeg)$/.test(e.type))).toBe(true);
+  });
+  it("imagem com transparência nunca vira JPEG", () => {
+    expect(encodingsFor(true).map((e) => e.type)).toEqual(["image/png", "image/webp", "image/webp"]);
+    expect(encodingsFor(false)).toEqual(ENCODINGS);
+    expect(hasTransparency([0, 0, 0, 255, 9, 9, 9, 254])).toBe(true);
+    expect(hasTransparency([0, 0, 0, 255, 9, 9, 9, 255])).toBe(false);
   });
 });

@@ -9,6 +9,7 @@ export * from "./seam-allowance";
 export * from "./edit";
 export * from "./seams";
 export * from "./finishes";
+export * from "./images";
 export * from "./area-edit";
 export * from "./notches-darts";
 export * from "./notch-pairs";
