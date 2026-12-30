@@ -101,6 +101,7 @@ import { shrinkageWarning } from "@/lib/fittings";
 import { openItemsText } from "@/lib/fitting-requests";
 import { sealCheck } from "@/lib/seal-check";
 import { FittingsView } from "./fittings-view";
+import { loadDiaryAdjustments, loadFittingBlocks } from "@/lib/fitting-proofs-read";
 import { ColorwaysSection } from "./colorways-view";
 import { MinuteCostForm } from "@/app/painel/[orgId]/configuracoes/settings-forms";
 import { SubcontractLotsSection } from "./subcontract-view";
@@ -430,6 +431,14 @@ async function Produto({
           : [],
     })),
   );
+  // Aba Provas (Fase 21.3): o que o formulário precisa do molde e os ajustes de cada rodada.
+  const [fittingBlocks, fittingAdjustments] =
+    tab === "provas"
+      ? await Promise.all([
+          canEdit ? loadFittingBlocks(supabase, orgId, pattern, patterns) : [],
+          loadDiaryAdjustments(supabase, orgId, p.id),
+        ])
+      : [[], { byFitting: {}, failed: false }];
   const fileBase = productFileBase(p);
   const lastPackSizes = (packs[0]?.data as unknown as TechPackData | undefined)?.pattern?.sizes;
   const packSizes = lastPackSizes?.length ? lastPackSizes : null;
@@ -784,7 +793,9 @@ async function Produto({
           patternHref={p.pattern_id ? `/painel/${orgId}/moldes/${p.pattern_id}/prova` : null}
           seals={seals}
           names={names}
-          sizes={[]}
+          userId={user.id}
+          blocks={fittingBlocks}
+          adjustments={fittingAdjustments}
           canEdit={canEdit}
           patternChangedAfterSeal={patternChangedAfterSeal}
           check={sealCheck(garmentChart, pilot)}
