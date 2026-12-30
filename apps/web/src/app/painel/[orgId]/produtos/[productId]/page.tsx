@@ -28,12 +28,14 @@ import {
   canManageProduction,
   canNest,
   canRequestApproval,
+  canSeeValues,
   getMember,
   getOrgPlan,
 } from "@/lib/org-access";
 import { PLAN_LOCK_TEXT, planAllows } from "@/lib/plans";
 import { sortSizeCounts } from "@alinhavo/export/sizes";
 import { isPilotMissing, orderGrade, readSizeCounts, statusGate } from "@/lib/production";
+import { readLotContacts, readRates, withRates } from "@/lib/lot-values";
 import { productFileBase, subcontractLotItem } from "@/lib/subcontract-item";
 import { loadPatternSizes } from "@/lib/pattern-sizes";
 import { PlanLock } from "@/components/plan-lock";
@@ -291,7 +293,7 @@ async function Produto({
       .order("created_at"),
     supabase
       .from("product_subcontract_lots")
-      .select("id, number, contractor_id, second_quality_pct, contractor_name, contractor_contact, colorway_name, sent_on, due_on, returned_on, status, rate_cents, sent_quantities, returned_first_qty, returned_second_qty, lost_qty, received_quantities, returned_by_size, declared_at, return_checked_at, seam_notes, return_notes")
+      .select("id, number, contractor_id, second_quality_pct, contractor_name, colorway_name, sent_on, due_on, returned_on, status, sent_quantities, returned_first_qty, returned_second_qty, lost_qty, received_quantities, returned_by_size, declared_at, return_checked_at, seam_notes, return_notes")
       .eq("product_id", p.id)
       .eq("org_id", orgId)
       .order("number", { ascending: false }),
@@ -351,7 +353,18 @@ async function Produto({
   const openAdjustmentsCount = openAdjustments.count ?? 0;
   const virtualRaw = virtualRes.data ?? [];
   const seals = sealsRes.data ?? [];
-  const subcontractLots = (subcontractRes.data ?? []).map(subcontractLotItem);
+  // Valor e contato das remessas pelas funções do banco (Fase 18.5); sem "Ver valores" o valor nem é lido.
+  const seeValues = canSeeValues(member);
+  const [lotRates, lotContacts] = await Promise.all([
+    seeValues ? readRates(supabase, orgId, p.id) : null,
+    readLotContacts(supabase, orgId, p.id),
+  ]);
+  const lotRows = subcontractRes.data ?? [];
+  const pricedLots = lotRates === null ? null : withRates(lotRows, lotRates);
+  if (pricedLots === "falhou" || lotContacts === "falhou") throw new Error("Produto: a leitura das remessas falhou.");
+  const subcontractLots = lotRows.map((l, i) =>
+    subcontractLotItem(l, { contact: lotContacts.get(l.id) ?? null, rateCents: pricedLots?.[i]!.rate_cents ?? null, rateHidden: pricedLots === null }),
+  );
   const colorways = (colorwaysRes.data ?? []).map((cw) => ({
     id: cw.id,
     name: cw.name,
@@ -1204,7 +1217,7 @@ async function Produto({
           />
           <PilotOverrides overrides={overrides} names={names} />
           <NarrowRollOverrides overrides={overrides} names={names} />
-          {minuteCostCents === null && (
+          {seeValues && minuteCostCents === null && (
             <section className={`${ui.card} space-y-3 border-linha/40`} aria-labelledby="falta-custo-minuto" data-missing-minute-cost>
               <h2 id="falta-custo-minuto" className={ui.h2}>
                 Falta o custo-minuto da fábrica
@@ -1226,9 +1239,10 @@ async function Produto({
             canEdit={canManageLots(member, plan)}
             sizes={variantSizes}
             colorwayNames={colorways.map((c) => c.name)}
-            defaultRateCents={p.sewing_cents}
+            canSeeValues={seeValues}
+            defaultRateCents={seeValues ? p.sewing_cents : null}
             totalSewingMinutes={opSummary.totalMinutes > 0 ? opSummary.totalMinutes : null}
-            minuteCostCents={minuteCostCents}
+            minuteCostCents={seeValues ? minuteCostCents : null}
             lots={subcontractLots}
             contractors={contractorOptions}
             orders={productOrders.filter((o) => o.stage !== "pronto" && o.stage !== "cancelada")}

@@ -113,6 +113,9 @@ export const canPayContractors = (m: OrgMember | null, plan: PlanId) => has(m, "
 /** Preços, custos, metas em reais e o valor das remessas. Sem o plano: ler o que já existe não depende dele. */
 export const canSeeValues = (m: OrgMember | null) => has(m, "valores");
 
+/** O que aparece no lugar de um valor para quem não tem "Ver valores". Não é erro nem "não informado". */
+export const HIDDEN_VALUE = "Valor oculto para o seu acesso";
+
 /** O aviso quando falta o acesso (o plano que não libera tem o texto dele, `PLAN_LOCK_TEXT`). */
 export const noAccessText = (key: AccessKey) => `Você não tem o acesso "${ACCESS_NAME[key]}". Peça ao dono ou a um admin da organização.`;
 

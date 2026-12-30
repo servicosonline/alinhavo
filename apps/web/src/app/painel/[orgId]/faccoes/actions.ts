@@ -10,7 +10,7 @@ import { dbErrorMessage } from "@/lib/db-error";
 import { parseDocument } from "@/lib/document";
 import { isUuid } from "@/lib/ids";
 import { readReturnForm } from "@/lib/lot-return";
-import { canManageContractors, canPayContractors, getMember, getOrgPlan } from "@/lib/org-access";
+import { canManageContractors, canPayContractors, canSeeValues, getMember, getOrgPlan } from "@/lib/org-access";
 import { getOrigin } from "@/lib/origin";
 import { parseMoneyToCents } from "@/lib/money";
 import { sumCounts } from "@/lib/production";
@@ -143,6 +143,8 @@ export async function ensureContractorLink(orgId: string, contractorId: string):
   if (!c || !user || !isUuid(contractorId)) return { error: EXPIRED };
   const [member, plan] = await Promise.all([getMember(c.supabase, orgId, user.id), getOrgPlan(c.supabase, orgId)]);
   if (!canManageContractors(member, plan)) return { error: NO_PERMISSION };
+  // Sem "Ver valores" o link ativo não é lido (RLS), e criar outro derrubaria o da facção.
+  if (!canSeeValues(member)) return { error: noAccessText("valores") };
   const current = await c.supabase
     .from("contractor_links")
     .select("token, expires_at")
@@ -192,7 +194,8 @@ export async function checkLotReturn(orgId: string, contractorId: string, lotId:
     .maybeSingle();
   if (!lot) return { error: EXPIRED };
   const { first, second, lost } = ret.totals;
-  const row = lotFromRow(lot);
+  // Aqui só se contam peças: o valor não é lido.
+  const row = lotFromRow({ ...lot, rate_cents: null });
   const s = summarizeSubcontractLot({ ...row, returnedFirstQty: first, returnedSecondQty: second, lostQty: lost, returnedBySize: ret.bySize });
   // Por tamanho, quem confere o limite é o banco; nos totais vale a mesma regra, o maior entre enviado e recebido.
   const limit = Math.max(s.sentTotal, row.receivedQuantities ? sumCounts(row.receivedQuantities) : 0);

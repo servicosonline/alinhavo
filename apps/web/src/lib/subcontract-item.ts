@@ -9,26 +9,36 @@ import type { Database } from "./supabase/database.types";
 
 type Row = Pick<
   Database["public"]["Tables"]["product_subcontract_lots"]["Row"],
-  | "id" | "number" | "contractor_id" | "second_quality_pct" | "contractor_name" | "contractor_contact" | "colorway_name"
-  | "sent_on" | "due_on" | "returned_on" | "status" | "rate_cents" | "sent_quantities" | "returned_first_qty"
+  | "id" | "number" | "contractor_id" | "second_quality_pct" | "contractor_name" | "colorway_name"
+  | "sent_on" | "due_on" | "returned_on" | "status" | "sent_quantities" | "returned_first_qty"
   | "returned_second_qty" | "lost_qty" | "received_quantities" | "returned_by_size" | "declared_at" | "return_checked_at"
   | "seam_notes" | "return_notes"
 >;
 
-export function subcontractLotItem(lot: Row): SubcontractLotItem {
+/** O que vem das funções do banco (`lot-values.ts`), já conferido no servidor. */
+export type LotExtra = {
+  contact: string | null;
+  /** null = a combinar, ou oculto (veja `rateHidden`). */
+  rateCents: number | null;
+  /** Quem vê a tela não tem "Ver valores": nenhum valor vai para o navegador. */
+  rateHidden: boolean;
+};
+
+export function subcontractLotItem(lot: Row, extra: LotExtra): SubcontractLotItem {
   return {
     id: lot.id,
     number: lot.number,
     contractorId: lot.contractor_id,
     secondQualityPct: Number(lot.second_quality_pct) || 0,
     contractorName: lot.contractor_name,
-    contractorContact: lot.contractor_contact,
+    contractorContact: extra.contact,
     colorwayName: lot.colorway_name,
     sentOn: lot.sent_on,
     dueOn: lot.due_on,
     returnedOn: lot.returned_on,
     status: lot.status,
-    rateCents: lot.rate_cents,
+    rateCents: extra.rateHidden ? null : extra.rateCents,
+    rateHidden: extra.rateHidden,
     sentQuantities: readSizeCounts(lot.sent_quantities),
     returnedFirstQty: lot.returned_first_qty,
     returnedSecondQty: lot.returned_second_qty,

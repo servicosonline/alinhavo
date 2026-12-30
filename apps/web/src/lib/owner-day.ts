@@ -211,17 +211,27 @@ export function ownerDay(orgId: string, data: OwnerDayData, today: string): Owne
       ),
   ];
 
-  // 7. O saldo, pelo conferido e facção por facção: o adiantado a uma não desconta a dívida com outra.
+  // 7. O saldo, pelo conferido e facção por facção: o adiantado a uma não desconta a dívida com outra. A remessa
+  // com o valor a combinar fica fora da soma, e a linha diz isso.
   if (paid) {
     const contractors = [...new Set([...lots.flatMap((l) => (l.contractor_id ? [l.contractor_id] : [])), ...paid.map((p) => p.contractorId)])];
     const summaries = [...contractorSummaries(contractors, lots.map(lotFromRow), paid, today).values()];
-    const owed = contractorTotals(summaries).owedCents;
+    const { owedCents: owed, unpricedLots } = contractorTotals(summaries);
     if (owed > 0) {
       lines.push({
         key: "saldo-faccoes",
         tone: "aviso",
         text: `Você deve ${formatMoney(owed)} a ${plural(summaries.filter((s) => s.balanceCents > 0).length, "facção", "facções")}`,
         action: "Registrar pagamento",
+        href: `${base}/faccoes`,
+      });
+    }
+    if (unpricedLots > 0) {
+      lines.push({
+        key: "a-combinar-faccoes",
+        tone: "acao",
+        text: `${plural(unpricedLots, "remessa de facção", "remessas de facção")} com o valor por peça a combinar`,
+        action: "Ver as facções",
         href: `${base}/faccoes`,
       });
     }
