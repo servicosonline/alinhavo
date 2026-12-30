@@ -1,5 +1,4 @@
 import { computeSpreadPlan, type CutOrderInput } from "@alinhavo/export/cut-order-pdf";
-import { SUBCONTRACT_STATUS_PT } from "@alinhavo/export/subcontract-pdf";
 import { readOperationalSequence, summarizeOperationalCost } from "@alinhavo/export/tech-pack";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -11,11 +10,10 @@ import { SubmitButton } from "@/components/submit-button";
 import { ui } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { formatDay, todayInBrazil } from "@/lib/collection";
-import { CONTRACTOR_LOT_COLUMNS, lotFromRow, lotState } from "@/lib/contractors";
 import { isMainFabricMarker, MARKER_ROLE_COLUMN, markerRoleLabel } from "@/lib/encaixe/marker-role";
 import { isUuid } from "@/lib/ids";
-import { sizesText } from "@/lib/lot-return";
-import { canManageProduction, canNest, getMember, getOrgPlan } from "@/lib/org-access";
+import { getOrigin } from "@/lib/origin";
+import { canManageContractors, canManageLots, canManageProduction, canNest, canSeeContractorMoney, getMember, getOrgPlan } from "@/lib/org-access";
 import { planAllows } from "@/lib/plans";
 import {
   daysAtStage,
@@ -26,6 +24,7 @@ import {
   laundryDaysLate,
   nextStageOf,
   orderDaysLate,
+  orderGrade,
   orderHasLaundry,
   orderSizes,
   PRODUCTION_STAGE_LABEL,
@@ -49,6 +48,8 @@ import { formatCm } from "@/lib/units";
 import { OrderEditForm, OrderLaundryForm, OrderMarkerForm } from "../order-forms";
 import { NarrowRollOverrides, PilotOverrides } from "../pilot-overrides";
 import { StageButtons } from "../stage-controls";
+import { OrderLotList } from "../order-lot-list";
+import { productFileBase } from "@/lib/subcontract-item";
 import { formatDate } from "@/lib/prova/approval";
 
 export default function OrdemPage({ params }: PageProps<"/painel/[orgId]/producao/[orderId]">) {
@@ -97,11 +98,12 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
     supabase.from("production_order_events").select("stage, entered_at").eq("org_id", orgId).eq("order_id", o.id).order("entered_at"),
     supabase
       .from("product_subcontract_lots")
-      .select(`${CONTRACTOR_LOT_COLUMNS}, number, contractor_name, sent_on`)
+      .select("*")
       .eq("org_id", orgId)
       .eq("order_id", o.id)
       .order("number"),
-    supabase.from("contractors").select("id, name").eq("org_id", orgId).eq("active", true).order("name"),
+    // Também as desativadas: a remessa antiga mostra o contato e se o link ainda abre.
+    supabase.from("contractors").select("id, name, contact, active").eq("org_id", orgId).order("name"),
     // As exceções da OP, com o motivo, quem e quando: sem a piloto lacrada (13.4) e rolo estreito (13.5).
     supabase
       .from("process_overrides")
@@ -109,7 +111,7 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
       .eq("org_id", orgId)
       .eq("order_id", o.id)
       .order("created_at"),
-    supabase.from("orgs").select("minute_cost_cents").eq("id", orgId).maybeSingle(),
+    supabase.from("orgs").select("name, minute_cost_cents").eq("id", orgId).maybeSingle(),
   ]);
   const p = productRes.data;
   if (!p) notFound();
@@ -207,7 +209,7 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
   const spread = computeSpreadPlan({ ...cutOrder, generatedAt: "" }, sumCounts(quantities));
 
   const lots = lotRes.data ?? [];
-  const lotStates = lots.map((l) => ({ l, st: lotState(lotFromRow(l), today), sent: readSizeCounts(l.sent_quantities) }));
+  const lotStates = lots.map((l) => ({ l, sent: readSizeCounts(l.sent_quantities) }));
   const remaining = remainingToSend(
     quantities,
     lotStates.map(({ l, sent }) => ({ status: l.status, sent })),
@@ -215,6 +217,21 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
   // Grade inteira já em remessas (as canceladas não contam): o formulário sai e fica o aviso.
   const allSent = sumCounts(quantities) > 0 && sumCounts(remaining) === 0;
   const events = eventRes.data ?? [];
+  // Os links ativos das facções destas remessas, para o aviso no WhatsApp (só quem cuida delas os lê, pela RLS).
+  const lotContractorIds = [...new Set(lots.flatMap((l) => (l.contractor_id ? [l.contractor_id] : [])))];
+  const { data: linkRows } = lotContractorIds.length
+    ? await supabase
+        .from("contractor_links")
+        .select("contractor_id, token, expires_at")
+        .eq("org_id", orgId)
+        .in("contractor_id", lotContractorIds)
+        .is("revoked_at", null)
+    : { data: [] };
+  const origin = linkRows?.length ? await getOrigin() : "";
+  const now = new Date().toISOString();
+  const lotLinks = new Map(
+    (linkRows ?? []).filter((k) => !k.expires_at || k.expires_at > now).map((k) => [k.contractor_id, `${origin}/faccao/${k.token}`]),
+  );
   const late = orderDaysLate({ stage: o.stage, dueOn: o.due_on }, today);
   const canEdit = canManageProduction(member, plan);
   const inStage = daysInStage(events.at(-1)?.entered_at ?? null);
@@ -481,62 +498,23 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
         {lots.length === 0 ? (
           <p className={ui.muted}>Nenhuma remessa desta OP ainda.</p>
         ) : (
-          <div className="overflow-x-auto rounded-2xl border border-tinta/10 bg-white">
-            <table className="w-full text-sm" data-order-lots>
-              <thead className="text-left text-tinta-suave">
-                <tr>
-                  <th className="px-4 py-2 font-medium">Romaneio</th>
-                  <th className="px-4 py-2 font-medium">Facção</th>
-                  <th className="px-4 py-2 font-medium">Enviada</th>
-                  <th className="px-4 py-2 font-medium">Prazo</th>
-                  <th className="px-4 py-2 font-medium">Situação</th>
-                  <th className="px-4 py-2 text-right font-medium">Com ela</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-tinta/10">
-                {lotStates.map(({ l, st, sent }) => (
-                  <tr key={l.id}>
-                    <td className="px-4 py-2">
-                      nº {l.number}
-                      <span className="block font-mono text-[11px] text-tinta-suave">{gradeText(sent, sizes)}</span>
-                    </td>
-                    <td className="px-4 py-2">
-                      {l.contractor_id ? (
-                        <Link href={`/painel/${orgId}/faccoes/${l.contractor_id}`} className={ui.link}>
-                          {l.contractor_name}
-                        </Link>
-                      ) : (
-                        l.contractor_name
-                      )}
-                    </td>
-                    <td className="px-4 py-2">{formatDay(l.sent_on)}</td>
-                    <td className={`px-4 py-2 ${st.late ? "font-semibold text-linha" : ""}`}>
-                      {l.due_on ? formatDay(l.due_on) : "—"}
-                      {st.late && <span className="block text-xs">{st.daysLate} d de atraso</span>}
-                    </td>
-                    <td className="px-4 py-2">{SUBCONTRACT_STATUS_PT[l.status]}</td>
-                    <td className="px-4 py-2 text-right">
-                      {st.pendingQty}
-                      {st.pendingQty > 0 && st.pendingBySize && <span className="block font-mono text-[11px] text-tinta-suave">{sizesText(st.pendingBySize)}</span>}
-                      {st.notArrivedQty > 0 && (
-                        <span className="block text-xs text-linha" data-not-arrived>
-                          Não chegou: {sizesText(st.notArrivedBySize) || st.notArrivedQty}
-                        </span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <OrderLotList
+            orgId={orgId}
+            orgName={orgRes.data?.name ?? ""}
+            lots={lots}
+            today={today}
+            sizes={orderGrade(sizes, ...lotStates.map(({ sent }) => sent))}
+            product={{ id: p.id, label: productLabel, reference: p.reference, name: p.name, collection, fileBase: productFileBase(p) }}
+            totalSewingMinutes={sewing.totalMinutes > 0 ? sewing.totalMinutes : null}
+            minuteCostCents={minuteCostCents}
+            contractors={new Map((contractorRes.data ?? []).map((c) => [c.id, c]))}
+            links={lotLinks}
+            canManage={canEdit}
+            canCheck={canManageLots(member, plan)}
+            canSend={canManageContractors(member, plan)}
+            showMoney={canSeeContractorMoney(member)}
+          />
         )}
-        <p className="text-xs text-tinta-suave">
-          A conferência do retorno fica no romaneio, na{" "}
-          <Link href={`/painel/${orgId}/produtos/${p.id}?aba=producao`} className={ui.link}>
-            aba Produção do produto
-          </Link>
-          .
-        </p>
         {canEdit && isOpenStage(o.stage) && allSent && (
           <p className="text-sm text-tinta-suave" data-all-sent>
             Tudo já foi enviado para a facção.
@@ -551,7 +529,7 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
             defaultRateCents={p.sewing_cents}
             totalSewingMinutes={sewing.totalMinutes > 0 ? sewing.totalMinutes : null}
             minuteCostCents={minuteCostCents}
-            contractors={contractorRes.data ?? []}
+            contractors={(contractorRes.data ?? []).filter((c) => c.active)}
             order={{ id: o.id, number: o.number, colorwayName: o.colorway_name, remaining }}
           />
         )}
