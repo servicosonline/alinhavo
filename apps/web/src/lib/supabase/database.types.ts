@@ -710,6 +710,90 @@ export type ProductFittingRow = {
   /** Caminhos no bucket privado `provas` (`<org>/<produto>/<rodada>/<nome>`), até 6. */
   photos: string[];
 } & Timestamps;
+/** Ajustes da prova (Fase 21.1): as listas estão em `lib/fitting-requests.ts`. */
+export type FittingItemRegion =
+  | "cintura" | "quadril" | "gancho" | "coxa" | "joelho" | "boca" | "barra" | "lateral" | "busto"
+  | "ombro" | "decote" | "cava" | "manga" | "punho" | "outro";
+export type FittingItemSide = "ambos" | "frente" | "costas";
+export type FittingItemAction = "soltar" | "apertar" | "alongar" | "encurtar" | "subir" | "descer" | "outro";
+/** Do que é o valor: total na volta, total daquela parte ou quanto a borda anda. */
+export type FittingItemMeasure = "volta" | "parte" | "borda";
+export type FittingItemStatus = "aberto" | "feito" | "nao_feito" | "cancelado" | "encerrado_no_lacre";
+export type FittingCheckResult = "resolveu" | "ainda_nao";
+/** Um ajuste novo, como as funções recebem. */
+export type FittingItemInput = {
+  region: FittingItemRegion;
+  side: FittingItemSide;
+  action: FittingItemAction;
+  /** Ausente = "não sei quanto". */
+  mm?: number;
+  note?: string;
+  /** Uma das fotos da prova e, nela, o ponto (0 a 1, da esquerda e do alto). */
+  photo?: string;
+  x?: number;
+  y?: number;
+  /** O ajuste que "Ainda não" resolveu e que este repete. */
+  previous?: string;
+};
+export type FittingItemCheck = { item: string; result: FittingCheckResult };
+/** Um ajuste da Prova 3D, na ordem em que foi feito; `mm` positivo = para fora. */
+export type FittingAdjustment = {
+  edges: { piece: string; segment: number }[];
+  mm: number;
+  /** Só um trecho da borda (fração do comprimento). */
+  at?: { piece: string; segment: number; at: number }[];
+  place?: string;
+  /** O valor é o da peça lavada. */
+  washed?: { warpPct: number; weftPct: number; fabricId?: string; appliedAt: string };
+};
+/** O envio: uma prova no corpo (o mesmo id dela, com ajustes) ou um pedido pela Prova 3D. */
+export type FittingRequestRow = {
+  id: string;
+  org_id: string;
+  product_id: string;
+  origin: "prova" | "prova_3d";
+  fitting_id: string | null;
+  pattern_id: string | null;
+  pattern_version: number | null;
+  size: string | null;
+  /** A piloto já tinha sido lavada? null = não se aplica ou não informado. */
+  pilot_washed: boolean | null;
+  note: string | null;
+  /** Só na Prova 3D: `FittingAdjustment[]`; a posição casa com a do item. */
+  adjustments: Json | null;
+  created_by: string | null;
+  created_at: string;
+};
+export type FittingItemRow = {
+  id: string;
+  org_id: string;
+  request_id: string;
+  product_id: string;
+  position: number;
+  /** Vazios na Prova 3D, onde `label` diz as bordas. */
+  region: FittingItemRegion | null;
+  side: FittingItemSide | null;
+  label: string | null;
+  action: FittingItemAction;
+  mm: number | null;
+  measure: FittingItemMeasure | null;
+  note: string | null;
+  photo: string | null;
+  photo_x: number | null;
+  photo_y: number | null;
+  previous_item_id: string | null;
+  status: FittingItemStatus;
+  closed_by: string | null;
+  closed_at: string | null;
+  resolved_pattern_id: string | null;
+  resolved_version: number | null;
+  decline_reason: string | null;
+  seal_revision: number | null;
+  check_result: FittingCheckResult | null;
+  checked_by: string | null;
+  checked_at: string | null;
+  created_at: string;
+};
 /**
  * Prova virtual (Fase 10.3): rodada feita na Prova 3D, no diário do produto. Não conta no limite de
  * 3 provas físicas e não serve para lacrar. `number` e `fitted_by` vêm do banco; não muda depois de gravada.
@@ -1519,6 +1603,31 @@ export type Database = {
         Update: never;
         Relationships: [OrgFk<"product_virtual_fittings_product_id_org_id_fkey", "product_id", "products">];
       };
+      fitting_requests: {
+        Row: FittingRequestRow;
+        Insert: never;
+        Update: never;
+        Relationships: [
+          OrgFk<"fitting_requests_product_id_org_id_fkey", "product_id", "products">,
+          OrgFk<"fitting_requests_fitting_id_org_id_fkey", "fitting_id", "product_fittings">,
+          OrgFk<"fitting_requests_pattern_id_org_id_fkey", "pattern_id", "patterns">,
+        ];
+      };
+      fitting_request_items: {
+        Row: FittingItemRow;
+        Insert: never;
+        Update: never;
+        Relationships: [
+          {
+            foreignKeyName: "fitting_request_items_request_id_product_id_org_id_fkey";
+            columns: ["request_id", "product_id", "org_id"];
+            isOneToOne: false;
+            referencedRelation: "fitting_requests";
+            referencedColumns: ["id", "product_id", "org_id"];
+          },
+          OrgFk<"fitting_request_items_resolved_pattern_id_org_id_fkey", "resolved_pattern_id", "patterns">,
+        ];
+      };
       product_seals: {
         Row: ProductSealRow;
         Insert: never;
@@ -1673,8 +1782,47 @@ export type Database = {
           p_origin: PatternOrigin;
           p_expected_version: number;
           p_message?: string | null;
+          /** Os ajustes da prova que esta versão resolve (Fase 21.1). */
+          p_resolved_items?: string[] | null;
         };
         Returns: PatternVersionRow;
+      };
+      /** Registra a prova no corpo, a conferência dos ajustes anteriores e os novos, tudo ou nada. Repetir o `p_id` devolve a mesma. */
+      register_fitting: {
+        Args: {
+          p_id: string;
+          p_product_id: string;
+          p_result: FittingResult;
+          p_size?: string | null;
+          p_note?: string | null;
+          p_criteria?: Partial<Record<"grain_note" | "hang_note" | "line_note" | "balance_note" | "ease_note" | "donning_note", string | null>>;
+          p_photos?: string[];
+          p_pattern_id?: string | null;
+          p_pattern_version?: number | null;
+          p_pilot_washed?: boolean | null;
+          p_items?: FittingItemInput[];
+          p_checks?: FittingItemCheck[];
+        };
+        Returns: ProductFittingRow;
+      };
+      /** Pedido pela Prova 3D: não grava versão nem conta como prova. */
+      request_pattern_adjustment: {
+        Args: {
+          p_id: string;
+          p_pattern_id: string;
+          p_pattern_version: number;
+          p_adjustments: (FittingAdjustment & { label: string })[];
+          p_size?: string | null;
+          p_note?: string | null;
+        };
+        Returns: FittingRequestRow;
+      };
+      decline_fitting_item: { Args: { p_item_id: string; p_reason: string }; Returns: FittingItemRow };
+      cancel_fitting_item: { Args: { p_item_id: string }; Returns: FittingItemRow };
+      /** "ainda_nao" exige o ajuste novo e o id do envio dele. */
+      check_fitting_item: {
+        Args: { p_item_id: string; p_result: FittingCheckResult; p_new_item?: Omit<FittingItemInput, "previous"> | null; p_request_id?: string | null };
+        Returns: FittingItemRow;
       };
       extend_size_chart: { Args: { p_chart_id: string; p_last_size_id: string; p_sizes: Json }; Returns: number };
       set_base_size: { Args: { p_size_id: string }; Returns: undefined };
