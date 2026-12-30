@@ -14,11 +14,13 @@ import {
   canNest,
   canPayContractors,
   canRequestApproval,
+  canSeeValues,
   canSeeContractorMoney,
   parseAccessField,
   readAccess,
   roleCan,
   roleFor,
+  SHOWN_ACCESS_KEYS,
   toggleAccess,
   type AccessDiff,
 } from "./member-access";
@@ -86,6 +88,31 @@ describe("o que as telas liberam", () => {
   });
 });
 
+describe("ver valores", () => {
+  it("dono, admin, modelista e estilista começam com o acesso; em Só leitura é o único opcional", () => {
+    expect(ROLES.filter((r) => canSeeValues(who(r)))).toEqual(["owner", "admin", "modelista", "estilista"]);
+    expect(canSeeValues(who("leitura", { valores: true }))).toBe(true);
+    expect(canSeeValues(who("estilista", { valores: false }))).toBe(false);
+    expect(canSeeValues(who("admin", { valores: false }))).toBe(true);
+    expect(canSeeValues(null)).toBe(false);
+    expect(ACCESS_KEYS.filter((k) => accessRule("leitura", k) !== "bloqueado")).toEqual(["valores"]);
+  });
+
+  it("pagamentos pede também este acesso", () => {
+    expect(canSeeContractorMoney(who("estilista", { pagamentos: true, valores: false }))).toBe(false);
+    expect(toggleAccess("modelista", { pagamentos: true }, "valores", false)).toEqual({ valores: false });
+    expect(toggleAccess("modelista", { valores: false }, "pagamentos", true)).toEqual({ pagamentos: true });
+  });
+
+  it("ainda não aparece nas telas, mas o formulário não perde o que o banco guarda", () => {
+    expect(SHOWN_ACCESS_KEYS).toEqual(["moldes", "colecao", "aprovacao", "encaixe", "producao", "pagamentos"]);
+    expect(accessExceptions("leitura", { valores: true })).toBeNull();
+    expect(accessSummary("leitura", { valores: true })).toBe("Só ver e comentar");
+    expect(parseAccessField("leitura", '{"valores":true}')).toEqual({ valores: true });
+    expect(parseAccessField("estilista", '{"valores":false,"encaixe":true}')).toEqual({ valores: false, encaixe: true });
+  });
+});
+
 describe("as caixas de acessos", () => {
   it("ligar traz o que o acesso pede; desligar tira o que depende dele", () => {
     expect(toggleAccess("modelista", {}, "colecao", false)).toEqual({ colecao: false, producao: false });
@@ -104,7 +131,7 @@ describe("as caixas de acessos", () => {
   });
 
   it("só mostra o que o plano tem", () => {
-    expect(accessKeysFor("confeccao")).toEqual([...ACCESS_KEYS]);
+    expect(accessKeysFor("confeccao")).toEqual([...SHOWN_ACCESS_KEYS]);
     expect(accessKeysFor("modelista")).toEqual(["moldes", "aprovacao"]);
     expect(accessKeysFor("gratis")).toEqual(["moldes"]);
   });

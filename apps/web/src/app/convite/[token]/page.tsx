@@ -7,7 +7,7 @@ import { SubmitButton } from "@/components/submit-button";
 import { ROLE_LABEL, ui } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
 import { isUuid } from "@/lib/ids";
-import { ACCESS_HINT, ACCESS_KEYS, ACCESS_NAME, readAccess, roleCan } from "@/lib/member-access";
+import { ACCESS_HINT, ACCESS_NAME, readAccess, roleCan, SHOWN_ACCESS_KEYS } from "@/lib/member-access";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import { AcceptForm } from "./accept-form";
@@ -73,7 +73,7 @@ async function Convite({ params }: { params: PageProps<"/convite/[token]">["para
 
   const role = invite.role;
   const access = readAccess(invite.access);
-  const can = ACCESS_KEYS.filter((k) => roleCan(role, access, k));
+  const can = SHOWN_ACCESS_KEYS.filter((k) => roleCan(role, access, k));
   const resumo = (
     <div className="space-y-3">
       <p>
