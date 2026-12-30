@@ -2,14 +2,34 @@
 
 import { useEffect, useRef } from "react";
 import { markWelcomeSeen } from "@/app/painel/conta/actions";
+import type { StepsTrack } from "@/lib/account";
 import { BrandSymbol } from "../brand-mark";
 import { ui } from "../ui";
+
+const FIRST: Record<StepsTrack, { lead: string; steps: [string, string][] }> = {
+  molde: {
+    lead: "Em poucos minutos você vê um molde vestido no corpo:",
+    steps: [
+      ["Abra um molde", "comece de uma saia, calça ou conjunto de exemplo."],
+      ["Prove em 3D", "veja onde aperta e onde sobra no corpo da sua tabela."],
+      ["Mande para a cliente", "ela aprova pelo link, sem criar conta."],
+    ],
+  },
+  estilista: {
+    lead: "Comece pela peça que mais deu trabalho na última coleção:",
+    steps: [
+      ["Cadastre as cores", "tecido, forro, zíper, viés e linha de cada uma."],
+      ["Anote a última prova", "o que ficou bom e o que falta ajustar."],
+      ["Gere a ordem de corte", "um PDF com um cartão por cor, para o corte e a facção."],
+    ],
+  },
+};
 
 /**
  * Boas-vindas do primeiro acesso: aparece uma vez (o perfil guarda `welcome_seen_at`) e aponta para os
  * primeiros passos. Usa o <dialog> nativo: foco preso, Esc fecha, volta o foco ao sair.
  */
-export function WelcomeDialog({ name }: { name: string }) {
+export function WelcomeDialog({ name, track = "molde" }: { name: string; track?: StepsTrack }) {
   const ref = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -31,14 +51,10 @@ export function WelcomeDialog({ name }: { name: string }) {
           Boas-vindas, {name}.
         </h2>
         <p className="mt-3 text-[15px] leading-relaxed text-tinta-suave">
-          Sua organização tem <b className="text-tinta">15 dias com tudo liberado</b>. Em poucos minutos você vê um molde vestido no corpo:
+          Sua organização tem <b className="text-tinta">15 dias com tudo liberado</b>. {FIRST[track].lead}
         </p>
         <ol className="mt-5 grid gap-3 text-[15px]">
-          {[
-            ["Abra um molde", "comece de uma saia, calça ou conjunto de exemplo."],
-            ["Prove em 3D", "veja onde aperta e onde sobra no corpo da sua tabela."],
-            ["Mande para a cliente", "ela aprova pelo link, sem criar conta."],
-          ].map(([t, d], i) => (
+          {FIRST[track].steps.map(([t, d], i) => (
             <li key={t} className="flex gap-3">
               <span className="mt-0.5 font-mono text-sm text-linha">0{i + 1}</span>
               <span>

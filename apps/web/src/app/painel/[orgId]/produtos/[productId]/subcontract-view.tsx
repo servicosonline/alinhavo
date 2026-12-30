@@ -86,7 +86,7 @@ type Props = {
   };
 };
 
-function DownloadSubcontractPdfButton({
+export function DownloadSubcontractPdfButton({
   productMeta,
   sizes,
   totalSewingMinutes,

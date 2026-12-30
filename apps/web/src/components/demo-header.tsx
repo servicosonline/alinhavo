@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { signupHref, type SignupOrigin } from "@/lib/signup-origin";
 import { BrandLogo } from "./brand-mark";
 import { ModuleIcon, type ModuleIconName } from "./icons";
 import { ui } from "./ui";
@@ -16,7 +17,7 @@ const DEMOS: { id: DemoId; href: string; label: string; icon: ModuleIconName }[]
  * Barra do /experimentar: o logo, os módulos que dá para testar sem conta e o convite para criar
  * a conta (o teste de 15 dias grátis). Embaixo, a faixa que lembra que nada é salvo.
  */
-export function DemoHeader({ current }: { current: DemoId }) {
+export function DemoHeader({ current, origin = null }: { current: DemoId; origin?: SignupOrigin | null }) {
   return (
     <header className="border-b border-tinta/10 bg-papel">
       <div className="flex w-full flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 sm:px-6 lg:px-10">
@@ -46,7 +47,7 @@ export function DemoHeader({ current }: { current: DemoId }) {
           <Link href="/entrar" className="hidden rounded-lg px-3 py-1.5 text-sm text-tinta-suave hover:text-tinta sm:inline-flex">
             Entrar
           </Link>
-          <Link href="/entrar?modo=criar" className={`${ui.buttonAccentSm}`}>
+          <Link href={signupHref(origin)} className={`${ui.buttonAccentSm}`}>
             <span className="sm:hidden">Testar grátis</span>
             <span className="hidden sm:inline">Testar grátis por 15 dias</span>
           </Link>

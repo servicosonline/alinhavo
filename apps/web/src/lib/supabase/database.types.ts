@@ -1668,6 +1668,10 @@ export type Database = {
           has_approval: boolean;
           has_invite: boolean;
           has_minute_cost: boolean;
+          has_collection: boolean;
+          has_colorway: boolean;
+          has_fitting: boolean;
+          has_cut_order: boolean;
         }[];
       };
       org_team: {

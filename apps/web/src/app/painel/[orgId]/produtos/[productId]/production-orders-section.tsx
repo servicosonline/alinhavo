@@ -7,10 +7,8 @@ import {
   PRODUCTION_STAGE_LABEL,
   readSizeCounts,
   sumCounts,
-  type OrderProductOption,
   type ProductionStage,
 } from "@/lib/production";
-import { NewOrderForm } from "../../producao/order-forms";
 
 export type ProductOrderRow = {
   id: string;
@@ -21,17 +19,20 @@ export type ProductOrderRow = {
   due_on: string | null;
 };
 
-/** As OPs do produto (Fase 11.8), na aba Produção, e o "Criar OP" daqui. */
+/** As OPs do produto (Fase 11.8), na aba Produção, e o caminho para criar outra. */
 export function ProductionOrdersSection({
   orgId,
   orders,
-  option,
+  productId,
+  sizes,
   canCreate,
   today,
 }: {
   orgId: string;
   orders: ProductOrderRow[];
-  option: OrderProductOption;
+  productId: string;
+  /** A ordem dos tamanhos na grade de cada OP. */
+  sizes: string[];
   canCreate: boolean;
   today: string;
 }) {
@@ -50,6 +51,11 @@ export function ProductionOrdersSection({
             .
           </p>
         </div>
+        {canCreate && (
+          <Link href={`/painel/${orgId}/producao/nova?produto=${productId}`} className={ui.buttonPrimary} data-new-order>
+            Nova OP
+          </Link>
+        )}
       </div>
       {orders.length > 0 && (
         <ul className={ui.list} data-product-orders>
@@ -64,7 +70,7 @@ export function ProductionOrdersSection({
                   </Link>
                   <span className="text-tinta-suave">
                     {" "}
-                    · {[o.colorway_name, `${sumCounts(q)} pçs`, gradeText(q, option.sizes)].filter(Boolean).join(" · ")}
+                    · {[o.colorway_name, `${sumCounts(q)} pçs`, gradeText(q, sizes)].filter(Boolean).join(" · ")}
                   </span>
                 </span>
                 <span className="flex items-center gap-2">
@@ -79,14 +85,6 @@ export function ProductionOrdersSection({
             );
           })}
         </ul>
-      )}
-      {canCreate && (
-        <details className="rounded border border-tinta/15 bg-papel/40 p-3" open={orders.length === 0}>
-          <summary className="cursor-pointer text-sm font-semibold">Nova ordem de produção</summary>
-          <div className="pt-3">
-            <NewOrderForm orgId={orgId} products={[option]} />
-          </div>
-        </details>
       )}
     </section>
   );

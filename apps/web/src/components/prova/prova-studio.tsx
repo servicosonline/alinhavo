@@ -22,6 +22,7 @@ import { WASHES, washable, type WashId } from "@/lib/prova/wash";
 import { FABRIC_COLOR, garmentPaint } from "@/lib/prova/paint";
 import { defaultQuality, deviceHints, QUALITIES, type RenderQuality } from "@/lib/prova/quality";
 import { formatCm } from "@/lib/units";
+import type { ProvaStart } from "@/lib/prova/showcase";
 import { STUDIO_DEFAULT, type StudioSettings } from "@/lib/prova/studio";
 import { liveArt, onlyPrintsDiffer, withoutPrints } from "@/lib/prova/live-art";
 import { useKept } from "@/lib/use-kept";
@@ -152,6 +153,8 @@ type Props = {
   bodyLibrary?: SavedBodyLibrary;
   /** Guarda a folga desejada por região no navegador com esta chave (o molde); sem ela, vale só na tela. */
   easeKey?: string;
+  /** Corpo e tecido com que a tela abre (vale só ao montar; o tecido do produto, se houver, ganha). */
+  start?: ProvaStart;
 };
 
 /** Folga em cm com sinal e uma casa: "+3,6", "−2,2". */
@@ -185,7 +188,7 @@ function writeStoredTargets(key: string, targets: EaseTargets): boolean {
   }
 }
 
-export function ProvaStudio({ doc: sourceDoc, measurementsBySize: measurementsProp, estimatedBySize, saveMode, approval, catalogPhoto, virtualFitting, lookOptions = NO_LOOK, controlsTarget, fabricOptions = NO_FABRICS, defaultFabricId = null, productFabric, loadFabricPhoto, bodyLibrary, easeKey }: Props) {
+export function ProvaStudio({ doc: sourceDoc, measurementsBySize: measurementsProp, estimatedBySize, saveMode, approval, catalogPhoto, virtualFitting, lookOptions = NO_LOOK, controlsTarget, fabricOptions = NO_FABRICS, defaultFabricId = null, productFabric, loadFabricPhoto, bodyLibrary, easeKey, start }: Props) {
   const split = controlsTarget !== undefined;
   // Ação do painel que revalida a rota (gerar o link, por exemplo) atualiza a página, e os mesmos dados
   // voltam em objetos novos. O que entra na montagem da Prova é comparado pelo conteúdo (`useKept`: as
@@ -260,7 +263,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize: measurementsPr
   const size = doc.sizes.includes(sizeChoice) ? sizeChoice : doc.baseSize;
   // Tecido: um preset da biblioteca ("p:…") ou um cadastrado ("o:…"), que traz ajuste e foto.
   const [fabricChoice, setFabricChoice] = useState(() =>
-    defaultFabricId && fabricOptions.some((o) => o.id === defaultFabricId) ? optionChoice(defaultFabricId) : presetChoice("planoLeve"),
+    defaultFabricId && fabricOptions.some((o) => o.id === defaultFabricId) ? optionChoice(defaultFabricId) : presetChoice(start?.fabric ?? "planoLeve"),
   );
   const resolved = useMemo(() => resolveFabric(fabricChoice, fabricOptions), [fabricChoice, fabricOptions]);
   const fabric = resolved.preset;
@@ -281,7 +284,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize: measurementsPr
   const photo = resolved.photo ?? (resolved.optionId ? (photos[resolved.optionId] ?? null) : null);
   const photoRef = useRef(photo);
   const [pose, setPose] = useState<PoseId>("em-pe");
-  const [bodyKind, setBodyKind] = useState<BodyKind>("manequim");
+  const [bodyKind, setBodyKind] = useState<BodyKind>(start?.bodyKind ?? "manequim");
   const [sex, setSex] = useState<BodySex>("feminino");
   /** Salto, em mm (0 = descalço). Como as condições, vale em todos os tamanhos. */
   const [heel, setHeel] = useState(0);

@@ -9,6 +9,7 @@ import {
   orderDaysLate,
   orderGate,
   orderProductOptions,
+  orderGrade,
   orderHasLaundry,
   orderSizes,
   productHasLaundry,
@@ -135,6 +136,33 @@ describe("Ordem de Produção", () => {
     expect(readGradeForm(fd, ["P", "M", "G"])).toEqual({ error: "A quantidade do G precisa ser um número inteiro de 0 a 100 000." });
     const empty = new FormData();
     expect(readGradeForm(empty, ["P"])).toEqual({ error: "Informe pelo menos uma peça na grade." });
+  });
+
+  describe("a grade da OP sai do molde (Fase 20.3)", () => {
+    const calca = { id: "c", name: "Calça", reference: null, status: "aprovado", sealed_at: null, sourcing_mode: "propria" as const };
+    const grade = ["36", "38", "40", "42", "44", "46"];
+    const option = (colorways: Parameters<typeof orderProductOptions>[1] = [], sizes: string[] | null = grade) =>
+      orderProductOptions([calca], colorways, [], () => ({ sizes, unread: false }))[0]!;
+
+    it("produto só com molde 36–46 abre 36–46, sem ficha, cor nem risco", () => {
+      expect(orderGrade(option().sizes)).toEqual(grade);
+    });
+
+    it("a cor com parte dos tamanhos não esconde os outros do molde", () => {
+      const o = option([{ id: "x", product_id: "c", name: "Azul", quantities: { "38": 10, "40": 5 } }]);
+      expect(orderGrade(o.sizes, o.colorways[0]!.quantities)).toEqual(grade);
+    });
+
+    it("tamanho com peça fora do molde continua na lista, no fim; com zero, não", () => {
+      expect(orderGrade(grade, { "48": 4, "34": 2, "50": 0 })).toEqual([...grade, "34", "48"]);
+    });
+
+    it("sem molde, vale o que há nas cores; sem nada, PP a GG", () => {
+      const o = option([{ id: "x", product_id: "c", name: "Azul", quantities: { G: 1, P: 1 } }], null);
+      expect(orderGrade(o.sizes)).toEqual(["P", "G"]);
+      expect(orderGrade(option([], null).sizes)).toEqual(["PP", "P", "M", "G", "GG"]);
+      expect(orderGrade(option([], null).sizes, { "36": 3 })).toEqual(["36"]);
+    });
   });
 
   it("tamanhos da grade: a primeira fonte que tiver algum", () => {

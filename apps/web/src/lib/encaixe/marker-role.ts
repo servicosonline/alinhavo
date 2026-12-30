@@ -58,3 +58,26 @@ const ROLE_LABEL: Record<string, string> = {
 /** "forro", "contraste"…; null no tecido principal. */
 export const markerRoleLabel = (m: MarkerRoleRow): string | null =>
   isMainFabricMarker(m) ? null : (ROLE_LABEL[m.fabric_role!] ?? m.fabric_role);
+
+export type MarkerVersionRow = {
+  pattern_id: string | null;
+  pattern_version: number;
+  block_pattern_id: string | null;
+  block_version: number | null;
+};
+
+/** Por que um risco não é do molde de hoje; null quando é. `sem-molde`: o produto não tem molde ligado, não dá para dizer. */
+export type MarkerStaleness = "sem-molde" | "outro-molde" | "versao-antiga" | "outro-bloco" | null;
+
+/** O risco é da versão atual do molde ligado ao produto (e do outro bloco, quando ele entrou no risco)? */
+export function markerStaleness(
+  marker: MarkerVersionRow,
+  pattern: { id: string; current_version: number } | null,
+  block: { current_version: number } | null,
+): MarkerStaleness {
+  if (!pattern) return "sem-molde";
+  if (marker.pattern_id !== pattern.id) return "outro-molde";
+  if (marker.pattern_version !== pattern.current_version) return "versao-antiga";
+  if (marker.block_pattern_id && block?.current_version !== marker.block_version) return "outro-bloco";
+  return null;
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contractorWhatsappUrl, lotMoney, readContractorView, receiptDiff, returnToCheck, viewTotals, whatsappNumber } from "./contractor-link";
+import { checkPrefill, contractorWhatsappUrl, lotMessageText, lotMoney, readContractorView, receiptDiff, returnToCheck, viewTotals, whatsappNumber, whatsappUrl } from "./contractor-link";
 
 const raw = (over: Record<string, unknown> = {}) => ({
   id: "l1",
@@ -98,5 +98,65 @@ describe("WhatsApp da facção", () => {
     const url = contractorWhatsappUrl("https://x/faccao/t", "Facção A", "Ateliê B", "(47) 99999-0000");
     expect(url.startsWith("https://wa.me/5547999990000?text=")).toBe(true);
     expect(decodeURIComponent(url.split("text=")[1]!)).toContain("da Ateliê B");
+  });
+});
+
+describe("aviso da remessa no WhatsApp (Fase 20.5)", () => {
+  const link = "https://sartelia.com/faccao/abc";
+  const message = {
+    contractorName: "Maria",
+    orgName: "Ateliê Ponto Firme",
+    number: 8,
+    productName: "REF-1 · Calça reta",
+    colorwayName: "Azul marinho",
+    // Fora de ordem, como o banco devolve, e com um tamanho zerado.
+    sent: { G: 10, GG: 0, M: 20, P: 10 },
+    dueOn: "2027-01-10",
+  };
+
+  it("diz romaneio, produto, cor, peças na ordem da grade, prazo e o link", () => {
+    const text = lotMessageText(message, link);
+    expect(text.split("\n")).toEqual([
+      "Oi, Maria! Segue o romaneio nº 8 da Ateliê Ponto Firme.",
+      "Produto: REF-1 · Calça reta",
+      "Cor: Azul marinho",
+      "Peças: P 10, M 20, G 10 (40 no total)",
+      "Prazo de retorno: 10/01/2027",
+      `Por este link você confirma o que chegou e informa o retorno: ${link}`,
+    ]);
+    // O valor por peça não vai no texto.
+    expect(text).not.toContain("R$");
+  });
+
+  it("grade numérica em ordem crescente", () => {
+    expect(lotMessageText({ ...message, sent: { "42": 2, "36": 1, "40": 1 } }, link)).toContain("Peças: 36 1, 40 1, 42 2 (4 no total)");
+  });
+
+  it("sem cor e sem prazo, as linhas somem", () => {
+    const text = lotMessageText({ ...message, colorwayName: null, dueOn: null }, link);
+    expect(text).not.toContain("Cor:");
+    expect(text).not.toContain("Prazo");
+  });
+
+  it("abre a conversa do contato; sem telefone, abre sem destinatário e o texto não muda", () => {
+    const text = lotMessageText(message, link);
+    expect(whatsappUrl(text, "(47) 99999-0000")).toBe(`https://wa.me/5547999990000?text=${encodeURIComponent(text)}`);
+    expect(whatsappUrl(text, "falar com a Maria")).toBe(`https://wa.me/?text=${encodeURIComponent(text)}`);
+    expect(whatsappUrl(text, null)).toBe(`https://wa.me/?text=${encodeURIComponent(text)}`);
+  });
+});
+
+describe("com o que o Conferir começa (Fase 20.5)", () => {
+  const declared = { first: 30, second: 2, lost: 0 };
+  const checked = { first: 10, second: 0, lost: 0 };
+  const bySize = { M: { first: 30, second: 2, lost: 0 } };
+  const before = { M: { first: 10, second: 0, lost: 0 } };
+
+  it("retorno a conferir: o que a facção informou", () => {
+    expect(checkPrefill({ toCheck: true, declaredBySize: bySize, declared, checkedBySize: before, checked })).toEqual({ bySize, totals: declared });
+  });
+
+  it("sem nada novo dela, o que já está conferido, nunca zeros", () => {
+    expect(checkPrefill({ toCheck: false, declaredBySize: bySize, declared, checkedBySize: before, checked })).toEqual({ bySize: before, totals: checked });
   });
 });
