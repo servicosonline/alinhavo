@@ -33,9 +33,8 @@ import {
 } from "@/lib/org-access";
 import { PLAN_LOCK_TEXT, planAllows } from "@/lib/plans";
 import { sortSizeCounts } from "@alinhavo/export/sizes";
-import { returnToCheck } from "@/lib/contractor-link";
-import { readReturnBySize } from "@/lib/lot-return";
-import { isPilotMissing, orderGrade, readReceivedCounts, readSizeCounts, statusGate } from "@/lib/production";
+import { isPilotMissing, orderGrade, readSizeCounts, statusGate } from "@/lib/production";
+import { productFileBase, subcontractLotItem } from "@/lib/subcontract-item";
 import { loadPatternSizes } from "@/lib/pattern-sizes";
 import { PlanLock } from "@/components/plan-lock";
 import { getSupabaseConfig } from "@/lib/supabase/config";
@@ -346,32 +345,7 @@ async function Produto({
   const fittingsRaw = fittingsRes.data ?? [];
   const virtualRaw = virtualRes.data ?? [];
   const seals = sealsRes.data ?? [];
-  const subcontractLots = (subcontractRes.data ?? []).map((lot) => ({
-    id: lot.id,
-    number: lot.number,
-    contractorId: lot.contractor_id,
-    secondQualityPct: Number(lot.second_quality_pct) || 0,
-    contractorName: lot.contractor_name,
-    contractorContact: lot.contractor_contact,
-    colorwayName: lot.colorway_name,
-    sentOn: lot.sent_on,
-    dueOn: lot.due_on,
-    returnedOn: lot.returned_on,
-    status: lot.status,
-    rateCents: lot.rate_cents,
-    sentQuantities:
-      typeof lot.sent_quantities === "object" && lot.sent_quantities && !Array.isArray(lot.sent_quantities)
-        ? sortSizeCounts(Object.fromEntries(Object.entries(lot.sent_quantities as Record<string, unknown>).map(([k, v]) => [k, Math.max(0, Math.trunc(Number(v) || 0))])))
-        : {},
-    returnedFirstQty: lot.returned_first_qty,
-    returnedSecondQty: lot.returned_second_qty,
-    lostQty: lot.lost_qty,
-    receivedQuantities: readReceivedCounts(lot.received_quantities),
-    returnedBySize: readReturnBySize(lot.returned_by_size),
-    toCheck: returnToCheck({ declaredAt: lot.declared_at, checkedAt: lot.return_checked_at, status: lot.status }),
-    seamNotes: lot.seam_notes,
-    returnNotes: lot.return_notes,
-  }));
+  const subcontractLots = (subcontractRes.data ?? []).map(subcontractLotItem);
   const colorways = (colorwaysRes.data ?? []).map((cw) => ({
     id: cw.id,
     name: cw.name,
@@ -451,13 +425,7 @@ async function Produto({
           : [],
     })),
   );
-  const fileBase =
-    (p.reference ?? p.name)
-      .normalize("NFD")
-      .replace(/[^\w-]+/g, "-")
-      .replace(/-+/g, "-")
-      .replace(/^-|-$/g, "")
-      .toLowerCase() || "produto";
+  const fileBase = productFileBase(p);
   const lastPackSizes = (packs[0]?.data as unknown as TechPackData | undefined)?.pattern?.sizes;
   const packSizes = lastPackSizes?.length ? lastPackSizes : null;
   const sizesMarker = cutMarker ?? lastMarker;

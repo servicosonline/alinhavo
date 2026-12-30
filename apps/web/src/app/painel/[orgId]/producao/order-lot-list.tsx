@@ -1,0 +1,200 @@
+import { SUBCONTRACT_STATUS_PT } from "@alinhavo/export/subcontract-pdf";
+import Link from "next/link";
+import { ui } from "@/components/ui";
+import { formatDay } from "@/lib/collection";
+import { lotFromRow, lotState } from "@/lib/contractors";
+import { checkPrefill } from "@/lib/contractor-link";
+import { readReturnBySize, returnBySizeText, returnLimits, sizesText } from "@/lib/lot-return";
+import { formatMoney } from "@/lib/money";
+import { gradeText, readSizeCounts } from "@/lib/production";
+import { subcontractLotItem } from "@/lib/subcontract-item";
+import type { Database } from "@/lib/supabase/database.types";
+import { CheckReturnForm } from "../faccoes/link-forms";
+import { DownloadSubcontractPdfButton } from "../produtos/[productId]/subcontract-view";
+import { LotCheckPanel, LotWhatsappButton } from "./order-lots";
+
+/** As colunas da remessa que os cartões leem (o mesmo `select` da página da OP). */
+export const ORDER_LOT_COLUMNS =
+  "id, number, contractor_id, second_quality_pct, contractor_name, contractor_contact, colorway_name, sent_on, due_on, returned_on, status, rate_cents, sent_quantities, returned_first_qty, returned_second_qty, lost_qty, received_quantities, returned_by_size, declared_first_qty, declared_second_qty, declared_lost_qty, declared_by_size, declared_notes, declared_at, return_checked_at, seam_notes, return_notes";
+
+export type OrderLotRow = Pick<
+  Database["public"]["Tables"]["product_subcontract_lots"]["Row"],
+  | "id" | "number" | "contractor_id" | "second_quality_pct" | "contractor_name" | "contractor_contact" | "colorway_name"
+  | "sent_on" | "due_on" | "returned_on" | "status" | "rate_cents" | "sent_quantities" | "returned_first_qty"
+  | "returned_second_qty" | "lost_qty" | "received_quantities" | "returned_by_size" | "declared_first_qty"
+  | "declared_second_qty" | "declared_lost_qty" | "declared_by_size" | "declared_notes" | "declared_at"
+  | "return_checked_at" | "seam_notes" | "return_notes"
+>;
+export type LotContractor = { contact: string | null; active: boolean };
+
+/**
+ * As remessas de uma OP (Fase 20.5): cada uma num cartão, com o aviso no WhatsApp, o "Conferir" e o romaneio.
+ * Os botões são só de quem cuida da produção; o valor da remessa, só de quem tem "Pagamentos às facções".
+ */
+export function OrderLotList({
+  orgId,
+  orgName,
+  lots,
+  today,
+  sizes,
+  product,
+  totalSewingMinutes,
+  minuteCostCents,
+  contractors,
+  links,
+  canManage,
+  canCheck,
+  canSend,
+  showMoney,
+}: {
+  orgId: string;
+  orgName: string;
+  lots: OrderLotRow[];
+  today: string;
+  sizes: string[];
+  product: { id: string; label: string; reference: string | null; name: string; collection: string | null; fileBase: string };
+  totalSewingMinutes: number | null;
+  minuteCostCents: number | null;
+  contractors: ReadonlyMap<string, LotContractor>;
+  /** Link ativo de cada facção (endereço inteiro). */
+  links: ReadonlyMap<string, string>;
+  /** Produção e facções, no plano: baixa o romaneio. */
+  canManage: boolean;
+  /** Pode gravar na remessa (o mesmo que o banco cobra). */
+  canCheck: boolean;
+  /** Pode criar e ler o link da facção. */
+  canSend: boolean;
+  showMoney: boolean;
+}) {
+  return (
+    <ul className="space-y-3" data-order-lots>
+      {lots.map((l) => {
+        const item = subcontractLotItem(l);
+        const st = lotState(lotFromRow(l), today);
+        const contractor = l.contractor_id ? contractors.get(l.contractor_id) : undefined;
+        const open = l.status === "enviado" || l.status === "parcial";
+        const declared = { first: l.declared_first_qty ?? 0, second: l.declared_second_qty ?? 0, lost: l.declared_lost_qty ?? 0 };
+        const declaredBySize = readReturnBySize(l.declared_by_size);
+        const prefill = checkPrefill({
+          toCheck: item.toCheck,
+          declaredBySize,
+          declared,
+          checkedBySize: item.returnedBySize,
+          checked: { first: l.returned_first_qty, second: l.returned_second_qty, lost: l.lost_qty },
+        });
+        return (
+          <li key={l.id} className="space-y-3 rounded-2xl border border-tinta/10 bg-white p-4" data-order-lot={l.number}>
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+              <p className="font-medium">
+                Romaneio nº {l.number} ·{" "}
+                {l.contractor_id ? (
+                  <Link href={`/painel/${orgId}/faccoes/${l.contractor_id}`} className={ui.link}>
+                    {l.contractor_name}
+                  </Link>
+                ) : (
+                  l.contractor_name
+                )}
+              </p>
+              <span className="text-sm text-tinta-suave" data-lot-status={l.status}>
+                {SUBCONTRACT_STATUS_PT[l.status]}
+              </span>
+            </div>
+            <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-sm sm:grid-cols-4">
+              <div>
+                <dt className="text-xs text-tinta-suave">Enviada em {formatDay(l.sent_on)}</dt>
+                <dd className="font-mono text-xs">{gradeText(readSizeCounts(l.sent_quantities), sizes)}</dd>
+              </div>
+              <div className={st.late ? "font-semibold text-linha" : ""}>
+                <dt className="text-xs text-tinta-suave">Prazo</dt>
+                <dd>
+                  {l.due_on ? formatDay(l.due_on) : "—"}
+                  {st.late && <span className="block text-xs">{st.daysLate} d de atraso</span>}
+                </dd>
+              </div>
+              <div data-lot-held={st.pendingQty}>
+                <dt className="text-xs text-tinta-suave">Com ela</dt>
+                <dd>
+                  {st.pendingQty}
+                  {st.pendingQty > 0 && st.pendingBySize && <span className="block font-mono text-[11px] text-tinta-suave">{sizesText(st.pendingBySize)}</span>}
+                  {st.notArrivedQty > 0 && (
+                    <span className="block text-xs text-linha" data-not-arrived>
+                      Não chegou: {sizesText(st.notArrivedBySize) || st.notArrivedQty}
+                    </span>
+                  )}
+                </dd>
+              </div>
+              {showMoney && (
+                <div data-lot-earned>
+                  <dt className="text-xs text-tinta-suave">Devido pelo conferido</dt>
+                  <dd>{formatMoney(st.earnedCents)}</dd>
+                </div>
+              )}
+            </dl>
+            {item.toCheck && (
+              <p className="rounded-xl border border-linha/30 bg-linha/5 px-3 py-2 text-sm" data-lot-to-check>
+                A facção informou {declared.first} de 1ª, {declared.second} de 2ª e {declared.lost} extraviada(s). Conte as peças e confira.
+                {declaredBySize && <span className="block text-xs text-tinta-suave">{returnBySizeText(declaredBySize)}</span>}
+                {l.declared_notes && <span className="block text-xs text-tinta-suave">&ldquo;{l.declared_notes}&rdquo;</span>}
+              </p>
+            )}
+            {canManage && (
+              <div className="flex flex-wrap items-start gap-2">
+                {canSend && open && l.contractor_id && contractor?.active && (
+                  <LotWhatsappButton
+                    orgId={orgId}
+                    contractorId={l.contractor_id}
+                    contact={contractor.contact ?? l.contractor_contact}
+                    link={links.get(l.contractor_id) ?? null}
+                    message={{
+                      contractorName: l.contractor_name,
+                      orgName,
+                      number: l.number,
+                      productName: product.label,
+                      colorwayName: l.colorway_name,
+                      sent: item.sentQuantities,
+                      dueOn: l.due_on,
+                    }}
+                  />
+                )}
+                <DownloadSubcontractPdfButton
+                  productMeta={product}
+                  sizes={sizes}
+                  totalSewingMinutes={totalSewingMinutes}
+                  minuteCostCents={minuteCostCents}
+                  lot={item}
+                />
+                {/* Concluída fica para a aba Produção: conferir aqui recalcularia a situação que a pessoa escolheu. */}
+                {canCheck && (open || item.toCheck) && l.contractor_id && (
+                  <LotCheckPanel label="Conferir" startOpen={item.toCheck}>
+                    <CheckReturnForm
+                      key={l.declared_at ?? "sem-retorno"}
+                      orgId={orgId}
+                      contractorId={l.contractor_id}
+                      lotId={l.id}
+                      limits={returnLimits(item.sentQuantities, item.receivedQuantities)}
+                      received={item.receivedQuantities !== null}
+                      bySize={prefill.bySize}
+                      totals={prefill.totals}
+                    />
+                  </LotCheckPanel>
+                )}
+              </div>
+            )}
+            {open && canSend && contractor && !contractor.active && (
+              <p className="text-xs text-tinta-suave">Facção desativada: o link dela não abre. Reative na ficha dela para avisar.</p>
+            )}
+            {!l.contractor_id && (
+              <p className="text-xs text-tinta-suave">
+                Romaneio sem facção cadastrada: a conferência é na{" "}
+                <Link href={`/painel/${orgId}/produtos/${product.id}?aba=producao`} className={ui.link}>
+                  aba Produção do produto
+                </Link>
+                .
+              </p>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
