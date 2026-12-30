@@ -2,11 +2,12 @@ import { describe, expect, it } from "vitest";
 import { splitSegment } from "./edit";
 import { documento, saiaReta } from "./fixtures";
 import { addFinish, finishShapes, PEDRARIA_MAX_STONES, validateFinishes, type NewFinish } from "./finishes";
-import { migratePattern, pieceAtSize, validatePattern } from "./pattern";
+import { migratePattern, pieceAtSize, validatePattern, type PatternDocument } from "./pattern";
 import { garmentAtSize } from "./unfold";
 
 const PNG = "data:image/png;base64,iVBORw0KGgo=";
-const bordado: NewFinish = { kind: "bordado", anchor: "A", offset: { x: 100, y: 150 }, width: 80, height: 60, rotation: 0, image: PNG };
+const images = [{ id: "arte", data: PNG }];
+const bordado: NewFinish = { kind: "bordado", anchor: "A", offset: { x: 100, y: 150 }, width: 80, height: 60, rotation: 0, imageId: "arte" };
 /** Pedras de 4 mm a cada 10 mm na barra (segmento 2, de C a D, 200 mm), 5 mm para dentro. */
 const naBarra: NewFinish = { kind: "pedraria", segment: 2, distance: 5, from: 0, to: 1, stone: 4, spacing: 10, color: "#e8e8f0" };
 /** Retângulo de 60 × 40 mm com pedras de 3 mm a cada 8 mm. */
@@ -16,14 +17,14 @@ const inside = (p: { x: number; y: number }) => p.x > 0 && p.x < 200 && p.y > 0 
 const dist = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
 
 describe("formato 7", () => {
-  it("documento do formato 6 sobe até o atual sem mudar as partes; 9 é desconhecido", () => {
+  it("documento do formato 6 sobe até o atual sem mudar as partes; 10 é desconhecido", () => {
     const v6 = { ...documento(), schema: 6 };
-    expect(migratePattern(v6)).toEqual({ ...v6, schema: 8 });
-    expect(migratePattern({ ...documento(), schema: 9 })).toBeNull();
+    expect(migratePattern(v6)).toEqual({ ...v6, schema: 9 });
+    expect(migratePattern({ ...documento(), schema: 10 })).toBeNull();
   });
 
   it("bordado e pedraria (borda e área) passam na validação do molde", () => {
-    let doc = documento();
+    let doc: PatternDocument = { ...documento(), images };
     for (const f of [bordado, naBarra, naArea]) {
       const r = addFinish(doc, "frente", f);
       expect(r.finishId).not.toBeNull();
@@ -40,7 +41,7 @@ describe("formato 7", () => {
     expect(errs({ ...naBarra, color: "azul" } as NewFinish).join()).toMatch(/cor/);
     expect(errs(naBarra, { ...p, fold: 2 }).join()).toMatch(/dobra/);
     expect(errs({ ...naArea, width: 1000, height: 1000, stone: 2, spacing: 2 } as NewFinish).join()).toMatch(new RegExp(String(PEDRARIA_MAX_STONES)));
-    expect(errs({ ...bordado, image: "data:text/plain;base64,AAAA" } as NewFinish).join()).toMatch(/imagem do bordado/);
+    expect(errs({ ...bordado, imageId: "" } as NewFinish).join()).toMatch(/imagem do bordado/);
   });
 });
 
@@ -92,7 +93,7 @@ describe("bordado e pedraria na Prova", () => {
     const p = saiaReta();
     p.fold = 3;
     delete p.seamAllowanceByEdge;
-    let doc = documento([p]);
+    let doc: PatternDocument = { ...documento([p]), images };
     for (const f of [bordado, naBarra, naArea]) doc = addFinish(doc, "frente", f).doc;
     const g = garmentAtSize(doc, "M");
     const count = (kind: string) => g.finishes.filter((f) => f.shape.kind === kind).length;

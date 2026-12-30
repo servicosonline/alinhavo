@@ -4,7 +4,6 @@ import { documento, saiaCurva, saiaReta } from "./fixtures";
 import {
   addFinish,
   areaCorners,
-  FINISH_IMAGE_MAX,
   finishShapes,
   interiorSide,
   offsetPolyline,
@@ -18,11 +17,10 @@ import {
 import { migratePattern, pieceAtSize, validatePattern, type Piece } from "./pattern";
 import { garmentAtSize, PAIR_SUFFIX } from "./unfold";
 
-const PNG = "data:image/png;base64,iVBORw0KGgo=";
 const pesponto: NewFinish = { kind: "pesponto", segment: 2, distance: 10, rows: 2 };
 const ziper: NewFinish = { kind: "ziper", segment: 3, from: 0, to: 0.3 };
 const etiqueta: NewFinish = { kind: "etiqueta", anchor: "A", offset: { x: 60, y: 40 }, width: 40, height: 20, rotation: 0, text: "Sartelia" };
-const estampa: NewFinish = { kind: "estampa", anchor: "A", offset: { x: 100, y: 200 }, width: 120, height: 120, rotation: 15, image: PNG };
+const estampa: NewFinish = { kind: "estampa", anchor: "A", offset: { x: 100, y: 200 }, width: 120, height: 120, rotation: 15, imageId: "arte" };
 
 /** O ponto está dentro do retângulo 0..200 × 0..600 da saia reta? */
 const inside = (p: { x: number; y: number }) => p.x > 0 && p.x < 200 && p.y > 0 && p.y < 600;
@@ -30,12 +28,12 @@ const inside = (p: { x: number; y: number }) => p.x > 0 && p.x < 200 && p.y > 0 
 describe("formato 5", () => {
   it("documento do formato 4 sobe para o 5 sem mudar as partes", () => {
     const v4 = { ...documento(), schema: 4 };
-    expect(migratePattern(v4)).toEqual({ ...v4, schema: 8 });
+    expect(migratePattern(v4)).toEqual({ ...v4, schema: 9 });
   });
 
   it("acabamentos válidos passam na validação do molde", () => {
-    let doc = documento();
-    for (const f of [pesponto, ziper, etiqueta, estampa]) doc = addFinish(doc, "frente", f).doc;
+    let doc = { ...documento(), images: [{ id: "arte", data: "data:image/png;base64,iVBORw0KGgo=" }] };
+    for (const f of [pesponto, ziper, etiqueta, estampa]) doc = { ...addFinish(doc, "frente", f).doc, images: doc.images };
     expect(doc.pieces[0]!.finishes).toHaveLength(4);
     expect(validatePattern(doc)).toEqual([]);
   });
@@ -56,13 +54,6 @@ describe("validateFinishes", () => {
     expect(validateFinishes(com({ ...etiqueta, anchor: "Z" }))).toHaveLength(1);
     expect(validateFinishes(com({ ...etiqueta, width: 2 }))).toHaveLength(1);
     expect(validateFinishes(com({ ...etiqueta, text: "x".repeat(41) }))).toHaveLength(1);
-  });
-
-  it("a estampa só aceita imagem PNG, JPEG ou WebP em data URL e até o limite", () => {
-    expect(validateFinishes(com(estampa))).toEqual([]);
-    expect(validateFinishes(com({ ...estampa, image: "https://exemplo.com/a.png" }))).toHaveLength(1);
-    expect(validateFinishes(com({ ...estampa, image: "data:image/svg+xml;base64,PHN2Zz4=" }))).toHaveLength(1);
-    expect(validateFinishes(com({ ...estampa, image: `data:image/png;base64,${"A".repeat(FINISH_IMAGE_MAX)}` }))).toHaveLength(1);
   });
 
   it("recusa id repetido e tipo desconhecido", () => {
@@ -243,7 +234,7 @@ describe("zíper invisível (formato 8)", () => {
   it("documento do formato 7 sobe para o 8 sem mudar as partes: o zíper salvo continua aparente", () => {
     const v7 = { ...addFinish(documento(), "frente", ziper).doc, schema: 7 };
     const doc = migratePattern(v7)!;
-    expect(doc).toEqual({ ...v7, schema: 8 });
+    expect(doc).toEqual({ ...v7, schema: 9 });
     const [shape] = finishShapes(doc.pieces[0]!);
     expect(shape?.kind === "ziper" && shape.band.length > 0 && !shape.invisible).toBe(true);
   });

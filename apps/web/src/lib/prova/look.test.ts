@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emptyDocument, validatePattern } from "@alinhavo/geometry";
+import { addImageFinish, emptyDocument, garmentAtSize, validatePattern } from "@alinhavo/geometry";
 import { examplePants, exampleTop } from "../examples";
 import {
   addToLook,
@@ -113,5 +113,21 @@ describe("lookShade", () => {
     expect(lookShade("#4a6687", 2)).not.toBe(lookShade("#4a6687", 1));
     expect(lookShade("#ffffff", 2)).toBe("#ffffff");
     expect(lookShade("#000000", 1)).toBe("#000000");
+  });
+});
+
+describe("arte nas outras roupas do look", () => {
+  it("estampa e bordado chegam à Prova com a imagem, depois de renomear as partes", () => {
+    const at = { anchor: "", offset: { x: 20, y: 20 }, width: 50, height: 50, rotation: 0 };
+    const first = top.doc.pieces[0]!;
+    const print = "data:image/png;base64,AAAA";
+    const thread = "data:image/png;base64,BBBB";
+    let doc = addImageFinish(top.doc, first.id, { kind: "estampa", ...at, anchor: first.start }, { data: print }).doc;
+    doc = addImageFinish(doc, first.id, { kind: "bordado", ...at, anchor: first.start }, { data: thread }).doc;
+    const printed: LookOption = { ...top, doc };
+    const { extras } = lookSetup(addToLook(lookStart("Calça", "jeans"), printed, "malha"), [printed]);
+    const g = garmentAtSize(prefixPieces(extras[0]!.doc, "look1:"), "M");
+    const arts = g.finishes.filter((f) => f.piece.startsWith(`look1:${first.id}`)).map((f) => f.image);
+    expect(new Set(arts)).toEqual(new Set([print, thread]));
   });
 });

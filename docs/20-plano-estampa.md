@@ -1,6 +1,6 @@
 # 20 · Plano: estampa no nível do BlankBuilder (Fase 17, proposta em 22/12/2026)
 
-**Situação:** aprovado pelo Paulo em 22/12/2026, com as cinco decisões como propostas. A 17.1 está feita (branch `fase-17-1-estampa-no-tecido`), conferida na tela do `/experimentar`. A 17.2 está feita (branch `fase-17-2-estampa-ao-vivo`), junto com o arrastar, redimensionar e girar da 17.4, adiantados a pedido do Paulo no mesmo dia. A próxima etapa é a 17.3.
+**Situação:** aprovado pelo Paulo em 22/12/2026, com as cinco decisões como propostas. A 17.1 está feita (branch `fase-17-1-estampa-no-tecido`), conferida na tela do `/experimentar`. A 17.2 está feita (branch `fase-17-2-estampa-ao-vivo`), junto com o arrastar, redimensionar e girar da 17.4, adiantados a pedido do Paulo no mesmo dia. A 17.3 está feita (branch `fase-17-3-molde-schema-9`). A próxima etapa é a 17.4.
 
 Origem: os dois vídeos do BlankBuilder que o Paulo mandou em 22/12/2026 ([camiseta das serpentes](https://www.facebook.com/reel/2409485816122141) e [Urban Nature](https://www.facebook.com/reel/3917070945107056)). A parte do 3D (estúdio, tecido, bordas e costuras) já foi feita. A estampa tinha ficado para depois.
 
@@ -84,7 +84,7 @@ Tempo por quadro na camiseta com quatro estampas (Intel Iris Xe, 627 × 606, med
 | Alta | 7,9 ms | 7,3 a 8,4 ms |
 | Leve | 5,9 a 6,6 ms | 4,5 a 4,9 ms |
 
-O painel usado no teste limita a tela a 30 quadros por segundo, antes e depois, por isso a comparação é em ms. A medida é anterior ao último ajuste do shader (o brilho do tecido tomar a cor da tinta, poucas contas por ponto, só em "alta"). Não foi medido em celular. A nitidez no zoom ainda é a da imagem de 512 px, que muda na 17.3. A manga em par continua espelhada até a 17.3.
+O painel usado no teste limita a tela a 30 quadros por segundo, antes e depois, por isso a comparação é em ms. A medida é anterior ao último ajuste do shader (o brilho do tecido tomar a cor da tinta, poucas contas por ponto, só em "alta"). Não foi medido em celular. A nitidez no zoom ainda é a da imagem de 512 px, que mudou na 17.3, assim como a manga em par sempre espelhada.
 
 ### 17.2 A arte muda no 3D sem costurar de novo (Opus, médio)
 Branch: `fase-17-2-estampa-ao-vivo`.
@@ -114,6 +114,17 @@ Todos os campos desta fase entram de uma vez:
 **Testes:** migração a partir de cada schema; documento 8 e 9 aceitos no PGlite; `garmentAtSize` nos quatro modos do par; texto legível nas duas mangas.
 
 **Pronto quando:** um molde com a mesma arte em quatro lugares pesa como um molde com uma, e uma versão antiga abre igual.
+
+**Feito (29/12/2026).** O que vale saber antes da 17.4:
+
+- O id da imagem sai do conteúdo dela. Assim duas versões antigas, convertidas cada uma por si, dão o mesmo id à mesma arte, e a comparação de versões não acusa troca onde não houve.
+- A seleção do modo no par já entrou no painel de acabamentos ("No par"), só na estampa. O bordado do par continua espelhado, como antes.
+- Nome, escondida, opacidade e ajustes de imagem existem no formato e são conferidos, mas **ainda não têm tela nem mudam o desenho**: ficam para a 17.4 e a 17.6. Inverter as cores, da 17.6, ainda não tem campo.
+- A imagem sem uso sai a cada edição, não só ao salvar. O Desfazer guarda as imagens de cada passo.
+- O limite da Vercel é 4,5 MB por pedido, então os 3 MB cabem.
+- **A migração do banco precisa chegar antes do app.** Com o app novo e o banco antigo, salvar um molde é recusado. O jeito seguro são dois PRs: primeiro só a migração (ela aceita 1 a 9, então o app de hoje segue funcionando), depois o app.
+- **Voltar o app para trás depois tem custo:** a versão anterior não abre molde já salvo no formato 9.
+- Conferido na tela (camiseta do `/experimentar`): arte legível nas duas mangas, "só na esquerda", troca de imagem com a roupa seguindo sem recosturar, Desfazer e Refazer. O salvamento no painel só foi conferido pelos testes do banco, sem login.
 
 ### 17.4 Modo Estampa (Opus para arrastar e converter; Sonnet nas telas; grande)
 Branch: `fase-17-4-modo-estampa`. É a tela do vídeo.

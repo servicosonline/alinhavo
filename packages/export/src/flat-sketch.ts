@@ -1,4 +1,5 @@
 import {
+  finishOnPair,
   finishShapes,
   flattenOutline,
   unfoldPiece,
@@ -237,10 +238,11 @@ export function flatSketch(doc: PatternDocument): FlatSketch {
         piece.placement?.leg !== undefined,
       );
       for (const h of halves) target.outlines.push(h.map(rp), h.map((p) => rp({ x: -p.x, y: p.y })).reverse());
-      // A etiqueta de marca sai uma vez (na parte desenhada), não uma em cada parte do par.
+      // A etiqueta de marca sai uma vez, e a estampa pode ser só de um dos lados.
       for (const s of shapes) {
-        target.marks.push(mapShape(s, at, labels));
-        if (s.kind !== "etiqueta") target.marks.push(mapShape(s, mirror, labels));
+        const { drawn, copy } = finishOnPair(piece, s.id);
+        if (drawn) target.marks.push(mapShape(s, at, labels));
+        if (copy) target.marks.push(mapShape(s, mirror, labels));
       }
     } else {
       // Parte inteira: centrada na caixa dela.

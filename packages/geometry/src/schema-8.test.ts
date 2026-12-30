@@ -24,7 +24,7 @@ function comInternos(over: Partial<Piece> = {}): PatternDocument {
 describe("formato 8", () => {
   it("documento do formato 7 sobe para o 8 sem mudar nada além do número", () => {
     const v7 = { ...documento(), schema: 7 };
-    expect(migratePattern(v7)).toEqual({ ...v7, schema: 8 });
+    expect(migratePattern(v7)).toEqual({ ...v7, schema: 9 });
     expect(migratePattern({ ...documento(), schema: 7, seams: undefined })).toBeNull();
   });
 

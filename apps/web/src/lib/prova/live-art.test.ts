@@ -1,5 +1,5 @@
 import { garmentArt, garmentDecals, meshPiece } from "@alinhavo/cloth";
-import { addFinish, applyShrinkage, emptyDocument, garmentAtSize, moveArea, movePoint, removeFinish, type PatternDocument, type Piece } from "@alinhavo/geometry";
+import { addImageFinish, applyShrinkage, emptyDocument, garmentAtSize, moveArea, movePoint, removeFinish, setFinishImage, type PatternDocument, type Piece } from "@alinhavo/geometry";
 import { describe, expect, it } from "vitest";
 import { keepSame } from "../same-value";
 import { applyProvaAdjustment } from "./adjustment";
@@ -7,7 +7,7 @@ import { wornDocument } from "./cloth-state";
 import { liveArt, onlyPrintsDiffer, withoutPrints } from "./live-art";
 
 const PNG = "data:image/png;base64,iVBORw0KGgo=";
-const area = { anchor: "A", offset: { x: 60, y: 120 }, width: 80, height: 50, rotation: 20, image: PNG };
+const area = { anchor: "A", offset: { x: 60, y: 120 }, width: 80, height: 50, rotation: 20 };
 
 const piece = (id: string, extra: Partial<Piece> = {}): Piece => ({
   id,
@@ -25,8 +25,8 @@ function bare(): PatternDocument {
 }
 function printed(): PatternDocument {
   let doc = bare();
-  for (const id of ["a", "dobra", "par"]) doc = addFinish(doc, id, { kind: "estampa", ...area }).doc;
-  return addFinish(doc, "a", { kind: "bordado", ...area }).doc;
+  for (const id of ["a", "dobra", "par"]) doc = addImageFinish(doc, id, { kind: "estampa", ...area }, { data: PNG }).doc;
+  return addImageFinish(doc, "a", { kind: "bordado", ...area }, { data: PNG }).doc;
 }
 
 /** O que o Worker manda para um molde. */
@@ -56,15 +56,32 @@ describe("o molde que o Worker costura", () => {
     const doc = printed();
     const id = doc.pieces[0]!.finishes![0]!.id;
     const state = { seen: withoutPrints(doc), kept: withoutPrints(doc) };
-    for (const next of [moveArea(doc, "a", id, { x: 15, y: 0 }), removeFinish(doc, "a", id), addFinish(doc, "a", { kind: "estampa", ...area }).doc]) {
+    for (const next of [moveArea(doc, "a", id, { x: 15, y: 0 }), removeFinish(doc, "a", id), addImageFinish(doc, "a", { kind: "estampa", ...area }, { data: PNG }).doc]) {
       expect(next).not.toBe(doc);
       expect(onlyPrintsDiffer(doc, next)).toBe(true);
       expect(keepSame(state, withoutPrints(next)).kept).toBe(state.kept);
     }
     // A primeira estampa e a última, numa parte que não tem mais nenhum acabamento.
-    const first = addFinish(bare(), "par", { kind: "estampa", ...area });
+    const first = addImageFinish(bare(), "par", { kind: "estampa", ...area }, { data: PNG });
     expect(onlyPrintsDiffer(bare(), first.doc)).toBe(true);
     expect(onlyPrintsDiffer(first.doc, removeFinish(first.doc, "par", first.finishId!))).toBe(true);
+  });
+
+  it("pôr, trocar ou apagar uma arte de imagem nova também não troca: a imagem dela não vai ao Worker", () => {
+    const doc = printed();
+    const id = doc.pieces[0]!.finishes![0]!.id;
+    const OUTRA = "data:image/png;base64,AAAA";
+    const added = addImageFinish(doc, "a", { kind: "estampa", ...area }, { data: OUTRA });
+    // Apagar deixa a imagem sem uso no documento até a limpeza do editor.
+    for (const next of [added.doc, setFinishImage(doc, "a", id, { data: OUTRA }), removeFinish(added.doc, "a", added.finishId!)]) {
+      expect(next.images).toHaveLength(2);
+      expect(onlyPrintsDiffer(doc, next)).toBe(true);
+    }
+    // Num molde sem outra imagem, a primeira arte.
+    expect(onlyPrintsDiffer(bare(), addImageFinish(bare(), "a", { kind: "estampa", ...area }, { data: PNG }).doc)).toBe(true);
+    // A imagem do bordado vai: ela tem volume.
+    expect(withoutPrints(doc).images).toHaveLength(1);
+    expect(onlyPrintsDiffer(doc, setFinishImage(doc, "a", doc.pieces[0]!.finishes![1]!.id, { data: OUTRA }))).toBe(false);
   });
 
   it("troca quando o molde ou outro acabamento muda", () => {

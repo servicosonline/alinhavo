@@ -9,6 +9,9 @@ import {
   segmentLengths,
   type Finish,
   type NewFinish,
+  type NewImage,
+  type NewImageFinish,
+  type PairMode,
   type Piece,
 } from "@alinhavo/geometry";
 import { useEffect, useRef, useState } from "react";
@@ -35,6 +38,9 @@ type Props = {
   composition: string | null;
   /** `edgeAllowanceMm`: margem do segmento do acabamento, posta junto (zíper invisível). */
   onAdd: (finish: NewFinish, edgeAllowanceMm?: number) => boolean;
+  /** Estampa ou bordado, com a imagem que entra no molde. */
+  onAddImage: (finish: NewImageFinish, image: NewImage) => boolean;
+  onReplaceImage: (id: string, image: NewImage) => boolean;
   onUpdate: (id: string, patch: Partial<NewFinish>) => boolean;
   onRemove: (id: string) => void;
   /** Acabamento escolhido no quadro: a linha dele fica em destaque e vem para a vista. */
@@ -48,7 +54,7 @@ const small = "rounded border border-tinta/20 bg-white px-1.5 py-1 text-xs";
  * estampa num retângulo preso a um ponto. Medidas em cm na tela, mm no molde.
  * O que não validar não entra (a mensagem diz).
  */
-export function FinishesPanel({ piece, readOnly, composition, onAdd, onUpdate, onRemove, selectedId }: Props) {
+export function FinishesPanel({ piece, readOnly, composition, onAdd, onAddImage, onReplaceImage, onUpdate, onRemove, selectedId }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -78,8 +84,10 @@ export function FinishesPanel({ piece, readOnly, composition, onAdd, onUpdate, o
     setBusy(false);
     if ("error" in r) return setError(r.error);
     const id = replacing.current;
-    if (id) update(id, { image: r.image });
-    else add(creating.current === "bordado" ? defaultEmbroidery(piece, r.image, r.width, r.height) : defaultPrint(piece, r.image, r.width, r.height));
+    const image = { data: r.image, width: r.width, height: r.height };
+    const fresh = creating.current === "bordado" ? defaultEmbroidery : defaultPrint;
+    const done = id ? onReplaceImage(id, image) : onAddImage(fresh(piece, r.width, r.height), image);
+    setError(done ? null : "Não foi possível pôr essa imagem.");
   }
   const pickImage = (kind: "estampa" | "bordado") => {
     replacing.current = null;
@@ -110,6 +118,7 @@ export function FinishesPanel({ piece, readOnly, composition, onAdd, onUpdate, o
           number={n + 1}
           readOnly={readOnly}
           selected={f.id === selectedId}
+          paired={piece.cutPair === true}
           segmentLength={"segment" in f ? (lengths[f.segment] ?? 0) : 0}
           segmentOptions={segmentOptions}
           pointOptions={pointOptions}
@@ -189,6 +198,7 @@ function FinishRow({
   number,
   readOnly,
   selected,
+  paired,
   segmentLength,
   segmentOptions,
   pointOptions,
@@ -200,6 +210,8 @@ function FinishRow({
   number: number;
   readOnly: boolean;
   selected: boolean;
+  /** Parte de cortar par: a estampa escolhe como sai na outra peça. */
+  paired: boolean;
   segmentLength: number;
   segmentOptions: React.ReactNode;
   pointOptions: React.ReactNode;
@@ -407,6 +419,23 @@ function FinishRow({
             </select>
           </label>
           {f.kind === "etiqueta" && <LabelText value={f.text} disabled={readOnly} onCommit={(text) => onUpdate({ text })} />}
+          {f.kind === "estampa" && paired && (
+            <label className="block text-xs">
+              <span className="font-medium">No par</span>
+              <select
+                className={`${ui.input} mt-1 py-1.5 text-sm`}
+                value={f.pairMode ?? ""}
+                disabled={readOnly}
+                onChange={(e) => onUpdate({ pairMode: (e.target.value || undefined) as PairMode | undefined })}
+                data-pair-mode
+              >
+                <option value="">Nas duas peças, sem espelhar</option>
+                <option value="espelhar">Nas duas, espelhada na outra</option>
+                <option value="esquerda">Só na esquerda do corpo</option>
+                <option value="direita">Só na direita do corpo</option>
+              </select>
+            </label>
+          )}
           {(f.kind === "estampa" || f.kind === "bordado") && !readOnly && (
             <button type="button" className={`${ui.buttonGhost} w-full`} onClick={onReplaceImage}>
               Trocar imagem
