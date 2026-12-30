@@ -75,7 +75,7 @@ const pode = (u: User, orgId: string) =>
 const RECUSA = /row-level security|sem permissão/;
 
 /** Uma escrita de verdade de cada acesso: tabela, função ou arquivo. Devolve se passou. */
-const ESCRITAS: Record<Exclude<AccessKey, "moldes">, (c: Ctx, u: User) => (() => Promise<unknown>)[]> = {
+const ESCRITAS: Record<Exclude<AccessKey, "moldes" | "valores">, (c: Ctx, u: User) => (() => Promise<unknown>)[]> = {
   colecao: (c, u) => [
     () => as(db, u, (q) => q.query("insert into public.products (org_id, name) values ($1, 'Blusa')", [c.orgId])),
     () => as(db, u, (q) => q.query("insert into public.fabrics (org_id, name) values ($1, 'Sarja')", [c.orgId])),
@@ -130,8 +130,8 @@ describe("a tabela dos acessos", () => {
     const chaves = (await db.query<{ k: string[] }>("select private.access_keys() as k")).rows[0]!.k;
     expect(chaves).toEqual([...ACCESS_KEYS]);
     for (const k of ACCESS_KEYS) {
-      const r = (await db.query<{ need: string | null; name: string }>("select private.access_requires($1) as need, private.access_name($1) as name", [k])).rows[0]!;
-      expect(r).toEqual({ need: ACCESS_REQUIRES[k] ?? null, name: ACCESS_NAME[k] });
+      const r = (await db.query<{ need: string[]; name: string }>("select private.access_requires($1) as need, private.access_name($1) as name", [k])).rows[0]!;
+      expect(r).toEqual({ need: ACCESS_REQUIRES[k] ?? [], name: ACCESS_NAME[k] });
     }
     // Todas as combinações de cada acesso (não dito, sim e não), nos cinco papéis.
     const diffs: AccessDiff[] = [{}];
@@ -292,6 +292,7 @@ describe("o que é recusado", () => {
     ["bloqueado ligado", "estilista", { moldes: true }, /"Moldes e medidas" pede outro papel/],
     ["escrita na leitura", "leitura", { encaixe: true }, /"Encaixe" pede outro papel/],
     ["dependência quebrada", "modelista", { colecao: false, producao: true }, /"Produção e facções" pede também "Coleções e produtos"/],
+    ["pagamentos sem ver valores", "modelista", { valores: false, pagamentos: true }, /"Pagamentos às facções" pede também "Ver valores"/],
     ["pagamentos sem produção", "estilista", { producao: false, pagamentos: true }, /"Pagamentos às facções" pede também "Produção e facções"/],
   ];
   it("no convite e na equipe, com o motivo em português", async () => {

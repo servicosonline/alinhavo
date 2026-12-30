@@ -25,7 +25,7 @@ Rascunho para orientar a Fase 0. Toda tabela de negócio tem `org_id`, `created_
 | admin | sim | sim | sim | menos owner | não |
 | modelista, estilista, leitura | sim | não | não | não | não |
 
-**Acessos por pessoa** (Fase 18.1, migração `20261223125000_acessos_por_pessoa.sql`, testes em `tests-pglite/acessos.test.ts`). O papel dá o mínimo e o padrão; `access` guarda só a diferença (`{}` = igual ao papel):
+**Acessos por pessoa** (Fase 18.1, migração `20261223125000_acessos_por_pessoa.sql`, testes em `tests-pglite/acessos.test.ts`; o acesso `valores` entrou em `20261231110000_acesso_ver_valores.sql`, testes em `valores.test.ts`). O papel dá o mínimo e o padrão; `access` guarda só a diferença (`{}` = igual ao papel):
 
 | Acesso (chave) | owner, admin | modelista | estilista | leitura | Função |
 |---|---|---|---|---|---|
@@ -34,11 +34,17 @@ Rascunho para orientar a Fase 0. Toda tabela de negócio tem `org_id`, `created_
 | `aprovacao` | mínimo | ligado | desligado | bloqueado | `private.can_request_approval` |
 | `encaixe` | mínimo | ligado | desligado | bloqueado | `private.can_nest` |
 | `producao` (pede `colecao`) | mínimo | ligado | ligado | bloqueado | `private.can_manage_production`, `can_manage_contractors`; o romaneio pede este acesso com `can_edit_products` (o plano Estilista também tem romaneio) |
-| `pagamentos` (pede `producao`) | mínimo | desligado | desligado | bloqueado | `private.can_pay_contractors` |
+| `valores` | mínimo | ligado | ligado | desligado | `private.can_see_values`, nas funções de leitura abaixo |
+| `pagamentos` (pede `producao` e `valores`) | mínimo | desligado | desligado | bloqueado | `private.can_pay_contractors` |
 
 - A regra está em `private.access_rule` e, igual, em `apps/web/src/lib/member-access.ts`. Quem confere é `private.has_access(org, acesso)`; o plano vale por cima.
 - Escrever: no convite, o gatilho confere e recusa o que o papel não permite; na equipe, só por `set_member_access(org, pessoa, papel, acessos, pode_criar_orgs)` (dono e admin). Trocar o papel limpa os acessos. `accept_invite` copia, descartando o que a regra não permite mais.
 - Os assentos da cobrança seguem só o papel. Toda mudança vai para a atividade (`acessos_mudaram`).
+- `valores` é o único opcional de Só leitura. Quem já estava na equipe com esse papel ficou com ele ligado. Se o papel não muda e o pedido de `set_member_access` não traz `valores`, fica como estava: a tela que o mostrar manda sempre `true` ou `false`.
+- **Funções de leitura dos valores** (sem o acesso, voltam vazias; o plano não entra): `fabric_values`, `trim_values`, `product_values`, `collection_values`, `org_values`, `roi_values` e `subcontract_lot_values`. Contato, documento e observações das facções pedem `producao`: `contractor_details` e `subcontract_lot_contacts`.
+- **Ficha:** `tech_pack_data(org, ids)` e `tech_pack_summaries(org, produtos)` (a última de cada produto, só o que o custo e a grade usam) servem a todo membro; sem `valores`, vêm com `values_hidden` e sem os valores. **Todo valor em reais dentro da ficha tem `Cents` no nome do campo.** `tech_pack_sketch` dá só o desenho e `products_laundry` diz se o produto passa pela lavanderia.
+- **Escrever valores pede `valores`:** gatilhos `*_values_write` em tecidos, aviamentos, produtos, coleções e remessas recusam a coluna de quem não o tem (o formulário omite o campo). Gerar a ficha (`create_tech_pack`) e ler ou criar o link da facção também pedem. O lacre da piloto não pede.
+- `inherit_product_box(produto, origem)` copia custos e aviamentos de um modelo da organização, para quem edita produtos. `save_roi_settings(...)` grava "Como era antes" (dono e admin).
 - Onde as seções abaixo dizem "quem edita moldes" ou "quem edita produtos" para encaixe, aprovação, produção e pagamentos, vale esta tabela.
 
 ### Login de IA (Fase 19, etapa A)
@@ -228,7 +234,7 @@ O que a prova pede para mudar no molde, como uma lista que quem modela resolve. 
 | `contractor_links` | **(feito)** org_id, contractor_id, token (o segredo), expires_at? (sem prazo por padrão), revoked_at, last_opened_at, open_count, created_by. Um ativo por facção (índice parcial) |
 | `product_subcontract_lots` | **(feito)** ganhou o que a facção informa: received_at, received_quantities (tamanho → peças), received_notes; declared_first_qty, declared_second_qty, declared_lost_qty (totais até agora), declared_notes, declared_at; e return_checked_at (última conferência, gatilho) |
 
-- **Link:** só quem cadastra facções lê o token (RLS) e cria ou cancela, por `create_contractor_link(facção, dias?)` (troca: revoga o anterior) e `revoke_contractor_link(id)`. Facção desativada não ganha link.
+- **Link:** só quem tem Produção e Ver valores lê o token (RLS) e cria, por `create_contractor_link(facção, dias?)` (troca: revoga o anterior); quem cadastra facções cancela, por `revoke_contractor_link(id)`. Facção desativada não ganha link.
 - **Sem conta:** `public_contractor(token)` (abertura contada; remessas da facção sem as canceladas e com as encerradas dos últimos 60 dias; campo a campo, sem observação interna, documento, pagamentos nem custo), `contractor_confirm_receipt(token, remessa, quantidades, obs)` e `contractor_report_return(token, remessa, 1ª, 2ª, extravio, obs)`. Link revogado, vencido, de facção desativada ou de organização fora do plano Confecção dá o mesmo "indisponível"; remessa de outra facção, cancelada ou encerrada recusa (22023).
 - **Declarado × conferido (decisão 3 da Fase 11):** as funções só escrevem as colunas da facção; `returned_*` e `status` continuam da confecção, e o saldo usa só eles. O app não escreve as colunas da facção (update por coluna). Retorno a conferir = `declared_at` depois de `return_checked_at`.
 - **Retorno por tamanho (Fase 13.8, `20261220100000_retorno_por_tamanho.sql`):** `declared_by_size` (da facção, só pela função) e `returned_by_size` (da confecção), `{ "M": { "first", "second", "lost" } }`. Com a divisão, um gatilho grava os totais como a soma dela; total novo sem a divisão a apaga; `null` = romaneio só com os totais, que continua valendo. Limite por tamanho: para a facção, o recebido confirmado (sem confirmação, o enviado); para a confecção, o maior entre os dois. `contractor_report_return` ganhou `p_sizes` (a chamada antiga, só com os totais, continua valendo).
