@@ -2,7 +2,7 @@
 
 Software web para confecções: modelagem 2D, prova virtual 3D, encaixe e gestão de coleção. A proposta completa está em `docs/` (comece por `docs/02-produto-alinhavo.md` e `docs/03-arquitetura.md`).
 
-**Nome do produto: Sartelia** (feminino, "a Sartelia"; era Alinhavo até 22/12/2026, plano em `docs/23-plano-troca-de-nome.md`). `BRAND` em `apps/web/src/lib/brand.ts`; o título de uma tela é só o nome dela, e o `app/layout.tsx` acrescenta "· Sartelia". "alinhavo" em minúsculas é o ponto de costura, os pacotes `@alinhavo/*` e chaves internas (`alinhavo:*`, `alv_`), que não mudam; `lib/brand.test.ts` falha se o nome antigo voltar. Os webhooks saem com `X-Sartelia-*` e também com os `X-Alinhavo-*`. Página pública nova entra em `app/sitemap.ts`.
+**Nome do produto: Sartelia** (feminino, "a Sartelia"; era Alinhavo até 22/12/2026, plano em `docs/23-plano-troca-de-nome.md`). `BRAND` em `apps/web/src/lib/brand.ts`; o título de uma tela é só o nome dela, e o `app/layout.tsx` acrescenta "· Sartelia". "alinhavo" em minúsculas é o ponto de costura, os pacotes `@alinhavo/*` e chaves internas (`alinhavo:*`, `alv_`), que não mudam; `lib/brand.test.ts` falha se o nome antigo voltar. Os webhooks saem com `X-Sartelia-*` e também com os `X-Alinhavo-*`. Página pública nova entra em `app/sitemap.ts`. **O site está fora dos buscadores** (decisão do Paulo, 30/12/2026): `SEARCH_ENGINES_ALLOWED` em `lib/search-engines.ts` põe `noindex` em toda resposta; ligar só quando o Paulo pedir.
 
 ## Stack
 - Monorepo **npm workspaces + Turborepo**, Node 24 (`.nvmrc`).
