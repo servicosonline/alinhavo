@@ -70,7 +70,7 @@ const PAPEIS = [
     titulo: "Constrói, gradua e ajusta o molde uma vez só.",
     entrega: "Molde 2D + grade PP–GG sincronizados com a Prova 3D.",
     itens: [
-      "Desenha do zero, parte de uma base da biblioteca ou traz o molde de papel pelo Scan",
+      "Desenha do zero, parte de uma base, importa o DXF-AAMA do seu programa ou traz o molde de papel pelo Scan",
       "Veste o manequim com a tabela de medidas real da marca, tamanho por tamanho",
       "Alongou ou soltou na Prova 3D? O molde 2D já salva a versão nova com a medida exata",
     ],
@@ -116,7 +116,7 @@ const PERGUNTAS = [
   },
   {
     p: "Já uso outro CAD. Consigo trazer meus moldes?",
-    r: "Hoje a Sartelia exporta DXF-AAMA, mas ainda não importa arquivos de outros programas. Molde de papel entra pelo Scan: você fotografa ao lado de uma folha de marcadores e ele vira molde digital (o Scan ainda está em testes com fotos reais).",
+    r: "Sim. Exporte o molde em DXF-AAMA no seu programa e importe aqui: dá para testar sem cadastro. Costuras, dobra e posição no corpo você marca depois, no editor. Molde de papel entra pelo Scan: você fotografa ao lado de uma folha de marcadores e ele vira molde digital (o Scan ainda está em testes com fotos reais).",
   },
   {
     p: "Meus moldes ficam seguros? E se eu sair?",
