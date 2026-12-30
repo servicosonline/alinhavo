@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
+import { canonical } from "@/lib/canonical";
 import { DemoHeader } from "@/components/demo-header";
 import { DxfImportStudio } from "@/components/import/dxf-import-studio";
 import { PageHeader } from "@/components/page-shell";
 import { TrialNudge } from "@/components/trial-nudge";
 
 export const metadata: Metadata = {
+  ...canonical("/experimentar/importar"),
   title: "Experimente importar DXF",
   description: "Abra um molde em DXF-AAMA do seu CAD no editor da Sartelia. O arquivo é lido no navegador; nada é salvo.",
 };

@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import type { Metadata } from "next";
 import Image, { getImageProps, type StaticImageData } from "next/image";
 import Link from "next/link";
+import { canonical } from "@/lib/canonical";
 import { BrandLogo } from "@/components/brand-mark";
 import { SharePage } from "@/components/estilistas/share-page";
 import { formatMoney } from "@/lib/money";
@@ -31,8 +32,7 @@ const descricao = `Veja o custo da peça, o tecido de cada corte, as OPs atrasad
 export const metadata: Metadata = {
   title: { absolute: titulo },
   description: descricao,
-  // Sem o endereço do site definido, um canônico relativo apontaria para o lugar errado.
-  ...(process.env.NEXT_PUBLIC_SITE_URL ? { alternates: { canonical: "/confeccoes" } } : {}),
+  ...canonical("/confeccoes"),
   openGraph: { title: "Veja por onde o lucro escapa", description: descricao, siteName: "Sartelia", locale: "pt_BR", type: "website" },
 };
 

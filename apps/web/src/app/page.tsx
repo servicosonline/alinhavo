@@ -1,7 +1,10 @@
 import type { Metadata } from "next";
 import type { CSSProperties } from "react";
-import Image from "next/image";
+import Image, { getImageProps } from "next/image";
 import Link from "next/link";
+import { canonical } from "@/lib/canonical";
+import { siteUrl } from "@/lib/site-url";
+import { homeStructuredData } from "@/lib/structured-data";
 import { Carretel, FichaPronta, FitaMetrica, Manequim, ManequimGiro, RiscoEncaixe, RoloDesenrolando, RoloTecido, SimboloEmPartes, Tesoura } from "@/components/landing/art";
 import { InstallApp } from "@/components/install-app";
 import { BrandLogo, BrandSymbol } from "@/components/brand-mark";
@@ -14,6 +17,7 @@ import "@/components/landing/landing.css";
 import { BRAND_TITLE } from "@/lib/brand";
 
 export const metadata: Metadata = {
+  ...canonical("/"),
   title: BRAND_TITLE,
   description:
     "Molde, prova 3D e encaixe no mesmo arquivo, direto no navegador. A cliente aprova por link. Para modelistas e confecções.",
@@ -150,6 +154,11 @@ function Carregando() {
   );
 }
 
+/** A mesma imagem, já reduzida pelo Next, serve de pôster do vídeo. */
+const POSTER = getImageProps({ src: "/landing/prova-jeans.jpg", width: 1280, height: 800, alt: "" }).props.src;
+/** O contrário do que o CSS usa para esconder o vídeo (landing.css): sem fonte, o navegador não o baixa. */
+const COM_VIDEO = "(min-width: 640px) and (prefers-reduced-motion: no-preference)";
+
 function Notebook() {
   return (
     <figure className="lp-notebook">
@@ -161,11 +170,11 @@ function Notebook() {
           loop
           playsInline
           preload="metadata"
-          poster="/landing/prova-jeans.jpg"
+          poster={POSTER}
           aria-label="Tela real da Prova 3D da Sartelia: o conjunto calça e top costurando no corpo, depois o mapa de pressão"
         >
-          <source src="/landing/prova-jeans.webm" type="video/webm" />
-          <source src="/landing/prova-jeans.mp4" type="video/mp4" />
+          <source src="/landing/prova-jeans.webm" type="video/webm" media={COM_VIDEO} />
+          <source src="/landing/prova-jeans.mp4" type="video/mp4" media={COM_VIDEO} />
         </video>
         <Image
           className={`lp-screen lp-still`}
@@ -173,7 +182,8 @@ function Notebook() {
           width={1280}
           height={800}
           alt="Tela real da Prova 3D da Sartelia: conjunto calça e top em jeans no corpo realista"
-          priority
+          sizes="(min-width: 1280px) 680px, (min-width: 1024px) 55vw, 92vw"
+          loading="eager"
         />
       </div>
       <div className="lp-base" aria-hidden="true" />
@@ -186,7 +196,7 @@ function CelularMini() {
   return (
     <div className="lp-phone-mini" aria-hidden="true">
       <div>
-        <Image src="/landing/moletom-frente.jpg" width={900} height={1200} alt="" className="h-full w-full object-cover" />
+        <Image src="/landing/moletom-frente.jpg" width={900} height={1200} sizes="230px" alt="" className="h-full w-full object-cover" />
         <span className="absolute inset-x-2 bottom-2 rounded-md bg-tinta py-1 text-center text-[10px] font-medium text-papel">
           Aprovado ✓
         </span>
@@ -212,7 +222,7 @@ function Celular() {
           <div className="mt-3 grid grid-cols-3 gap-1.5">
             {fotos.map(([src, nome]) => (
               <div key={nome}>
-                <Image src={src} width={900} height={1200} alt="" className="aspect-[3/4] w-full rounded-md border border-tinta/15 object-cover" />
+                <Image src={src} width={900} height={1200} sizes="150px" alt="" className="aspect-[3/4] w-full rounded-md border border-tinta/15 object-cover" />
                 <p className="text-center text-[10px] text-tinta-suave">{nome}</p>
               </div>
             ))}
@@ -238,6 +248,8 @@ function Celular() {
 export default function Home() {
   return (
     <main className="flex flex-1 flex-col overflow-x-clip">
+      {/* O "<" vai escapado para nada fechar a marca antes da hora (guia de JSON-LD do Next). */}
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(homeStructuredData(siteUrl)).replace(/</g, "\\u003c") }} />
       <Carregando />
       <div className="lp-progresso" aria-hidden="true" />
       <LandingMotion />
@@ -432,13 +444,13 @@ export default function Home() {
 
           <div className="relative mt-14 grid gap-6 md:grid-cols-[1.35fr_1fr] md:gap-24 lg:gap-40">
             <figure data-speed="0.15" className="papel-milimetrado relative overflow-hidden rounded-2xl border border-tinta/10 bg-white">
-              <Image src="/landing/molde-conjunto.png" width={898} height={768} alt="Molde real do conjunto no editor da Sartelia: frente e costas do top e da calça, com margem de costura" className="w-full" />
+              <Image src="/landing/molde-conjunto.png" width={898} height={768} sizes="(min-width: 1280px) 600px, (min-width: 768px) 55vw, 92vw" alt="Molde real do conjunto no editor da Sartelia: frente e costas do top e da calça, com margem de costura" className="w-full" />
               <figcaption className="absolute bottom-3 left-4 rounded-md bg-white/90 px-2 py-1 font-mono text-xs text-tinta-suave">
                 Molde · v1 → <b className="text-linha">v2</b>
               </figcaption>
             </figure>
             <figure data-speed="-0.2" className="relative overflow-hidden rounded-2xl border border-tinta/10 bg-papel">
-              <Image src="/landing/jeans-frente.jpg" width={900} height={1200} alt="Prova 3D real: o mesmo conjunto vestido no corpo realista, em jeans" className="h-full w-full object-cover" />
+              <Image src="/landing/jeans-frente.jpg" width={900} height={1200} sizes="(min-width: 1280px) 450px, (min-width: 768px) 40vw, 92vw" alt="Prova 3D real: o mesmo conjunto vestido no corpo realista, em jeans" className="h-full w-full object-cover" />
               <figcaption className="absolute bottom-3 left-4 rounded-md bg-white/90 px-2 py-1 font-mono text-xs text-tinta-suave">Prova 3D · M · jeans</figcaption>
               <div className="absolute top-4 right-4 w-44 rounded-xl border border-tinta/10 bg-white p-4 shadow-lg">
                 <p className="font-mono text-[10px] tracking-[0.12em] text-tinta-suave uppercase">Ajuste na prova</p>
@@ -521,8 +533,8 @@ export default function Home() {
           </div>
           <div className="relative mx-auto w-[280px] sm:w-[330px]">
             {/* Fotos de trás: andam mais rápido que o celular. */}
-            <Image data-speed="-0.7" src="/landing/moletom-costas.jpg" width={900} height={1200} alt="" aria-hidden="true" className="lp-foto-voo absolute top-[6%] -left-[44%] hidden w-[46%] -rotate-[9deg] sm:block" />
-            <Image data-speed="-0.35" src="/landing/moletom-lado.jpg" width={900} height={1200} alt="" aria-hidden="true" className="lp-foto-voo absolute top-[52%] -right-[42%] hidden w-[42%] rotate-[8deg] sm:block" />
+            <Image data-speed="-0.7" src="/landing/moletom-costas.jpg" width={900} height={1200} sizes="150px" alt="" aria-hidden="true" className="lp-foto-voo absolute top-[6%] -left-[44%] hidden w-[46%] -rotate-[9deg] sm:block" />
+            <Image data-speed="-0.35" src="/landing/moletom-lado.jpg" width={900} height={1200} sizes="150px" alt="" aria-hidden="true" className="lp-foto-voo absolute top-[52%] -right-[42%] hidden w-[42%] rotate-[8deg] sm:block" />
             <div className="lp-celular-voo relative">
               <div className="lp-flutua" style={flutua(6, -1.2)}>
                 <Celular />

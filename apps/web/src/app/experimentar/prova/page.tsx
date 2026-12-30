@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
+import { canonical } from "@/lib/canonical";
 import { DemoHeader } from "@/components/demo-header";
 import { Loading, Trail } from "@/components/page-shell";
 import { TrialNudge } from "@/components/trial-nudge";
@@ -10,6 +11,7 @@ import { readOrigin } from "@/lib/signup-origin";
 import { ProvaDemo } from "./prova-demo";
 
 export const metadata: Metadata = {
+  ...canonical("/experimentar/prova"),
   title: "Prova 3D",
   description: "Veja o molde costurado e vestido num manequim, simulado no seu navegador. Nada é salvo.",
 };
