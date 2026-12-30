@@ -207,7 +207,7 @@ export function OrderLotList({
                     </div>
                   )}
                 </dl>
-                {canPay && l.contractor_id && (
+                {canPay && l.contractor_id && l.status !== "cancelado" && (
                   <details>
                     <summary className={`${ui.buttonGhost} inline-flex cursor-pointer`}>Registrar pagamento</summary>
                     <div className="mt-3 space-y-2">
