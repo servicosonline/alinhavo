@@ -9,7 +9,7 @@ import { SharePage } from "@/components/estilistas/share-page";
 import { PARTES, VARIANTES } from "@/components/estilistas/variantes";
 import { FITTING_CRITERIA, FITTING_MAX_ROUNDS } from "@/lib/fittings";
 import { formatMoney } from "@/lib/money";
-import { planById, planMonthlyCents, TRIAL_DAYS } from "@/lib/plans";
+import { ANNUAL_MONTHS, FOUNDER, planById, planChargeCents, TRIAL_DAYS } from "@/lib/plans";
 import "./estilistas.css";
 
 /*
@@ -34,7 +34,11 @@ const reais = (cents: number | null | undefined) => (cents == null ? "em breve" 
 const confeccao = planById("confeccao");
 const completo = reais(confeccao.precoPorUsuarioCents);
 const assento = reais(confeccao.precoEstilistaCents);
-const dupla = reais(planMonthlyCents(confeccao, { full: 1, stylists: 1 }));
+/** Os dois jeitos mais comuns de contratar. Preço só de `lib/plans.ts`. */
+const CASOS = [
+  { quem: "Só você", como: "Você faz o molde ou recebe o DXF da modelista de fora.", conta: "1 assento completo", seats: { full: 1, stylists: 0 } },
+  { quem: "Você e a modelista na equipe", como: "Cada uma com o seu acesso, na mesma peça.", conta: "1 completo + 1 de estilista", seats: { full: 1, stylists: 1 } },
+].map((c) => ({ ...c, mes: reais(planChargeCents(confeccao, c.seats, "mensal")), ano: reais(planChargeCents(confeccao, c.seats, "anual")) }));
 
 const CRIAR = "/entrar?modo=criar";
 const h2 = "font-display text-4xl leading-[1.04] font-semibold tracking-[-0.025em] text-balance sm:text-5xl";
@@ -88,7 +92,11 @@ const PERGUNTAS = [
   },
   {
     p: "Minha modelista é de fora e usa outro programa. Funciona?",
-    r: "Funciona. Ela pode trazer o molde em DXF-AAMA, o formato de troca entre programas de modelagem, ou entrar na sua equipe por convite, com o assento completo.",
+    r: "Funciona. Ela manda o molde em DXF-AAMA, o formato de troca entre programas de modelagem, e quem tem o assento completo importa e marca as costuras no editor. Se preferir, ela entra na sua equipe por convite, com o assento completo.",
+  },
+  {
+    p: "Tem fidelidade? E se eu não assinar depois do teste?",
+    r: "Não tem fidelidade: você cancela quando quiser, direto na plataforma. Se não assinar, a coleção, as provas e as fichas que você montou continuam abertas para consulta. Só não dá para criar nem mudar.",
   },
   {
     p: "Consigo mandar a ficha para quem não usa a Sartelia?",
@@ -417,24 +425,37 @@ export default function Estilistas() {
               faz o molde. Quem só acompanha e comenta não paga.
             </p>
             <p className="mt-4 max-w-xl text-lg leading-relaxed text-tinta-suave">
-              Nos {TRIAL_DAYS} dias de teste, tudo fica liberado. Depois você assina ou fica no Grátis, que guarda um molde com a prova 3D, sem a coleção.
+              Nos {TRIAL_DAYS} dias de teste, tudo fica liberado. Depois você assina ou fica no Grátis, com um molde e a prova 3D. A coleção que você montou continua aberta para consulta.
             </p>
+            <ul className="mt-8 grid max-w-xl gap-3 border-t border-tinta/15 pt-6 text-[17px] leading-relaxed">
+              <li>
+                <strong className="font-medium">Anual com {12 - ANNUAL_MONTHS} meses grátis:</strong> você paga {ANNUAL_MONTHS} e usa 12.
+              </li>
+              <li>
+                <strong className="font-medium">Preço de lançamento:</strong> os {FOUNDER.clientes} primeiros clientes mantêm o valor por {FOUNDER.meses} meses.
+              </li>
+              <li>
+                <strong className="font-medium">Sem fidelidade</strong> e sem taxa de entrada.
+              </li>
+            </ul>
           </div>
           <div className="self-start bg-white p-6 sm:p-8">
-            <p className="font-display text-2xl font-semibold">Exemplo: você e a modelista</p>
+            <p className="font-display text-2xl font-semibold">Quanto fica para você</p>
             <dl className="mt-5 text-[17px]">
-              <div className="flex justify-between gap-4 border-b border-tinta/15 py-3">
-                <dt>1 assento de estilista</dt>
-                <dd className="tabular-nums">{assento}</dd>
-              </div>
-              <div className="flex justify-between gap-4 border-b border-tinta/15 py-3">
-                <dt>1 assento completo</dt>
-                <dd className="tabular-nums">{completo}</dd>
-              </div>
-              <div className="flex items-baseline justify-between gap-4 pt-4">
-                <dt className="font-medium">Total por mês</dt>
-                <dd className="font-display text-4xl font-semibold tabular-nums">{dupla}</dd>
-              </div>
+              {CASOS.map((c) => (
+                <div key={c.quem} className="flex items-start justify-between gap-5 border-t border-tinta/15 py-5">
+                  <dt>
+                    <span className="font-medium">{c.quem}</span>
+                    <span className="mt-1 block text-[15px] leading-relaxed text-tinta-suave">{c.como}</span>
+                    <span className="mt-1 block text-[15px] text-tinta-suave">{c.conta}</span>
+                  </dt>
+                  <dd className="shrink-0 text-right tabular-nums">
+                    <span className="font-display text-3xl font-semibold">{c.mes}</span>
+                    <span className="block text-[15px] text-tinta-suave">por mês</span>
+                    <span className="mt-1 block text-[15px] text-tinta-suave">ou {c.ano} no ano</span>
+                  </dd>
+                </div>
+              ))}
             </dl>
             <Link href={CRIAR} className={`${botao} mt-7 w-full bg-tinta text-papel hover:bg-black`}>
               Testar grátis por {TRIAL_DAYS} dias
