@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanName, displayName, initials, onboardingSteps, planName, readTrack, stepsTrack, trialNotice, type OnboardingProgress, type OnboardingStep } from "./account";
+import { cleanName, displayName, initials, onboardingSteps, planName, readTrack, stepsTrack, trialNotice, type OnboardingProgress, type OnboardingStep, welcomeNote } from "./account";
 
 describe("perfil", () => {
   it("nome aparado, com limite; vazio vira null", () => {
@@ -66,11 +66,16 @@ describe("primeiros passos", () => {
 
   it("sem escolha, os passos de sempre, na ordem e marcados pelo progresso", () => {
     const s = onboardingSteps({ ...nada, has_profile: true, has_collection: true }, org);
-    expect(s.map((x) => x.id)).toEqual(["has_profile", "has_org", "has_pattern", "has_prova", "has_approval", "has_invite", "has_minute_cost"]);
-    expect(s.filter((x) => x.done).map((x) => x.id)).toEqual(["has_profile"]);
+    expect(s.map((x) => x.id)).toEqual(["has_profile", "has_org", "has_collection", "has_pattern", "has_prova", "has_approval", "has_cut_order", "has_invite", "has_minute_cost"]);
+    expect(s.filter((x) => x.done).map((x) => x.id)).toEqual(["has_profile", "has_collection"]);
     expect(href(s, "has_pattern")).toBe("/painel/org-1/moldes");
     // Custo-minuto leva às Configurações da primeira organização (Fase 11.4).
     expect(href(s, "has_minute_cost")).toBe("/painel/org-1/configuracoes#custo-minuto");
+  });
+
+  it("plano sem coleção: sem os passos que a pessoa não teria como marcar", () => {
+    const ids = onboardingSteps(nada, org, { collection: false }).map((x) => x.id);
+    expect(ids).toEqual(["has_profile", "has_org", "has_pattern", "has_prova", "has_approval", "has_invite", "has_minute_cost"]);
   });
 
   it("sem organização, os passos que dependem dela levam ao painel", () => {
@@ -121,5 +126,18 @@ describe("caminho dos primeiros passos", () => {
     expect(readTrack("estilista")).toBe("estilista");
     expect(readTrack("molde")).toBe("molde");
     for (const v of ["dono", "", undefined, ["estilista"]]) expect(readTrack(v)).toBeNull();
+  });
+});
+
+describe("welcomeNote", () => {
+  const org = (role: string, roleLabel: string) => ({ name: "Ateliê Norte", role, roleLabel });
+  it("promete o teste só a quem não tem organização e tem direito a ele", () => {
+    expect(welcomeNote({ org: null, canCreate: true, trialAvailable: true })).toContain("15 dias");
+    expect(welcomeNote({ org: null, canCreate: true, trialAvailable: false })).toBeNull();
+    expect(welcomeNote({ org: null, canCreate: false, trialAvailable: true })).toBeNull();
+    expect(welcomeNote({ org: org("owner", "Dono"), canCreate: true, trialAvailable: true })).toBeNull();
+  });
+  it("diz a quem foi convidado onde está e com qual papel", () => {
+    expect(welcomeNote({ org: org("estilista", "Estilista"), canCreate: true, trialAvailable: true })).toBe("Você está em Ateliê Norte, com o papel Estilista.");
   });
 });

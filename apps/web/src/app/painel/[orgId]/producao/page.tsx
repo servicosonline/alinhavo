@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
-import { Loading, NotConfigured, PageHeader } from "@/components/page-shell";
+import { EmptyState, Loading, NotConfigured, PageHeader } from "@/components/page-shell";
 import { PlanLock } from "@/components/plan-lock";
 import { ui } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
@@ -138,7 +138,9 @@ async function Producao({ params, searchParams }: Pick<PageProps<"/painel/[orgId
       )}
 
       {cards.length === 0 ? (
-        <p className={ui.muted}>Nenhuma OP ainda.{canEdit && " Crie a primeira em Nova OP, aqui em cima."}</p>
+        <EmptyState character="alfaiate" title="Nenhuma OP ainda">
+          {canEdit && "Crie a primeira em Nova OP, aqui em cima."}
+        </EmptyState>
       ) : (
         <OrdersView orgId={orgId} orders={cards} canEdit={canEdit} />
       )}

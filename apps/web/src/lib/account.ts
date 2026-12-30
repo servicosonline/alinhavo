@@ -130,12 +130,22 @@ type StepDef = Omit<OnboardingStep, "done">;
 const PROFILE: StepDef = { id: "has_profile", title: "Complete o seu perfil", hint: "Nome e foto, para a equipe saber quem é quem.", href: "/painel/conta" };
 const ORG: StepDef = { id: "has_org", title: "Crie a sua confecção ou ateliê", hint: "É onde ficam moldes, coleções e a equipe.", href: "/painel" };
 
+const CUT_ORDER: StepDef = {
+  id: "has_cut_order",
+  title: "Gere a ordem de corte",
+  hint: "Um PDF com um cartão por cor, para o corte e a facção.",
+  href: "{peca}?aba=producao",
+};
+
+/** O caminho de sempre, na ordem do trabalho: da coleção à ordem de corte. */
 const STEPS: StepDef[] = [
   PROFILE,
   ORG,
+  { id: "has_collection", title: "Monte uma coleção", hint: "Os produtos, os prazos e o andamento de cada um, num lugar só.", href: "/painel/{org}/colecoes" },
   { id: "has_pattern", title: "Abra um molde", hint: "Comece de um exemplo (saia, calça ou conjunto) ou do zero.", href: "/painel/{org}/moldes" },
   { id: "has_prova", title: "Prove em 3D", hint: "Veja a peça vestida no corpo da sua tabela.", href: "/painel/{org}/moldes" },
   { id: "has_approval", title: "Peça uma aprovação", hint: "Mande o link para a cliente aprovar sem criar conta.", href: "/painel/{org}/moldes" },
+  CUT_ORDER,
   { id: "has_invite", title: "Convide alguém da equipe", hint: "Modelista, estilista ou só leitura.", href: "/painel/{org}" },
   {
     id: "has_minute_cost",
@@ -149,7 +159,7 @@ const STYLIST_STEPS: StepDef[] = [
   { id: "has_collection", title: "Crie a coleção", hint: "E adicione nela a peça que mais deu trabalho na última.", href: "/painel/{org}/colecoes" },
   { id: "has_colorway", title: "Cadastre as cores da peça", hint: "Tecido, forro, zíper, viés e linha de cada cor, na aba Produção da peça.", href: "{peca}?aba=producao" },
   { id: "has_fitting", title: "Anote a última prova", hint: "O que ficou bom e o que falta ajustar, na aba Provas da peça.", href: "{peca}?aba=provas" },
-  { id: "has_cut_order", title: "Gere a ordem de corte", hint: "Um PDF com um cartão por cor, para o corte e a facção.", href: "{peca}?aba=producao" },
+  CUT_ORDER,
 ];
 
 const INVITE_MODELER: StepDef = {
@@ -164,14 +174,15 @@ export type StepsTarget = { orgId: string | null; product?: { id: string; orgId:
 
 /**
  * Os passos na ordem, marcados pelo que a pessoa já fez. Sem organização, os que dependem dela levam ao painel. No
+ * caminho de sempre, `collection: false` (plano sem coleção) tira os dois passos que a pessoa não teria como marcar. No
  * caminho da estilista, `team: false` (quem só é estilista) tira criar a organização e convidar, que não são dela.
  */
 export function onboardingSteps(
   progress: Partial<OnboardingProgress>,
   { orgId, product = null }: StepsTarget,
-  { track = "molde", team = true }: { track?: StepsTrack; team?: boolean } = {},
+  { track = "molde", team = true, collection = true }: { track?: StepsTrack; team?: boolean; collection?: boolean } = {},
 ): OnboardingStep[] {
-  const steps = track === "molde" ? STEPS : team ? [PROFILE, ORG, ...STYLIST_STEPS, INVITE_MODELER] : [PROFILE, ...STYLIST_STEPS];
+  const steps = track === "molde" ? STEPS.filter((s) => collection || (s.id !== "has_collection" && s.id !== "has_cut_order")) : team ? [PROFILE, ORG, ...STYLIST_STEPS, INVITE_MODELER] : [PROFILE, ...STYLIST_STEPS];
   const href = (s: StepDef) => {
     if (s.href.startsWith("{peca}")) {
       if (product) return s.href.replace("{peca}", `/painel/${product.orgId}/produtos/${product.id}`);
@@ -182,4 +193,21 @@ export function onboardingSteps(
   };
   // O app pode chegar antes da migração: coluna que ainda não veio é passo por fazer.
   return steps.map((s) => ({ ...s, done: progress[s.id] === true, href: href(s) }));
+}
+
+/** O que a Sartelia reúne, na ordem do trabalho. Não diz "você pode": o papel e o plano mudam o que cada um faz. */
+export const WELCOME_AREAS: [title: string, text: string][] = [
+  ["Criação", "coleção, produtos, cartela e prazos."],
+  ["Modelagem", "molde, gradação e prova 3D no corpo da sua tabela."],
+  ["Aprovação", "a cliente responde pelo link, sem criar conta."],
+  ["Produção", "ficha técnica, encaixe, ordens de produção e facções."],
+];
+
+/**
+ * A linha das boas-vindas que depende de quem chegou. O teste grátis só é prometido a quem ainda não tem
+ * organização e tem direito a ele; quem entrou por convite lê onde está e com qual papel.
+ */
+export function welcomeNote({ org, canCreate, trialAvailable }: { org: { name: string; role: string; roleLabel: string } | null; canCreate: boolean; trialAvailable: boolean }): string | null {
+  if (org) return org.role === "owner" ? null : `Você está em ${org.name}, com o papel ${org.roleLabel}.`;
+  return canCreate && trialAvailable ? "Crie a sua confecção ou o seu ateliê e ganhe 15 dias com tudo liberado." : null;
 }

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { BrandLogo } from "./brand-mark";
+import { Character, type CharacterName } from "./character";
 import { ModuleIcon, type ModuleIconName } from "./icons";
 import { InstallApp } from "./install-app";
 import { ui } from "./ui";
@@ -142,16 +143,20 @@ export function PageHeader({
 /** Lista vazia: moldura tracejada, como o molde ainda por cortar. */
 export function EmptyState({
   icon,
+  character,
   title,
   children,
 }: {
   icon?: ModuleIconName;
+  /** Personagem no lugar do ícone: só na tela que ainda não tem nada (nunca em filtro sem resultado). */
+  character?: CharacterName;
   title: string;
   children?: React.ReactNode;
 }) {
   return (
     <div className="rounded-2xl border-2 border-dashed border-tinta/15 bg-papel/60 px-6 py-10 text-center">
-      {icon && <ModuleIcon name={icon} className="mx-auto size-8 text-linha" />}
+      {character && <Character name={character} className="mx-auto" />}
+      {icon && !character && <ModuleIcon name={icon} className="mx-auto size-8 text-linha" />}
       <p className="mt-3 font-display text-xl font-semibold">{title}</p>
       {children && <div className="mx-auto mt-2 max-w-sm text-sm text-tinta-suave">{children}</div>}
     </div>
