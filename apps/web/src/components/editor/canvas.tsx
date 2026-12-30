@@ -408,6 +408,7 @@ export function PatternCanvas({
               )}
               <FinishesLayer
                 piece={piece}
+                images={doc.images}
                 px={px}
                 cursor={!selecting ? "cursor-crosshair" : readOnly ? "cursor-pointer" : "cursor-move"}
               />

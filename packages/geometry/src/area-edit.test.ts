@@ -5,9 +5,9 @@ import { documento } from "./fixtures";
 import { validatePattern, type PatternDocument } from "./pattern";
 
 const art = (over: object = {}): NewFinish =>
-  ({ kind: "estampa", anchor: "A", offset: { x: 100, y: 200 }, width: 120, height: 80, rotation: 0, image: "data:image/png;base64,iVBORw0KGgo=", ...over }) as NewFinish;
+  ({ kind: "estampa", anchor: "A", offset: { x: 100, y: 200 }, width: 120, height: 80, rotation: 0, imageId: "arte", ...over }) as NewFinish;
 const setup = (over: object = {}) => {
-  const { doc, finishId } = addFinish(documento(), "frente", art(over));
+  const { doc, finishId } = addFinish({ ...documento(), images: [{ id: "arte", data: "data:image/png;base64,iVBORw0KGgo=" }] }, "frente", art(over));
   return { doc, id: finishId! };
 };
 const area = (doc: PatternDocument, id: string) => finishArea(doc.pieces[0], id)!;

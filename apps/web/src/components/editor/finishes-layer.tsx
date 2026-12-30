@@ -1,4 +1,4 @@
-import { finishShapes, unfoldPiece, type Piece, type Point } from "@alinhavo/geometry";
+import { finishShapes, imageData, unfoldPiece, type PatternImage, type Piece, type Point } from "@alinhavo/geometry";
 import { useId } from "react";
 import { finishText } from "@/lib/editor/canvas-labels";
 import { piecePath } from "./svg-path";
@@ -13,11 +13,11 @@ const pts = (line: readonly Point[]) => line.map((p) => `${p.x},${p.y}`).join(" 
  * bordado recebem clique (`data-hit="finish"`, com o cursor `cursor`): são os que se arrastam.
  * O que passa da parte aparece fraco: é o que a tesoura leva. A parte na dobra conta aberta.
  */
-export function FinishesLayer({ piece, px, cursor }: { piece: Piece; px: (n: number) => number; cursor: string }) {
+export function FinishesLayer({ piece, images: art, px, cursor }: { piece: Piece; images: readonly PatternImage[] | undefined; px: (n: number) => number; cursor: string }) {
   const clip = useId();
   const shapes = finishShapes(piece);
   if (shapes.length === 0) return null;
-  const images = new Map((piece.finishes ?? []).flatMap((f) => (f.kind === "estampa" || f.kind === "bordado" ? [[f.id, f.image] as const] : [])));
+  const images = new Map((piece.finishes ?? []).flatMap((f) => (f.kind === "estampa" || f.kind === "bordado" ? [[f.id, imageData(art, f.imageId)] as const] : [])));
   const texts = new Map((piece.finishes ?? []).flatMap((f) => (f.kind === "etiqueta" ? [[f.id, f.text] as const] : [])));
   return (
     <g className="pointer-events-none" data-finishes={piece.id}>

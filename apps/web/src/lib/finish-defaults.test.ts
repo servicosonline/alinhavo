@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LABEL_TEXT_MAX, addFinish, setEdgeSeamAllowance, validatePattern } from "@alinhavo/geometry";
+import { LABEL_TEXT_MAX, addFinish, addImageFinish, setEdgeSeamAllowance, validatePattern } from "@alinhavo/geometry";
 import { samplePattern } from "./sample-pattern";
 import {
   FINISH_PRESETS,
@@ -31,20 +31,21 @@ describe("valores iniciais dos acabamentos", () => {
       defaultSeamFinish(frente, "pesponto")!,
       defaultSeamFinish(frente, "ziper")!,
       defaultLabel(frente),
-      defaultPrint(frente, PNG, 400, 200),
     ]) {
       const r = addFinish(next, frente.id, f);
       expect(r.finishId).not.toBeNull();
       next = r.doc;
     }
-    expect(validatePattern(next)).toEqual([]);
+    const print = addImageFinish(next, frente.id, defaultPrint(frente, 400, 200), { data: PNG });
+    expect(print.finishId).not.toBeNull();
+    expect(validatePattern(print.doc)).toEqual([]);
   });
 
   it("zíper de 18 cm (ou o segmento todo) e estampa na proporção da imagem", () => {
     const z = defaultSeamFinish(frente, "ziper")!;
     if (z.kind !== "ziper") throw new Error();
     expect(z.to).toBe(1); // a cintura da meia frente tem 18 cm: o zíper ocupa o segmento todo
-    const p = defaultPrint(frente, PNG, 400, 200);
+    const p = defaultPrint(frente, 400, 200);
     if (p.kind !== "estampa") throw new Error();
     expect([p.width, p.height]).toEqual([150, 75]);
   });
@@ -108,16 +109,18 @@ describe("bordado e pedraria iniciais", () => {
 
   it("cada um é válido na saia de exemplo", () => {
     let next = doc;
-    for (const f of [defaultEmbroidery(frente, PNG, 300, 150), defaultStones(frente, "borda")!, defaultStones(frente, "area")!]) {
+    for (const f of [defaultStones(frente, "borda")!, defaultStones(frente, "area")!]) {
       const r = addFinish(next, frente.id, f);
       expect(r.finishId).not.toBeNull();
       next = r.doc;
     }
-    expect(validatePattern(next)).toEqual([]);
+    const embroidery = addImageFinish(next, frente.id, defaultEmbroidery(frente, 300, 150), { data: PNG });
+    expect(embroidery.finishId).not.toBeNull();
+    expect(validatePattern(embroidery.doc)).toEqual([]);
   });
 
   it("bordado na proporção da imagem; pedraria de borda fora da dobra", () => {
-    const b = defaultEmbroidery(frente, PNG, 300, 150);
+    const b = defaultEmbroidery(frente, 300, 150);
     if (b.kind !== "bordado") throw new Error();
     expect([b.width, b.height]).toEqual([80, 40]);
     const s = defaultStones({ ...frente, fold: 0 }, "borda");

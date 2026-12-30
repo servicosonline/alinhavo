@@ -1,11 +1,12 @@
 import { cubicLength, flattenCubic } from "./bezier";
 import { validateFinishes } from "./finishes";
+import { liftImages, validateImages } from "./images";
 import { validateInternals, type Hole, type InternalLine } from "./internal";
 import { validateNotchesAndDarts, type Dart, type Notch } from "./notches-darts";
 import { distance, type Point } from "./polygon";
 
 /**
- * Documento do molde (versão 8). É o que fica salvo em pattern_versions.document.
+ * Documento do molde (versão 9). É o que fica salvo em pattern_versions.document.
  * Versões gravadas nunca são reescritas: documentos antigos passam por
  * `migratePattern` na leitura.
  *
@@ -21,6 +22,8 @@ import { distance, type Point } from "./polygon";
  * - 8: + por parte, `lines` (linhas internas) e `holes` (furos), presos a pontos (`internal.ts`); por costura, `ease`
  *   (embebimento combinado) e `tolerance`; por pique, `pairOf` (o pique do outro lado da costura); no documento,
  *   `shrinkage` (o encolhimento já aplicado). Tudo opcional: um documento 7 vale como 8 sem mudar nada.
+ * - 9: + no documento, `images` (cada arte uma vez; a estampa e o bordado apontam para ela por `imageId`, no lugar do
+ *   `image` de antes); na estampa, `name`, `hidden`, `opacity`, `pairMode` e `adjust`, todos opcionais (`images.ts`).
  *
  * - Coordenadas em mm, do tamanho base.
  * - Cada parte tem um contorno fechado: começa em `start` e cada segmento vai
@@ -124,13 +127,13 @@ export type Finish =
   | (FinishArea & { kind: "etiqueta"; text: string })
   | (FinishArea & {
       kind: "estampa";
-      /** Imagem PNG, JPEG ou WebP em data URL (até FINISH_IMAGE_MAX caracteres). */
-      image: string;
-    })
+      /** A arte: o id em `PatternDocument.images`. */
+      imageId: string;
+    } & PrintOptions)
   | (FinishArea & {
       kind: "bordado";
-      /** O desenho do bordado, como a estampa (PNG, JPEG ou WebP em data URL); na Prova sai com relevo. */
-      image: string;
+      /** O desenho do bordado: o id em `PatternDocument.images`. Na Prova sai com relevo. */
+      imageId: string;
     })
   | (StoneSpec & {
       kind: "pedraria";
@@ -141,6 +144,54 @@ export type Finish =
       to: number;
     })
   | (StoneSpec & FinishArea & { kind: "pedraria" });
+
+/**
+ * O que a estampa tem além do lugar e da arte. A ordem dos acabamentos na parte é a das camadas: a última fica
+ * por cima. `name`, `hidden`, `opacity` e `adjust` ainda não têm tela nem desenho (Fases 17.4 e 17.6).
+ */
+export type PrintOptions = {
+  /** Nome da camada. */
+  name?: string;
+  /** Escondida: fica no molde e não é desenhada. */
+  hidden?: true;
+  /** De 0 a 1 (ausente = 1). */
+  opacity?: number;
+  /**
+   * Em parte de cortar par, como a arte sai na outra peça. Ausente: nas duas, na posição espelhada e sem espelhar
+   * o desenho (o texto fica legível). `espelhar`: o desenho sai espelhado. `esquerda` e `direita`: só na peça
+   * daquele lado do corpo. Fora do par, não conta.
+   */
+  pairMode?: PairMode;
+  adjust?: ImageAdjust;
+};
+export type PairMode = "espelhar" | "esquerda" | "direita";
+export const PAIR_MODES: readonly PairMode[] = ["espelhar", "esquerda", "direita"];
+
+/** Ajuste da imagem na estampa: o molde guarda o ajuste, não outra imagem. */
+export type ImageAdjust = {
+  /** A parte da imagem que aparece, em fração dos lados (0 a 1). */
+  crop?: { x: number; y: number; width: number; height: number };
+  flipX?: true;
+  flipY?: true;
+  /** Matiz, em graus (−180 a 180). */
+  hue?: number;
+  /** Saturação: 0 = cinza, 1 = como a imagem, até 2. */
+  saturation?: number;
+  /** A arte inteira numa cor só (#rrggbb), com a transparência da imagem. */
+  color?: string;
+};
+
+/** Uma arte do molde, guardada uma vez mesmo que várias estampas a usem. */
+export type PatternImage = {
+  id: string;
+  /** A prévia: PNG, JPEG ou WebP em data URL (até FINISH_IMAGE_MAX caracteres). */
+  data: string;
+  /** Tamanho do arquivo original, em pontos (ausente nas artes de antes do formato 9). */
+  width?: number;
+  height?: number;
+  /** Onde está o arquivo original, se foi guardado (Fase 17.5). */
+  path?: string;
+};
 
 /** Pedraria: diâmetro da pedra e distância entre centros, em mm; cor em hex (#rrggbb). */
 export type StoneSpec = { id: string; stone: number; spacing: number; color: string };
@@ -228,10 +279,10 @@ export type ShrinkageRecord = {
 /** Maior encolhimento aceito, em % (o mesmo limite de `applyShrinkageCompensation`). */
 export const SHRINKAGE_MAX_PCT = 50;
 
-export const CURRENT_SCHEMA = 8;
+export const CURRENT_SCHEMA = 9;
 
 export type PatternDocument = {
-  schema: 8;
+  schema: 9;
   unit: "mm";
   sizes: string[];
   baseSize: string;
@@ -239,6 +290,8 @@ export type PatternDocument = {
   seams: Seam[];
   /** Encolhimento já aplicado (ausente = molde sem compensação). */
   shrinkage?: ShrinkageRecord;
+  /** As artes das estampas e dos bordados (ausente = nenhuma). */
+  images?: PatternImage[];
 };
 
 /** Formato 1, só para leitura de versões antigas. */
@@ -255,6 +308,8 @@ export type PatternDocumentV5 = Omit<PatternDocument, "schema"> & { schema: 5 };
 export type PatternDocumentV6 = Omit<PatternDocument, "schema"> & { schema: 6 };
 /** Formato 7: sem linhas internas, furos, embebimento, vínculo de pique, encolhimento nem zíper invisível (todos opcionais). */
 export type PatternDocumentV7 = Omit<PatternDocument, "schema"> & { schema: 7 };
+/** Formato 8: a imagem dentro de cada estampa e bordado (`image`), sem a lista do documento. */
+export type PatternDocumentV8 = Omit<PatternDocument, "schema" | "images"> & { schema: 8 };
 
 /**
  * Converte um documento salvo (de qualquer versão conhecida) para o formato
@@ -298,9 +353,14 @@ export function migratePattern(raw: unknown): PatternDocument | null {
   if (d.schema === 7) {
     if (!Array.isArray(d.seams)) return null;
     // 7 → 8: os campos novos são opcionais; nada a converter além do número.
-    return { ...(d as PatternDocumentV7), schema: 8 };
+    return migratePattern({ ...(d as PatternDocumentV7), schema: 8 } satisfies PatternDocumentV8);
   }
   if (d.schema === 8) {
+    if (!Array.isArray(d.seams)) return null;
+    // 8 → 9: cada arte vai uma vez para a lista do documento.
+    return { ...d, ...liftImages(d.pieces), schema: 9 } as PatternDocument;
+  }
+  if (d.schema === 9) {
     return Array.isArray(d.seams) ? (d as PatternDocument) : null;
   }
   return null;
@@ -396,6 +456,7 @@ export function validatePattern(doc: PatternDocument): string[] {
     erros.push(...validateNotchesAndDarts(piece));
     erros.push(...validateInternals(piece));
   }
+  erros.push(...validateImages(doc));
   erros.push(...validateSeams(doc));
   erros.push(...validateShrinkage(doc.shrinkage));
   return erros;

@@ -1,4 +1,4 @@
-import { movePoint, type PatternDocument } from "@alinhavo/geometry";
+import { migratePattern, movePoint, type PatternDocument } from "@alinhavo/geometry";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { exampleDocument } from "../examples";
 import { clearForProva, loadForProva, sameDocument, saveForProva, storedForProva, unsavedForProva } from "./handoff";
@@ -24,6 +24,15 @@ function edited(doc: PatternDocument): PatternDocument {
 
 const doc = exampleDocument("calca");
 const saved = fromJsonb(doc);
+
+const PNG = "data:image/png;base64,iVBORw0KGgo=";
+/** Molde no formato 8, como o app antigo guardava: a imagem dentro do acabamento. */
+function printedV8() {
+  const base = doc;
+  const [first, ...rest] = base.pieces;
+  const at = { anchor: first!.start, offset: { x: 20, y: 20 }, width: 50, height: 50, rotation: 0 };
+  return { ...base, schema: 8, pieces: [{ ...first!, finishes: [{ id: "A1", kind: "estampa", ...at, image: PNG }] }, ...rest] };
+}
 
 beforeEach(() => {
   const items = new Map<string, string>();
@@ -52,8 +61,18 @@ describe("alterações por salvar na Prova", () => {
     saveForProva(edited(doc), "m1", 2);
     expect(unsavedForProva(storedForProva("m1"), 3, saved)).toBeNull();
     expect(unsavedForProva("{", 3, saved)).toBeNull();
-    expect(unsavedForProva(JSON.stringify({ version: 3, doc: { schema: 8 } }), 3, saved)).toBeNull();
+    expect(unsavedForProva(JSON.stringify({ version: 3, doc: { schema: 9 } }), 3, saved)).toBeNull();
     expect(unsavedForProva(null, 3, saved)).toBeNull();
+  });
+
+  it("alteração guardada pelo app antigo (formato 8) entra convertida, com a arte", () => {
+    sessionStorage.setItem("alinhavo:prova:m1", JSON.stringify({ version: 3, doc: printedV8() }));
+    const kept = unsavedForProva(storedForProva("m1"), 3, saved)!;
+    expect(kept.schema).toBe(9);
+    expect(kept.images).toEqual([{ id: expect.any(String), data: PNG }]);
+    expect(kept.pieces[0]!.finishes).toEqual([expect.objectContaining({ imageId: kept.images![0]!.id })]);
+    // A mesma versão, lida do banco no formato antigo, não conta como alteração.
+    expect(unsavedForProva(storedForProva("m1"), 3, migratePattern(fromJsonb(printedV8()))!)).toBeNull();
   });
 
   it("apagar tira só a cópia daquele molde", () => {

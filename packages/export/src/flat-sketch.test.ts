@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addFinish, emptyDocument, type PatternDocument, type Piece } from "@alinhavo/geometry";
+import { addFinish, addImageFinish, emptyDocument, type PairMode, type PatternDocument, type Piece } from "@alinhavo/geometry";
 import { flatSketch, pairHalf, readFlatSketch, SKETCH_ANCHOR_DROP, SKETCH_LEG_GAP, sketchPath } from "./flat-sketch";
 
 const line = (to: string) => ({ kind: "line" as const, to });
@@ -156,6 +156,19 @@ describe("flatSketch", () => {
     const marks = flatSketch(d).views[0]!.marks;
     expect(marks.filter((m) => m.kind === "pesponto")).toHaveLength(2);
     expect(marks.filter((m) => m.kind === "etiqueta")).toEqual([expect.objectContaining({ label: 'Etiqueta "Ponto Firme"' })]);
+  });
+
+  it("cortar par: a estampa sai nas duas pernas ou só na escolhida", () => {
+    const lados = (pairMode?: PairMode) => {
+      const area = { anchor: "A", offset: { x: 100, y: 200 }, width: 40, height: 40, rotation: 0 };
+      const r = addImageFinish(doc([calcaFrente()]), "calca", { kind: "estampa", ...area, pairMode }, { data: "data:image/png;base64,AAAA" });
+      return flatSketch(r.doc).views[0]!.marks.map((m) => (m.kind === "estampa" && m.corners[0]!.x > 0 ? "esquerda" : "direita"));
+    };
+    // De frente, a esquerda do corpo é a direita de quem olha.
+    expect(lados()).toEqual(["esquerda", "direita"]);
+    expect(lados("espelhar")).toEqual(["esquerda", "direita"]);
+    expect(lados("esquerda")).toEqual(["esquerda"]);
+    expect(lados("direita")).toEqual(["direita"]);
   });
 });
 

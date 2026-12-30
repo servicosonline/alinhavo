@@ -1,12 +1,13 @@
 "use server";
 
-import { gradingSource, migratePattern, sizeRange, splitBlocks, validatePattern, type GradingSource, type PatternDocument } from "@alinhavo/geometry";
+import { gradingSource, migratePattern, pruneImages, sizeRange, splitBlocks, validatePattern, type GradingSource, type PatternDocument } from "@alinhavo/geometry";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { VersionItem } from "@/lib/editor/versions";
 import type { SaveResult } from "@/components/editor/pattern-editor";
 import type { FormState } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
+import { weightWarning } from "@/lib/editor/document-weight";
 import { dbErrorMessage } from "@/lib/db-error";
 import { EXAMPLES, exampleDocument, isExampleId } from "@/lib/examples";
 import { isUuid } from "@/lib/ids";
@@ -81,7 +82,7 @@ async function createPatternFromBase(supabase: Awaited<ReturnType<typeof createC
   if (error || !data) return { error: error?.code === "42501" ? noAccessText("moldes") : (planError(error) ?? "Não foi possível criar o molde.") };
   const { error: saveError } = await supabase.rpc("save_pattern_version", {
     p_pattern_id: data.id,
-    p_document: doc as unknown as Json,
+    p_document: pruneImages(doc) as unknown as Json,
     p_origin: "editor",
     p_expected_version: 0,
     p_message: baseStartMessage(base.name, base.current_version),
@@ -229,7 +230,7 @@ async function createPatternFromDocument(
   if (error || !data) return { error: error?.code === "42501" ? noAccessText("moldes") : (planError(error) ?? "Não foi possível criar o molde.") };
   const { error: saveError } = await supabase.rpc("save_pattern_version", {
     p_pattern_id: data.id,
-    p_document: doc as unknown as Json,
+    p_document: pruneImages(doc) as unknown as Json,
     p_origin: opts.origin,
     p_expected_version: 0,
     p_message: opts.message(doc.pieces.length),
@@ -281,7 +282,7 @@ export async function savePatternVersion(
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("save_pattern_version", {
     p_pattern_id: patternId,
-    p_document: doc as unknown as Json,
+    p_document: pruneImages(doc) as unknown as Json,
     p_origin: origin,
     p_expected_version: expectedVersion,
     p_message: message.trim().slice(0, 500) || null,
@@ -292,6 +293,8 @@ export async function savePatternVersion(
       return { ok: false, error: "Outra pessoa salvou este molde enquanto você editava. Recarregue a página para ver a versão nova." };
     }
     if (error?.code === "42501") return { ok: false, error: "Você não tem permissão para editar este molde." };
+    // A trava do banco também recusa formato que ele ainda não conhece: só fala do tamanho quando ele pesa.
+    if (error?.code === "23514" && weightWarning(doc)) return { ok: false, error: "O molde passou do limite de 2 MB. Tire uma das artes diferentes e salve de novo." };
     return { ok: false, error: planError(error) ?? "Não foi possível salvar. Tente de novo." };
   }
 
@@ -333,8 +336,8 @@ export async function splitPatternBlocks(orgId: string, patternId: string, expec
   const { data, error } = await supabase.rpc("split_pattern_blocks", {
     p_pattern_id: patternId,
     p_expected_version: expectedVersion,
-    p_regular: split.regular as unknown as Json,
-    p_plus: split.plus as unknown as Json,
+    p_regular: pruneImages(split.regular) as unknown as Json,
+    p_plus: pruneImages(split.plus) as unknown as Json,
     p_plus_name: `${pattern.name} (plus ${plus})`.slice(0, 200),
     p_regular_message: `Separado em dois blocos: este fica com o regular ${regular}; o plus ${plus} virou outro molde.`,
     p_plus_message: `Bloco plus ${plus}, separado de ${pattern.name} (versão ${expectedVersion}).`,
@@ -356,6 +359,7 @@ function isPatternShape(v: unknown): v is PatternDocument {
     Array.isArray(d.sizes) &&
     Array.isArray(d.pieces) &&
     typeof d.baseSize === "string" &&
+    (d.images === undefined || Array.isArray(d.images)) &&
     Array.isArray(d.seams) &&
     d.seams.every((s) => {
       if (!s || typeof s !== "object") return false;
