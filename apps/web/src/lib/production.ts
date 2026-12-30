@@ -275,22 +275,30 @@ export function readPilotOverride(details: unknown): { orderNumber: number | nul
   };
 }
 
-/** Lê a grade do formulário (`qty_P`, `qty_M`…). Devolve o erro em português ou a grade. */
-export function readGradeForm(
-  fd: FormData,
-  sizes: readonly string[],
-): { error: string } | { quantities: Record<string, number>; total: number } {
+/**
+ * Lê a grade digitada, tamanho a tamanho. Devolve o erro em português ou a grade (que pode vir vazia). A mesma
+ * regra na prévia da nova OP e no servidor.
+ */
+export function readGrade(rawOf: (size: string) => string, sizes: readonly string[]): { error: string } | { quantities: Record<string, number>; total: number } {
   const quantities: Record<string, number> = {};
   for (const s of sizes) {
-    const raw = String(fd.get(`qty_${s}`) ?? "").trim();
+    const raw = rawOf(s).trim();
     if (!raw) continue;
     const n = Number(raw);
     if (!Number.isInteger(n) || n < 0 || n > 100_000) return { error: `A quantidade do ${s} precisa ser um número inteiro de 0 a 100 000.` };
     if (n > 0) quantities[s] = n;
   }
-  const total = sumCounts(quantities);
-  if (total < 1) return { error: "Informe pelo menos uma peça na grade." };
-  return { quantities, total };
+  return { quantities, total: sumCounts(quantities) };
+}
+
+/** Lê a grade do formulário (`qty_P`, `qty_M`…), com pelo menos uma peça. */
+export function readGradeForm(
+  fd: FormData,
+  sizes: readonly string[],
+): { error: string } | { quantities: Record<string, number>; total: number } {
+  const grade = readGrade((s) => String(fd.get(`qty_${s}`) ?? ""), sizes);
+  if ("total" in grade && grade.total < 1) return { error: "Informe pelo menos uma peça na grade." };
+  return grade;
 }
 
 /**

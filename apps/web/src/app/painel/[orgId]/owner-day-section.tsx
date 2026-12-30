@@ -20,5 +20,5 @@ export async function OwnerDaySection({ orgId, role }: { orgId: string; role: "o
   const day = await readOwnerDay(supabase, orgId, { role, access: {} }, plan);
   if (planRes.error) day.failed.push("a produção e as facções");
   const view = ownerDayView(day, Boolean(productRes.error) || (productRes.data ?? []).length > 0);
-  return <OwnerDayList view={view} newOrderHref={planAllows(plan, "producao") ? `/painel/${orgId}/producao#nova-op` : null} />;
+  return <OwnerDayList view={view} newOrderHref={planAllows(plan, "producao") ? `/painel/${orgId}/producao/nova` : null} />;
 }

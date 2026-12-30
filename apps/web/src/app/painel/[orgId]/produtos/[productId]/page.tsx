@@ -35,7 +35,7 @@ import { PLAN_LOCK_TEXT, planAllows } from "@/lib/plans";
 import { sortSizeCounts } from "@alinhavo/export/sizes";
 import { returnToCheck } from "@/lib/contractor-link";
 import { readReturnBySize } from "@/lib/lot-return";
-import { isPilotMissing, orderGrade, orderProductOptions, readReceivedCounts, readSizeCounts, statusGate } from "@/lib/production";
+import { isPilotMissing, orderGrade, readReceivedCounts, readSizeCounts, statusGate } from "@/lib/production";
 import { loadPatternSizes } from "@/lib/pattern-sizes";
 import { PlanLock } from "@/components/plan-lock";
 import { getSupabaseConfig } from "@/lib/supabase/config";
@@ -71,7 +71,6 @@ import { readFlatSketch } from "@alinhavo/export/flat-sketch";
 import {
   consumptionSource,
   crossGrainNote,
-  mainFabricArea,
   otherRolesNote,
   meters,
   money,
@@ -93,7 +92,7 @@ import {
   formatMeters,
   formatPerGarment,
 } from "@/lib/encaixe/marker";
-import { isMainFabricMarker, lastMainFabricMarker, MARKER_ROLE_COLUMN, markerRoleLabel, techPackMarker } from "@/lib/encaixe/marker-role";
+import { isMainFabricMarker, lastMainFabricMarker, MARKER_ROLE_COLUMN, markerRoleLabel } from "@/lib/encaixe/marker-role";
 import { formatCm } from "@/lib/units";
 import { formatDate } from "@/lib/prova/approval";
 import { ApprovalsList } from "../../moldes/[patternId]/approvals-list";
@@ -109,7 +108,7 @@ import { ProductionOrdersSection } from "./production-orders-section";
 import { PieceCostCard } from "./piece-cost-card";
 import { RememberedDetails } from "@/components/remembered-details";
 import { packCost } from "@/lib/pack-cost";
-import { pieceCost } from "@/lib/piece-cost";
+import { productPackMarker, productPieceCost } from "@/lib/product-piece-cost";
 
 /** A IA roda numa ação desta página: até 4 min no pior caso (AI_TEXT_REQUEST, com a reserva). */
 export const maxDuration = 300;
@@ -393,40 +392,16 @@ async function Produto({
   }));
   const fabric = fabrics.find((x) => x.id === p.fabric_id) ?? null;
   // O mesmo risco que a ficha usaria (generateTechPack): tecido principal, versão atual do molde, na largura do tecido ou de uma OP.
-  const packMarker =
-    pattern && pattern.current_version > 0 && fabric?.width_mm
-      ? techPackMarker(markerList, productOrders, { version: pattern.current_version, widthMm: fabric.width_mm })
-      : null;
+  const packMarker = productPackMarker(pattern, fabric, markerList, productOrders);
   // Custo da peça no topo de Materiais: a conta da ficha que sairia agora (Fase 13.11). O molde vem da tabela da peça pronta.
-  const latestPackData = packs[0]?.data as unknown as TechPackData | undefined;
-  const latestBase = latestPackData?.pattern?.baseSize;
-  const doc = chartRead?.doc ?? null;
-  const cost = pieceCost({
-    fabric: fabric ? { widthMm: fabric.width_mm, priceCents: fabric.price_cents } : null,
-    base: doc ? { size: doc.baseSize, areaMm2: mainFabricArea(doc, doc.baseSize) } : null,
-    marker: packMarker
-      ? {
-          number: packMarker.marker.number,
-          widthMm: packMarker.marker.width_mm,
-          lengthMm: Number(packMarker.marker.length_mm),
-          efficiency: Number(packMarker.marker.efficiency),
-          orderNumber: packMarker.orderNumber,
-        }
-      : null,
-    pilotMeters: p.pilot_consumption_m != null ? Number(p.pilot_consumption_m) : null,
-    techPack: latestBase
-      ? {
-          number: packs[0]!.number,
-          size: latestBase,
-          meters: latestPackData?.consumption?.bySize?.[latestBase]?.meters ?? null,
-          totalCents: latestPackData?.operations?.totalCentsBySize?.[latestBase] ?? latestPackData?.materialCentsBySize?.[latestBase] ?? null,
-        }
-      : null,
-    trims: trims.map((t) => ({ quantity: Number(t.quantity), unitPriceCents: t.unit_price_cents })),
-    sewingCents: p.sewing_cents,
-    sequenceSewingCents: opSummary.calculatedSewingCents,
-    laundryCents: p.laundry_cents,
-    wastePct: p.waste_pct != null ? Number(p.waste_pct) : null,
+  const cost = productPieceCost({
+    product: p,
+    fabric,
+    doc: chartRead?.doc ?? null,
+    packMarker,
+    lastPack: packs[0] ? { number: packs[0].number, data: packs[0].data as unknown as TechPackData } : null,
+    trims,
+    minuteCostCents,
   });
   const shrinkWarn = shrinkageWarning(fabric);
   const sealed = Boolean(p.sealed_at);
@@ -492,12 +467,6 @@ async function Produto({
   const baseSizes = patternSizes ?? packSizes ?? Object.keys(readSizeCounts(sizesMarker?.demand));
   // Mais o que já tem peça nas cores e nas remessas: um tamanho fora da lista sumiria da tela e do total.
   const variantSizes = orderGrade(baseSizes, ...colorways.map((c) => c.quantities), ...subcontractLots.map((l) => l.sentQuantities));
-  const orderOption = orderProductOptions(
-    [p],
-    colorways.map((c) => ({ id: c.id, product_id: p.id, name: c.name, quantities: c.quantities })),
-    markerList,
-    () => ({ sizes: patternSizes ?? packSizes, unread: Boolean(pattern && patternRead?.unread.has(pattern.id)) }),
-  )[0]!;
   // O que falta para produzir (Fase 13.4): confirma antes de mudar e, sem a piloto lacrada, pede o motivo.
   const pilotMissing = isPilotMissing(p);
   const gate = statusGate({ ...p, orders: productOrders.length, colorways: colorways.length, markers: markerList.filter(isMainFabricMarker).length });
@@ -1233,7 +1202,8 @@ async function Produto({
           <ProductionOrdersSection
             orgId={orgId}
             orders={productOrders}
-            option={orderOption}
+            productId={p.id}
+            sizes={variantSizes}
             canCreate={canManageProduction(member, plan)}
             today={todayInBrazil()}
           />

@@ -30,7 +30,7 @@ function revalidate(orgId: string, productId?: string | null, orderId?: string) 
   if (productId) revalidatePath(`/painel/${orgId}/produtos/${productId}`);
 }
 
-/** Nova OP: produto, cor, grade, entrega e risco. O número vem do banco. */
+/** Nova OP: produto, cor, grade, entrega e risco. O número vem do banco. Criada, abre a OP. */
 export async function createOrder(orgId: string, _prev: FormState, formData: FormData): Promise<FormState> {
   const c = await ctx(orgId);
   if (!c) return { error: EXPIRED };
@@ -66,9 +66,7 @@ export async function createOrder(orgId: string, _prev: FormState, formData: For
   revalidate(orgId, productId);
   // O banco passou o produto para Produção junto com a OP (Fase 14.7): coleção, quadro e Dossiê mudam.
   revalidatePath(`/painel/${orgId}/colecoes`, "layout");
-  if (formData.get("open") === "1") redirect(`/painel/${orgId}/producao/${data.id}`);
-  const moved = formData.get("toProduction") === "1" ? " O produto passou para Produção." : "";
-  return { ok: `OP nº ${data.number} criada: ${grade.total} peças, em Corte.${moved}` };
+  redirect(`/painel/${orgId}/producao/${data.id}`);
 }
 
 /**
