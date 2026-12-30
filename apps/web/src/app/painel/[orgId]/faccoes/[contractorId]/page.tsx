@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { EmptyState, Loading, NotConfigured, PageHeader } from "@/components/page-shell";
 import { PlanLock } from "@/components/plan-lock";
+import { ScrollOnHash } from "@/components/scroll-on-hash";
 import { SubmitButton } from "@/components/submit-button";
 import { ui } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
@@ -160,7 +161,8 @@ async function Faccao({ params }: { params: PageProps<"/painel/[orgId]/faccoes/[
 
       {toCheck.length > 0 && (
         <section className="space-y-3 rounded-2xl border border-linha/30 bg-linha/5 p-4" aria-labelledby="a-conferir" data-to-check>
-          <h2 id="a-conferir" className={ui.h2}>
+          <ScrollOnHash id="a-conferir" />
+          <h2 id="a-conferir" className={`${ui.h2} scroll-mt-24`}>
             Retorno a conferir ({toCheck.length})
           </h2>
           <p className={`${ui.muted} text-sm`}>A facção informou pelo link. Conte as peças e confira: só o conferido entra no saldo.</p>

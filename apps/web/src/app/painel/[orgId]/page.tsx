@@ -11,6 +11,7 @@ import { isUuid } from "@/lib/ids";
 import { MODULES } from "@/lib/modules";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
+import { OwnerDaySection } from "./owner-day-section";
 
 export default function OrgPage({ params }: PageProps<"/painel/[orgId]">) {
   if (!getSupabaseConfig()) return <NotConfigured />;
@@ -35,8 +36,8 @@ const MODULE_HINT: Record<string, string> = {
 const quando = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
 
 /**
- * Início da organização: capa e nome, o botão de configurações (dono e admin), os módulos na ordem do
- * trabalho e, para dono e admin, o que a equipe fez por último (registro de atividade).
+ * Início da organização: capa e nome, o botão de configurações, a lista "Hoje" (só dono e admin, Fase 20.2),
+ * os módulos na ordem do trabalho e, para dono e admin, o que a equipe fez por último (registro de atividade).
  * Equipe, convites e API ficam em Configurações.
  */
 async function Org({ params }: { params: PageProps<"/painel/[orgId]">["params"] }) {
@@ -60,8 +61,9 @@ async function Org({ params }: { params: PageProps<"/painel/[orgId]">["params"] 
   const people = new Map(team.map((m) => [m.user_id, m]));
 
   return (
-    <div className="space-y-10">
-      <div className="flex flex-wrap items-end justify-between gap-6">
+    // No celular, a primeira linha de "Hoje" aparece sem rolar.
+    <div className={canManage ? "space-y-6 sm:space-y-10" : "space-y-10"}>
+      <div className={`flex flex-wrap items-end justify-between ${canManage ? "gap-4 sm:gap-6" : "gap-6"}`}>
         <div className="flex min-w-0 items-center gap-5">
           <div className="@container hidden w-20 shrink-0 overflow-hidden rounded-2xl border border-tinta/10 sm:block">
             <OrgCover name={orgRes.data.name} path={orgRes.data.thumbnail_path} />
@@ -69,7 +71,7 @@ async function Org({ params }: { params: PageProps<"/painel/[orgId]">["params"] 
           <PageHeader
             eyebrow={myRole ? `Seu papel: ${ROLE_LABEL[myRole] ?? myRole} · ${team.length} ${team.length === 1 ? "pessoa" : "pessoas"}` : undefined}
             title={orgRes.data.name}
-            description="Do traço ao corte, no mesmo molde. Comece pela coleção ou abra um molde."
+            description={canManage ? undefined : "Do traço ao corte, no mesmo molde. Comece pela coleção ou abra um molde."}
           />
         </div>
         <Link href={`/painel/${orgId}/configuracoes`} className={ui.buttonSecondary} data-configuracoes>
@@ -81,6 +83,12 @@ async function Org({ params }: { params: PageProps<"/painel/[orgId]">["params"] 
           {canManage ? "Equipe, convites e API" : "Equipe"}
         </Link>
       </div>
+
+      {canManage && (
+        <Suspense fallback={<Loading label="Vendo o que precisa de você hoje…" />}>
+          <OwnerDaySection orgId={orgId} role={myRole} />
+        </Suspense>
+      )}
 
       <div className={`grid items-start gap-8 ${canManage ? "xl:grid-cols-[1fr_24rem]" : ""}`}>
         <nav aria-label="Módulos da organização">

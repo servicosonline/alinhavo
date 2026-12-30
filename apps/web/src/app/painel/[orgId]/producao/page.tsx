@@ -1,4 +1,5 @@
-import { notFound } from "next/navigation";
+import Link from "next/link";
+import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { Loading, NotConfigured, PageHeader } from "@/components/page-shell";
 import { PlanLock } from "@/components/plan-lock";
@@ -6,7 +7,6 @@ import { ui } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { formatDay, todayInBrazil } from "@/lib/collection";
 import { CONTRACTOR_LOT_COLUMNS, lotFromRow, lotState } from "@/lib/contractors";
-import { MARKER_ROLE_COLUMN } from "@/lib/encaixe/marker-role";
 import { isUuid } from "@/lib/ids";
 import { canManageProduction, getMember, getOrgPlan } from "@/lib/org-access";
 import { planAllows } from "@/lib/plans";
@@ -19,7 +19,6 @@ import {
   laundryDaysLate,
   orderDaysLate,
   orderHasLaundry,
-  orderProductOptions,
   PRODUCTION_STAGE_LABEL,
   productHasLaundry,
   readSizeCounts,
@@ -29,24 +28,26 @@ import {
 } from "@/lib/production";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
-import { NewOrderForm } from "./order-forms";
 import { OrdersView, type OrderCard } from "./orders-view";
 
-export default function ProducaoPage({ params }: PageProps<"/painel/[orgId]/producao">) {
+export default function ProducaoPage({ params, searchParams }: PageProps<"/painel/[orgId]/producao">) {
   if (!getSupabaseConfig()) return <NotConfigured />;
   return (
     <Suspense fallback={<Loading label="Carregando a produção…" />}>
-      <Producao params={params} />
+      <Producao params={params} searchParams={searchParams} />
     </Suspense>
   );
 }
 
-async function Producao({ params }: { params: PageProps<"/painel/[orgId]/producao">["params"] }) {
+async function Producao({ params, searchParams }: Pick<PageProps<"/painel/[orgId]/producao">, "params" | "searchParams">) {
   const { orgId } = await params;
   if (!isUuid(orgId)) notFound();
+  // O endereço da 20.3; a nova OP agora tem página própria (Fase 20.4).
+  const repeatId = (await searchParams).repetir;
+  if (typeof repeatId === "string" && isUuid(repeatId)) redirect(`/painel/${orgId}/producao/nova?repetir=${repeatId}`);
   const user = await requireUser(`/painel/${orgId}/producao`);
   const supabase = await createClient();
-  const [orgRes, member, plan, orderRes, eventRes, lotRes, productRes, colorwayRes, markerRes] = await Promise.all([
+  const [orgRes, member, plan, orderRes, eventRes, lotRes, productRes] = await Promise.all([
     supabase.from("orgs").select("name").eq("id", orgId).maybeSingle(),
     getMember(supabase, orgId, user.id),
     getOrgPlan(supabase, orgId),
@@ -57,9 +58,7 @@ async function Producao({ params }: { params: PageProps<"/painel/[orgId]/produca
       .order("number", { ascending: false }),
     supabase.from("production_order_events").select("order_id, stage, entered_at").eq("org_id", orgId),
     supabase.from("product_subcontract_lots").select(`${CONTRACTOR_LOT_COLUMNS}, order_id`).eq("org_id", orgId).not("order_id", "is", null),
-    supabase.from("products").select("id, name, reference, status, sealed_at, sourcing_mode, laundry_briefing, laundry_cents").eq("org_id", orgId).order("name"),
-    supabase.from("product_colorways").select("id, product_id, name, quantities").eq("org_id", orgId).order("position").order("created_at"),
-    supabase.from("markers").select(`id, product_id, number, demand, ${MARKER_ROLE_COLUMN}`).eq("org_id", orgId),
+    supabase.from("products").select("id, name, reference, sealed_at, sourcing_mode, laundry_briefing, laundry_cents").eq("org_id", orgId).order("name"),
   ]);
   if (!orgRes.data) notFound();
   const today = todayInBrazil();
@@ -109,6 +108,13 @@ async function Producao({ params }: { params: PageProps<"/painel/[orgId]/produca
       <PageHeader
         title="Produção"
         description="As ordens de produção por etapa: do corte ao pronto, com o que está nas facções e o que atrasou."
+        actions={
+          canEdit && (
+            <Link href={`/painel/${orgId}/producao/nova`} className={ui.buttonPrimary} data-new-order>
+              Nova OP
+            </Link>
+          )
+        }
       />
       {!planAllows(plan, "producao") && <PlanLock feature="producao" />}
 
@@ -132,7 +138,7 @@ async function Producao({ params }: { params: PageProps<"/painel/[orgId]/produca
       )}
 
       {cards.length === 0 ? (
-        <p className={ui.muted}>Nenhuma OP ainda. Crie a primeira aqui embaixo ou pela aba Produção do produto.</p>
+        <p className={ui.muted}>Nenhuma OP ainda.{canEdit && " Crie a primeira em Nova OP, aqui em cima."}</p>
       ) : (
         <OrdersView orgId={orgId} orders={cards} canEdit={canEdit} />
       )}
@@ -150,13 +156,6 @@ async function Producao({ params }: { params: PageProps<"/painel/[orgId]/produca
               </li>
             ))}
           </ul>
-        </section>
-      )}
-
-      {canEdit && products.length > 0 && (
-        <section className={ui.card} aria-label="Nova OP">
-          <h2 className={`${ui.eyebrow} mb-4`}>Nova ordem de produção</h2>
-          <NewOrderForm orgId={orgId} products={orderProductOptions(products, colorwayRes.data ?? [], markerRes.data ?? [])} openAfter />
         </section>
       )}
     </div>

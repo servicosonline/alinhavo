@@ -6,6 +6,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { Loading, NotConfigured, PageHeader } from "@/components/page-shell";
 import { PlanLock } from "@/components/plan-lock";
+import { ScrollOnHash } from "@/components/scroll-on-hash";
 import { SubmitButton } from "@/components/submit-button";
 import { ui } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
@@ -274,6 +275,13 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
         description={[o.colorway_name, `${sumCounts(quantities)} peças (${gradeText(quantities, sizes)})`, o.due_on && `entrega ${formatDay(o.due_on)}`]
           .filter(Boolean)
           .join(" · ")}
+        actions={
+          canEdit && (
+            <Link href={`/painel/${orgId}/producao/nova?repetir=${o.id}`} className={ui.buttonGhost} data-repeat-order>
+              Repetir OP
+            </Link>
+          )
+        }
       />
       {!planAllows(plan, "producao") && <PlanLock feature="producao" />}
       {noPilot && isOpenStage(o.stage) && (
@@ -350,7 +358,8 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
 
       <section className={`${ui.card} space-y-4`} aria-labelledby="rolos-op" data-section="rolos-op">
         <div className="space-y-1">
-          <h2 id="rolos-op" className={ui.h2}>
+          <ScrollOnHash id="rolos-op" />
+          <h2 id="rolos-op" className={`${ui.h2} scroll-mt-24`}>
             Rolos
           </h2>
           <p className="text-sm text-tinta-suave">

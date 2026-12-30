@@ -23,9 +23,11 @@ Em *Authentication → URL Configuration*:
 ### Login com senha
 O app entra com e-mail e senha (o link mágico fica como opção). Para criar conta sem receber e-mail nenhum, em *Authentication → Sign In / Providers → Email* desligue **Confirm email**. Se ficar ligado, o cadastro manda um link de confirmação uma vez; depois disso, entra-se só com a senha.
 
+> **Em produção, Confirm email está ligado** (conferido em 30/12/2026).
+>
 > Com **Confirm email** desligado, o e-mail da conta não é verificado: qualquer pessoa pode criar conta com um endereço que não é dela. O que protege a organização é a RLS e, no convite, o link secreto (token) que só o dono copia e envia. Antes de abrir para usuários de verdade, religue a confirmação, ou faça o convite exigir e-mail confirmado (migração em `accept_invite`).
 
-> O envio de e-mail embutido do Supabase manda poucos e-mails por hora e serve só para teste. Antes de chamar usuários de verdade, configure um SMTP próprio (ex.: Resend) em *Authentication → Emails → SMTP Settings*.
+> **E-mails do login (desde 30/12/2026):** saem pelo SMTP da Hostinger (`smtp.hostinger.com`, porta 465, usuário `contato@sartelia.com`, remetente `Sartelia <nao-responda@sartelia.com>`, que é um apelido da mesma caixa), em *Authentication → Emails → SMTP Settings*. Trocou a senha da caixa, troque lá também. Os 6 modelos em português ficam em `supabase/templates/` (o assunto é a primeira linha) e são colados à mão em *Emails → Templates*: mudou o arquivo, cole de novo. O limite começa em 30 e-mails por hora (*Rate Limits*).
 
 ## 2. Ligar o projeto local ao Supabase
 
@@ -165,6 +167,12 @@ select cron.schedule(
 ```
 
 Sem o agendamento, quem entra na equipe não muda a cobrança. Depois de 5 falhas seguidas, os donos da plataforma são avisados pelo sino.
+
+7. **A marca nas telas do Stripe.** A página de pagamento já sai do app com as cores (`CHECKOUT_BRAND` em `lib/billing/stripe.ts`). O resto (logo, portal do cliente, faturas, recibos e e-mails) só muda no painel do Stripe, em [*Configurações → Marca*](https://dashboard.stripe.com/settings/branding), **uma vez na conta de testes e outra na real**:
+   - Ícone: `marca/logo/sartelia-simbolo.png`. Logotipo: `marca/logo/sartelia-horizontal.png`, com "Prefiro logotipo em vez de ícone" marcado.
+   - Cor da marca (fundo): `#F5EFE3` (Papel). Cor de destaque (botões): `#1D1B18` (Tinta). A documentação do Stripe diz o contrário; vale a prévia do painel (conferido em 22/12/2026). Trocadas, o logo escuro some sobre a Tinta.
+   - Em *Catálogo de produtos*, os nomes com acento ("Sartelia Confecção", "Sartelia Confecção, assento Estilista") e o símbolo como imagem. O app cria os produtos com o nome certo numa conta nova, mas não corrige os que já existem.
+   - Na conta de testes, as cores e o ícone estão certos (o símbolo não mudou), mas o logotipo e o nome da conta ainda são os do Alinhavo (conferido em 29/12/2026): troque. Na conta real, falta tudo. Os arquivos `sartelia-*` chegam com a troca de nome do produto (`docs/23`).
 
 As permissões das chaves restritas ainda não foram testadas de verdade. Se faltar alguma, o Stripe responde 403, e o registro do pedido em *Developers → Logs* diz qual.
 
