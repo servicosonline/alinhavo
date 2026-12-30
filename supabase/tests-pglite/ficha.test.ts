@@ -115,6 +115,36 @@ describe("tecidos e aviamentos", () => {
     await expect(bad("texture_cm", 0)).rejects.toThrow(/check/);
   });
 
+  it("teste da régua: as cinco colunas juntas ou nenhuma, com limites; só a organização lê e só quem edita grava", async () => {
+    const c = await cenario();
+    const outra = await cenario();
+    const cols = "ruler_overhang_mm, ruler_drop_warp_mm, ruler_drop_weft_mm, ruler_measured_on, bending_length_mm";
+    const criar = (values: unknown[]) =>
+      as(db, c.estilista, async (q) =>
+        (await q.query<{ id: string }>(`insert into public.fabrics (org_id, name, ${cols}) values ($1, 'Medido', $2, $3, $4, $5, $6) returning id`, [c.orgId, ...values])).rows[0]!,
+      );
+    const fab = await criar([150, 95.5, 102, "2026-12-30", 61.3]);
+    const ler = (quem: User) =>
+      as(db, quem, async (q) => (await q.query<{ ruler_drop_warp_mm: string | null; bending_length_mm: string | null }>("select ruler_drop_warp_mm, bending_length_mm from public.fabrics where id = $1", [fab.id])).rows);
+    expect((await ler(c.leitura)).map((r) => [Number(r.ruler_drop_warp_mm), Number(r.bending_length_mm)])).toEqual([[95.5, 61.3]]);
+    expect(await ler(outra.dono)).toEqual([]);
+
+    const mudar = (quem: User, set: string) => as(db, quem, (q) => q.query(`update public.fabrics set ${set} where id = $1`, [fab.id]));
+    expect((await mudar(c.leitura, "bending_length_mm = 20")).affectedRows).toBe(0);
+    expect((await mudar(outra.dono, "bending_length_mm = 20")).affectedRows).toBe(0);
+    // Pela metade não entra; apagar é apagar as cinco.
+    await expect(mudar(c.dono, "bending_length_mm = null")).rejects.toThrow(/fabrics_ruler_complete/);
+    await mudar(c.dono, "ruler_overhang_mm = null, ruler_drop_warp_mm = null, ruler_drop_weft_mm = null, ruler_measured_on = null, bending_length_mm = null");
+    expect((await ler(c.leitura))[0]).toEqual({ ruler_drop_warp_mm: null, bending_length_mm: null });
+
+    await expect(criar([150, 95, 102, "2026-12-30", null])).rejects.toThrow(/fabrics_ruler_complete/);
+    await expect(criar([150, 151, 102, "2026-12-30", 40])).rejects.toThrow(/fabrics_ruler_drop/);
+    await expect(criar([30, 20, 20, "2026-12-30", 40])).rejects.toThrow(/check/);
+    await expect(criar([150, 0, 102, "2026-12-30", 40])).rejects.toThrow(/check/);
+    await expect(criar([150, 95, 102, "2026-12-30", 81])).rejects.toThrow(/check/);
+    await expect(criar([150, 95, 102, "1999-12-30", 40])).rejects.toThrow(/check/);
+  });
+
   it("no Encaixe: rapport, ourela e tubo; só quem edita grava, todo membro lê, com os limites", async () => {
     const c = await cenario();
     const fab = await as(db, c.estilista, async (q) =>
