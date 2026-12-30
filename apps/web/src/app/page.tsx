@@ -80,6 +80,7 @@ const PAPEIS = [
     cor: "lp-tag-giz",
     titulo: "Recebe o risco encaixado e corta sem surpresa.",
     entrega: "DXF-AAMA, PLT, PDF 1:1 e consumo medido na ficha.",
+    link: { href: "/confeccoes", texto: "Ver a página para donos de confecção" },
     itens: [
       "Risco automático na largura real do rolo, respeitando fio e sentido do tecido",
       "Consumo de tecido e aviamentos calculado direto do encaixe, sem chute na planilha",
@@ -818,6 +819,7 @@ export default function Home() {
           <BrandLogo light />
           <InstallApp className="text-papel/80 hover:text-papel" />
           <Link href="/estilistas" className="text-papel/80 hover:text-papel">Para estilistas</Link>
+          <Link href="/confeccoes" className="text-papel/80 hover:text-papel">Para donos de confecção</Link>
           <span className="ml-auto">Paulo Tecnologia em Vendas LTDA · Blumenau/SC</span>
         </div>
       </footer>
