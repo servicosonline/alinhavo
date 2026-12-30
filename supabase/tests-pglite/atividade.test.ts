@@ -112,6 +112,10 @@ describe("registro de atividade", () => {
       has_approval: false,
       has_invite: false,
       has_minute_cost: false,
+      has_collection: false,
+      has_colorway: false,
+      has_fitting: false,
+      has_cut_order: false,
     });
     await as(db, u, (q) => q.query("insert into public.profiles (first_name) values ('Rita')"));
     const { id: orgId } = await novaOrg(db, u);
@@ -122,6 +126,35 @@ describe("registro de atividade", () => {
     expect(await passo()).toMatchObject({ has_minute_cost: false });
     await as(db, u, (q) => q.query("update public.orgs set minute_cost_cents = 41 where id = $1", [orgId]));
     expect(await passo()).toMatchObject({ has_minute_cost: true });
+  });
+
+  it("primeiros passos da estilista: coleção, cores, prova e ordem de corte", async () => {
+    const { dono, fora, orgId } = await equipe();
+    const estilista = await createUser(db, `aest${++seq}@a.com`);
+    await entrarComo(db, dono, orgId, estilista, "estilista");
+    const passo = (u: User) => as(db, u, (q) => q.query("select has_collection, has_colorway, has_fitting, has_cut_order from public.onboarding_progress()")).then((r) => r.rows[0]);
+    const nada = { has_collection: false, has_colorway: false, has_fitting: false, has_cut_order: false };
+    expect(await passo(estilista)).toEqual(nada);
+
+    const productId = await as(db, estilista, async (q) => {
+      const c = await q.query<{ id: string }>("insert into public.collections (org_id, name) values ($1, 'Inverno') returning id", [orgId]);
+      const p = await q.query<{ id: string }>("insert into public.products (org_id, collection_id, name) values ($1, $2, 'Jaqueta') returning id", [orgId, c.rows[0]!.id]);
+      return p.rows[0]!.id;
+    });
+    expect(await passo(estilista)).toEqual({ ...nada, has_collection: true });
+    await as(db, estilista, (q) => q.query("insert into public.product_colorways (org_id, product_id, name) values ($1, $2, 'Musgo')", [orgId, productId]));
+    expect(await passo(estilista)).toEqual({ ...nada, has_collection: true, has_colorway: true });
+    await as(db, estilista, (q) => q.query("insert into public.product_fittings (org_id, product_id, number, result) values ($1, $2, 1, 'ajustar')", [orgId, productId]));
+    expect(await passo(estilista)).toMatchObject({ has_fitting: true, has_cut_order: false });
+    // Baixar a ordem de corte é um evento de tela da própria pessoa: não marca o passo de outra.
+    await as(db, estilista, (q) => q.query("select public.log_event($1, 'ordem_corte_baixada')", [orgId]));
+    expect(await passo(estilista)).toEqual({ has_collection: true, has_colorway: true, has_fitting: true, has_cut_order: true });
+    expect(await passo(dono)).toMatchObject({ has_colorway: true, has_cut_order: false });
+    // O registro guarda só o evento, sem a peça; e quem é de outra organização não vê nem grava nada.
+    expect(await contar(db, dono, "select 1 from public.activity_log where org_id = $1 and action = 'ordem_corte_baixada' and entity_id is null and meta = '{}'::jsonb", [orgId])).toBe(1);
+    expect(await passo(fora)).toEqual(nada);
+    await expect(as(db, fora, (q) => q.query("select public.log_event($1, 'ordem_corte_baixada')", [orgId]))).rejects.toThrow(/Sem permissão/);
+    await expect(as(db, null, (q) => q.query("select * from public.onboarding_progress()"))).rejects.toThrow();
   });
 
   it("apagar a organização não quebra no registro dos membros que saem", async () => {

@@ -1,13 +1,13 @@
 import Link from "next/link";
 import { closeOnboarding } from "@/app/painel/conta/actions";
-import type { OnboardingStep } from "@/lib/account";
+import type { OnboardingStep, StepsTrack } from "@/lib/account";
 import { ui } from "../ui";
 
 /**
  * "Primeiros passos" no painel. Cada passo se marca sozinho pelo que a pessoa já fez (onboarding_progress
- * no banco); "Pular" esconde o cartão. Some quando tudo estiver feito.
+ * no banco); "Pular" esconde o cartão. Some quando tudo estiver feito. `other`: o outro caminho, para quem pode trocar.
  */
-export function OnboardingCard({ steps }: { steps: OnboardingStep[] }) {
+export function OnboardingCard({ steps, other = null }: { steps: OnboardingStep[]; other?: StepsTrack | null }) {
   const done = steps.filter((s) => s.done).length;
   const next = steps.find((s) => !s.done);
   return (
@@ -50,6 +50,14 @@ export function OnboardingCard({ steps }: { steps: OnboardingStep[] }) {
           </li>
         ))}
       </ol>
+      {other && (
+        <p className="mt-4 text-sm text-tinta-suave">
+          {other === "estilista" ? "Cuida da coleção?" : "Também faz o molde?"}{" "}
+          <Link href={`/painel?passos=${other}`} className={ui.link} data-trocar-passos={other}>
+            {other === "estilista" ? "Ver os passos da estilista" : "Ver os passos do molde"}
+          </Link>
+        </p>
+      )}
     </section>
   );
 }

@@ -363,7 +363,7 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
             </h2>
             {noPilot && <span className={ui.tagAlert}>Sem piloto lacrada</span>}
           </div>
-          <DownloadCutOrderButton input={cutOrder} fileName={`ordem-de-corte-op-${o.number}.pdf`} />
+          <DownloadCutOrderButton orgId={orgId} input={cutOrder} fileName={`ordem-de-corte-op-${o.number}.pdf`} />
         </div>
         <p className="text-sm text-tinta-suave">
           {marker ? `Risco nº ${marker.number}` : "Sem risco escolhido na OP: o enfesto fica sem folhas e metros."}
