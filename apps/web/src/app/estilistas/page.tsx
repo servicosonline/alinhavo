@@ -15,7 +15,8 @@ import "./estilistas.css";
 /*
  * Página pública para estilistas, a primeira com a marca nova (docs/23-plano-troca-de-nome.md).
  * Fio condutor: uma jaqueta de exemplo, da cartela à facção. Só promete o que o papel Estilista faz no app:
- * molde, encaixe e aprovação da cliente por link são de quem tem o assento completo (docs/21).
+ * molde é de quem tem o assento completo; encaixe e aprovação da cliente por link vêm desligados para a
+ * estilista e o dono pode ligar, sem mudar o preço (docs/21, lib/member-access.ts).
  */
 
 const titulo = "Software para estilistas de moda e confecção | Sartelia";
@@ -50,7 +51,7 @@ const PAPEIS = [
   {
     quem: "Você, estilista",
     faz: "Monta a coleção, a cartela e o mix. Vê a peça no 3D, registra as provas, lacra a piloto e fecha as cores.",
-    nota: "Não precisa mexer no molde.",
+    nota: "Não precisa mexer no molde. Se o dono liberar, também manda o link de aprovação para a cliente.",
   },
   {
     quem: "Modelista",
@@ -68,6 +69,10 @@ const PERGUNTAS = [
   {
     p: "Preciso saber modelar?",
     r: "Não. O molde é da modelista, e você trabalha na mesma peça: vê no 3D, comenta e registra a prova. Quando ela salva uma versão, você já abre a peça nova.",
+  },
+  {
+    p: "Posso mandar a peça para a cliente aprovar?",
+    r: "Pode, se o dono ou um admin ligar esse acesso para você na aba Equipe. O preço do assento não muda. A cliente abre o link no celular, sem criar conta, e aprova ou pede ajuste.",
   },
   {
     p: "E se eu fizer tudo, inclusive o molde?",

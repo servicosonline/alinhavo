@@ -56,12 +56,12 @@ const PAPEIS = [
     quem: "Para a estilista",
     cor: "lp-tag-fita",
     titulo: "Cria a coleção e aprova o caimento no corpo.",
-    entrega: "Ficha técnica, variantes de tecido e link de aprovação.",
+    entrega: "Ficha técnica, variantes de cor e diário de provas.",
     link: { href: "/estilistas", texto: "Ver a página para estilistas" },
     itens: [
       "Monta a coleção com referências, tecidos, cores e cronograma de entregas",
       "Vê a peça vestida de frente, lado e costas na Prova 3D sem esperar o piloto físico",
-      "Manda link pelo WhatsApp para a cliente ou diretoria aprovar do celular",
+      "Com o acesso liberado pelo dono, manda o link para a cliente aprovar do celular",
     ],
   },
   {
