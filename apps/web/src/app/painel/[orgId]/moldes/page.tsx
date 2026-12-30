@@ -12,6 +12,9 @@ import { PlanLock } from "@/components/plan-lock";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import { CreatePatternForm } from "./create-pattern-form";
+import { openCountByPattern } from "@/lib/fitting-adjustments";
+import { openItemsText } from "@/lib/fitting-requests";
+import { readAll } from "@/lib/read-all";
 
 export default function MoldesPage({ params }: PageProps<"/painel/[orgId]/moldes">) {
   if (!getSupabaseConfig()) return <NotConfigured />;
@@ -30,7 +33,7 @@ async function Moldes({ params }: { params: PageProps<"/painel/[orgId]/moldes">[
   const user = await requireUser(`/painel/${orgId}/moldes`);
   const supabase = await createClient();
 
-  const [orgRes, member, plan, allRes, patternsRes] = await Promise.all([
+  const [orgRes, member, plan, allRes, patternsRes, openRes] = await Promise.all([
     supabase.from("orgs").select("name").eq("id", orgId).maybeSingle(),
     getMember(supabase, orgId, user.id),
     getOrgPlan(supabase, orgId),
@@ -38,13 +41,22 @@ async function Moldes({ params }: { params: PageProps<"/painel/[orgId]/moldes">[
     supabase.from("patterns").select("id", { count: "exact", head: true }).eq("org_id", orgId),
     supabase
       .from("patterns")
-      .select("id, name, current_version, updated_at, is_base")
+      .select("id, name, current_version, updated_at, is_base, block_of")
       .eq("org_id", orgId)
       .is("archived_at", null)
       .order("updated_at", { ascending: false }),
+    // Ajustes da prova em aberto, de todos os produtos (sem parar no limite de linhas da API).
+    readAll(() => supabase.from("fitting_request_items").select("id, product_id", { count: "exact" }).eq("org_id", orgId).eq("status", "aberto")),
   ]);
   if (!orgRes.data) notFound();
   const patterns = patternsRes.data ?? [];
+  const openItems = openRes.data ?? [];
+  // O produto é quem liga o ajuste ao molde; só se lê quando há ajuste.
+  const linked = openItems.length
+    ? await supabase.from("products").select("id, pattern_id").eq("org_id", orgId).not("pattern_id", "is", null)
+    : null;
+  const openCounts = openCountByPattern(openItems, linked?.data ?? [], patterns);
+  const openFailed = openRes.error !== null || Boolean(linked?.error);
   const bases = patterns.filter((p) => p.is_base && p.current_version > 0).sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
   const atPlanLimit = !planAllows(plan, "moldes") && (allRes.count ?? 0) >= 1;
 
@@ -86,6 +98,7 @@ async function Moldes({ params }: { params: PageProps<"/painel/[orgId]/moldes">[
         </EmptyState>
       ) : (
         <ul className={ui.list}>
+          {openFailed && <li className="px-5 py-3 text-xs text-linha">Não deu para ler os ajustes da prova. Recarregue a página.</li>}
           {patterns.map((p) => (
             <li key={p.id}>
               <Link
@@ -96,6 +109,11 @@ async function Moldes({ params }: { params: PageProps<"/painel/[orgId]/moldes">[
                   <ModuleIcon name="moldes" className="size-5 text-tinta-suave" />
                   <span className="truncate font-medium">{p.name}</span>
                   {p.is_base && <span className={`${ui.tag} shrink-0`}>Base</span>}
+                  {openCounts.has(p.id) && (
+                    <span className={`${ui.tagAlert} shrink-0`} data-open-adjustments>
+                      {openItemsText(openCounts.get(p.id)!)}
+                    </span>
+                  )}
                 </span>
                 <span className="shrink-0 text-right font-mono text-[11px] text-tinta-suave">
                   {p.current_version === 0 ? "sem versão salva" : `versão ${p.current_version}`}

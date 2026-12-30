@@ -1457,6 +1457,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize: measurementsPr
                 {pendingError}
               </p>
             )}
+            {saveMode.extra}
             <div className="flex gap-2">
               <button type="button" className={`${ui.buttonPrimary} flex-1`} onClick={savePending} disabled={pendingBusy} data-adjust-save>
                 {pendingBusy ? "Salvando…" : `Salvar como versão ${saveMode.nextVersion}`}

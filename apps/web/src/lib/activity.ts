@@ -12,6 +12,7 @@ const PRODUCT_STATUS: Record<string, string> = {
 };
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
+const adjustments = (n: unknown) => (n === 1 ? "1 ajuste da prova" : typeof n === "number" ? `${n} ajustes da prova` : "ajustes da prova");
 const OP_STAGE: Record<string, string> = {
   corte: "o corte",
   costura: "a costura interna",
@@ -80,6 +81,24 @@ export function activityText(action: string, meta: Record<string, unknown>): str
       return "provou a grade inteira";
     case "ordem_corte_baixada":
       return "baixou uma ordem de corte";
+    // Ajustes da prova (Fase 21): só contagens; o recado e o motivo não vêm para o registro.
+    case "ajustes_pedidos":
+      return `pediu ${adjustments(meta.quantidade)} ao molde${meta.origem === "prova_3d" ? " pela Prova 3D" : " na prova"}`;
+    case "ajustes_feitos":
+      return `marcou ${adjustments(meta.quantidade)} como ${meta.quantidade === 1 ? "feito" : "feitos"}${typeof meta.versao === "number" ? ` na versão ${meta.versao} do molde` : ""}`;
+    case "ajuste_recusado":
+      return "avisou que não vai fazer um ajuste da prova";
+    case "ajuste_cancelado":
+      return "cancelou um ajuste da prova";
+    case "ajustes_conferidos": {
+      const parts = [
+        Number(meta.resolveu) > 0 ? `${meta.resolveu} resolvido${Number(meta.resolveu) === 1 ? "" : "s"}` : "",
+        Number(meta.ainda_nao) > 0 ? `${meta.ainda_nao} ainda não` : "",
+      ].filter(Boolean);
+      return `conferiu ajustes da prova${parts.length ? `: ${parts.join(", ")}` : ""}`;
+    }
+    case "ajustes_encerrados":
+      return `encerrou ${adjustments(meta.quantidade)} em aberto ao lacrar a peça-piloto`;
     case "prova_registrada":
       return `registrou a ${String(meta.rodada ?? "")}ª prova de caimento (${str(meta.resultado) || "prova"})`;
     // Ordens de produção (Fase 11.8).

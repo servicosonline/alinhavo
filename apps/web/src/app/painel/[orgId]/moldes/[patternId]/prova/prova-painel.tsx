@@ -17,6 +17,10 @@ import { getBrowserClient } from "@/lib/supabase/client";
 import type { LookOption } from "@/lib/prova/look";
 import { generateCatalogPhoto } from "../../../produtos/catalog-actions";
 import { savePatternVersion } from "../../actions";
+import { listOpenAdjustments } from "../../fitting-actions";
+import { useFittingAdjustments } from "@/components/editor/use-fitting-adjustments";
+import { AdjustmentsChecklist } from "@/components/prova/adjustments-checklist";
+import { noteWithAdjustments, type OpenAdjustments } from "@/lib/fitting-adjustments";
 import type { SavedBody, SavedBodyLibrary } from "@/lib/prova/saved-bodies";
 import { attachVirtualFittingVideo, deleteBodyPreset, fabricPhoto, registerVirtualFitting, requestApproval, saveBodyPreset } from "./actions";
 import { VersionNote } from "@/components/version-note";
@@ -49,7 +53,10 @@ export function ProvaPainel({
   defaultFabricId,
   productFabric,
   savedBodies,
+  openAdjustments,
 }: {
+  /** Ajustes da prova em aberto do produto ligado ao molde. */
+  openAdjustments: OpenAdjustments;
   /** Manequins salvos da organização (lidos pela RLS). */
   savedBodies: SavedBody[];
   /** Tecidos cadastrados (sem as fotos, que vêm ao escolher) e o do produto ligado ao molde. */
@@ -89,18 +96,29 @@ export function ProvaPainel({
   // A cópia do editor só vale para a versão de onde partiu, e só se for diferente dela.
   const unsaved = useMemo(() => unsavedForProva(stored, saved.version, saved.doc), [stored, saved.version, saved.doc]);
   const doc = unsaved ?? saved.doc;
+  const adjustments = useFittingAdjustments({
+    initial: openAdjustments,
+    patternId,
+    version: saved.version,
+    load: () => listOpenAdjustments(orgId, patternId),
+  });
   const loadFabricPhoto = useCallback((fabricId: string) => fabricPhoto(orgId, fabricId), [orgId]);
 
-  const saveMode = useMemo<ProvaSaveMode>(
-    () =>
-      canEdit
+  // Sem `useMemo`: os ajustes marcados mudam a cada clique, e o modo de salvar não remonta a Prova.
+  const saveMode: ProvaSaveMode = canEdit
         ? {
             kind: "save",
             nextVersion: saved.version + 1,
             unsaved: !!unsaved,
-            onSave: async (next, message) => {
-              const result = await savePatternVersion(orgId, patternId, saved.version, next, message, "prova");
+            extra: <AdjustmentsChecklist {...adjustments} />,
+            onSave: async (next, text) => {
+              const marked = adjustments.items.filter((i) => adjustments.marked.has(i.id));
+              const resolved = marked.map((i) => i.id);
+              const message = noteWithAdjustments(text, marked);
+              const result = await savePatternVersion(orgId, patternId, saved.version, next, message, "prova", resolved);
+              if (!result.ok && result.itemsChanged) await adjustments.reload();
               if (result.ok) {
+                adjustments.resolved(resolved);
                 // O que estava por salvar no editor entrou nesta versão: o rascunho dele não volta.
                 clearDraftIfSame({ userId, patternId, version: saved.version }, doc);
                 setSaved({ version: result.version, doc: next, note: savedVersionNote(message) });
@@ -108,9 +126,7 @@ export function ProvaPainel({
               return result;
             },
           }
-        : { kind: "readonly" },
-    [canEdit, saved.version, unsaved, orgId, patternId, userId, doc],
-  );
+        : { kind: "readonly" };
 
   // A aprovação aponta para uma versão salva: com alterações do editor por salvar, não dá.
   const approval = useMemo<ApprovalRequester | undefined>(
