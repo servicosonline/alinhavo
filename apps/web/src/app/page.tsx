@@ -56,12 +56,12 @@ const PAPEIS = [
     quem: "Para a estilista",
     cor: "lp-tag-fita",
     titulo: "Cria a coleção e aprova o caimento no corpo.",
-    entrega: "Ficha técnica, variantes de tecido e link de aprovação.",
+    entrega: "Ficha técnica, variantes de cor e diário de provas.",
     link: { href: "/estilistas", texto: "Ver a página para estilistas" },
     itens: [
       "Monta a coleção com referências, tecidos, cores e cronograma de entregas",
       "Vê a peça vestida de frente, lado e costas na Prova 3D sem esperar o piloto físico",
-      "Manda link pelo WhatsApp para a cliente ou diretoria aprovar do celular",
+      "Com o acesso liberado pelo dono, manda o link para a cliente aprovar do celular",
     ],
   },
   {
@@ -80,6 +80,7 @@ const PAPEIS = [
     cor: "lp-tag-giz",
     titulo: "Recebe o risco encaixado e corta sem surpresa.",
     entrega: "DXF-AAMA, PLT, PDF 1:1 e consumo medido na ficha.",
+    link: { href: "/confeccoes", texto: "Ver a página para donos de confecção" },
     itens: [
       "Risco automático na largura real do rolo, respeitando fio e sentido do tecido",
       "Consumo de tecido e aviamentos calculado direto do encaixe, sem chute na planilha",
@@ -818,6 +819,7 @@ export default function Home() {
           <BrandLogo light />
           <InstallApp className="text-papel/80 hover:text-papel" />
           <Link href="/estilistas" className="text-papel/80 hover:text-papel">Para estilistas</Link>
+          <Link href="/confeccoes" className="text-papel/80 hover:text-papel">Para donos de confecção</Link>
           <span className="ml-auto">Paulo Tecnologia em Vendas LTDA · Blumenau/SC</span>
         </div>
       </footer>
