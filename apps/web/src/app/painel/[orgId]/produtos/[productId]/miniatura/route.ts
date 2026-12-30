@@ -14,7 +14,7 @@ function image(body: BodyInit, type: string, source: ProductImageSource) {
     headers: {
       "Content-Type": type,
       "Cache-Control": CACHE,
-      "X-Alinhavo-Fonte": source,
+      "X-Sartelia-Fonte": source,
       // Aberta direto no navegador, a imagem (inclusive o SVG) não roda nada nem é lida como outro tipo.
       "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
       "X-Content-Type-Options": "nosniff",

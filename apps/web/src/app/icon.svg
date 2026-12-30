@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-  <!-- Favicon do Alinhavo: o símbolo sem os piques (abaixo de 24 px eles somem), costura mais larga. -->
+  <!-- Favicon da Sartelia: o símbolo sem os piques (abaixo de 24 px eles somem), costura mais larga. -->
   <defs>
     <mask id="corte" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">
       <rect width="100" height="100" fill="#fff"/>

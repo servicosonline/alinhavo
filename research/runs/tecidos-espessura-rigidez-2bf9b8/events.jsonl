@@ -1,0 +1,13 @@
+{"at": "2026-12-29T09:44:34.536430+00:00", "type": "levers", "register": "analyze", "inference_depth": "standard"}
+{"at": "2026-12-29T09:44:36.907374+00:00", "type": "step", "step": "1", "status": "done", "chapter": null, "force": false}
+{"at": "2026-12-29T09:44:36.980919+00:00", "type": "spend_reconcile", "sources_fetched": 0, "notes_written": 0, "agents_spawned": 0, "estimated_usd": 0.0, "max_sources": null, "max_notes": null, "blocked_on": null}
+{"at": "2026-12-29T10:08:18.084907+00:00", "type": "step", "step": "2", "status": "done", "chapter": null, "force": false}
+{"at": "2026-12-29T10:08:18.170979+00:00", "type": "spend_reconcile", "sources_fetched": 20, "notes_written": 22, "agents_spawned": 0, "estimated_usd": 0.0, "max_sources": null, "max_notes": null, "blocked_on": null}
+{"at": "2026-12-29T10:08:20.163929+00:00", "type": "step", "step": "10", "status": "done", "chapter": null, "force": false}
+{"at": "2026-12-29T10:08:20.206073+00:00", "type": "spend_reconcile", "sources_fetched": 20, "notes_written": 22, "agents_spawned": 0, "estimated_usd": 0.0, "max_sources": null, "max_notes": null, "blocked_on": null}
+{"at": "2026-12-29T10:11:35.716256+00:00", "type": "step", "step": "15", "status": "done", "chapter": null, "force": false}
+{"at": "2026-12-29T10:11:37.434363+00:00", "type": "spend_reconcile", "sources_fetched": 20, "notes_written": 22, "agents_spawned": 0, "estimated_usd": 0.0, "max_sources": null, "max_notes": null, "blocked_on": null}
+{"at": "2026-12-29T10:12:15.777815+00:00", "type": "step", "step": "16", "status": "done", "chapter": null, "force": false}
+{"at": "2026-12-29T10:12:17.363653+00:00", "type": "spend_reconcile", "sources_fetched": 20, "notes_written": 22, "agents_spawned": 0, "estimated_usd": 0.0, "max_sources": null, "max_notes": null, "blocked_on": null}
+{"at": "2026-12-29T10:13:40.166140+00:00", "type": "spend_reconcile", "sources_fetched": 20, "notes_written": 22, "agents_spawned": 0, "estimated_usd": 0.0, "max_sources": null, "max_notes": null, "blocked_on": null}
+{"at": "2026-12-29T10:13:40.383917+00:00", "type": "finish", "passed": true, "failed_checks": []}

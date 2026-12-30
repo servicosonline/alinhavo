@@ -45,7 +45,7 @@ export function passwordErrorMessage(error: OtpError): string {
   if (code === "user_already_exists" || code === "email_exists") return "Esse e-mail já tem conta. Use a aba Entrar.";
   if (code === "weak_password") return "Senha fraca. Use uma senha mais longa, misturando letras e números.";
   if (code === "signup_disabled" || code === "email_provider_disabled") {
-    return "O cadastro com senha está desligado no Supabase. Fale com quem administra o Alinhavo.";
+    return "O cadastro com senha está desligado no Supabase. Fale com quem administra a Sartelia.";
   }
   if (code === "email_address_invalid") return "Digite um e-mail válido.";
   return "Não conseguimos entrar agora. Tente de novo em instantes.";

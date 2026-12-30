@@ -6,7 +6,7 @@ import { requireUser } from "@/lib/auth";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 
-export const metadata: Metadata = { title: "Novidades · Alinhavo" };
+export const metadata: Metadata = { title: "Novidades" };
 
 export default function NovidadesPage() {
   return (
@@ -22,7 +22,7 @@ export default function NovidadesPage() {
   );
 }
 
-/** O que há de novo no Alinhavo: textos, imagens e vídeos publicados pela equipe da plataforma. */
+/** O que há de novo na Sartelia: textos, imagens e vídeos publicados pela equipe da plataforma. */
 async function Novidades() {
   await requireUser("/painel/novidades");
   const supabase = await createClient();
@@ -35,7 +35,7 @@ async function Novidades() {
   const items = data ?? [];
   return (
     <div className="space-y-8">
-      <PageHeader title="Novidades" description="O que mudou no Alinhavo e como aproveitar." />
+      <PageHeader title="Novidades" description="O que mudou na Sartelia e como aproveitar." />
       {items.length === 0 ? (
         <EmptyState icon="inicio" title="Nenhuma novidade ainda">
           Quando a plataforma ganhar recurso novo, ele aparece aqui.

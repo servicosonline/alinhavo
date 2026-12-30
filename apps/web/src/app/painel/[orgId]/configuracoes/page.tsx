@@ -28,7 +28,7 @@ import { MemberAccessForm } from "./member-access-form";
 import { MinuteCostForm, OrgCoverCropper, RenameOrgForm } from "./settings-forms";
 import { SettingsTabs, type SettingsTab } from "./settings-tabs";
 
-export const metadata: Metadata = { title: "Configurações · Alinhavo" };
+export const metadata: Metadata = { title: "Configurações" };
 
 type Props = PageProps<"/painel/[orgId]/configuracoes">;
 

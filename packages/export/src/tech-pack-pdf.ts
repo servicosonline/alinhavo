@@ -195,7 +195,7 @@ function table(ctx: Ctx, cols: { title: string; width: number; align?: "right" }
 export async function exportTechPackPdf(data: TechPackData, opts: { number?: number } = {}): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   doc.setTitle(winAnsiSafe(`Ficha técnica - ${data.product.name}`));
-  doc.setCreator("Alinhavo");
+  doc.setCreator("Sartelia");
   const ctx: Ctx = {
     doc,
     page: doc.addPage([PAGE.w, PAGE.h]),

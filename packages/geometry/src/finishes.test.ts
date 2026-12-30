@@ -21,7 +21,7 @@ import { garmentAtSize, PAIR_SUFFIX } from "./unfold";
 const PNG = "data:image/png;base64,iVBORw0KGgo=";
 const pesponto: NewFinish = { kind: "pesponto", segment: 2, distance: 10, rows: 2 };
 const ziper: NewFinish = { kind: "ziper", segment: 3, from: 0, to: 0.3 };
-const etiqueta: NewFinish = { kind: "etiqueta", anchor: "A", offset: { x: 60, y: 40 }, width: 40, height: 20, rotation: 0, text: "Alinhavo" };
+const etiqueta: NewFinish = { kind: "etiqueta", anchor: "A", offset: { x: 60, y: 40 }, width: 40, height: 20, rotation: 0, text: "Sartelia" };
 const estampa: NewFinish = { kind: "estampa", anchor: "A", offset: { x: 100, y: 200 }, width: 120, height: 120, rotation: 15, image: PNG };
 
 /** O ponto está dentro do retângulo 0..200 × 0..600 da saia reta? */
@@ -210,7 +210,7 @@ describe("na roupa da Prova (garmentAtSize)", () => {
     expect(Math.min(...xs(pesp[0]!))).toBeGreaterThanOrEqual(-1e-9);
     const labels = g.finishes.filter((f) => f.shape.kind === "etiqueta");
     expect(labels).toHaveLength(1);
-    expect(labels[0]!.text).toBe("Alinhavo");
+    expect(labels[0]!.text).toBe("Sartelia");
   });
 
   it("cortar par: a cópia leva tudo espelhado, menos a etiqueta de marca (uma por roupa)", () => {
@@ -223,7 +223,7 @@ describe("na roupa da Prova (garmentAtSize)", () => {
     expect(g.finishes.filter((f) => f.piece !== "frente").every((f) => f.mirrored)).toBe(true);
     const label = g.finishes.find((f) => f.shape.kind === "etiqueta")!;
     expect(label.mirrored).toBe(false);
-    expect(label.text).toBe("Alinhavo");
+    expect(label.text).toBe("Sartelia");
   });
 
   it("acompanha o tamanho", () => {

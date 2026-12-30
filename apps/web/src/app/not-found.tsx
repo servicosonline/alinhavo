@@ -2,8 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { StatusPage } from "@/components/status-page";
 import { ui } from "@/components/ui";
+import { BRAND } from "@/lib/brand";
 
-export const metadata: Metadata = { title: "Página não encontrada · Alinhavo" };
+export const metadata: Metadata = { title: { absolute: `Página não encontrada · ${BRAND}` } };
 
 export default function NotFound() {
   return (

@@ -279,7 +279,7 @@ export async function exportCutOrderPdf(input: CutOrderInput): Promise<Uint8Arra
   const usableW = PAGE.w - 2 * MARGIN;
 
   // Cabeçalho
-  drawLine(ctx, "ALINHAVO · ORDEM DE CORTE E MAPA DE VARIANTES", { size: 8, bold: true, color: SOFT });
+  drawLine(ctx, "SARTELIA · ORDEM DE CORTE E MAPA DE VARIANTES", { size: 8, bold: true, color: SOFT });
   const title = `${input.product.reference ? `${input.product.reference} · ` : ""}${input.product.name}`;
   drawLine(ctx, title, { size: 16, bold: true });
 

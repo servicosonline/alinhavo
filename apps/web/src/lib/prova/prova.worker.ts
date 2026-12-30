@@ -59,6 +59,8 @@ import {
   FINISH_MESH_SPACING,
   FINISH_SOLVER,
   FINISH_TIME,
+  FIRM_EDGES,
+  FIRM_EDGE_VALUES,
   MAPS_EVERY,
   PROVA_ITERATIONS,
   PROVA_MESH_SPACING,
@@ -72,6 +74,7 @@ import {
   type ReadyMessage,
   type ToWorker,
 } from "./protocol";
+import { garmentFirmEdges } from "./firm-edges";
 import { buildProvaEdges } from "./edges";
 import { lookSize, prefixPieces } from "./look";
 import { MOTION_FPS, loopFrames, packFrames } from "./motion";
@@ -257,9 +260,11 @@ async function build(setup: ProvaSetup, fresh: () => boolean, grade: Grade): Pro
   const fabric = wears[0]!.physics;
   const seat = setup.pose === "sentada" ? bodySeat(body) : null;
   const colliders = [body.collider, floorCollider(0), ...(seat ? [seatCollider(seat)] : [])];
+  // Bordas acabadas (cós e barras firmes): só no Acabado e só no molde em prova.
+  const firmEdges = FIRM_EDGES && grade === FINISH ? garmentFirmEdges(doc, main, FIRM_EDGE_VALUES).filter((e) => simulated.has(e.piece)) : [];
   const sim = createSimulation(
     meshes.map((mesh, i) => ({ mesh, initial: initial[i], fabric: placed[i]!.wear.physics, layer: placed[i]!.wear.layer })),
-    { fabric, seams, openings, colliders, iterations: grade.iterations, solver: grade.solver, sewingTime: PROVA_SEWING_TIME },
+    { fabric, seams, openings, firmEdges, colliders, iterations: grade.iterations, solver: grade.solver, sewingTime: PROVA_SEWING_TIME },
   );
 
   const links = seamLinks(new Map(meshes.map((m) => [m.pieceId, m])), sim.pieceOffset, seams, openings);

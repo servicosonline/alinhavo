@@ -191,6 +191,8 @@ async function Molde({ params }: { params: Params }) {
         exportLocked={planAllows(plan, "exportar") ? null : PLAN_LOCK_TEXT.exportar}
         canSplitBlocks={canEdit && !pattern.block_label}
         splitLocked={planAllows(plan, "moldes") ? null : PLAN_LOCK_TEXT.moldes}
+        userId={user.id}
+        otherBlockSizes={block?.doc.sizes}
         gradingPatterns={(gradingPatterns ?? []).map((p) => ({ id: p.id, name: p.name, isBase: p.is_base }))}
       />
       <ApprovalsList supabase={supabase} orgId={orgId} patternId={pattern.id} canEdit={canApprove} />

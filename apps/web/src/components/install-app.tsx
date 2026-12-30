@@ -137,7 +137,7 @@ function IosInstallSheet({ place, onClose }: { place: IosInstallPlace; onClose: 
         }`}
       >
         <p id="instalar-titulo" className="font-medium">
-          Instalar o Alinhavo
+          Instalar a Sartelia
         </p>
         {place === "in-app" ? (
           <div className="mt-3 space-y-3 text-sm leading-relaxed">

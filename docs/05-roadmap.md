@@ -156,3 +156,12 @@ Origem: `docs/13-avaliacao-estilista-prova-3d.md`, a avaliação da estilista us
 Os problemas do material do Ponto Firme (seção 2 da avaliação) são da modelista, não da engenharia.
 
 Skills na execução: `agent-tech-lead` (engenharia), `estilista-producao-moda` (critérios e revisão de cada etapa), `modelista-producao-moda` (revisão da 10.2) e `web-design-guidelines` (revisão das telas antes de cada PR).
+
+## Fase 20 · Editor rápido e versões do molde (29/12/2026)
+
+Pedido do Paulo a partir da análise da jornada da modelista: os itens 3 e 4 de cinco. **Feito (branch `fase-20-editor-rapido`), sem migração.**
+
+- **Mão rápida:** escolher vários pontos ou partes, setas de 1 mm e 1 cm, "Andar" uma distância (também para fora e para dentro), ímã com linha guia, trava em linha reta com Shift, comprimento exato em curva e Ctrl+S.
+- **Nunca perder trabalho:** rascunho automático no navegador da pessoa e painel Versões (lista, comparar por cima do molde com as medidas que mudaram, voltar criando versão nova).
+- **Limites:** o rascunho fica só no computador em que foi feito; estampas grandes podem não caber nele, e a tela avisa.
+- **Ficam para depois:** molde que obedece às medidas (1), "Montar a peça" (2) e a prova física direto para o molde (5).

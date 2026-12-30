@@ -1,0 +1,34 @@
+[
+ {
+  "claim": "Virtual garments can exaggerate surface qualities and be perceived differently from the physical garment even under matched lighting, especially by non-experts.",
+  "stance": "supports",
+  "stance_target": "fabric surface realism in the browser 3D try-on",
+  "evidence_type": "empirical",
+  "scope_conditions": "abstract only (Crossref); pleated polyester pants, CLO 3D",
+  "quoted_support": "significant perceptual discrepancies between actual and virtual formats, with non-experts being particularly susceptible to surface-level exaggerations in digital visuals.",
+  "numbers": [],
+  "entities": [
+   "CLO 3D"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "medium",
+  "source_note_id": "15589250261449994"
+ },
+ {
+  "claim": "Virtual garments were often seen as more luxurious or dynamic than the physical ones.",
+  "stance": "supports",
+  "stance_target": "fabric surface realism in the browser 3D try-on",
+  "evidence_type": "empirical",
+  "scope_conditions": "abstract only (Crossref); pleated polyester pants, CLO 3D",
+  "quoted_support": "virtual garments often perceived as more luxurious or dynamic than their physical counterparts.",
+  "numbers": [],
+  "entities": [
+   "CLO 3D"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "medium",
+  "source_note_id": "15589250261449994"
+ }
+]

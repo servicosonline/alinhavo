@@ -40,6 +40,21 @@ describe("shader do tecido", () => {
     expect(() => patchArtShader({ vertexShader: "", fragmentShader: "" }, false)).toThrow(/shader do three mudou/);
   });
 
+  it("a luz de trás só entra no tecido fino, depois da transparência e apagada nas vistas de mapa", () => {
+    const make = (sheer: boolean) => {
+      const { vertexShader, fragmentShader } = THREE.ShaderLib.physical;
+      const shader = { vertexShader, fragmentShader };
+      patchFabricShader(shader, sheer);
+      return shader;
+    };
+    const thin = make(true);
+    const at = thin.fragmentShader.indexOf("totalDiffuse += weaveTone * clothBackLight(");
+    expect(at).toBeGreaterThan(thin.fragmentShader.indexOf("#include <transmission_fragment>"));
+    expect(thin.vertexShader).toContain("vBackCoord = ( backMatrix");
+    expect(make(false).fragmentShader).not.toContain("clothBackLight");
+    expect(make(false).vertexShader).not.toContain("backMatrix");
+  });
+
   it("avisa em vez de desenhar errado se o shader do three mudar", () => {
     expect(() => patchFabricShader({ vertexShader: "", fragmentShader: "" })).toThrow(/shader do three mudou/);
   });

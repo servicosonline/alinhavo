@@ -17,7 +17,7 @@ import { CopyLink } from "../../../[orgId]/copy-link";
 import { adminRemoveMember, adminSetRole } from "../../actions";
 import { AdminAiLimitForm, AdminInviteForm, AdminSubscriptionForm } from "../../admin-forms";
 
-export const metadata: Metadata = { title: "Cliente · Superadmin · Alinhavo" };
+export const metadata: Metadata = { title: "Cliente · Superadmin" };
 
 type Props = PageProps<"/painel/admin/clientes/[orgId]">;
 

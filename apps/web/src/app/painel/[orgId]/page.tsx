@@ -29,7 +29,7 @@ const MODULE_HINT: Record<string, string> = {
   encaixes: "Riscos processados um de cada vez, em segundo plano",
   producao: "As ordens de produção por etapa, do corte ao pronto",
   faccoes: "Quem está com quantas peças, o que atrasou e quanto você deve",
-  resultados: "Quanto o Alinhavo deixa no caixa, comparado com antes",
+  resultados: "Quanto a Sartelia deixa no caixa, comparado com antes",
 };
 
 const quando = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });

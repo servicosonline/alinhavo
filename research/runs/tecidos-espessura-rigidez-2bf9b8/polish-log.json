@@ -1,0 +1,41 @@
+{
+ "applied": [
+  {
+   "category": "acuracia",
+   "before": "- **Espessura:** oito dos 12 presets estão mais grossos que as amostras medidas. Os casos mais claros são",
+   "after": "- **Espessura:** quatro dos 12 presets (malha, jeans, jeans com elastano e linho) estão mais grossos que todas as amostras de peso comparável. Outros cinco parecem grossos demais, com base mais fraca. Os casos mais claros são"
+  },
+  {
+   "category": "acuracia",
+   "before": "- Uma sarja de lã de 1,08 mm tem 8,9 µN·m de rigidez no urdume. Uma de algodão com 1,10 mm tem 271 µN·m, trinta vezes mais [1].",
+   "after": "- Uma sarja de lã de 1,08 mm e 264 g/m² tem 8,9 µN·m de rigidez no urdume. Uma de algodão com 1,10 mm e 427 g/m² tem 271 µN·m, trinta vezes mais [1]."
+  },
+  {
+   "category": "acuracia",
+   "before": "- Num estudo com sedas, a mais armada pesava menos que a mais macia, com espessura parecida [12].",
+   "after": "- Num estudo com sedas, o grupo mais armado era mais leve e só um pouco mais grosso que o mais macio, com quase quatro vezes a rigidez [12]."
+  },
+  {
+   "category": "clareza",
+   "before": "três pares mostram o motivo",
+   "after": "três comparações mostram o motivo"
+  },
+  {
+   "category": "acuracia",
+   "before": "| Linho | 0,6 → 0,3 a 0,55 |",
+   "after": "| Linho | 0,6 → 0,3 a 0,55 (sem contar o de 240 g/m²) |"
+  },
+  {
+   "category": "titulo da fonte",
+   "before": "Sustainable Clothing Development (Polymers",
+   "after": "Sustainable Clothing Development Process (Polymers"
+  },
+  {
+   "category": "corte",
+   "before": "São poucas amostras, de uma fonte só, então valem como indício. Ainda assim, ",
+   "after": "São poucas amostras, de uma fonte só: valem como indício. "
+  }
+ ],
+ "escalations": [],
+ "note": "Feito na propria conversa, sem o subagente (o usuario nao pediu agentes)."
+}

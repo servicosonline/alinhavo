@@ -1,0 +1,82 @@
+{
+  "recommendations": [
+    {
+      "id": "rec-1",
+      "category": "make-list",
+      "severity": "moderate",
+      "section": "## 4. Luz: HDRI, oclusão de ambiente, sombras suaves e dispersão de luz",
+      "current": "- **Como aplicar:** somar uma *transmissão difusa*, em que a luz que chega por trás sai espalhada pela frente, com a cor do tecido. É o que a extensão do glTF descreve para folhas e papel [[gltfextensions20khronoskhr_materials_diffuse_transmissionreadmemd-at-main-khrono]]. No three com WebGL, isso entra pelo shader do tecido, que o projeto já altera. Um modelo de pesquisa da SIGGRAPH trata",
+      "recommended": "- **Como aplicar:** somar uma *transmissão difusa*, em que a luz que chega por trás sai espalhada pela frente, com a cor do tecido.\n  - *No three:* com WebGL, isso entra pelo shader do tecido, que o projeto já altera.\n  - *Referências:* é o que a extensão do glTF descreve para folhas e papel [[gltfextensions20khronoskhr_materials_diffuse_transmissionreadmemd-at-main-khrono]]. Um modelo de pesquisa da SIGGRAPH trata",
+      "rationale": "É o item mais longo do relatório; separar a ação das referências deixa ver logo o que fazer."
+    },
+    {
+      "id": "rec-2",
+      "category": "make-list",
+      "severity": "moderate",
+      "section": "## 4. Luz: HDRI, oclusão de ambiente, sombras suaves e dispersão de luz",
+      "current": "- **Risco:** o corpo atrás do tecido tem de bloquear a luz, senão a roupa inteira brilha. A energia que atravessa sai da que reflete, então a cor precisa ser recalibrada. O chiffon ainda precisa da transparência para mostrar o corpo.",
+      "recommended": "- **Risco:** três.\n  - *Corpo:* atrás do tecido, ele tem de bloquear a luz, senão a roupa inteira brilha.\n  - *Cor:* a energia que atravessa sai da que reflete, então a cor precisa ser recalibrada.\n  - *Chiffon:* ainda precisa da transparência para mostrar o corpo.",
+      "rationale": "São três riscos independentes em sequência; a lista repete o formato já usado em Oclusão de ambiente."
+    },
+    {
+      "id": "rec-3",
+      "category": "make-list",
+      "severity": "moderate",
+      "section": "## 6. Câmera e acabamento: desfoque de movimento e correção de cor",
+      "current": "- **Custo:** por extrapolação das medidas, 8 posições por quadro dão perto de 70 ms, ou uns 21 s de cálculo para 10 s de vídeo a 30 quadros. O filtro em tempo real é mais leve: um artigo de 2013 relata cerca de 3 ms a 720p numa GTX 480 [[a-fast-and-stable-feature-aware-motion-blur-filter]], e um autor mediu 0,49 ms numa GTX 1660 Ti a 1080p [[notes-on-motion-blur-rendering-blog]]. Não achei medida de nenhum dos dois em WebGL.",
+      "recommended": "- **Custo:** depende do método.\n  - *Somar posições:* por extrapolação das medidas, 8 posições por quadro dão perto de 70 ms, ou uns 21 s de cálculo para 10 s de vídeo a 30 quadros.\n  - *Filtro em tempo real:* é mais leve. Um artigo de 2013 relata cerca de 3 ms a 720p numa GTX 480 [[a-fast-and-stable-feature-aware-motion-blur-filter]], e um autor mediu 0,49 ms numa GTX 1660 Ti a 1080p [[notes-on-motion-blur-rendering-blog]]. Não achei medida de nenhum dos dois em WebGL.",
+      "rationale": "Separa os números dos dois métodos, hoje misturados num item só, e divide uma frase longa."
+    },
+    {
+      "id": "rec-4",
+      "category": "make-list",
+      "severity": "moderate",
+      "section": "## 4. Luz: HDRI, oclusão de ambiente, sombras suaves e dispersão de luz",
+      "current": "- **Como aplicar:** não ao vivo. Na imagem parada, parte dos quadros acumulados pode pôr a luz espalhada numa cúpula, o que escurece os cantos sem efeito de tela. Isso é uma dedução minha do método das sombras acumuladas e precisa de teste. O plano B é o **N8AO**: roda em WebGL,",
+      "recommended": "- **Como aplicar:** não ao vivo, só na imagem parada.\n  - *Luz acumulada:* parte dos quadros pode pôr a luz espalhada numa cúpula, o que escurece os cantos sem efeito de tela. Isso é uma dedução minha do método das sombras acumuladas e precisa de teste.\n  - *Plano B, o **N8AO**:* roda em WebGL,",
+      "rationale": "Mostra os dois caminhos lado a lado, no mesmo formato de Sombras suaves e Luz volumétrica."
+    },
+    {
+      "id": "rec-5",
+      "category": "break-paragraph",
+      "severity": "minor",
+      "section": "## 2. O que o 3D já faz hoje",
+      "current": "como a seda [[sackcloth-or-silk-the-impact-of-appearance-vs-dynamics]]. Mas exagero engana. Um estudo",
+      "recommended": "como a seda [[sackcloth-or-silk-the-impact-of-appearance-vs-dynamics]].\n\n**Mas exagero engana.** Um estudo",
+      "rationale": "O parágrafo tem duas ideias opostas, e a ressalva sustenta a regra de efeito discreto."
+    },
+    {
+      "id": "rec-6",
+      "category": "bold-keyterms",
+      "severity": "minor",
+      "section": "## 3. Tecido: ruído procedural, mapa de normais e mapa de rugosidade",
+      "current": "Há um complemento barato: o `diffuseRoughness`, já presente",
+      "recommended": "**Há um complemento barato:** o `diffuseRoughness`, já presente",
+      "rationale": "O parágrafo solto depois da lista passa despercebido, e a etapa 3 depende dele."
+    },
+    {
+      "id": "rec-7",
+      "category": "bold-keyterms",
+      "severity": "minor",
+      "section": "## 4. Luz: HDRI, oclusão de ambiente, sombras suaves e dispersão de luz",
+      "current": "Um cuidado de cor: em tecido claro,",
+      "recommended": "**Um cuidado de cor:** em tecido claro,",
+      "rationale": "Destaca uma correção prática que fica fora dos campos da técnica."
+    }
+  ],
+  "summary": {
+    "total_recommendations": 7,
+    "by_category": {
+      "merge-paragraphs": 0,
+      "break-paragraph": 1,
+      "make-list": 4,
+      "make-table": 0,
+      "bold-keyterms": 2,
+      "split-sentence": 0,
+      "remove-hr": 0,
+      "add-whitespace": 0
+    },
+    "highest_severity": "moderate",
+    "expected_net_char_delta": 150
+  }
+}

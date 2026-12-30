@@ -68,7 +68,7 @@ export async function joinWithInvite(token: string, _prev: FormState, formData: 
     });
     if (error) {
       console.error(passwordErrorLog("cadastro", error));
-      if (error.code === "user_already_exists" || error.code === "email_exists") return { error: "Você já tem conta no Alinhavo. Atualize a página para entrar com a sua senha." };
+      if (error.code === "user_already_exists" || error.code === "email_exists") return { error: "Você já tem conta na Sartelia. Atualize a página para entrar com a sua senha." };
       return { error: passwordErrorMessage(error) };
     }
     // Confirmação de e-mail ligada no Supabase: o link enviado volta para este convite.

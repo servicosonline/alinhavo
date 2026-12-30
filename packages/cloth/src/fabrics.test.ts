@@ -30,7 +30,9 @@ describe("biblioteca de tecidos", () => {
     const all = FABRIC_PRESETS.map((id) => FABRICS[id]);
     expect(Math.min(...all.map((f) => f.density))).toBe(FABRICS.chiffon.density);
     expect(Math.min(...all.map((f) => f.bendingLength))).toBe(FABRICS.chiffon.bendingLength);
+    // O mais duro é o jeans, no comprimento e na rigidez (que conta o peso).
     expect(Math.max(...all.map((f) => f.bendingLength))).toBe(FABRICS.jeans.bendingLength);
+    expect(Math.max(...all.map(bendingRigidity))).toBe(bendingRigidity(FABRICS.jeans));
     // Armado: sarja e tricoline dobram menos que viscose e malha.
     expect(FABRICS.sarja.bendingLength).toBeGreaterThan(FABRICS.viscose.bendingLength);
     expect(FABRICS.tricoline.bendingLength).toBeGreaterThan(FABRICS.malha.bendingLength);

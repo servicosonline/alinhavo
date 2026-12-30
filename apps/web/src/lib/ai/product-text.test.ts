@@ -36,9 +36,9 @@ describe("describeFinishes", () => {
       width: 40,
       height: 20,
       rotation: 0,
-      text: "Alinhavo",
+      text: "Sartelia",
     }).doc;
-    expect(describeFinishes(doc)).toEqual(["Pesponto duplo a 1 cm da costura (Frente)", 'Etiqueta "Alinhavo" (Frente)']);
+    expect(describeFinishes(doc)).toEqual(["Pesponto duplo a 1 cm da costura (Frente)", 'Etiqueta "Sartelia" (Frente)']);
   });
 
   it("o zíper diz se é invisível", () => {

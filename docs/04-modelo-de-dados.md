@@ -67,6 +67,7 @@ São duas camadas: as políticas restritivas `ia_*` (`private.ai_guard`) em toda
 | `org_subscriptions` | org_id, plano (ids de `apps/web/src/lib/plans.ts`), status (`trial`, `ativa`, `vencida`, `cancelada`, `cortesia`), fim do teste, usuários |
 | `billing_events` | id do aviso no Stripe, org_id (null = sem organização nossa), assinatura, resultado, quando. Sem leitura pelo app |
 | `org_billing_details` | org_id, país, nome ou razão social, CPF/CNPJ, endereço (dados da nota) |
+| `billing_founders` | vagas do preço fundador: número (1 a 10), org_id, desde e até quando (12 meses), teste ou real. Preenchida por gatilho no primeiro pagamento; o dono lê a sua por `billing_founder` |
 | `billing_invoices` | cobrança paga no Stripe (id da fatura, org_id, valor, moeda, dia, teste ou real), cópia dos dados da nota e, depois, série, número e dia da nota fiscal ou o motivo de não ter. Só o dono da plataforma lê, por `platform_invoices` |
 | `org_checkouts` | org_id, a página de pagamento aberta agora. Sem leitura pelo app |
 | `activity_log` | org_id, user_id (null = cliente sem conta), ação, entidade, id, meta (sem dado pessoal), quando |
@@ -128,7 +129,7 @@ O documento do molde guarda: partes, pontos, curvas, piques, fio, regras de grad
 - **Vínculos com `org_id`**: as chaves estrangeiras entre essas tabelas são compostas `(id, org_id)`. Nem quem participa de duas organizações consegue ligar o tamanho de uma à tabela da outra.
 - **Um tamanho base por tabela** (índice único parcial); troque com `set_base_size(size_id)`.
 - **Versões imutáveis**: só nascem por `save_pattern_version(molde, documento, origem, versão_esperada, mensagem)`, que numera 1, 2, 3… e recusa salvar se outra pessoa salvou antes (`versão_esperada` desatualizada). Nem o dono do banco altera uma versão (trigger).
-- O documento precisa ter `schema` 1 a 8 (do 2 em diante, com `seams`), `unit` "mm", `sizes` e `pieces`, e menos de 2 MB. A validação completa (`validatePattern`) roda no app antes de salvar.
+- O documento precisa ter `schema` 1 a 9 (do 2 em diante, com `seams`; no 9, cada imagem fica uma vez em `images`), `unit` "mm", `sizes` e `pieces`, e menos de 2 MB. A validação completa (`validatePattern`) roda no app antes de salvar.
 - Medidas em mm, positivas e com nome em minúsculas, únicas por tamanho.
 
 ## Tecido e prova

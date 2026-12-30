@@ -9,5 +9,9 @@ gera() { # id destino
     --screenshot="$(cygpath -w "$PWD/$2")" "file:///$(cygpath -m "$PWD/cartoes.html")#$1" >/dev/null 2>&1
   echo "$2"
 }
-gera c1 "$APP/opengraph-image.png"
-gera c2 "$APP/aprovar/[token]/opengraph-image.png"
+# Um cartão só: bash gerar.sh c3
+quer() { [ $# -lt 2 ] || [ "$1" = "$2" ]; }
+quer c1 "$@" && gera c1 "$APP/opengraph-image.png"
+quer c2 "$@" && gera c2 "$APP/aprovar/[token]/opengraph-image.png"
+quer c3 "$@" && gera c3 "$APP/estilistas/opengraph-image.png"
+quer c4 "$@" && gera c4 "$APP/confeccoes/opengraph-image.png"

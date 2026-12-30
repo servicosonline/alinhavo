@@ -2,12 +2,14 @@
 
 import type { LabelInfo, PatternDocument } from "@alinhavo/geometry";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import type { SideProva } from "@/components/editor/prova-side";
 import { clearForProva, sameDocument, saveForProva } from "@/lib/prova/handoff";
 import { measurementsBySize, type ChartSizeRow, type MeasurementRow } from "@/lib/prova/measurements";
 import { PatternEditor, type ChartGrade, type EditorRailItem } from "@/components/editor/pattern-editor";
-import { loadGradingSource, savePatternVersion, splitPatternBlocks } from "../actions";
+import { listPatternVersions, loadGradingSource, loadPatternVersion, savePatternVersion, splitPatternBlocks } from "../actions";
+import type { VersionSource } from "@/components/editor/versions-panel";
+import type { DraftSlot } from "@/lib/editor/draft";
 import type { GradingSources } from "@/components/editor/copy-grading";
 import { VersionNote } from "@/components/version-note";
 import { savedVersionNote } from "@/lib/version-note";
@@ -34,6 +36,8 @@ export function EditorClient({
   canSplitBlocks = false,
   splitLocked = null,
   gradingPatterns = [],
+  userId,
+  otherBlockSizes,
 }: {
   orgId: string;
   patternId: string;
@@ -63,6 +67,10 @@ export function EditorClient({
   splitLocked?: string | null;
   /** Os outros moldes da organização com versão salva, para copiar a gradação (Fase 12.13). */
   gradingPatterns?: GradingSources["list"];
+  /** Quem está logado: o rascunho automático é da pessoa. */
+  userId: string;
+  /** Tamanhos do outro bloco, quando o molde foi separado (a versão de antes não volta). */
+  otherBlockSizes?: string[];
 }) {
   const [version, setVersion] = useState(initialVersion);
   const [savedDoc, setSavedDoc] = useState(initialDocument);
@@ -76,6 +84,9 @@ export function EditorClient({
     [chartMeasurements],
   );
   const gradingSources = useMemo<GradingSources>(() => ({ list: gradingPatterns, load: (id) => loadGradingSource(orgId, id) }), [gradingPatterns, orgId]);
+  const draftSlot = useMemo<DraftSlot>(() => ({ userId, patternId, version }), [userId, patternId, version]);
+  const versionList = useCallback(() => listPatternVersions(orgId, patternId), [orgId, patternId]);
+  const versions: VersionSource = { current: version, list: versionList, load: (n) => loadPatternVersion(orgId, patternId, n), otherBlockSizes };
   const router = useRouter();
   return (
     <PatternEditor
@@ -95,6 +106,8 @@ export function EditorClient({
       exportLocked={exportLocked}
       splitBlocksLocked={splitLocked}
       gradingSources={gradingSources}
+      draftSlot={draftSlot}
+      versions={versions}
       onSplitBlocks={
         canSplitBlocks && version > 0
           ? async () => {

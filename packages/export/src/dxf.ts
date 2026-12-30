@@ -156,7 +156,7 @@ export function exportDxfAama(doc: PatternDocument, options: DxfOptions): string
     `Style Name: ${options.styleName}`,
     `Creation Date: ${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`,
     `Creation Time: ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`,
-    `Author: ${options.author ?? "Alinhavo"}`,
+    `Author: ${options.author ?? "Sartelia"}`,
     `Sample Size: ${doc.baseSize}`,
     "Grading Rule Table:",
     "Units: METRIC",

@@ -6,7 +6,7 @@
  * HMAC-SHA256 e faz POST; encerra cada uma (finish_webhook_delivery), que
  * agenda a nova tentativa quando falha.
  *
- * Assinatura (cabeçalho X-Alinhavo-Signature): `t=<unix>,v1=<hex>`, com
+ * Assinatura (cabeçalho X-Sartelia-Signature): `t=<unix>,v1=<hex>`, com
  * v1 = HMAC-SHA256(segredo do webhook, `${t}.${corpo}`), o segredo inteiro
  * (com o `whsec_`) como chave. Ver docs/08-api.md.
  *
@@ -21,7 +21,7 @@
 
 export const DISPATCH_BATCH = 20;
 export const DELIVERY_TIMEOUT_MS = 10_000;
-export const USER_AGENT = "Alinhavo-Webhooks/1";
+export const USER_AGENT = "Sartelia-Webhooks/1";
 
 export type Claimed = {
   id: string;
@@ -57,7 +57,7 @@ export async function hmacHex(secret: string, message: string): Promise<string> 
   return hex(await crypto.subtle.sign("HMAC", key, encoder.encode(message)));
 }
 
-/** Valor do cabeçalho X-Alinhavo-Signature. */
+/** Valor do cabeçalho X-Sartelia-Signature. */
 export async function signatureHeader(secret: string, timestamp: number, body: string): Promise<string> {
   return `t=${timestamp},v1=${await hmacHex(secret, `${timestamp}.${body}`)}`;
 }
@@ -135,6 +135,12 @@ export function deliveryBody(d: Claimed): string {
   });
 }
 
+/** Com os dois nomes: quem integrou antes da troca (22/12/2026) ainda lê os X-Alinhavo-*. */
+function deliveryHeaders(d: Claimed, signature: string): Record<string, string> {
+  const values = { Event: d.event, Delivery: d.id, Attempt: String(d.attempt), Signature: signature };
+  return Object.fromEntries(Object.entries(values).flatMap(([k, v]) => [[`X-Sartelia-${k}`, v], [`X-Alinhavo-${k}`, v]]));
+}
+
 async function deliver(d: Claimed, deps: Deps): Promise<{ ok: boolean; status: number | null; error: string | null }> {
   const blocked = await checkUrl(d.url, deps.resolve);
   if (blocked) return { ok: false, status: null, error: blocked };
@@ -148,10 +154,7 @@ async function deliver(d: Claimed, deps: Deps): Promise<{ ok: boolean; status: n
       headers: {
         "Content-Type": "application/json; charset=utf-8",
         "User-Agent": USER_AGENT,
-        "X-Alinhavo-Event": d.event,
-        "X-Alinhavo-Delivery": d.id,
-        "X-Alinhavo-Attempt": String(d.attempt),
-        "X-Alinhavo-Signature": await signatureHeader(d.secret, t, body),
+        ...deliveryHeaders(d, await signatureHeader(d.secret, t, body)),
       },
       body,
     });

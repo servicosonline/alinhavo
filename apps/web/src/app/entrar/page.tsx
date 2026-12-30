@@ -8,7 +8,7 @@ import { safeNext } from "@/lib/safe-next";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { LoginForm } from "./login-form";
 
-export const metadata: Metadata = { title: "Entrar · Alinhavo" };
+export const metadata: Metadata = { title: "Entrar" };
 
 const ERROS: Record<string, string> = {
   link: "Esse link de acesso não vale mais. Entre com a senha ou peça um novo link.",

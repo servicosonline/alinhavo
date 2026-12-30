@@ -1,0 +1,16 @@
+[
+ {
+  "claim": "A vanilla three.js port of R3F AccumulativeShadows exists.",
+  "stance": "neutral",
+  "stance_target": "realismo do 3D da Prova sem mudar a cor do tecido",
+  "evidence_type": "anecdotal",
+  "scope_conditions": "",
+  "quoted_support": "After many trials a vanilla three js implementation of r3f’s cool AccumulativeShadows is finally ready !",
+  "numbers": [],
+  "entities": [],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "progressive-shadows-a-vanilla-js-implementation-of-r3f-accumulativeshadows-showc"
+ }
+]

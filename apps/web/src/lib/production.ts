@@ -114,6 +114,11 @@ export function isOrderLate(o: { daysLate: number; laundryDaysLate: number }): b
   return o.daysLate > 0 || o.laundryDaysLate > 0;
 }
 
+/** A OP passou do corte (também a pronta) com rolo reservado e sem os metros confirmados: a baixa no estoque está pendente. */
+export function rollUsagePending(stage: ProductionStage, openReservations: number): boolean {
+  return openReservations > 0 && stage !== "corte" && stage !== "cancelada";
+}
+
 /**
  * O que ainda falta mandar para a facção, por tamanho: o pedido da OP menos o que já saiu
  * nas remessas dela (as canceladas não contam). Nunca negativo.

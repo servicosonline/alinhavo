@@ -200,6 +200,14 @@ export const PROVA_SEWING_TIME = 2;
  */
 export const FINISH_MESH_SPACING = 15;
 export const FINISH_ITERATIONS = 8;
+/**
+ * O Acabado trata o cós e as barras como bordas acabadas, mais firmes que o tecido solto
+ * (`firm-edges.ts`; ligado em 30/12/2026, decisão do Paulo). Sem isso, a calça de jeans com elastano caía
+ * até o chão no manequim. Supõe firme toda cintura solta, também a de elástico ou ribana, que o molde não diz.
+ */
+export const FIRM_EDGES: boolean = true;
+/** Cós: até 2% de esticamento, em 4 cm. Barra: 2 vezes a flexão, o mínimo de duas camadas. */
+export const FIRM_EDGE_VALUES = { waistMaxStretch: 0.02, waistWidthMm: 40, hemBend: 2 };
 export const FINISH_SOLVER: SolverId = "xpbd-lambda";
 /** Tempo simulado do Acabamento (s): a fase de costura e o assentamento. */
 export const FINISH_TIME = 6;

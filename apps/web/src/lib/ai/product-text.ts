@@ -3,7 +3,7 @@ import { formatCm } from "../units";
 
 /**
  * Textos do produto por IA (Fase 6a): o texto de venda e o técnico, a partir
- * do que o Alinhavo já sabe do produto. Regras puras: montar os fatos, o
+ * do que a Sartelia já sabe do produto. Regras puras: montar os fatos, o
  * pedido e ler a resposta. A chamada fica em `lib/ai/generate.ts` (servidor).
  *
  * Princípio: a IA só escreve com os fatos que recebe. Composição, gramatura,

@@ -1,0 +1,40 @@
+[
+ {
+  "claim": "Reflector renders the scene a second time into its own target, without recomputing shadows.",
+  "stance": "neutral",
+  "stance_target": "adding this effect to the Prova 3D",
+  "evidence_type": "empirical",
+  "scope_conditions": "three.js r187 WebGL2 unless stated",
+  "quoted_support": "renderer.shadowMap.autoUpdate = false; // Avoid re-computing shadows",
+  "numbers": [
+   "512",
+   "4"
+  ],
+  "entities": [
+   "Reflector"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "threejs-r187-reflectorjs-source"
+ },
+ {
+  "claim": "Reflector defaults to a 512x512 target with 4x MSAA in HalfFloat.",
+  "stance": "neutral",
+  "stance_target": "adding this effect to the Prova 3D",
+  "evidence_type": "empirical",
+  "scope_conditions": "three.js r187 WebGL2 unless stated",
+  "quoted_support": "const renderTarget = new WebGLRenderTarget( textureWidth, textureHeight, { samples: multisample, type: HalfFloatType } );",
+  "numbers": [
+   "512",
+   "4"
+  ],
+  "entities": [
+   "Reflector"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "threejs-r187-reflectorjs-source"
+ }
+]

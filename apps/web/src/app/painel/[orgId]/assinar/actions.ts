@@ -55,7 +55,9 @@ export async function subscribe(orgId: string, _prev: FormState, formData: FormD
     return { error: dbErrorMessage(saveError, { ...TEXTS, fallback: "Não conseguimos salvar os dados da nota. Tente de novo em instantes." }) };
   }
 
-  const quoted = quoteFor(planId, billing, team.map((m) => m.role));
+  const { data: founder, error: founderError } = await supabase.rpc("billing_founder", { p_org_id: orgId, p_livemode: stripe.live });
+  if (founderError || !founder[0]) return { error: TEXTS.fallback };
+  const quoted = quoteFor(planId, billing, team.map((m) => m.role), founder[0].founder_price);
   if (!quoted.ok) return { error: quoted.error };
   if (formData.get("total") !== String(quoted.quote.totalCents)) {
     return { error: "A equipe ou o preço mudou desde que você abriu esta página. Atualize a página e confira o total antes de pagar." };
@@ -101,7 +103,7 @@ async function ready(orgId: string) {
   const { data, error } = await supabase.rpc("billing_account", { p_org_id: orgId, p_livemode: stripe.live });
   if (error) return { error: dbErrorMessage(error, MANAGE_TEXTS) };
   if (!data[0]) return { error: "Esta organização ainda não tem assinatura." };
-  return { supabase, account: data[0], api: stripeApi(stripe.key) };
+  return { supabase, account: data[0], api: stripeApi(stripe.key), live: stripe.live };
 }
 
 /** Leva ao portal do Stripe: trocar o cartão, pagar o que está em aberto, baixar recibos e cancelar. */
@@ -132,7 +134,9 @@ export async function changePlan(orgId: string, _prev: ChangeState, formData: Fo
   if (!r.account.alive) return { error: "A assinatura já terminou. Atualize a página." };
   const { data: team, error: teamError } = await r.supabase.rpc("org_team", { p_org_id: orgId });
   if (teamError || !team?.length) return { error: MANAGE_TEXTS.fallback };
-  const input = { orgId, subscriptionId: r.account.subscription_id, planId, roles: team.map((m) => m.role), now: Date.now() };
+  const { data: founder, error: founderError } = await r.supabase.rpc("billing_founder", { p_org_id: orgId, p_livemode: r.live });
+  if (founderError || !founder[0]) return { error: MANAGE_TEXTS.fallback };
+  const input = { orgId, subscriptionId: r.account.subscription_id, planId, roles: team.map((m) => m.role), founder: founder[0].founder_price, now: Date.now() };
   try {
     if (formData.get("passo") !== "confirmar") {
       const p = await previewChange(input, r.api);

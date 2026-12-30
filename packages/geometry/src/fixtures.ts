@@ -98,3 +98,59 @@ export function calcaDoc(): PatternDocument {
     ],
   };
 }
+
+/**
+ * Corpo de moletom na dobra com capuz em par (só a metade esquerda desenhada,
+ * vista de fora: o rosto em u = 0 e a nuca à direita).
+ * Corpo: 0 decote, 1 ombro, 2 cava, 3 lateral, 4 barra, 5 dobra.
+ * Capuz: 0 alto, 1 nuca, 2 base nas costas, 3 base na frente, 4 abertura do rosto.
+ */
+export function moletomDoc(): PatternDocument {
+  const corpo = (front: boolean): Piece => {
+    const neck = front ? 110 : 30;
+    return {
+      id: front ? "frente" : "costas",
+      name: front ? "Frente" : "Costas",
+      points: { N: { x: 0, y: neck }, S1: { x: 85, y: 0 }, S2: { x: 150, y: 25 }, A: { x: 232, y: 200 }, H: { x: 250, y: 600 }, C: { x: 0, y: 600 } },
+      start: "N",
+      outline: [
+        { kind: "cubic", c1: { x: 50, y: neck }, c2: { x: 85, y: neck * 0.4 }, to: "S1" },
+        { kind: "line", to: "S2" },
+        { kind: "cubic", c1: { x: 150, y: 110 }, c2: { x: 190, y: 200 }, to: "A" },
+        { kind: "line", to: "H" },
+        { kind: "line", to: "C" },
+        { kind: "line", to: "N" },
+      ],
+      seamAllowance: 10,
+      fold: 5,
+      placement: { side: front ? "frente" : "costas", anchor: "ombro", offset: 0 },
+    };
+  };
+  const capuz: Piece = {
+    id: "capuz",
+    name: "Capuz",
+    points: { T1: { x: 20, y: 0 }, T2: { x: 200, y: 15 }, N: { x: 246.2, y: 340 }, S: { x: 151.7, y: 340 }, F: { x: 0, y: 340 } },
+    start: "T1",
+    outline: [
+      { kind: "line", to: "T2" },
+      { kind: "cubic", c1: { x: 262, y: 30 }, c2: { x: 262, y: 220 }, to: "N" },
+      { kind: "line", to: "S" },
+      { kind: "line", to: "F" },
+      { kind: "line", to: "T1" },
+    ],
+    seamAllowance: 10,
+    cutPair: true,
+    placement: { side: "esquerda", anchor: "ombro", offset: 330 },
+  };
+  return {
+    ...documento([corpo(true), corpo(false), capuz]),
+    seams: [
+      { id: "ombro", a: { piece: "frente", segment: 1 }, b: { piece: "costas", segment: 1 }, direction: "same" },
+      { id: "lateral", a: { piece: "frente", segment: 3 }, b: { piece: "costas", segment: 3 }, direction: "same" },
+      { id: "alto", a: { piece: "capuz", segment: 0 }, b: { piece: "capuz", segment: 0 }, direction: "same" },
+      { id: "nuca", a: { piece: "capuz", segment: 1 }, b: { piece: "capuz", segment: 1 }, direction: "same" },
+      { id: "decote-costas", a: { piece: "capuz", segment: 2 }, b: { piece: "costas", segment: 0 }, direction: "same" },
+      { id: "decote-frente", a: { piece: "capuz", segment: 3 }, b: { piece: "frente", segment: 0 }, direction: "opposite" },
+    ],
+  };
+}

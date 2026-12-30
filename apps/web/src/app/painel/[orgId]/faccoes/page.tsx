@@ -12,6 +12,7 @@ import { isUuid } from "@/lib/ids";
 import { formatMoney } from "@/lib/money";
 import { canManageContractors, canPayContractors, canSeeContractorMoney, getMember, getOrgPlan } from "@/lib/org-access";
 import { planAllows } from "@/lib/plans";
+import { readAll } from "@/lib/read-all";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import { ContractorForm, PaymentForm } from "./contractor-forms";
@@ -43,25 +44,33 @@ async function Faccoes({ params }: { params: PageProps<"/painel/[orgId]/faccoes"
     supabase.from("orgs").select("name").eq("id", orgId).maybeSingle(),
     getMember(supabase, orgId, user.id),
     getOrgPlan(supabase, orgId),
-    supabase.from("contractors").select("id, name, contact, second_quality_pct, active").eq("org_id", orgId).order("name"),
-    supabase.from("product_subcontract_lots").select(`${CONTRACTOR_LOT_COLUMNS}, number, product_id, declared_at, return_checked_at`).eq("org_id", orgId),
+    readAll(() => supabase.from("contractors").select("id, name, contact, second_quality_pct, active", { count: "exact" }).eq("org_id", orgId)),
+    // Todas, sem o limite de 1000 linhas do Supabase: o saldo é a soma delas (Fase 20.1).
+    readAll(() =>
+      supabase
+        .from("product_subcontract_lots")
+        .select(`${CONTRACTOR_LOT_COLUMNS}, number, product_id, declared_at, return_checked_at`, { count: "exact" })
+        .eq("org_id", orgId),
+    ),
     // Só dono e admin leem (RLS); para os outros vem vazio.
-    supabase.from("contractor_payments").select("contractor_id, amount_cents").eq("org_id", orgId),
+    readAll(() => supabase.from("contractor_payments").select("id, contractor_id, amount_cents", { count: "exact" }).eq("org_id", orgId)),
   ]);
   if (!orgRes.data) notFound();
   const today = todayInBrazil();
-  const contractors = conRes.data ?? [];
   const showMoney = canSeeContractorMoney(member);
+  // Leitura que falhou não vira "nenhuma facção" nem saldo maior do que é: a tela de erro oferece tentar de novo.
+  if (conRes.error || lotRes.error || (showMoney && payRes.error)) throw new Error("Facções: a leitura do banco falhou.");
+  const contractors = conRes.data.toSorted((a, b) => a.name.localeCompare(b.name, "pt-BR"));
   const summaries = contractorSummaries(
     contractors.map((c) => c.id),
-    (lotRes.data ?? []).map(lotFromRow),
+    lotRes.data.map(lotFromRow),
     (payRes.data ?? []).map((p) => ({ contractorId: p.contractor_id, amountCents: p.amount_cents })),
     today,
   );
   const totals = contractorTotals(summaries.values());
   // As remessas atrasadas, as mais atrasadas primeiro, com o nome do produto.
   const contractorName = new Map(contractors.map((c) => [c.id, c.name]));
-  const late = (lotRes.data ?? [])
+  const late = lotRes.data
     .map((l) => ({ l, st: lotState(lotFromRow(l), today) }))
     .filter(({ l, st }) => st.late && l.contractor_id && contractorName.has(l.contractor_id))
     .sort((a, b) => b.st.daysLate - a.st.daysLate);
@@ -72,7 +81,7 @@ async function Faccoes({ params }: { params: PageProps<"/painel/[orgId]/faccoes"
   const productName = new Map((lateProducts ?? []).map((p) => [p.id, p.reference ? `${p.reference} · ${p.name}` : p.name]));
   // Retornos que a facção informou pelo link e a confecção ainda não conferiu (Fase 11.9).
   const toCheck = new Map<string, number>();
-  for (const l of lotRes.data ?? []) {
+  for (const l of lotRes.data) {
     if (l.contractor_id && returnToCheck({ declaredAt: l.declared_at, checkedAt: l.return_checked_at, status: l.status })) {
       toCheck.set(l.contractor_id, (toCheck.get(l.contractor_id) ?? 0) + 1);
     }
@@ -202,7 +211,7 @@ async function Faccoes({ params }: { params: PageProps<"/painel/[orgId]/faccoes"
       {showMoney && contractors.length > 0 && (
         <p className={ui.muted}>
           Saldo = 1ª escolha conferida × valor por peça + 2ª escolha × valor × a % combinada na remessa − os pagamentos registrados. É
-          um controle: o Alinhavo não faz o pagamento.
+          um controle: a Sartelia não faz o pagamento.
         </p>
       )}
 

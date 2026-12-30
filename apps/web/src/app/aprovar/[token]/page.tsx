@@ -16,13 +16,13 @@ import { DecisionForm } from "./decision-form";
 
 // O link é privado de quem recebeu: fora de buscadores.
 export const metadata: Metadata = {
-  title: "Aprovação de protótipo · Alinhavo",
+  title: "Aprovação de protótipo",
   description: "Veja a peça vestida na prova virtual e responda: aprovar ou pedir ajustes. Sem criar conta.",
   robots: { index: false, follow: false },
   openGraph: {
     title: "Uma peça espera a sua aprovação",
     description: "Veja a prova virtual em 3D e responda em um minuto, sem criar conta.",
-    siteName: "Alinhavo",
+    siteName: "Sartelia",
     locale: "pt_BR",
     type: "website",
   },
@@ -30,7 +30,7 @@ export const metadata: Metadata = {
 
 /**
  * Página pública: o cliente da confecção vê a Prova e responde, sem conta.
- * É a vitrine da marca (marca/README.md, seção 2): todo link de aprovação é o primeiro contato com o Alinhavo.
+ * É a vitrine da marca (marca/README.md, seção 2): todo link de aprovação é o primeiro contato com a Sartelia.
  */
 export default function AprovarPage({ params }: PageProps<"/aprovar/[token]">) {
   return (
@@ -153,7 +153,7 @@ async function Aprovacao({ params }: { params: PageProps<"/aprovar/[token]">["pa
 
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-tinta/10 pt-6 text-sm text-tinta-suave">
         <BrandSymbol className="size-5" />
-        Prova feita no Alinhavo: molde, prova 3D e encaixe no navegador.
+        Prova feita na Sartelia: molde, prova 3D e encaixe no navegador.
         <Link href="/" className={ui.link}>
           Conhecer
         </Link>

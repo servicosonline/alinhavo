@@ -15,7 +15,7 @@ afterAll(async () => {
   await db?.close();
 });
 
-const doc = (sizes: string[], baseSize: string) => ({ schema: 8, unit: "mm", sizes, baseSize, pieces: [], seams: [] });
+const doc = (sizes: string[], baseSize: string) => ({ schema: 9, unit: "mm", sizes, baseSize, pieces: [], seams: [] });
 const ORIGINAL = doc(["36", "38", "40", "42", "44", "46", "48", "50"], "40");
 const REGULAR = doc(["36", "38", "40", "42", "44"], "40");
 const PLUS = doc(["46", "48", "50"], "48");

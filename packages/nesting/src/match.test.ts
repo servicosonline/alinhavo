@@ -43,6 +43,27 @@ function saiaCasada(): PatternDocument {
   return addNotch(doc, "costas", { segment: 3, t: 0.5 }).doc;
 }
 
+describe("capuz em par no decote na dobra", () => {
+  it("o pique em par casa uma vez de cada lado do corpo, sem repetir", () => {
+    const line = (to: string) => ({ kind: "line" as const, to });
+    const doc: PatternDocument = {
+      ...saia(),
+      sizes: ["M"],
+      baseSize: "M",
+      pieces: [
+        { id: "costas", name: "Costas", points: { A: { x: 0, y: 0 }, B: { x: 100, y: 0 }, C: { x: 100, y: 500 }, D: { x: 0, y: 500 } }, start: "A", outline: [line("B"), line("C"), line("D"), line("A")], fold: 3, seamAllowance: 10, placement: { side: "costas", anchor: "ombro", offset: 0 } },
+        { id: "capuz", name: "Capuz", points: { A: { x: 300, y: 0 }, B: { x: 400, y: 0 }, C: { x: 400, y: 300 }, D: { x: 300, y: 300 } }, start: "A", outline: [line("B"), line("C"), line("D"), line("A")], cutPair: true, seamAllowance: 10, placement: { side: "esquerda", anchor: "ombro", offset: 300 } },
+      ],
+      seams: [{ id: "decote", a: { piece: "capuz", segment: 2 }, b: { piece: "costas", segment: 0 }, direction: "same" }],
+    };
+    const n = addNotch(doc, "capuz", { segment: 2, t: 0.4 });
+    const links = patternMatchLinks([pairNotchAcrossSeam(n.doc, "capuz", n.notchId!).doc], { M: 1 });
+    expect(links).toHaveLength(2);
+    expect(new Set(links.map((l) => l.a.pieceId)).size).toBe(2);
+    expect(new Set(links.map((l) => l.b.x)).size).toBe(2);
+  });
+});
+
 describe("vãos livres numa reta", () => {
   const box = (x0: number, y0: number, x1: number, y1: number) => [
     { x: x0, y: y0 },

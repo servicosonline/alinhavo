@@ -9,7 +9,7 @@ import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import { MarkAllRead } from "./mark-all-read";
 
-export const metadata: Metadata = { title: "Notificações · Alinhavo" };
+export const metadata: Metadata = { title: "Notificações" };
 
 export default function NotificacoesPage() {
   return (

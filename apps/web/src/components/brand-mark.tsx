@@ -1,7 +1,8 @@
 import { useId } from "react";
+import { BRAND } from "@/lib/brand";
 
 /**
- * O símbolo do Alinhavo (marca/README.md): duas partes do molde unidas por uma costura curva,
+ * O símbolo da Sartelia (marca/README.md): duas partes do molde unidas por uma costura curva,
  * com os piques casando e o alinhavo vermelho no meio. `pieces` e `stitch` trocam as cores
  * (ex.: símbolo claro sobre fundo escuro).
  */
@@ -38,7 +39,7 @@ export function BrandSymbol({
   );
 }
 
-/** Logo horizontal: símbolo + "alinhavo" em minúsculas na Fraunces macia. */
+/** Logo horizontal: símbolo + o nome em minúsculas na Fraunces macia. */
 export function BrandLogo({
   className = "",
   light = false,
@@ -50,13 +51,13 @@ export function BrandLogo({
   size?: "sm" | "md";
 }) {
   return (
-    <span className={`flex items-center ${size === "sm" ? "gap-2" : "gap-2.5"} ${className}`} aria-label="Alinhavo" role="img">
+    <span className={`flex items-center ${size === "sm" ? "gap-2" : "gap-2.5"} ${className}`} aria-label={BRAND} role="img">
       <BrandSymbol className={size === "sm" ? "size-7" : "size-8"} pieces={light ? "var(--papel)" : "var(--tinta)"} />
       <span
         aria-hidden="true"
         className={`font-display leading-none font-semibold tracking-[-0.035em] ${size === "sm" ? "text-[1.45rem]" : "text-[1.7rem]"} ${light ? "text-papel" : ""}`}
       >
-        alinhavo
+        {BRAND.toLowerCase()}
       </span>
     </span>
   );

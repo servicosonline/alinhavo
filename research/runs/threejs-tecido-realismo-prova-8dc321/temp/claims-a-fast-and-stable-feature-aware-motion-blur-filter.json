@@ -1,0 +1,37 @@
+[
+ {
+  "claim": "The filter runs in about 3 ms at 1280x720 on a GeForce GTX480.",
+  "stance": "neutral",
+  "stance_target": "adding this effect to the Prova 3D",
+  "evidence_type": "empirical",
+  "scope_conditions": "2013 native implementation, not WebGL",
+  "quoted_support": "All results are computed in about 3ms at 1280 ⇥720 on a GeForce GTX480",
+  "numbers": [
+   "3 ms",
+   "1280x720"
+  ],
+  "entities": [
+   "GTX480"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "a-fast-and-stable-feature-aware-motion-blur-filter"
+ },
+ {
+  "claim": "It operates on G-buffers including velocity, captured at one instant.",
+  "stance": "neutral",
+  "stance_target": "adding this effect to the Prova 3D",
+  "evidence_type": "theoretical",
+  "scope_conditions": "three.js r187 WebGL2 unless stated",
+  "quoted_support": "We operate on g-buffers, captured at a single time instance, with standard rasterization.",
+  "numbers": [],
+  "entities": [
+   "McGuire"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "high",
+  "source_note_id": "a-fast-and-stable-feature-aware-motion-blur-filter"
+ }
+]

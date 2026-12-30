@@ -1,0 +1,41 @@
+[
+ {
+  "claim": "Blue-noise dithering of the ray start allowed NUM_STEPS to drop from 250 to 50 with similar quality.",
+  "stance": "neutral",
+  "stance_target": "adding this effect to the Prova 3D",
+  "evidence_type": "empirical",
+  "scope_conditions": "three.js r187 WebGL2 unless stated",
+  "quoted_support": "Thus going from 5000 iterations to 100 with a similar output quality.",
+  "numbers": [
+   "250",
+   "50",
+   "0.05",
+   "0.5"
+  ],
+  "entities": [
+   "blue noise"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "medium",
+  "source_note_id": "on-shaping-light-volumetric-lighting-with-post-processing-and-raymarching-maxime"
+ },
+ {
+  "claim": "A 512x512 shadow map is the author's balance for volumetric light.",
+  "stance": "neutral",
+  "stance_target": "adding this effect to the Prova 3D",
+  "evidence_type": "expert-opinion",
+  "scope_conditions": "three.js r187 WebGL2 unless stated",
+  "quoted_support": "On my end, I tend to settle for a shadow map of 512x512px to strike the right balance between performance and a minimum amount of shadow artifact.",
+  "numbers": [
+   "512"
+  ],
+  "entities": [
+   "shadow map"
+  ],
+  "time_period": "",
+  "region": "",
+  "confidence": "medium",
+  "source_note_id": "on-shaping-light-volumetric-lighting-with-post-processing-and-raymarching-maxime"
+ }
+]

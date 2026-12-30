@@ -61,6 +61,8 @@ export type ChangeInput = {
   subscriptionId: string;
   planId: PaidPlanId;
   roles: readonly TeamRole[];
+  /** Tem o preço de lançamento garantido? */
+  founder: boolean;
   /** Agora, em ms. */
   now: number;
 };
@@ -77,7 +79,7 @@ async function load(input: ChangeInput, stripe: Api): Promise<{ ok: true; sub: S
   const now = currentPlan(sub);
   if (!now) return fail("Não encontramos o plano desta assinatura. Fale com o suporte.");
   if (now.planId === input.planId) return fail("A organização já está nesse plano. Atualize a página.");
-  const quoted = quoteFor(input.planId, now.billing, input.roles);
+  const quoted = quoteFor(input.planId, now.billing, input.roles, input.founder);
   return quoted.ok ? { ok: true, sub, quote: quoted.quote } : quoted;
 }
 

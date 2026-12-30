@@ -7,7 +7,7 @@ import { getSupabaseConfig } from "@/lib/supabase/config";
 import { adminRemoveHelper } from "../actions";
 import { AddHelperForm } from "../admin-forms";
 
-export const metadata: Metadata = { title: "Equipe · Superadmin · Alinhavo" };
+export const metadata: Metadata = { title: "Equipe · Superadmin" };
 
 export default function AdminEquipePage() {
   if (!getSupabaseConfig()) return <NotConfigured />;
@@ -58,7 +58,7 @@ async function Equipe() {
           <h2 id="novo" className={ui.eyebrow}>
             Adicionar ajudante
           </h2>
-          <p className={ui.muted}>A pessoa precisa ter criado a conta no Alinhavo antes.</p>
+          <p className={ui.muted}>A pessoa precisa ter criado a conta na Sartelia antes.</p>
           <AddHelperForm />
         </section>
       ) : (
