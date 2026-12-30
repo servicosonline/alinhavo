@@ -3,8 +3,10 @@
  * o que falta conferir e quanto ela vai receber. Puro. O dinheiro sai de
  * `summarizeSubcontractLot`, a mesma conta do painel (11.7), para a facção ver o mesmo número.
  */
+import { sortSizes } from "@alinhavo/export/sizes";
 import { summarizeSubcontractLot, type ReturnBySize, type SubcontractNoteStatus } from "@alinhavo/export/subcontract-pdf";
-import { readReturnBySize } from "./lot-return";
+import { formatDay } from "./collection";
+import { readReturnBySize, type ReturnTotals } from "./lot-return";
 import { readReceivedCounts, readSizeCounts } from "./production";
 
 export type PublicLot = {
@@ -133,8 +135,52 @@ export function whatsappNumber(contact: string | null | undefined): string | nul
 /** Texto pronto para o WhatsApp da facção, já para o número dela quando o contato tem um. */
 export function contractorWhatsappUrl(link: string, contractorName: string, orgName: string, contact?: string | null): string {
   const text = `Oi, ${contractorName}! Por este link você vê as remessas${orgName ? ` da ${orgName}` : ""}, confirma o que chegou e informa o retorno: ${link}`;
-  const number = whatsappNumber(contact);
-  return `https://wa.me/${number ?? ""}?text=${encodeURIComponent(text)}`;
+  return whatsappUrl(text, contact);
+}
+
+/** A conversa pronta no WhatsApp: para o número do contato, quando há um; quem envia é a pessoa. */
+export function whatsappUrl(text: string, contact?: string | null): string {
+  return `https://wa.me/${whatsappNumber(contact) ?? ""}?text=${encodeURIComponent(text)}`;
+}
+
+/** O aviso de uma remessa (Fase 20.5). Sem o valor por peça: a facção vê pelo link. */
+export type LotMessage = {
+  contractorName: string;
+  orgName: string;
+  number: number;
+  productName: string;
+  colorwayName: string | null;
+  sent: Record<string, number>;
+  dueOn: string | null;
+};
+
+export function lotMessageText(m: LotMessage, link: string): string {
+  const sizes = sortSizes(Object.keys(m.sent)).filter((s) => m.sent[s]! > 0);
+  const total = sizes.reduce((n, s) => n + m.sent[s]!, 0);
+  return [
+    `Oi, ${m.contractorName}! Segue o romaneio nº ${m.number}${m.orgName ? ` da ${m.orgName}` : ""}.`,
+    `Produto: ${m.productName}`,
+    m.colorwayName && `Cor: ${m.colorwayName}`,
+    `Peças: ${sizes.map((s) => `${s} ${m.sent[s]}`).join(", ")} (${total} no total)`,
+    m.dueOn && `Prazo de retorno: ${formatDay(m.dueOn)}`,
+    `Por este link você confirma o que chegou e informa o retorno: ${link}`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+/**
+ * Com o que o "Conferir" começa: o que a facção informou e ainda não foi conferido; senão, o que já está
+ * conferido (nunca zeros por cima de uma conferência anterior: o formulário grava os totais, não soma).
+ */
+export function checkPrefill(lot: {
+  toCheck: boolean;
+  declaredBySize: ReturnBySize | null;
+  declared: ReturnTotals;
+  checkedBySize: ReturnBySize | null;
+  checked: ReturnTotals;
+}): { bySize: ReturnBySize | null; totals: ReturnTotals } {
+  return lot.toCheck ? { bySize: lot.declaredBySize, totals: lot.declared } : { bySize: lot.checkedBySize, totals: lot.checked };
 }
 
 /** Erro das funções do link na tela (as nossas mensagens passam; o resto vira texto genérico). */
