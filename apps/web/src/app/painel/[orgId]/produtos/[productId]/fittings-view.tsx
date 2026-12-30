@@ -8,58 +8,26 @@ import { ui } from "@/components/ui";
 import {
   fittingDiary,
   FITTING_CRITERIA,
-  FITTING_MAX_PHOTOS,
   FITTING_MAX_ROUNDS,
-  FITTING_PHOTO_MAX_BYTES,
   FITTING_RESULT_LABEL,
 } from "@/lib/fittings";
 import { formatDay } from "@/lib/collection";
 import { formatDate } from "@/lib/prova/approval";
-import { getBrowserClient } from "@/lib/supabase/client";
 import { OVERRIDE_REASON_MAX, OVERRIDE_REASON_MIN } from "@/lib/override-reason";
 import { deviationText, readSealOverride, type SealCheck } from "@/lib/seal-check";
 import type { FittingResult, ProcessOverrideRow, ProductFittingRow, ProductSealRow, ProductVirtualFittingRow } from "@/lib/supabase/database.types";
 import { readVirtualSetup, virtualSetupText } from "@/lib/prova/virtual-fitting";
 import Link from "next/link";
-import { deleteVirtualFitting, registerFitting, sealProduct, unsealProduct } from "../provas-actions";
+import { deleteVirtualFitting, sealProduct, unsealProduct } from "../provas-actions";
+import { FittingForm } from "./fitting-form";
+import type { DiaryRequest } from "@/lib/fitting-diary";
+import type { FittingPatternBlock } from "@/lib/fitting-draft";
+import { PhotoDialog } from "@/components/photo-dialog";
 import { GenerateTechPack } from "./tech-pack-parts";
 
 type PhotoUrls = { photoUrls: { path: string; url: string | null }[] };
 type FittingWithUrls = ProductFittingRow & PhotoUrls;
 type VirtualWithUrls = ProductVirtualFittingRow & PhotoUrls & { videoUrl?: string | null };
-
-const ACCEPT = "image/jpeg,image/png,image/webp";
-const MAX_SIDE = 1280;
-
-async function compressPhoto(file: File): Promise<{ blob: Blob; ext: "webp" | "jpg" }> {
-  const url = URL.createObjectURL(file);
-  try {
-    const img = await new Promise<HTMLImageElement>((res, rej) => {
-      const el = new Image();
-      el.onload = () => res(el);
-      el.onerror = () => rej(new Error("imagem"));
-      el.src = url;
-    });
-    const scale = Math.min(1, MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight, 1));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
-    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
-    const ctx = canvas.getContext("2d");
-    if (!ctx) throw new Error("canvas");
-    ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-    const toBlob = (t: string, q: number) => new Promise<Blob | null>((r) => canvas.toBlob(r, t, q));
-    for (const q of [0.84, 0.72, 0.58]) {
-      const webp = await toBlob("image/webp", q);
-      if (webp && webp.type === "image/webp" && webp.size <= FITTING_PHOTO_MAX_BYTES) return { blob: webp, ext: "webp" };
-      const jpg = await toBlob("image/jpeg", q);
-      if (jpg && jpg.size <= FITTING_PHOTO_MAX_BYTES) return { blob: jpg, ext: "jpg" };
-    }
-    throw new Error("grande");
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}
 
 function Feedback({ state }: { state: { error?: string; ok?: string } | undefined }) {
   if (state?.error)
@@ -252,7 +220,17 @@ function SealSection({
     </section>
   );
 }
-function PhysicalEntry({ f, names }: { f: FittingWithUrls; names: Record<string, string> }) {
+function PhysicalEntry({ f, names, request }: { f: FittingWithUrls; names: Record<string, string>; request?: DiaryRequest }) {
+  const [shown, setShown] = useState<number | null>(null);
+  const photos = f.photoUrls.flatMap((p, i) => (p.url ? [{ path: p.path, url: p.url, number: i + 1 }] : []));
+  const items = request?.items ?? [];
+  const photoNumber = (path: string | null) => (path ? f.photos.indexOf(path) + 1 : 0);
+  // Na foto ampliada, uma tela por ajuste com ponto (o ponto é um só por vez); sem nenhum, a foto sozinha.
+  const views = photos.flatMap((p) => {
+    const own = items.flatMap((i, n) => (i.photo === p.path ? [{ text: `${n + 1}. ${i.text}`, point: { x: i.x, y: i.y } }] : []));
+    const view = { path: p.path, src: p.url, alt: `Foto ${p.number} da ${f.number}ª prova` };
+    return own.length > 0 ? own.map((o) => ({ ...view, caption: o.text, point: o.point })) : [{ ...view, caption: `Foto ${p.number}`, point: { x: null, y: null } }];
+  });
   return (
     <li className="rounded-md border border-tinta/10 bg-papel/40 p-3 space-y-2" data-fitting={f.number}>
       <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
@@ -264,6 +242,32 @@ function PhysicalEntry({ f, names }: { f: FittingWithUrls; names: Record<string,
           {(f.fitted_by && names[f.fitted_by]) || "Equipe"} · {formatDay(f.fitted_on)}
         </span>
       </div>
+      {request && (
+        <p className="text-xs text-tinta-suave">
+          {[request.version ? `Molde na versão ${request.version}` : null, request.washed === null ? null : request.washed ? "piloto lavada" : "piloto sem lavar"]
+            .filter(Boolean)
+            .join(" · ")}
+        </p>
+      )}
+      {items.length > 0 && (
+        <ol className="space-y-1.5" data-fitting-adjustments>
+          {items.map((i, n) => {
+            const photo = photoNumber(i.photo);
+            return (
+              <li key={i.id} className="text-sm wrap-anywhere" data-fitting-adjustment>
+                <span className="font-medium">
+                  {n + 1}. {i.text}
+                </span>
+                {i.note && <span className="block text-xs">“{i.note}”</span>}
+                <span className="block text-xs text-tinta-suave">
+                  <span className={i.open ? ui.tagAlert : ui.tag}>{i.status}</span>
+                  {photo > 0 && ` · foto ${photo}${i.x !== null ? ", com o ponto marcado" : ""}`}
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+      )}
       <dl className="grid gap-2 text-xs sm:grid-cols-2">
         {FITTING_CRITERIA.map((c) => {
           const val = f[c.column];
@@ -276,16 +280,35 @@ function PhysicalEntry({ f, names }: { f: FittingWithUrls; names: Record<string,
         })}
       </dl>
       {f.note && <p className="text-xs text-tinta">{f.note}</p>}
-      {f.photoUrls.length > 0 && (
-        <div className="flex flex-wrap gap-2 pt-1">
-          {f.photoUrls.map((p) =>
-            p.url ? (
-              // eslint-disable-next-line @next/next/no-img-element -- URL assinada privada do Storage
-              <img key={p.path} src={p.url} alt={`Foto da ${f.number}ª prova`} className="h-20 w-20 rounded border border-tinta/15 object-cover" />
-            ) : null,
-          )}
+      {photos.length > 0 && (
+        <div className="flex flex-wrap items-start gap-2 pt-1">
+          {photos.map((p) => (
+            <button key={p.path} type="button" className="relative block w-20" onClick={() => setShown(views.findIndex((v) => v.path === p.path))} aria-label={`Ampliar a foto ${p.number} da ${f.number}ª prova`}>
+              {/* eslint-disable-next-line @next/next/no-img-element -- URL assinada privada do Storage */}
+              <img src={p.url} alt="" className="block h-auto w-full rounded border border-tinta/15" />
+              {items.map((i, n) =>
+                i.photo === p.path && i.x !== null && i.y !== null ? (
+                  <span
+                    key={i.id}
+                    aria-hidden
+                    className="absolute flex size-4 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-white bg-linha text-[10px] font-bold text-white"
+                    style={{ left: `${i.x * 100}%`, top: `${i.y * 100}%` }}
+                  >
+                    {n + 1}
+                  </span>
+                ) : null,
+              )}
+            </button>
+          ))}
         </div>
       )}
+      <PhotoDialog
+        label={`Fotos da ${f.number}ª prova`}
+        photos={views}
+        index={shown}
+        onIndex={setShown}
+        onClose={() => setShown(null)}
+      />
     </li>
   );
 }
@@ -390,7 +413,9 @@ export function FittingsView({
   patternHref = null,
   seals,
   names,
-  sizes,
+  userId,
+  blocks,
+  adjustments,
   canEdit,
   patternChangedAfterSeal,
   check,
@@ -407,62 +432,26 @@ export function FittingsView({
   patternHref?: string | null;
   seals: ProductSealRow[];
   names: Record<string, string>;
-  sizes: string[];
+  userId: string;
+  /** Os moldes que o formulário oferece (o do produto e o outro bloco). */
+  blocks: FittingPatternBlock[];
+  /** Os ajustes de cada prova; `failed` = a leitura falhou. */
+  adjustments: { byFitting: Record<string, DiaryRequest>; failed: boolean };
   canEdit: boolean;
   patternChangedAfterSeal: boolean;
 } & SealInfo) {
   const nextRound = fittings.length + 1;
   const lastResult = fittings[fittings.length - 1]?.result ?? null;
-  const [state, action, pending] = useActionState(registerFitting.bind(null, orgId, productId), undefined);
-  const [photosByRound, setPhotosByRound] = useState<Record<number, { path: string; preview: string }[]>>({});
-  const photos = photosByRound[nextRound] ?? [];
-  const [uploading, setUploading] = useState(false);
-  const [photoError, setPhotoError] = useState<string | null>(null);
-
-  async function pickPhoto(file: File | undefined) {
-    setPhotoError(null);
-    if (!file) return;
-    if (!ACCEPT.split(",").includes(file.type)) return setPhotoError("Use uma foto JPG, PNG ou WebP.");
-    if (photos.length >= FITTING_MAX_PHOTOS) return setPhotoError(`Até ${FITTING_MAX_PHOTOS} fotos por prova.`);
-    const supabase = getBrowserClient();
-    if (!supabase) return setPhotoError("O Supabase ainda não foi configurado neste ambiente.");
-    setUploading(true);
-    try {
-      const { blob, ext } = await compressPhoto(file);
-      const path = `${orgId}/${productId}/${nextRound}/${crypto.randomUUID().replace(/-/g, "")}.${ext}`;
-      const up = await supabase.storage.from("provas").upload(path, blob, { contentType: blob.type, upsert: false });
-      if (up.error) throw new Error("envio");
-      setPhotosByRound((cur) => ({ ...cur, [nextRound]: [...(cur[nextRound] ?? []), { path, preview: URL.createObjectURL(blob) }] }));
-    } catch {
-      setPhotoError("Não conseguimos enviar a foto. Tente outra imagem.");
-    } finally {
-      setUploading(false);
-    }
-  }
 
   return (
     <div className="space-y-6" data-tab-provas>
-      <SealSection
-        orgId={orgId}
-        productId={productId}
-        sealedAt={sealedAt}
-        lastResult={lastResult}
-        seals={seals}
-        names={names}
-        canEdit={canEdit}
-        patternChangedAfterSeal={patternChangedAfterSeal}
-        check={check}
-        outcome={outcome}
-        overrides={overrides}
-      />
-
       <section className={`${ui.card} space-y-4`} aria-labelledby="diario-provas" data-section="provas">
         <div>
           <h2 id="diario-provas" className={ui.h2}>
             Diário de provas de caimento ({fittings.length} de {FITTING_MAX_ROUNDS})
           </h2>
           <p className="text-xs text-tinta-suave">
-            Até 3 rodadas de prova no corpo antes de aprovar ou descartar a piloto, com os 6 critérios de caimento da estilista. As provas
+            Até 3 rodadas de prova no corpo antes de aprovar ou descartar a piloto. Os ajustes anotados vão para o molde. As provas
             virtuais, registradas na Prova 3D, ficam no diário mas não contam nesse limite nem servem para lacrar
             {patternHref ? (
               <>
@@ -477,6 +466,11 @@ export function FittingsView({
           </p>
         </div>
 
+        {adjustments.failed && (
+          <p className={`${ui.error} text-xs`} role="alert">
+            Não deu para ler os ajustes das provas. Recarregue a página.
+          </p>
+        )}
         {fittings.length === 0 && virtualFittings.length === 0 ? (
           <p className={ui.muted}>Nenhuma prova registrada ainda.</p>
         ) : (
@@ -485,65 +479,39 @@ export function FittingsView({
               entry.kind === "virtual" ? (
                 <VirtualEntry key={entry.f.id} f={entry.f} names={names} orgId={orgId} productId={productId} canEdit={canEdit} />
               ) : (
-                <PhysicalEntry key={entry.f.id} f={entry.f} names={names} />
+                <PhysicalEntry key={entry.f.id} f={entry.f} names={names} request={adjustments.byFitting[entry.f.id]} />
               ),
             )}
           </ol>
         )}
 
-        {canEdit &&
-          (nextRound > FITTING_MAX_ROUNDS ? (
-            <p className={`${ui.error} text-xs`} data-fittings-limit>
-              Limite de 3 provas atingido. Se a 3ª prova ainda não aprovou o caimento, a recomendação é descartar ou repensar o modelo.
-            </p>
-          ) : (
-            <ActionForm key={`prova-${nextRound}`} action={action} state={state} pending={pending} className="space-y-3 pt-2" data-form="prova">
-              <p className={ui.eyebrow}>Registrar {nextRound}ª prova</p>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className="block">
-                  <span className={ui.label}>Tamanho provado</span>
-                  <input name="size" maxLength={20} defaultValue={sizes[0] ?? ""} placeholder="Ex.: M ou 40" className={ui.input} />
-                </label>
-                <label className="block">
-                  <span className={ui.label}>Resultado da rodada</span>
-                  <select name="result" defaultValue="ajustar" className={ui.input}>
-                    <option value="ajustar">Ajustar (pede nova rodada)</option>
-                    <option value="aprovada">Aprovada (pronta para lacrar)</option>
-                    <option value="descartar">Descartar modelo</option>
-                  </select>
-                </label>
-              </div>
-              <div className="grid gap-3 sm:grid-cols-2">
-                {FITTING_CRITERIA.map((c) => (
-                  <label key={c.key} className="block">
-                    <span className={ui.label}>{c.label}</span>
-                    <input name={c.key} maxLength={300} placeholder={c.hint} className={ui.input} />
-                  </label>
-                ))}
-              </div>
-              <label className="block">
-                <span className={ui.label}>Observação geral da prova</span>
-                <textarea name="note" maxLength={1000} rows={2} placeholder="Ajustes combinados com a modelista, medidas e observações." className={ui.input} />
-              </label>
-              {photos.map((p) => (
-                <input key={p.path} type="hidden" name="photos" value={p.path} />
-              ))}
-              <div className="flex flex-wrap items-center gap-2">
-                <label className={`${ui.buttonGhost} cursor-pointer text-xs`}>
-                  {uploading ? "Enviando foto…" : `Adicionar foto (${photos.length}/${FITTING_MAX_PHOTOS})`}
-                  <input type="file" accept={ACCEPT} disabled={uploading || photos.length >= FITTING_MAX_PHOTOS} className="sr-only" onChange={(e) => pickPhoto(e.target.files?.[0])} />
-                </label>
-                {photos.map((p) => (
-                  // eslint-disable-next-line @next/next/no-img-element -- prévia local
-                  <img key={p.path} src={p.preview} alt="" className="h-10 w-10 rounded border border-tinta/15 object-cover" />
-                ))}
-              </div>
-              {photoError && <p className={`${ui.error} text-xs`}>{photoError}</p>}
-              <SubmitButton pendingText="Registrando…">Registrar {nextRound}ª prova</SubmitButton>
-              <Feedback state={state} />
-            </ActionForm>
-          ))}
+        {canEdit && (
+          <FittingForm
+            key={productId}
+            orgId={orgId}
+            productId={productId}
+            userId={userId}
+            round={nextRound}
+            fittingIds={fittings.map((f) => f.id)}
+            sealed={Boolean(sealedAt)}
+            blocks={blocks}
+          />
+        )}
       </section>
+
+      <SealSection
+        orgId={orgId}
+        productId={productId}
+        sealedAt={sealedAt}
+        lastResult={lastResult}
+        seals={seals}
+        names={names}
+        canEdit={canEdit}
+        patternChangedAfterSeal={patternChangedAfterSeal}
+        check={check}
+        outcome={outcome}
+        overrides={overrides}
+      />
     </div>
   );
 }
