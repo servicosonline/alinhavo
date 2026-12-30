@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contractorSummaries, contractorTotals, lotFromRow, lotState, missingPieces, parsePercent, readSentQuantities, type ContractorLot } from "./contractors";
+import { balanceText, contractorMoney, contractorSummaries, contractorTotals, lotFromRow, lotState, missingPieces, parsePercent, readSentQuantities, type ContractorLot } from "./contractors";
 
 const TODAY = "2026-12-16";
 
@@ -138,5 +138,31 @@ describe("leitura", () => {
     expect(parsePercent("101")).toBeUndefined();
     expect(parsePercent("-1")).toBeUndefined();
     expect(parsePercent("abc")).toBeUndefined();
+  });
+});
+
+describe("contractorMoney (a OP)", () => {
+  const lots = [
+    lot({ id: "a", contractorId: "f", status: "concluido", returnedFirstQty: 10 }),
+    lot({ id: "b", contractorId: "f", status: "parcial", returnedFirstQty: 5 }),
+  ];
+  const payments = [
+    { contractorId: "f", lotId: "a", amountCents: 3000 },
+    { contractorId: "f", lotId: "a", amountCents: 2000 },
+    // Sem remessa: não aparece em nenhuma linha, mas desconta o saldo.
+    { contractorId: "f", lotId: null, amountCents: 1000 },
+  ];
+
+  it("pago por remessa e o mesmo saldo de Facções", () => {
+    const money = contractorMoney(["f"], lots, payments, TODAY);
+    expect(money.paidByLot.get("a")).toBe(5000);
+    expect(money.paidByLot.get("b")).toBeUndefined();
+    expect(money.balances.get("f")).toBe(12000 - 6000);
+    expect(money.balances.get("f")).toBe(contractorSummaries(["f"], lots, payments, TODAY).get("f")!.balanceCents);
+  });
+
+  it("pagamento a mais aparece como adiantado", () => {
+    expect(balanceText(-500).replace(/\s/g, " ")).toBe("R$ 5,00 adiantado");
+    expect(balanceText(500).replace(/\s/g, " ")).toBe("R$ 5,00");
   });
 });

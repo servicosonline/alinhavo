@@ -2,13 +2,14 @@ import { SUBCONTRACT_STATUS_PT } from "@alinhavo/export/subcontract-pdf";
 import Link from "next/link";
 import { ui } from "@/components/ui";
 import { formatDay } from "@/lib/collection";
-import { lotFromRow, lotState } from "@/lib/contractors";
+import { balanceText, lotFromRow, lotState, type ContractorMoney } from "@/lib/contractors";
 import { checkPrefill } from "@/lib/contractor-link";
 import { readReturnBySize, returnBySizeText, returnLimits, sizesText } from "@/lib/lot-return";
 import { formatMoney } from "@/lib/money";
 import { gradeText, readSizeCounts } from "@/lib/production";
 import { subcontractLotItem } from "@/lib/subcontract-item";
 import type { Database } from "@/lib/supabase/database.types";
+import { PaymentForm } from "../faccoes/contractor-forms";
 import { CheckReturnForm } from "../faccoes/link-forms";
 import { DownloadSubcontractPdfButton } from "../produtos/[productId]/subcontract-view";
 import { LotCheckPanel, LotWhatsappButton } from "./order-lots";
@@ -29,7 +30,8 @@ export type LotContractor = { contact: string | null; active: boolean };
 
 /**
  * As remessas de uma OP (Fase 20.5): cada uma num cartão, com o aviso no WhatsApp, o "Conferir" e o romaneio.
- * Os botões são só de quem cuida da produção; o valor da remessa, só de quem tem "Pagamentos às facções".
+ * Os botões são só de quem cuida da produção; os valores e o "Registrar pagamento", só de quem tem
+ * "Pagamentos às facções" (Fase 20.6).
  */
 export function OrderLotList({
   orgId,
@@ -45,7 +47,8 @@ export function OrderLotList({
   canManage,
   canCheck,
   canSend,
-  showMoney,
+  money,
+  canPay,
 }: {
   orgId: string;
   orgName: string;
@@ -64,7 +67,10 @@ export function OrderLotList({
   canCheck: boolean;
   /** Pode criar e ler o link da facção. */
   canSend: boolean;
-  showMoney: boolean;
+  /** null = sem o acesso (nenhum valor vem do servidor); "falhou" = a leitura falhou. */
+  money: ContractorMoney | "falhou" | null;
+  /** Pode registrar pagamento (o acesso e o plano). */
+  canPay: boolean;
 }) {
   return (
     <ul className="space-y-3" data-order-lots>
@@ -82,6 +88,10 @@ export function OrderLotList({
           checkedBySize: item.returnedBySize,
           checked: { first: l.returned_first_qty, second: l.returned_second_qty, lost: l.lost_qty },
         });
+        const checked = l.returned_first_qty + l.returned_second_qty + l.lost_qty > 0;
+        const values = money === "falhou" ? null : money;
+        const paidCents = values?.paidByLot.get(l.id) ?? 0;
+        const balance = l.contractor_id ? values?.balances.get(l.contractor_id) : undefined;
         return (
           <li key={l.id} className="space-y-3 rounded-2xl border border-tinta/10 bg-white p-4" data-order-lot={l.number}>
             <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
@@ -123,12 +133,6 @@ export function OrderLotList({
                   )}
                 </dd>
               </div>
-              {showMoney && (
-                <div data-lot-earned>
-                  <dt className="text-xs text-tinta-suave">Devido pelo conferido</dt>
-                  <dd>{formatMoney(st.earnedCents)}</dd>
-                </div>
-              )}
             </dl>
             {item.toCheck && (
               <p className="rounded-xl border border-linha/30 bg-linha/5 px-3 py-2 text-sm" data-lot-to-check>
@@ -177,6 +181,42 @@ export function OrderLotList({
                       totals={prefill.totals}
                     />
                   </LotCheckPanel>
+                )}
+              </div>
+            )}
+            {money === "falhou" && checked && (
+              <p className={`${ui.error} text-sm`} role="status">
+                Não foi possível carregar os valores desta remessa. Atualize a página.
+              </p>
+            )}
+            {values && (checked || paidCents > 0) && (
+              <div className="space-y-3 rounded-xl border border-tinta/10 bg-papel/40 p-3" data-lot-money>
+                <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-sm sm:grid-cols-3">
+                  <div data-lot-earned>
+                    <dt className="text-xs text-tinta-suave">Vale pelo conferido</dt>
+                    <dd className="font-semibold">{formatMoney(st.earnedCents)}</dd>
+                  </div>
+                  <div data-lot-paid>
+                    <dt className="text-xs text-tinta-suave">Já pago por ela</dt>
+                    <dd className="font-semibold">{formatMoney(paidCents)}</dd>
+                  </div>
+                  {balance !== undefined && (
+                    <div className="col-span-2 sm:col-span-1" data-lot-balance>
+                      <dt className="text-xs text-tinta-suave">Saldo total de {l.contractor_name}</dt>
+                      <dd className="font-semibold">{balanceText(balance)}</dd>
+                    </div>
+                  )}
+                </dl>
+                {canPay && l.contractor_id && (
+                  <details>
+                    <summary className={`${ui.buttonGhost} inline-flex cursor-pointer`}>Registrar pagamento</summary>
+                    <div className="mt-3 space-y-2">
+                      <p className="text-xs text-tinta-suave">
+                        O pagamento fica ligado ao romaneio nº {l.number}. É um controle: a Sartelia não faz o pagamento.
+                      </p>
+                      <PaymentForm orgId={orgId} contractorId={l.contractor_id} today={today} lotId={l.id} compact />
+                    </div>
+                  </details>
                 )}
               </div>
             )}
