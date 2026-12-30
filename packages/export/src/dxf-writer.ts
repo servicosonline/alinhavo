@@ -3,7 +3,7 @@ import { ascii } from "./outlines";
 
 /**
  * Escrita de DXF R12 ASCII (a base do DXF-AAMA e do risco). Medidas em mm.
- * O eixo Y do DXF cresce para cima; o do Alinhavo (editor e risco) cresce
+ * O eixo Y do DXF cresce para cima; o da Sartelia (editor e risco) cresce
  * para baixo: quem chama inverte o Y com `flipY` (sem isso sai espelhado).
  */
 

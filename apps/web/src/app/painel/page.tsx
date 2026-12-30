@@ -17,7 +17,7 @@ import { cookies } from "next/headers";
 import { ReferralClaim } from "@/components/referral-claim";
 import { REFERRAL_COOKIE } from "@/lib/referral";
 
-export const metadata: Metadata = { title: "Painel · Alinhavo" };
+export const metadata: Metadata = { title: "Painel" };
 
 const dataCurta = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "short" });
 
@@ -84,7 +84,7 @@ async function Organizacoes() {
       {referral}
         <PageHeader
           eyebrow="Primeiro passo"
-          title="Boas-vindas ao Alinhavo"
+          title="Boas-vindas à Sartelia"
           description="Crie a sua confecção ou o seu ateliê e ganhe 15 dias com tudo liberado. Se alguém já te convidou, abra o link do convite."
         />
         <div className={`mt-8 ${ui.card}`}>

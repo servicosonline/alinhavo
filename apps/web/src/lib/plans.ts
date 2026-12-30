@@ -1,5 +1,5 @@
 /**
- * Os planos do Alinhavo: a fonte única da página de preço, do simulador e do trial.
+ * Os planos da Sartelia: a fonte única da página de preço, do simulador e do trial.
  *
  * PREÇO DE LANÇAMENTO decidido pelo Paulo em 15/11/2026 (reunião de diretoria; registro em
  * dados/dados.js → comercial.produtos[0].precoLancamento, pendência `alinhavo-validar-preco-lancamento`):

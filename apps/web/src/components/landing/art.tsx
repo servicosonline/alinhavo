@@ -527,7 +527,7 @@ export function FichaPronta({ className = "" }: { className?: string }) {
           </g>
         ))}
       </g>
-      {/* Alinhavo de fechamento no rodapé da ficha */}
+      {/* O alinhavo de fechamento no rodapé da ficha */}
       <path d="M22 196 L358 196" stroke="var(--linha)" strokeWidth="2.5" strokeDasharray="8 6" strokeLinecap="round" />
       <text x="22" y="214" fill="var(--tinta-suave)" fontFamily="var(--font-geist-mono), monospace" fontSize="10">
         DO DESENHO AO TECIDO CORTADO · SEM PILOTO PERDIDO

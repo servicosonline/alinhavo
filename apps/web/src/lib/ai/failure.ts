@@ -31,7 +31,7 @@ export const AI_TEXT_MAX_TOKENS = 16_000;
 export const AI_TEXT_REQUEST = { timeout: 60_000, maxRetries: 1 };
 
 /**
- * Crédito ou cota esgotada é da conta do Alinhavo: a cliente não tem como resolver, então a mensagem não fala
+ * Crédito ou cota esgotada é da conta da Sartelia: a cliente não tem como resolver, então a mensagem não fala
  * dele. O motivo exato fica no Superadmin › IA.
  */
 export const AI_OUT_OF_CREDIT = "A IA está fora do ar no momento. Já registramos a falha; tente mais tarde.";

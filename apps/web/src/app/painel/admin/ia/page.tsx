@@ -8,7 +8,7 @@ import { requirePlatform } from "@/lib/admin-server";
 import { aiTextRoute } from "@/lib/ai/client";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 
-export const metadata: Metadata = { title: "IA · Superadmin · Alinhavo" };
+export const metadata: Metadata = { title: "IA · Superadmin" };
 
 export default function AdminIaPage() {
   if (!getSupabaseConfig()) return <NotConfigured />;

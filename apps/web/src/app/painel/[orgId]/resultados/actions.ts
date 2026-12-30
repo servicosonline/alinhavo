@@ -17,7 +17,7 @@ const TEXTS = { noPermission: "Só dono e admin mudam os resultados.", fallback:
 const num = (f: FormData, k: string) => parseBrNumber(String(f.get(k) ?? ""));
 const int = (v: number) => Math.round(v);
 
-/** Como era a operação antes do Alinhavo, e a meta de economia por mês. */
+/** Como era a operação antes da Sartelia, e a meta de economia por mês. */
 export async function saveRoiSettings(orgId: string, _prev: FormState, formData: FormData): Promise<FormState> {
   if (!(await getCurrentUser())) return { error: "Entre de novo para continuar." };
   if (!isUuid(orgId)) return { error: "Organização inválida." };

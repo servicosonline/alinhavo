@@ -14,7 +14,7 @@ import { AcceptForm } from "./accept-form";
 import { switchAccount } from "./actions";
 import { JoinForm } from "./join-form";
 
-export const metadata: Metadata = { title: "Convite · Alinhavo", robots: { index: false }, referrer: "no-referrer" };
+export const metadata: Metadata = { title: "Convite", robots: { index: false }, referrer: "no-referrer" };
 
 export default function ConvitePage({ params }: PageProps<"/convite/[token]">) {
   return (
@@ -77,7 +77,7 @@ async function Convite({ params }: { params: PageProps<"/convite/[token]">["para
   const resumo = (
     <div className="space-y-3">
       <p>
-        <strong className="font-medium">{invite.org_name}</strong> convidou você para trabalhar no Alinhavo. Seu papel:{" "}
+        <strong className="font-medium">{invite.org_name}</strong> convidou você para trabalhar na Sartelia. Seu papel:{" "}
         <strong className="font-medium">{ROLE_LABEL[role]}</strong>.
       </p>
       <div className="rounded-lg border border-tinta/10 bg-papel px-4 py-3 text-sm" data-convite-acessos>

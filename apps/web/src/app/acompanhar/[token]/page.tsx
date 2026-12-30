@@ -13,7 +13,7 @@ import { readTrackingView, type TrackingProduct } from "@/lib/tracking";
 
 // O link é privado de quem recebeu: fora de buscadores.
 export const metadata: Metadata = {
-  title: "Acompanhamento · Alinhavo",
+  title: "Acompanhamento",
   description: "Veja em que pé está a sua peça ou coleção, sem criar conta.",
   robots: { index: false, follow: false },
 };
@@ -121,7 +121,7 @@ async function Acompanhamento({ params }: { params: PageProps<"/acompanhar/[toke
           atualizam sozinhas.
         </span>
         <Link href="/" className="font-mono text-xs hover:text-tinta">
-          feito com alinhavo
+          feito com sartelia
         </Link>
       </footer>
     </div>

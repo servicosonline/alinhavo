@@ -7,7 +7,7 @@ import { REFERRAL_STATUS_LABEL } from "@/lib/referral";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { ReferralSettingsForm } from "./settings-form";
 
-export const metadata: Metadata = { title: "Indicações · Superadmin · Alinhavo" };
+export const metadata: Metadata = { title: "Indicações · Superadmin" };
 
 export default function AdminIndicacoesPage() {
   if (!getSupabaseConfig()) return <NotConfigured />;

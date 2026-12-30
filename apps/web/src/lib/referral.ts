@@ -40,7 +40,7 @@ export const REFERRAL_STATUS_LABEL: Record<ReferralStatus, string> = {
 
 /** Mensagem pronta para o WhatsApp com o link. */
 export function whatsappShareUrl(link: string): string {
-  const text = `Estou usando o Alinhavo para modelar e provar as peças no 3D. Cria a sua conta por aqui: ${link}`;
+  const text = `Estou usando a Sartelia para modelar e provar as peças no 3D. Cria a sua conta por aqui: ${link}`;
   return `https://wa.me/?text=${encodeURIComponent(text)}`;
 }
 

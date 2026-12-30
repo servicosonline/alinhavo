@@ -7,7 +7,7 @@ import { AUDIENCE_STATUS, AUDIENCES } from "@/lib/notifications";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { SendNotificationForm } from "../notification-forms";
 
-export const metadata: Metadata = { title: "Notificações · Superadmin · Alinhavo" };
+export const metadata: Metadata = { title: "Notificações · Superadmin" };
 
 export default function AdminNotificacoesPage() {
   if (!getSupabaseConfig()) return <NotConfigured />;

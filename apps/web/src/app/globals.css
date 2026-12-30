@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 /*
- * Paleta do Alinhavo ("a caixa de costura"), do manual de marca em marca/README.md.
+ * Paleta da Sartelia ("a caixa de costura"), do manual de marca em marca/README.md.
  * papel = fundo (60%), tinta = texto e símbolo, linha = o alinhavo vermelho (destaque),
  * costura = o azul giz (links, cotas, medidas), fita = amarelo da fita métrica (só com tinta por cima).
  * As cores dos mapas da Prova são funcionais e ficam em lib/prova/colors.ts, fora daqui.

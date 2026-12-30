@@ -2,6 +2,8 @@
 
 Software web para confecções: modelagem 2D, prova virtual 3D, encaixe e gestão de coleção. A proposta completa está em `docs/` (comece por `docs/02-produto-alinhavo.md` e `docs/03-arquitetura.md`).
 
+**Nome do produto: Sartelia** (feminino, "a Sartelia"; era Alinhavo até 22/12/2026, plano em `docs/23-plano-troca-de-nome.md`). `BRAND` em `apps/web/src/lib/brand.ts`; o título de uma tela é só o nome dela, e o `app/layout.tsx` acrescenta "· Sartelia". "alinhavo" em minúsculas é o ponto de costura, os pacotes `@alinhavo/*` e chaves internas (`alinhavo:*`, `alv_`), que não mudam; `lib/brand.test.ts` falha se o nome antigo voltar. Os webhooks saem com `X-Sartelia-*` e também com os `X-Alinhavo-*`. Página pública nova entra em `app/sitemap.ts`.
+
 ## Stack
 - Monorepo **npm workspaces + Turborepo**, Node 24 (`.nvmrc`).
 - `apps/web`: Next.js 16 (App Router, Turbopack, `cacheComponents`), React 19, Tailwind 4. Deploy na Vercel.

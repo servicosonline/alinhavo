@@ -11,9 +11,10 @@ import { formatMoney } from "@/lib/money";
 import { ANNUAL_MONTHS, planById } from "@/lib/plans";
 import { LandingMotion } from "@/components/landing/motion";
 import "@/components/landing/landing.css";
+import { BRAND_TITLE } from "@/lib/brand";
 
 export const metadata: Metadata = {
-  title: "Alinhavo · prove antes de cortar",
+  title: BRAND_TITLE,
   description:
     "Molde, prova 3D e encaixe no mesmo arquivo, direto no navegador. A cliente aprova por link. Para modelistas e confecções.",
 };
@@ -56,6 +57,7 @@ const PAPEIS = [
     cor: "lp-tag-fita",
     titulo: "Cria a coleção e aprova o caimento no corpo.",
     entrega: "Ficha técnica, variantes de tecido e link de aprovação.",
+    link: { href: "/estilistas", texto: "Ver a página para estilistas" },
     itens: [
       "Monta a coleção com referências, tecidos, cores e cronograma de entregas",
       "Vê a peça vestida de frente, lado e costas na Prova 3D sem esperar o piloto físico",
@@ -113,7 +115,7 @@ const PERGUNTAS = [
   },
   {
     p: "Já uso outro CAD. Consigo trazer meus moldes?",
-    r: "Hoje o Alinhavo exporta DXF-AAMA, mas ainda não importa arquivos de outros programas. Molde de papel entra pelo Scan: você fotografa ao lado de uma folha de marcadores e ele vira molde digital (o Scan ainda está em testes com fotos reais).",
+    r: "Hoje a Sartelia exporta DXF-AAMA, mas ainda não importa arquivos de outros programas. Molde de papel entra pelo Scan: você fotografa ao lado de uma folha de marcadores e ele vira molde digital (o Scan ainda está em testes com fotos reais).",
   },
   {
     p: "Meus moldes ficam seguros? E se eu sair?",
@@ -121,7 +123,7 @@ const PERGUNTAS = [
   },
   {
     p: "Preciso instalar alguma coisa?",
-    r: "Não. O Alinhavo roda no navegador do computador (Chrome ou Edge atualizados), e você pode instalá-lo como app na área de trabalho ou na tela inicial do celular. A simulação 3D usa a placa de vídeo do próprio computador.",
+    r: "Não. A Sartelia roda no navegador do computador (Chrome ou Edge atualizados), e você pode instalá-la como app na área de trabalho ou na tela inicial do celular. A simulação 3D usa a placa de vídeo do próprio computador.",
   },
   {
     p: "Funciona com o meu plotter?",
@@ -158,18 +160,18 @@ function Notebook() {
           loop
           playsInline
           preload="metadata"
-          poster="/landing/prova-conjunto.jpg"
-          aria-label="Tela real da Prova 3D do Alinhavo: o conjunto calça e top costurando no corpo, depois o mapa de pressão"
+          poster="/landing/prova-jeans.jpg"
+          aria-label="Tela real da Prova 3D da Sartelia: o conjunto calça e top costurando no corpo, depois o mapa de pressão"
         >
-          <source src="/landing/prova-conjunto.webm" type="video/webm" />
-          <source src="/landing/prova-conjunto.mp4" type="video/mp4" />
+          <source src="/landing/prova-jeans.webm" type="video/webm" />
+          <source src="/landing/prova-jeans.mp4" type="video/mp4" />
         </video>
         <Image
           className={`lp-screen lp-still`}
-          src="/landing/prova-conjunto.jpg"
+          src="/landing/prova-jeans.jpg"
           width={1280}
           height={800}
-          alt="Tela real da Prova 3D do Alinhavo: conjunto calça e top em jeans no manequim"
+          alt="Tela real da Prova 3D da Sartelia: conjunto calça e top em jeans no corpo realista"
           priority
         />
       </div>
@@ -183,7 +185,7 @@ function CelularMini() {
   return (
     <div className="lp-phone-mini" aria-hidden="true">
       <div>
-        <Image src="/landing/captura-1.jpg" width={900} height={1200} alt="" className="h-full w-full object-cover" />
+        <Image src="/landing/moletom-frente.jpg" width={900} height={1200} alt="" className="h-full w-full object-cover" />
         <span className="absolute inset-x-2 bottom-2 rounded-md bg-tinta py-1 text-center text-[10px] font-medium text-papel">
           Aprovado ✓
         </span>
@@ -194,18 +196,18 @@ function CelularMini() {
 
 function Celular() {
   const fotos = [
-    ["/landing/captura-1.jpg", "Frente"],
-    ["/landing/captura-2.jpg", "Costas"],
-    ["/landing/captura-3.jpg", "Lado"],
+    ["/landing/moletom-frente.jpg", "Frente"],
+    ["/landing/moletom-costas.jpg", "Costas"],
+    ["/landing/moletom-lado.jpg", "Lado"],
   ] as const;
   return (
-    <div className="lp-phone" role="img" aria-label="Celular com a página de aprovação do Alinhavo: a cliente vê frente, costas e lado e aprova">
+    <div className="lp-phone" role="img" aria-label="Celular com a página de aprovação da Sartelia: a cliente vê frente, costas e lado e aprova">
       <div className="lp-glass text-tinta" aria-hidden="true">
         <div className="lp-island" />
         <div className="px-5 pt-14 text-[13px]">
           <p className="text-[10px] tracking-[0.08em] text-tinta-suave uppercase">Aprovação de protótipo</p>
-          <p className="mt-1 font-display text-2xl font-semibold tracking-tight">Conjunto calça + top</p>
-          <p className="mt-0.5 text-[11.5px] text-tinta-suave">Versão 2 · M · Jeans · Em pé · vale até 28/11/2026</p>
+          <p className="mt-1 font-display text-2xl font-semibold tracking-tight">Conjunto de moletom</p>
+          <p className="mt-0.5 text-[11.5px] text-tinta-suave">Versão 2 · M · Moletom · Em pé</p>
           <div className="mt-3 grid grid-cols-3 gap-1.5">
             {fotos.map(([src, nome]) => (
               <div key={nome}>
@@ -244,7 +246,7 @@ export default function Home() {
         <div data-speed="0.5" className="papel-milimetrado absolute inset-x-0 -top-[5%] h-[125%]" aria-hidden="true" />
         <div className="relative mx-auto max-w-7xl px-5 sm:px-10">
           <header className="flex h-20 items-center gap-8">
-            <Link href="/" aria-label="Alinhavo, página inicial">
+            <Link href="/" aria-label="Sartelia, página inicial">
               <BrandLogo />
             </Link>
             <nav className="ml-auto hidden items-center gap-7 text-[15px] text-tinta-suave md:flex" aria-label="Seções">
@@ -333,7 +335,7 @@ export default function Home() {
             </div>
           </div>
           <p className="relative -mt-6 mb-6 text-right font-mono text-xs text-tinta-suave lg:-mt-10">
-            Tela real da Prova 3D do Alinhavo: o conjunto calça + top em jeans.
+            Tela real da Prova 3D da Sartelia: o conjunto calça + top em jeans.
           </p>
 
           <div className="relative flex flex-wrap items-center gap-x-10 gap-y-3 border-t border-tinta/15 py-7 text-[15px] text-tinta-suave">
@@ -409,13 +411,13 @@ export default function Home() {
         </div>
       </section>
 
-      {/* 4. O que só o Alinhavo faz: molde e prova reais, em planos. */}
+      {/* 4. O que só a Sartelia faz: molde e prova reais, em planos. */}
       {/* Com movimento, entra da direita cobrindo o manequim preso (motion.tsx): precisa de fundo próprio. */}
       <section data-cena="alongou" className="relative z-10 bg-papel">
         <div className="mx-auto max-w-7xl px-5 pt-8 pb-24 sm:px-10 lg:pt-24 lg:pb-28">
           <div className="grid gap-8 lg:grid-cols-[1.1fr_0.9fr] lg:items-end">
             <div>
-              <p className={rotulo}>O que só o Alinhavo faz</p>
+              <p className={rotulo}>O que só a Sartelia faz</p>
               <h2 className={`${h2} mt-5`}>
                 Alongou 4 cm na prova.
                 <br />O molde já sabe.
@@ -429,13 +431,13 @@ export default function Home() {
 
           <div className="relative mt-14 grid gap-6 md:grid-cols-[1.35fr_1fr] md:gap-24 lg:gap-40">
             <figure data-speed="0.15" className="papel-milimetrado relative overflow-hidden rounded-2xl border border-tinta/10 bg-white">
-              <Image src="/landing/molde-conjunto.png" width={898} height={768} alt="Molde real do conjunto no editor do Alinhavo: frente e costas do top e da calça, com margem de costura" className="w-full" />
+              <Image src="/landing/molde-conjunto.png" width={898} height={768} alt="Molde real do conjunto no editor da Sartelia: frente e costas do top e da calça, com margem de costura" className="w-full" />
               <figcaption className="absolute bottom-3 left-4 rounded-md bg-white/90 px-2 py-1 font-mono text-xs text-tinta-suave">
                 Molde · v1 → <b className="text-linha">v2</b>
               </figcaption>
             </figure>
             <figure data-speed="-0.2" className="relative overflow-hidden rounded-2xl border border-tinta/10 bg-papel">
-              <Image src="/landing/captura-1.jpg" width={900} height={1200} alt="Prova 3D real: o mesmo conjunto vestido no manequim, em jeans" className="h-full w-full object-cover" />
+              <Image src="/landing/jeans-frente.jpg" width={900} height={1200} alt="Prova 3D real: o mesmo conjunto vestido no corpo realista, em jeans" className="h-full w-full object-cover" />
               <figcaption className="absolute bottom-3 left-4 rounded-md bg-white/90 px-2 py-1 font-mono text-xs text-tinta-suave">Prova 3D · M · jeans</figcaption>
               <div className="absolute top-4 right-4 w-44 rounded-xl border border-tinta/10 bg-white p-4 shadow-lg">
                 <p className="font-mono text-[10px] tracking-[0.12em] text-tinta-suave uppercase">Ajuste na prova</p>
@@ -518,8 +520,8 @@ export default function Home() {
           </div>
           <div className="relative mx-auto w-[280px] sm:w-[330px]">
             {/* Fotos de trás: andam mais rápido que o celular. */}
-            <Image data-speed="-0.7" src="/landing/captura-2.jpg" width={900} height={1200} alt="" aria-hidden="true" className="lp-foto-voo absolute top-[6%] -left-[44%] hidden w-[46%] -rotate-[9deg] sm:block" />
-            <Image data-speed="-0.35" src="/landing/captura-3.jpg" width={900} height={1200} alt="" aria-hidden="true" className="lp-foto-voo absolute top-[52%] -right-[42%] hidden w-[42%] rotate-[8deg] sm:block" />
+            <Image data-speed="-0.7" src="/landing/moletom-costas.jpg" width={900} height={1200} alt="" aria-hidden="true" className="lp-foto-voo absolute top-[6%] -left-[44%] hidden w-[46%] -rotate-[9deg] sm:block" />
+            <Image data-speed="-0.35" src="/landing/moletom-lado.jpg" width={900} height={1200} alt="" aria-hidden="true" className="lp-foto-voo absolute top-[52%] -right-[42%] hidden w-[42%] rotate-[8deg] sm:block" />
             <div className="lp-celular-voo relative">
               <div className="lp-flutua" style={flutua(6, -1.2)}>
                 <Celular />
@@ -529,7 +531,7 @@ export default function Home() {
           <div className="lp-painel-voo rounded-2xl bg-white p-5 text-tinta shadow-[0_30px_60px_-25px_rgb(0_0_0/0.5)] lg:max-w-xs">
             <p className="font-mono text-[11px] tracking-[0.12em] text-tinta-suave uppercase">No seu painel</p>
             <p className="mt-2 font-semibold">Aprovado</p>
-            <p className="text-sm text-tinta-suave">Respondido por Ana em 14/11/2026.</p>
+            <p className="text-sm text-tinta-suave">Respondido por Ana.</p>
             <p className="mt-1.5 text-sm">“Ficou ótimo, pode cortar o piloto.”</p>
             <p className="mt-2.5 font-mono text-[11px] text-linha">status do produto → aprovado</p>
           </div>
@@ -677,6 +679,11 @@ export default function Home() {
                     <p className="font-mono text-[10px] tracking-[0.12em] uppercase opacity-75">Entrega na mão</p>
                     <p className="mt-1 font-mono text-xs font-semibold">{papel.entrega}</p>
                   </div>
+                  {"link" in papel && (
+                    <Link href={papel.link.href} className="mt-4 self-start text-[15px] font-medium underline underline-offset-4 hover:no-underline">
+                      {papel.link.texto}
+                    </Link>
+                  )}
                 </article>
               ))}
 
@@ -810,6 +817,7 @@ export default function Home() {
         <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-6 px-5 py-8 sm:px-10">
           <BrandLogo light />
           <InstallApp className="text-papel/80 hover:text-papel" />
+          <Link href="/estilistas" className="text-papel/80 hover:text-papel">Para estilistas</Link>
           <span className="ml-auto">Paulo Tecnologia em Vendas LTDA · Blumenau/SC</span>
         </div>
       </footer>

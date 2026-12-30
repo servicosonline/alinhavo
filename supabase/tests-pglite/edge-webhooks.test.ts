@@ -94,9 +94,9 @@ describe("webhooks-dispatch", () => {
     expect(call!.init.method).toBe("POST");
     expect(call!.init.redirect).toBe("manual");
     const h = call!.init.headers as Record<string, string>;
-    expect(h["X-Alinhavo-Event"]).toBe("produto.aprovado");
-    expect(h["X-Alinhavo-Delivery"]).toBe(item().id);
-    expect(h["X-Alinhavo-Attempt"]).toBe("1");
+    expect(h["X-Sartelia-Event"]).toBe("produto.aprovado");
+    expect(h["X-Sartelia-Delivery"]).toBe(item().id);
+    expect(h["X-Sartelia-Attempt"]).toBe("1");
     const body = call!.init.body as string;
     expect(JSON.parse(body)).toEqual({
       id: item().id,
@@ -107,7 +107,9 @@ describe("webhooks-dispatch", () => {
     // O ERP confere assim (com uma biblioteca independente da nossa):
     const t0 = Math.floor(NOW / 1000);
     const expected = createHmac("sha256", WH).update(`${t0}.${body}`).digest("hex");
-    expect(h["X-Alinhavo-Signature"]).toBe(`t=${t0},v1=${expected}`);
+    expect(h["X-Sartelia-Signature"]).toBe(`t=${t0},v1=${expected}`);
+    // Quem integrou antes da troca de nome continua recebendo os cabeçalhos antigos.
+    for (const k of ["Event", "Delivery", "Attempt", "Signature"]) expect(h[`X-Alinhavo-${k}`]).toBe(h[`X-Sartelia-${k}`]);
     expect(t.finished).toEqual([{ id: item().id, ok: true, status: 200, error: null }]);
   });
 

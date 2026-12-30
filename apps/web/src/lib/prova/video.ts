@@ -60,7 +60,7 @@ export function turntablePosition(angle: number, distance: number, height: numbe
   return { x: distance * Math.sin(angle), y: height, z: distance * Math.cos(angle) };
 }
 
-/** Nome do arquivo: "alinhavo-360-<molde>-<tamanho>.<ext>", sem acento nem espaço. */
+/** Nome do arquivo: "sartelia-360-<molde>-<tamanho>.<ext>", sem acento nem espaço. */
 export function videoFileName(name: string, size: string, type: string): string {
   const slug = (s: string) =>
     s
@@ -70,6 +70,6 @@ export function videoFileName(name: string, size: string, type: string): string 
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-+|-+$/g, "")
       .slice(0, 40);
-  const parts = ["alinhavo-360", slug(name), slug(size)].filter(Boolean);
+  const parts = ["sartelia-360", slug(name), slug(size)].filter(Boolean);
   return `${parts.join("-")}.${videoExtension(type)}`;
 }

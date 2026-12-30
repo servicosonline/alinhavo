@@ -4,7 +4,7 @@ Para o ERP, uma planilha ou outro sistema **ler** os dados de uma organização:
 
 ## Chave
 
-Dono e admin criam a chave em **Painel → organização → API**. A chave (`alv_` + 64 caracteres) aparece **uma vez só**; o Alinhavo guarda apenas o hash. Guarde no servidor do sistema que vai usar a API, nunca numa página pública. Revogar a chave a desliga na hora.
+Dono e admin criam a chave em **Painel → organização → API**. A chave (`alv_` + 64 caracteres) aparece **uma vez só**; a Sartelia guarda apenas o hash. Guarde no servidor do sistema que vai usar a API, nunca numa página pública. Revogar a chave a desliga na hora.
 
 Cada pedido leva a chave no cabeçalho:
 
@@ -75,7 +75,7 @@ Cada aviso é um `POST` com JSON:
 { "id": "<id da entrega>", "evento": "produto.aprovado", "criado_em": "…", "dados": { … } }
 ```
 
-Cabeçalhos: `X-Alinhavo-Event`, `X-Alinhavo-Delivery` (o mesmo `id`), `X-Alinhavo-Attempt` (1, 2, …) e `X-Alinhavo-Signature: t=<unix>,v1=<hex>`.
+Cabeçalhos: `X-Sartelia-Event`, `X-Sartelia-Delivery` (o mesmo `id`), `X-Sartelia-Attempt` (1, 2, …) e `X-Sartelia-Signature: t=<unix>,v1=<hex>`. Os mesmos valores saem também nos cabeçalhos antigos, `X-Alinhavo-*`: quem integrou antes da troca de nome não precisa mudar nada. O `User-Agent` passou a ser `Sartelia-Webhooks/1`.
 
 **Confira a assinatura** antes de confiar no aviso. O segredo (`whsec_…`) aparece uma vez, ao cadastrar. `v1` é o HMAC-SHA256, com o segredo inteiro como chave, de `<t>.<corpo>` (o corpo exatamente como chegou). Recuse se não bater ou se `t` estiver a mais de 5 minutos do seu relógio. Em Node:
 
@@ -91,7 +91,7 @@ function avisoValido(corpo, cabecalho, segredo) {
 
 **Responda 2xx** em até 10 s (processe depois, se demorar). Qualquer outra resposta, redirecionamento ou falta de resposta conta como falha, e o aviso volta em 1 min, 5 min, 30 min, 2 h e 12 h; depois da 6ª tentativa, desiste. O mesmo aviso pode chegar mais de uma vez: use o `id` para não processar duas vezes. A ordem entre avisos não é garantida. O painel mostra os últimos envios, com o status e o motivo da falha.
 
-## Como funciona (para quem mantém o Alinhavo)
+## Como funciona (para quem mantém a Sartelia)
 
 Webhooks: gatilhos no banco (produto aprovado, ficha nova, risco novo) põem o aviso na fila `webhook_deliveries`, uma linha por webhook ligado e inscrito. A Edge Function `supabase/functions/webhooks-dispatch` (lógica em `handler.ts`, testada no Vitest), chamada a cada minuto pelo Supabase Cron, pega até 20 (`claim_webhook_deliveries`, prazo de 2 min), assina, envia e encerra (`finish_webhook_delivery`, que agenda a nova tentativa). As duas funções são só da chave de serviço, que fica só na função; o segredo de assinatura não é legível pelo app. Antes de enviar, a função confere a URL de novo e os IPs que o nome resolve (rede interna, não). Migração `20261115060000_webhooks.sql`, testes em `supabase/tests-pglite/webhooks.test.ts` e `edge-webhooks.test.ts`. Configuração do Cron em `docs/07-deploy.md`.
 

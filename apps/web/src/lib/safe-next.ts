@@ -1,6 +1,6 @@
 /**
  * Valida o destino depois do login (?next=...). Só aceita caminhos internos,
- * para que um link malicioso não use o Alinhavo para redirecionar a outro site.
+ * para que um link malicioso não use a Sartelia para redirecionar a outro site.
  */
 export function safeNext(value: unknown, fallback = "/painel"): string {
   if (typeof value !== "string" || value.length === 0 || value.length > 512) return fallback;

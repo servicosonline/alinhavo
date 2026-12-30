@@ -6,7 +6,7 @@ import { ui } from "@/components/ui";
 import { requirePlatform } from "@/lib/admin-server";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 
-export const metadata: Metadata = { title: "Erros · Superadmin · Alinhavo" };
+export const metadata: Metadata = { title: "Erros · Superadmin" };
 
 export default function AdminErrosPage() {
   if (!getSupabaseConfig()) return <NotConfigured />;

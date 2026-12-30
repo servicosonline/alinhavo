@@ -5,7 +5,7 @@ import { ScanStudio } from "@/components/scan/scan-studio";
 import { TrialNudge } from "@/components/trial-nudge";
 
 export const metadata: Metadata = {
-  title: "Experimente o Scan de moldes · Alinhavo",
+  title: "Experimente o Scan de moldes",
   description: "Fotografe um molde de papel ao lado da folha de marcadores e baixe a peça em DXF. A foto é lida no navegador; nada é salvo.",
 };
 

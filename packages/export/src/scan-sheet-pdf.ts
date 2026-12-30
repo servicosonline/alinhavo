@@ -11,8 +11,8 @@ const MM = 72 / 25.4;
 
 export async function exportScanSheetPdf(sheet: MarkerSheet): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
-  pdf.setTitle(`Alinhavo · ${sheet.name}`);
-  pdf.setCreator("Alinhavo");
+  pdf.setTitle(`Sartelia · ${sheet.name}`);
+  pdf.setCreator("Sartelia");
   const page = pdf.addPage([sheet.widthMm * MM, sheet.heightMm * MM]);
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);

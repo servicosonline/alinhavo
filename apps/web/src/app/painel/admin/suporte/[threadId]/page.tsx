@@ -11,7 +11,7 @@ import { THREAD_STATUS_LABEL } from "@/lib/support-faq";
 import { loadSupportThread } from "@/lib/support-server";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 
-export const metadata: Metadata = { title: "Conversa · Suporte · Superadmin · Alinhavo" };
+export const metadata: Metadata = { title: "Conversa · Suporte · Superadmin" };
 
 export default function AdminConversaPage({ params }: PageProps<"/painel/admin/suporte/[threadId]">) {
   if (!getSupabaseConfig()) return <NotConfigured />;

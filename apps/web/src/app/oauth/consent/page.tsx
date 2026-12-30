@@ -10,7 +10,7 @@ import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import { ConsentForm, GoTo } from "./consent-form";
 
-export const metadata: Metadata = { title: `Permitir acesso · ${CONNECTOR_PRODUCT}`, robots: { index: false }, referrer: "no-referrer" };
+export const metadata: Metadata = { title: `Permitir acesso `, robots: { index: false }, referrer: "no-referrer" };
 
 type Props = PageProps<"/oauth/consent">;
 
@@ -38,7 +38,7 @@ const Note = ({ children }: { children: React.ReactNode }) => <p className="text
 
 async function Consent({ searchParams }: Pick<Props, "searchParams">) {
   const id = (await searchParams).authorization_id;
-  if (typeof id !== "string" || !/^[\w-]{1,200}$/.test(id)) return <Note>Esta página abre pela sua IA, quando você conecta o {CONNECTOR_PRODUCT} a ela.</Note>;
+  if (typeof id !== "string" || !/^[\w-]{1,200}$/.test(id)) return <Note>Esta página abre pela sua IA, quando você conecta a {CONNECTOR_PRODUCT} a ela.</Note>;
   const user = await requireUser(`/oauth/consent?authorization_id=${id}`);
   if (!connectorReady()) return <Note>O conector ainda não está disponível.</Note>;
 
@@ -60,7 +60,7 @@ async function Consent({ searchParams }: Pick<Props, "searchParams">) {
   return (
     <div className="space-y-5">
       <p>
-        <strong className="font-medium">{oneLine(data.client.name || "Um aplicativo sem nome", 80)}</strong> quer consultar o {CONNECTOR_PRODUCT} com a sua conta, {user.email}.
+        <strong className="font-medium">{oneLine(data.client.name || "Um aplicativo sem nome", 80)}</strong> quer consultar a {CONNECTOR_PRODUCT} com a sua conta, {user.email}.
       </p>
       <p className={ui.muted}>
         Depois de permitir, você volta para <strong className="font-medium text-tinta">{returnPlace(data.redirect_uri)}</strong>. Se você não pediu isso agora, cancele.
@@ -68,7 +68,7 @@ async function Consent({ searchParams }: Pick<Props, "searchParams">) {
       <div className="space-y-2">
         <h2 className={ui.eyebrow}>O que ele pode ver</h2>
         <ul className="list-disc space-y-1 pl-5 text-sm">
-          <li>Ordens de produção, produtos, coleções e prazos, só o que você já vê no {CONNECTOR_PRODUCT}</li>
+          <li>Ordens de produção, produtos, coleções e prazos, só o que você já vê na {CONNECTOR_PRODUCT}</li>
           <li>Os dados do seu login: nome, e-mail e telefone, se houver</li>
         </ul>
       </div>

@@ -50,7 +50,7 @@ describe("DXF-AAMA", () => {
       "Style Name: Saia base",
       "Creation Date: 2026-11-14",
       "Creation Time: 09:05:07",
-      "Author: Alinhavo",
+      "Author: Sartelia",
       "Sample Size: M",
       "Grading Rule Table:",
       "Units: METRIC",

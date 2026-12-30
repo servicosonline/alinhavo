@@ -16,7 +16,7 @@ import { formatDate } from "@/lib/prova/approval";
 
 // O link é da facção: fora de buscadores.
 export const metadata: Metadata = {
-  title: "Remessas da facção · Alinhavo",
+  title: "Remessas da facção",
   description: "As remessas da confecção, o recebimento, o retorno e quanto você vai receber.",
   robots: { index: false, follow: false },
 };

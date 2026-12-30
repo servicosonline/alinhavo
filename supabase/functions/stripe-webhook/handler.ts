@@ -155,7 +155,7 @@ export async function validSignature(header: string | null, body: string, secret
 const idOf = (v: string | { id: string }): string => (typeof v === "string" ? v : v.id);
 const iso = (unix: number | null | undefined): string | null => (unix ? new Date(unix * 1000).toISOString() : null);
 
-/** A assinatura do Stripe nos termos do Alinhavo: plano e assentos saem dos itens cobrados. */
+/** A assinatura do Stripe nos termos da Sartelia: plano e assentos saem dos itens cobrados. */
 export function toApplied(event: { id: string; type: string }, sub: StripeSubscription, observedAtMs: number): Applied {
   let plan: string | null = null;
   let seats: number | null = null;
@@ -194,7 +194,7 @@ export function toApplied(event: { id: string; type: string }, sub: StripeSubscr
   };
 }
 
-/** A fatura paga nos termos do Alinhavo; null = nada entrou no caixa (fatura zerada ou coberta por crédito). */
+/** A fatura paga nos termos da Sartelia; null = nada entrou no caixa (fatura zerada ou coberta por crédito). */
 export function toPaidInvoice(inv: StripeInvoice): PaidInvoice | null {
   if (typeof inv.id !== "string" || !inv.id.startsWith("in_") || !Number.isInteger(inv.amount_paid)) throw new Error("fatura ilegível");
   if (inv.amount_paid <= 0) return null;

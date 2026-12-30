@@ -10,7 +10,7 @@ import { formatMoney } from "@/lib/money";
 import { FOUNDER } from "@/lib/plans";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 
-export const metadata: Metadata = { title: "Superadmin · Alinhavo" };
+export const metadata: Metadata = { title: "Superadmin" };
 
 export default function AdminClientesPage({ searchParams }: PageProps<"/painel/admin">) {
   if (!getSupabaseConfig()) return <NotConfigured />;

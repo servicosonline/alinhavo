@@ -1,8 +1,10 @@
-# Alinhavo · Manual de marca (v1, 14/11/2026)
+# Sartelia · Manual de marca (v2, 22/12/2026)
 
 > **Prove antes de cortar.**
 
 As imagens estão em `imagens/` (13 pranchas, 1600 × 1000), os logos em `logo/` e o manual visual em `manual.html` (abre com dois cliques). Para gerar as imagens de novo depois de mexer no HTML: `bash gerar-imagens.sh`.
+
+**O que mudou na v2:** o nome, de Alinhavo para Sartelia (motivo e etapas em `../docs/23-plano-troca-de-nome.md`). Símbolo, cores, fontes e voz são os mesmos da v1 (14/11/2026).
 
 Esta identidade parte da semente que já estava no app (papel, tinta, linha vermelha, Fraunces e o mote "Prove antes de cortar") e transforma isso num sistema completo.
 
@@ -12,7 +14,7 @@ Esta identidade parte da semente que já estava no app (papel, tinta, linha verm
 
 **Propósito.** Devolver ao ofício da modelagem o tempo e o tecido que o retrabalho rouba.
 
-**Posicionamento.** Para modelistas autônomos e confecções pequenas e médias que ainda trabalham no papel ou pagam caro por licença desktop, o Alinhavo é o ateliê de desenvolvimento no navegador: molde, prova 3D e encaixe no mesmo arquivo. O ajuste feito na prova volta ao molde de verdade. Preço aberto, sem instalação, sem taxa de entrada.
+**Posicionamento.** Para modelistas autônomos e confecções pequenas e médias que ainda trabalham no papel ou pagam caro por licença desktop, a Sartelia é o ateliê de desenvolvimento no navegador: molde, prova 3D e encaixe no mesmo arquivo. O ajuste feito na prova volta ao molde de verdade. Preço aberto, sem instalação, sem taxa de entrada.
 
 **Promessa.** Prove antes de cortar.
 
@@ -36,24 +38,26 @@ Perfis tirados de `docs/02-produto-alinhavo.md` e da estratégia comercial do pa
 
 1. **A modelista autônoma (porta de entrada).** Presta modelagem para várias marcas, trabalha no papel ou num CAD antigo, manda foto do piloto pelo WhatsApp. Dor: piloto refeito, cliente que aprova tarde. Gatilho: "Mais um piloto?". Pacote: Modelista.
 2. **A confecção pequena e média (conta que cresce).** Dono ou PCP que acompanha coleção, prazo e consumo. Dor: tecido desperdiçado, coleção atrasada, ficha técnica digitada à mão. Gatilho: "Quanto tecido isso gasta?". Pacote: Confecção.
-3. **A estilista / marca cliente (quem espalha).** Não usa o software, recebe o link de aprovação. Dor: aprovar sem ver a peça vestida. Gatilho: "Me manda como fica no corpo." Todo link de aprovação é uma vitrine do Alinhavo, então a página `/aprovar` precisa ser a peça mais bem-acabada da marca.
+3. **A estilista / marca cliente (quem espalha).** Não usa o software, recebe o link de aprovação. Dor: aprovar sem ver a peça vestida. Gatilho: "Me manda como fica no corpo." Todo link de aprovação é uma vitrine da Sartelia, então a página `/aprovar` precisa ser a peça mais bem-acabada da marca.
 
 ## 3. Tendências e território
 
-O que muda em marca B2B em 2026 e como o Alinhavo responde:
+O que muda em marca B2B em 2026 e como a Sartelia responde:
 - **Cansaço do genérico e da estética de IA** → materiais reais do ofício (papel de molde, giz, linha) e voz de oficina.
 - **Marca como sistema** → as cores e fontes deste manual são os tokens do app (`apps/web/src/app/globals.css`).
 - **Tipografia como identidade** → uma serifa macia (Fraunces) num setor de visual técnico.
 - **Cor de marca separada da cor funcional** → o mapa de pressão (azul → vermelho) é só da Prova.
 - **Ativos distintivos e prova** → o alinhavo e o pique sempre iguais; preço aberto e número medido.
 
-**Território.** Leitura qualitativa: os softwares de modelagem tendem ao visual de engenharia e ao modelo fechado (orçamento, instalação, onboarding). O Alinhavo ocupa o quadrante livre: **calor de ateliê + modelo aberto**.
+**Território.** Leitura qualitativa: os softwares de modelagem tendem ao visual de engenharia e ao modelo fechado (orçamento, instalação, onboarding). A Sartelia ocupa o quadrante livre: **calor de ateliê + modelo aberto**.
 
 ## 4. Logotipo
 
 **Símbolo.** Uma peça cortada em duas partes do molde por uma costura curva (a cava). No meio, o **alinhavo** vermelho, o ponto provisório que une as partes para provar antes da costura definitiva. Dos dois lados, **dois piques** que casam, como no molde de verdade; juntos lembram um brilho, o momento em que a peça fecha.
 
-**Nome.** "alinhavo" em minúsculas, Fraunces 600 com SOFT 100 e espaçamento −0,035em.
+**Nome.** Sartelia: *sarto* (alfaiate, em italiano) + ateliê. No logo, "sartelia" em minúsculas, Fraunces 600 com SOFT 100 e espaçamento −0,035em.
+
+**No texto.** Com maiúscula e no feminino: "a Sartelia". Pronúncia: sar-te-LI-a. O "alinhavo", em minúsculas, continua sendo o ponto de costura e o tracejado vermelho, nunca o produto.
 
 **Versões.** Horizontal (principal), vertical, só símbolo, negativo (papel sobre tinta), sobre vermelho (alinhavo em tinta) e 1 cor (carimbo, bordado, gravação).
 
@@ -62,7 +66,7 @@ O que muda em marca B2B em 2026 e como o Alinhavo responde:
 - Tamanho mínimo: 96 px (25 mm) de largura no horizontal; símbolo a partir de 16 px. Abaixo de 24 px, o símbolo vai sem os piques.
 - Não esticar, girar, trocar cores, trocar a fonte, pôr sombra, contorno ou degradê, nem aplicar sobre foto sem chapa de cor.
 
-**Arquivos:** `logo/alinhavo-simbolo.svg` e `.png`, `logo/alinhavo-horizontal.svg` e `.png`.
+**Arquivos:** `logo/sartelia-simbolo.svg` e `.png`, `logo/sartelia-horizontal.svg` e `.png`.
 
 ## 5. Cores: a caixa de costura
 
@@ -125,6 +129,6 @@ Escala: H1 56 · H2 36 · H3 26 · texto 18/1,5 · apoio 14 · rótulo 13 mono e
 
 ## 10. Antes de usar em público
 
-1. **Registro do nome:** pesquisar "Alinhavo" no INPI (classe 9 e 42, software) e a disponibilidade do domínio e do @. O `alinhavo.app` e o `@alinhavo` das pranchas são ilustrativos.
+1. **Registro do nome:** em 22/12/2026 a busca básica do INPI não achou nenhum processo com "sartelia", e `sartelia.com` e `sartelia.com.br` estavam sem registro. Faltam a busca completa e o depósito (classes 9 e 42) com um advogado, a compra dos domínios e a reserva do @. O `sartelia.com` e o `@sartelia` das pranchas ainda não são nossos.
 2. **Vetorizar o nome** (converter o texto em curvas) quando o logo for para gráfica ou bordado; hoje o SVG horizontal usa a fonte Fraunces.
 3. **Validar com o ICP:** mostrar as pranchas 10 e 11 a uma modelista e a uma confecção nas mesmas entrevistas de preço.

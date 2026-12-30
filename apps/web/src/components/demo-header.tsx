@@ -20,7 +20,7 @@ export function DemoHeader({ current }: { current: DemoId }) {
   return (
     <header className="border-b border-tinta/10 bg-papel">
       <div className="flex w-full flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 sm:px-6 lg:px-10">
-        <Link href="/" aria-label="Alinhavo, página inicial" className="rounded-md">
+        <Link href="/" aria-label="Sartelia, página inicial" className="rounded-md">
           <BrandLogo size="sm" />
         </Link>
         <nav aria-label="Experimentar" className="order-last -mx-1 w-full overflow-x-auto sm:order-none sm:w-auto">

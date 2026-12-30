@@ -41,7 +41,7 @@ describe("arquivo", () => {
   it("extensão pelo tipo e nome sem acento nem espaço", () => {
     expect(videoExtension("video/mp4;codecs=avc1.42E01E")).toBe("mp4");
     expect(videoExtension("video/webm;codecs=vp9")).toBe("webm");
-    expect(videoFileName("Saia évasê / Verão", "M", "video/webm")).toBe("alinhavo-360-saia-evase-verao-m.webm");
-    expect(videoFileName("", "", "video/mp4")).toBe("alinhavo-360.mp4");
+    expect(videoFileName("Saia évasê / Verão", "M", "video/webm")).toBe("sartelia-360-saia-evase-verao-m.webm");
+    expect(videoFileName("", "", "video/mp4")).toBe("sartelia-360.mp4");
   });
 });

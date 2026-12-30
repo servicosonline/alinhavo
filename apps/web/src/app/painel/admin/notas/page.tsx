@@ -12,7 +12,7 @@ import type { PlatformInvoiceRow } from "@/lib/supabase/database.types";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { CustomerData, ReopenButton, ResolveForm } from "./invoice-forms";
 
-export const metadata: Metadata = { title: "Notas · Superadmin · Alinhavo" };
+export const metadata: Metadata = { title: "Notas · Superadmin" };
 
 type Props = PageProps<"/painel/admin/notas">;
 
@@ -112,7 +112,7 @@ function Invoice({ row, today }: { row: PlatformInvoiceRow; today: string }) {
         ) : row.org_name ? (
           `${row.org_name} (organização apagada)`
         ) : (
-          "Sem organização do Alinhavo"
+          "Sem organização da Sartelia"
         )}
         {" · "}
         {reasonLabel(row.reason)}

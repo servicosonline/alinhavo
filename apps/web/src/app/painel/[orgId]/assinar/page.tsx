@@ -17,7 +17,7 @@ import { Manage } from "./manage-view";
 import { PaymentWatch } from "./payment-watch";
 import { SubscribeForm } from "./subscribe-form";
 
-export const metadata: Metadata = { title: "Assinar · Alinhavo" };
+export const metadata: Metadata = { title: "Assinar" };
 
 type Props = PageProps<"/painel/[orgId]/assinar">;
 
@@ -142,7 +142,7 @@ async function Assinar({ params, searchParams }: Pick<Props, "params" | "searchP
 
   return (
     <div className="space-y-6">
-      <PageHeader trail={[{ label: orgRes.data.name, href: `/painel/${orgId}` }, { label: account?.alive ? "Assinatura" : "Assinar" }]} title={account?.alive ? "Assinatura" : "Assinar o Alinhavo"} />
+      <PageHeader trail={[{ label: orgRes.data.name, href: `/painel/${orgId}` }, { label: account?.alive ? "Assinatura" : "Assinar" }]} title={account?.alive ? "Assinatura" : "Assinar a Sartelia"} />
       {body}
     </div>
   );

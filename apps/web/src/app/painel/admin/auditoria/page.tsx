@@ -7,7 +7,7 @@ import { auditText } from "@/lib/admin";
 import { requirePlatform } from "@/lib/admin-server";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 
-export const metadata: Metadata = { title: "Auditoria · Superadmin · Alinhavo" };
+export const metadata: Metadata = { title: "Auditoria · Superadmin" };
 
 export default function AdminAuditoriaPage() {
   if (!getSupabaseConfig()) return <NotConfigured />;
