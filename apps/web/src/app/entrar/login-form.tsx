@@ -6,15 +6,15 @@ import { ui } from "@/components/ui";
 import { MIN_PASSWORD } from "@/lib/password-auth";
 import { requestPasswordReset, signInWithEmail, signInWithPassword, signUpWithPassword } from "./actions";
 
-type Mode = "entrar" | "criar" | "link" | "esqueci";
+export type LoginMode = "entrar" | "criar" | "link" | "esqueci";
 
 const TABS: { id: "entrar" | "criar"; name: string }[] = [
   { id: "entrar", name: "Entrar" },
   { id: "criar", name: "Criar conta" },
 ];
 
-export function LoginForm({ next, initialMode = "entrar" }: { next: string; initialMode?: "entrar" | "criar" }) {
-  const [mode, setMode] = useState<Mode>(initialMode);
+/** A aba (`mode`) mora em quem usa o formulário, porque o título da tela acompanha. */
+export function LoginForm({ next, mode, onMode: setMode }: { next: string; mode: LoginMode; onMode: (mode: LoginMode) => void }) {
   // O e-mail fica aqui fora: sobrevive ao erro (o React limpa o formulário) e à troca de aba.
   const [email, setEmail] = useState("");
   return (

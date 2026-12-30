@@ -2,13 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { OnboardingCard } from "@/components/account/onboarding-card";
+import { RememberSteps } from "@/components/account/remember-steps";
 import { Announcement } from "@/components/announcement";
 import { WelcomeDialog } from "@/components/account/welcome-dialog";
 import { ModuleIcon } from "@/components/icons";
 import { OrgCover } from "@/components/org-cover";
 import { Container, Loading, NotConfigured, PageHeader } from "@/components/page-shell";
 import { ROLE_LABEL, ui } from "@/components/ui";
-import { displayName, onboardingSteps, trialNotice } from "@/lib/account";
+import { displayName, onboardingSteps, readTrack, STEPS_COOKIE, stepsTrack, trialNotice } from "@/lib/account";
 import { requireUser } from "@/lib/auth";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
@@ -21,12 +22,12 @@ export const metadata: Metadata = { title: "Painel" };
 
 const dataCurta = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "short" });
 
-export default function PainelPage() {
+export default function PainelPage({ searchParams }: PageProps<"/painel">) {
   return (
     <Container>
       {getSupabaseConfig() ? (
         <Suspense fallback={<Loading label="Carregando suas organizações…" />}>
-          <Organizacoes />
+          <Organizacoes searchParams={searchParams} />
         </Suspense>
       ) : (
         <NotConfigured />
@@ -39,10 +40,11 @@ export default function PainelPage() {
  * O painel em ordem: primeiros passos (se houver), continuar de onde parou (os últimos moldes mexidos)
  * e as organizações em cards com capa, terminando no card "Nova organização".
  */
-async function Organizacoes() {
-  const user = await requireUser("/painel");
+async function Organizacoes({ searchParams }: Pick<PageProps<"/painel">, "searchParams">) {
+  const asked = readTrack((await searchParams).passos);
+  const user = await requireUser(asked ? `/painel?passos=${asked}` : "/painel");
   const supabase = await createClient();
-  const [{ data, error }, { data: profile }, { data: progress }, { data: recent }, { data: news }, { data: creation }] = await Promise.all([
+  const [{ data, error }, { data: profile }, { data: progress }, { data: recent }, { data: news }, { data: creation }, { data: products }] = await Promise.all([
     supabase.from("org_members").select("role, orgs(id, name, thumbnail_path)").eq("user_id", user.id).order("created_at"),
     supabase.from("profiles").select("first_name, last_name, welcome_seen_at, onboarding_closed_at").eq("user_id", user.id).maybeSingle(),
     supabase.rpc("onboarding_progress"),
@@ -55,6 +57,8 @@ async function Organizacoes() {
       .limit(4),
     supabase.from("announcements").select("id, title, body, image_path, video_url, created_at").eq("published", true).order("created_at", { ascending: false }).limit(2),
     supabase.rpc("my_org_creation"),
+    // A peça para onde os passos da estilista levam.
+    supabase.from("products").select("id, org_id").order("updated_at", { ascending: false }).limit(10),
   ]);
   // Quem entrou por convite travado não cria organização; o teste grátis vale uma vez por pessoa.
   const canCreate = creation?.[0]?.allowed ?? true;
@@ -72,16 +76,25 @@ async function Organizacoes() {
   const orgs = data ?? [];
   // Primeiro acesso: boas-vindas uma vez; primeiros passos até a pessoa pular ou concluir.
   // Veio por um link de indicação: liga a conta nova a quem indicou (o servidor confere e apaga o cookie).
-  const referral = (await cookies()).has(REFERRAL_COOKIE) ? <ReferralClaim /> : null;
-  const welcome = !profile?.welcome_seen_at ? <WelcomeDialog name={profile?.first_name ?? displayName(null, user.email)} /> : null;
-  const steps = progress?.[0] ? onboardingSteps(progress[0], orgs[0]?.orgs.id ?? null) : [];
+  const jar = await cookies();
+  const referral = jar.has(REFERRAL_COOKIE) ? <ReferralClaim /> : null;
+  // O caminho dos passos: o do endereço (quem veio de /estilistas ou trocou no cartão) ou o guardado no navegador.
+  const chosen = asked ?? readTrack(jar.get(STEPS_COOKIE)?.value);
+  const { track, canSwitch } = stepsTrack(orgs.map((m) => m.role), chosen);
+  const welcomeTrack = orgs.length === 0 ? (chosen ?? "molde") : track;
+  const remember = asked ? <RememberSteps track={asked} /> : null;
+  const welcome = !profile?.welcome_seen_at ? <WelcomeDialog name={profile?.first_name ?? displayName(null, user.email)} track={welcomeTrack} /> : null;
+  const product = products?.find((p) => orgs.some((m) => m.orgs.id === p.org_id && m.role !== "leitura"));
+  const target = { orgId: orgs[0]?.orgs.id ?? null, product: product ? { id: product.id, orgId: product.org_id } : null };
+  const steps = progress?.[0] ? onboardingSteps(progress[0], target, { track, team: canSwitch }) : [];
   const showSteps = !profile?.onboarding_closed_at && steps.some((s) => !s.done);
 
   if (orgs.length === 0) {
     return (
       <div className="mx-auto max-w-md">
         {welcome}
-      {referral}
+        {referral}
+        {remember}
         <PageHeader
           eyebrow="Primeiro passo"
           title="Boas-vindas à Sartelia"
@@ -100,13 +113,14 @@ async function Organizacoes() {
   return (
     <div className="space-y-10">
       {welcome}
-        {referral}
+      {referral}
+      {remember}
       <PageHeader
         title={profile?.first_name ? `Olá, ${profile.first_name}.` : "Suas organizações"}
         description="Continue de onde parou ou escolha onde trabalhar."
       />
 
-      {showSteps && <OnboardingCard steps={steps} />}
+      {showSteps && <OnboardingCard steps={steps} other={canSwitch ? (track === "molde" ? "estilista" : "molde") : null} />}
 
       {recent && recent.length > 0 && (
         <section aria-labelledby="continuar" className="space-y-4">
