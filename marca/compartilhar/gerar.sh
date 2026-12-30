@@ -14,3 +14,4 @@ quer() { [ $# -lt 2 ] || [ "$1" = "$2" ]; }
 quer c1 "$@" && gera c1 "$APP/opengraph-image.png"
 quer c2 "$@" && gera c2 "$APP/aprovar/[token]/opengraph-image.png"
 quer c3 "$@" && gera c3 "$APP/estilistas/opengraph-image.png"
+quer c4 "$@" && gera c4 "$APP/confeccoes/opengraph-image.png"

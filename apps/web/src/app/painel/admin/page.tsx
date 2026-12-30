@@ -69,7 +69,7 @@ async function Clientes({ searchParams }: { searchParams: PageProps<"/painel/adm
       {founders && (
         <p className={ui.muted} data-fundadores={founders.length}>
           Preço fundador: {founders.length} de {FOUNDER.clientes} vagas ocupadas.
-          {founders.length >= FOUNDER.clientes && " A oferta acabou: tire a frase da página de preços."}
+          {founders.length >= FOUNDER.clientes && " A oferta acabou: tire a frase da página inicial."}
         </p>
       )}
 

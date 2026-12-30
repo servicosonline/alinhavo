@@ -172,7 +172,8 @@ async function Resultados({ params }: { params: PageProps<"/painel/[orgId]/resul
       />
 
       <div className="grid items-start gap-6 xl:grid-cols-[1.2fr_0.8fr]">
-        <div className="space-y-6">
+        {/* min-w-0: sem ele a tabela larga estica a coluna inteira no celular, em vez de rolar para o lado. */}
+        <div className="min-w-0 space-y-6">
           <section aria-labelledby="este-mes" className="rounded-2xl bg-tinta p-6 text-papel sm:p-8">
             <h2 id="este-mes" className="font-mono text-[11px] tracking-[0.14em] text-papel/60 uppercase">
               {baseline && now.roi?.empty ? "Economia estimada" : "Economia líquida estimada"} em {monthLabel(now.month)}
