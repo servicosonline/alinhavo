@@ -35,7 +35,8 @@ import { PLAN_LOCK_TEXT, planAllows } from "@/lib/plans";
 import { sortSizeCounts } from "@alinhavo/export/sizes";
 import { returnToCheck } from "@/lib/contractor-link";
 import { readReturnBySize } from "@/lib/lot-return";
-import { isPilotMissing, orderProductOptions, readReceivedCounts, readSizeCounts, statusGate } from "@/lib/production";
+import { isPilotMissing, orderGrade, orderProductOptions, readReceivedCounts, readSizeCounts, statusGate } from "@/lib/production";
+import { loadPatternSizes } from "@/lib/pattern-sizes";
 import { PlanLock } from "@/components/plan-lock";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
@@ -166,7 +167,7 @@ async function Produto({
     getOrgPlan(supabase, orgId),
     supabase
       .from("patterns")
-      .select("id, name, current_version")
+      .select("id, name, current_version, block_of")
       .eq("org_id", orgId)
       .is("archived_at", null)
       .order("name"),
@@ -482,15 +483,20 @@ async function Produto({
       .replace(/-+/g, "-")
       .replace(/^-|-$/g, "")
       .toLowerCase() || "produto";
-  const packSizes = (packs[0]?.data as unknown as TechPackData | undefined)?.pattern?.sizes;
+  const lastPackSizes = (packs[0]?.data as unknown as TechPackData | undefined)?.pattern?.sizes;
+  const packSizes = lastPackSizes?.length ? lastPackSizes : null;
   const sizesMarker = cutMarker ?? lastMarker;
-  const markerDemandSizes = sizesMarker ? Object.keys(sortSizeCounts((sizesMarker.demand as Record<string, number>) ?? {})) : [];
-  const variantSizes = packSizes && packSizes.length > 0 ? packSizes : markerDemandSizes.length > 0 ? markerDemandSizes : ["PP", "P", "M", "G", "GG"];
+  // A grade é a do molde de agora (Fase 20.3); sem ele, a da última ficha ou a do risco.
+  const patternRead = tab === "producao" && pattern ? await loadPatternSizes(supabase, orgId, [pattern.id], patterns) : null;
+  const patternSizes = (pattern && patternRead?.sizes.get(pattern.id)) || null;
+  const baseSizes = patternSizes ?? packSizes ?? Object.keys(readSizeCounts(sizesMarker?.demand));
+  // Mais o que já tem peça nas cores e nas remessas: um tamanho fora da lista sumiria da tela e do total.
+  const variantSizes = orderGrade(baseSizes, ...colorways.map((c) => c.quantities), ...subcontractLots.map((l) => l.sentQuantities));
   const orderOption = orderProductOptions(
     [p],
     colorways.map((c) => ({ id: c.id, product_id: p.id, name: c.name, quantities: c.quantities })),
     markerList,
-    () => variantSizes,
+    () => ({ sizes: patternSizes ?? packSizes, unread: Boolean(pattern && patternRead?.unread.has(pattern.id)) }),
   )[0]!;
   // O que falta para produzir (Fase 13.4): confirma antes de mudar e, sem a piloto lacrada, pede o motivo.
   const pilotMissing = isPilotMissing(p);
