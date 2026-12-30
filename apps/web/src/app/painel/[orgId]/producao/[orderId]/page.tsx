@@ -48,7 +48,7 @@ import { formatCm } from "@/lib/units";
 import { OrderEditForm, OrderLaundryForm, OrderMarkerForm } from "../order-forms";
 import { NarrowRollOverrides, PilotOverrides } from "../pilot-overrides";
 import { StageButtons } from "../stage-controls";
-import { OrderLotList } from "../order-lot-list";
+import { ORDER_LOT_COLUMNS, OrderLotList } from "../order-lot-list";
 import { productFileBase } from "@/lib/subcontract-item";
 import { formatDate } from "@/lib/prova/approval";
 
@@ -98,7 +98,7 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
     supabase.from("production_order_events").select("stage, entered_at").eq("org_id", orgId).eq("order_id", o.id).order("entered_at"),
     supabase
       .from("product_subcontract_lots")
-      .select("*")
+      .select(ORDER_LOT_COLUMNS)
       .eq("org_id", orgId)
       .eq("order_id", o.id)
       .order("number"),
@@ -208,7 +208,9 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
   };
   const spread = computeSpreadPlan({ ...cutOrder, generatedAt: "" }, sumCounts(quantities));
 
-  const lots = lotRes.data ?? [];
+  // Falha de leitura nunca vira "nenhuma remessa": o formulário ofereceria mandar a grade inteira de novo.
+  if (lotRes.error) throw new Error("OP: a leitura das remessas falhou.");
+  const lots = lotRes.data;
   const lotStates = lots.map((l) => ({ l, sent: readSizeCounts(l.sent_quantities) }));
   const remaining = remainingToSend(
     quantities,
@@ -529,7 +531,7 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
             defaultRateCents={p.sewing_cents}
             totalSewingMinutes={sewing.totalMinutes > 0 ? sewing.totalMinutes : null}
             minuteCostCents={minuteCostCents}
-            contractors={(contractorRes.data ?? []).filter((c) => c.active)}
+            contractors={(contractorRes.data ?? []).filter((c) => c.active).map(({ id, name }) => ({ id, name }))}
             order={{ id: o.id, number: o.number, colorwayName: o.colorway_name, remaining }}
           />
         )}

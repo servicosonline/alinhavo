@@ -13,7 +13,18 @@ import { CheckReturnForm } from "../faccoes/link-forms";
 import { DownloadSubcontractPdfButton } from "../produtos/[productId]/subcontract-view";
 import { LotCheckPanel, LotWhatsappButton } from "./order-lots";
 
-export type OrderLotRow = Database["public"]["Tables"]["product_subcontract_lots"]["Row"];
+/** As colunas da remessa que os cartões leem (o mesmo `select` da página da OP). */
+export const ORDER_LOT_COLUMNS =
+  "id, number, contractor_id, second_quality_pct, contractor_name, contractor_contact, colorway_name, sent_on, due_on, returned_on, status, rate_cents, sent_quantities, returned_first_qty, returned_second_qty, lost_qty, received_quantities, returned_by_size, declared_first_qty, declared_second_qty, declared_lost_qty, declared_by_size, declared_notes, declared_at, return_checked_at, seam_notes, return_notes";
+
+export type OrderLotRow = Pick<
+  Database["public"]["Tables"]["product_subcontract_lots"]["Row"],
+  | "id" | "number" | "contractor_id" | "second_quality_pct" | "contractor_name" | "contractor_contact" | "colorway_name"
+  | "sent_on" | "due_on" | "returned_on" | "status" | "rate_cents" | "sent_quantities" | "returned_first_qty"
+  | "returned_second_qty" | "lost_qty" | "received_quantities" | "returned_by_size" | "declared_first_qty"
+  | "declared_second_qty" | "declared_lost_qty" | "declared_by_size" | "declared_notes" | "declared_at"
+  | "return_checked_at" | "seam_notes" | "return_notes"
+>;
 export type LotContractor = { contact: string | null; active: boolean };
 
 /**
@@ -152,8 +163,9 @@ export function OrderLotList({
                   minuteCostCents={minuteCostCents}
                   lot={item}
                 />
-                {canCheck && l.status !== "cancelado" && l.contractor_id && (
-                  <LotCheckPanel label={l.status === "concluido" && !item.toCheck ? "Corrigir a conferência" : "Conferir"} startOpen={item.toCheck}>
+                {/* Concluída fica para a aba Produção: conferir aqui recalcularia a situação que a pessoa escolheu. */}
+                {canCheck && (open || item.toCheck) && l.contractor_id && (
+                  <LotCheckPanel label="Conferir" startOpen={item.toCheck}>
                     <CheckReturnForm
                       key={l.declared_at ?? "sem-retorno"}
                       orgId={orgId}
