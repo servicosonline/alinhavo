@@ -9,7 +9,7 @@ import { SharePage } from "@/components/estilistas/share-page";
 import { PARTES, VARIANTES } from "@/components/estilistas/variantes";
 import { FITTING_CRITERIA, FITTING_MAX_ROUNDS } from "@/lib/fittings";
 import { formatMoney } from "@/lib/money";
-import { ANNUAL_MONTHS, FOUNDER, planById, planChargeCents, TRIAL_DAYS } from "@/lib/plans";
+import { ANNUAL_MONTHS, planById, planChargeCents, TRIAL_DAYS } from "@/lib/plans";
 import "./estilistas.css";
 
 /*
@@ -430,9 +430,6 @@ export default function Estilistas() {
             <ul className="mt-8 grid max-w-xl gap-3 border-t border-tinta/15 pt-6 text-[17px] leading-relaxed">
               <li>
                 <strong className="font-medium">Anual com {12 - ANNUAL_MONTHS} meses grátis:</strong> você paga {ANNUAL_MONTHS} e usa 12.
-              </li>
-              <li>
-                <strong className="font-medium">Preço de lançamento:</strong> os {FOUNDER.clientes} primeiros clientes mantêm o valor por {FOUNDER.meses} meses.
               </li>
               <li>
                 <strong className="font-medium">Sem fidelidade</strong> e sem taxa de entrada.
