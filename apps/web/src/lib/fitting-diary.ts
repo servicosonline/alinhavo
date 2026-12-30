@@ -1,4 +1,7 @@
-/** Os ajustes de cada prova no diário (Fase 21.3): o texto e a situação. Puro. */
+/**
+ * Os ajustes de cada prova no diário (Fase 21.3) e o que falta fazer com eles (Fase 21.4): o que conferir e o
+ * que a modelista ainda não respondeu. Puro.
+ */
 import { fittingItemText, groupFittingItems } from "./fitting-requests";
 import type { FittingItemRow, FittingRequestRow } from "./supabase/database.types";
 
@@ -11,8 +14,58 @@ export type DiaryAdjustment = {
   photo: string | null;
   x: number | null;
   y: number | null;
+  /** O ajuste que este repete, pelo "Ainda não": a prova e o número dele nela. */
+  repeats: { fittingId: string; number: number } | null;
+  /** A versão citada, quando não é a do alto da prova (o "Ainda não" dado fora dela). */
+  version: number | null;
 };
 export type DiaryRequest = { version: number | null; washed: boolean | null; items: DiaryAdjustment[] };
+
+/** Um ajuste que ainda espera alguém: a modelista (em aberto) ou a conferência (feito). */
+export type PendingAdjustment = Pick<FittingItemRow, "id" | "region" | "side" | "action" | "mm" | "note"> & {
+  text: string;
+  /** A prova em que foi pedido; vazio no pedido pela Prova 3D. */
+  fittingId: string | null;
+  /** Em aberto: a versão provada. Feito: a versão que resolveu. */
+  version: number | null;
+};
+
+export type ProofAdjustments = {
+  byFitting: Record<string, DiaryRequest>;
+  toCheck: PendingAdjustment[];
+  open: PendingAdjustment[];
+  /** A leitura falhou, o que nunca vira "nenhum ajuste". */
+  failed: boolean;
+};
+
+export const NO_ADJUSTMENTS: ProofAdjustments = { byFitting: {}, toCheck: [], open: [], failed: false };
+
+/** Na ordem em que foram pedidos. */
+export function pendingAdjustments(
+  requests: readonly FittingRequestRow[],
+  items: readonly FittingItemRow[],
+): Pick<ProofAdjustments, "toCheck" | "open"> {
+  const toCheck: PendingAdjustment[] = [];
+  const open: PendingAdjustment[] = [];
+  for (const r of [...requests].sort((a, b) => a.created_at.localeCompare(b.created_at))) {
+    for (const i of items.filter((o) => o.request_id === r.id).sort((a, b) => a.position - b.position)) {
+      const done = i.status === "feito" && i.check_result === null;
+      if (!done && i.status !== "aberto") continue;
+      (done ? toCheck : open).push({
+        id: i.id,
+        region: i.region,
+        side: i.side,
+        action: i.action,
+        mm: i.mm,
+        note: i.note,
+        text: fittingItemText(i),
+        fittingId: r.fitting_id,
+        version: done ? i.resolved_version : r.pattern_version,
+      });
+    }
+  }
+  return { toCheck, open };
+}
 
 export function fittingStatusText(
   i: Pick<FittingItemRow, "status" | "resolved_version" | "check_result" | "decline_reason">,
@@ -44,14 +97,15 @@ export function diaryAdjustments(
     byRequest.set(request.id, [...(byRequest.get(request.id) ?? []), ...own]);
   }
   const out: Record<string, DiaryRequest> = {};
+  const places = new Map<string, { fittingId: string; number: number }>();
   for (const r of [...requests].sort((a, b) => a.created_at.localeCompare(b.created_at))) {
     const own = byRequest.get(r.id);
     if (!r.fitting_id || !own) continue;
     const entry = (out[r.fitting_id] ??= { version: r.pattern_version, washed: r.pilot_washed, items: [] });
+    const before = entry.items.length;
+    own.sort((a, b) => a.position - b.position).forEach((i, n) => places.set(i.id, { fittingId: r.fitting_id!, number: before + n + 1 }));
     entry.items.push(
-      ...own
-        .sort((a, b) => a.position - b.position)
-        .map((i) => ({
+      ...own.map((i) => ({
           id: i.id,
           text: fittingItemText(i),
           note: i.note,
@@ -60,6 +114,8 @@ export function diaryAdjustments(
           photo: i.photo,
           x: i.photo_x,
           y: i.photo_y,
+          repeats: (i.previous_item_id && places.get(i.previous_item_id)) || null,
+          version: r.pattern_version === entry.version ? null : r.pattern_version,
         })),
     );
   }
