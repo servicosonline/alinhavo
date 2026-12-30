@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { Loading, NotConfigured, PageHeader } from "@/components/page-shell";
 import { PlanLock } from "@/components/plan-lock";
+import { ScrollOnHash } from "@/components/scroll-on-hash";
 import { ui } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { formatDay, todayInBrazil } from "@/lib/collection";
@@ -155,7 +156,8 @@ async function Producao({ params }: { params: PageProps<"/painel/[orgId]/produca
 
       {canEdit && products.length > 0 && (
         <section className={ui.card} aria-label="Nova OP">
-          <h2 className={`${ui.eyebrow} mb-4`}>Nova ordem de produção</h2>
+          <ScrollOnHash id="nova-op" />
+          <h2 id="nova-op" className={`${ui.eyebrow} mb-4 scroll-mt-24`}>Nova ordem de produção</h2>
           <NewOrderForm orgId={orgId} products={orderProductOptions(products, colorwayRes.data ?? [], markerRes.data ?? [])} openAfter />
         </section>
       )}

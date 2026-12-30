@@ -1,6 +1,7 @@
 import { ui } from "@/components/ui";
 import { getOrigin } from "@/lib/origin";
 import { MoreMenu } from "@/components/more-menu";
+import { ScrollOnHash } from "@/components/scroll-on-hash";
 import {
   approvalLink,
   approvalLinkState,
@@ -53,7 +54,8 @@ export async function ApprovalsList({
 
   return (
     <section className={`${ui.card} space-y-3 p-4`} aria-labelledby="aprovacoes" data-approvals>
-      <h2 id="aprovacoes" className={ui.h2}>
+      <ScrollOnHash id="aprovacoes" />
+      <h2 id="aprovacoes" className={`${ui.h2} scroll-mt-24`}>
         Aprovações
       </h2>
       <ul className="divide-y divide-tinta/10">
