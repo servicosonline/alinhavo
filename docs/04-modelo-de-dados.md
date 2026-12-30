@@ -134,7 +134,7 @@ O documento do molde guarda: partes, pontos, curvas, piques, fio, regras de grad
 
 ## Tecido e prova
 
-Tecido (`fabrics`): além de largura, gramatura e preço, o comportamento na Prova (`preset`, um dos 12 da biblioteca) e o ajuste da confecção: `stretch_pct`, `drape` (1–5), `thickness_mm` (até 2,5), `texture` (foto, data URL) e `texture_cm` (largura real da foto). Para o Encaixe (Fase 12.17): `rapport_warp_mm` e `rapport_weft_mm` (repetição da listra ou do xadrez no fio e na trama, 2–1000), `selvage_mm` (ourela de cada lado, fora da largura útil) e `tubular`; `width_mm` é sempre a largura útil do tecido **aberto**, também na malha em tubo.
+Tecido (`fabrics`): além de largura, gramatura e preço, o comportamento na Prova (`preset`, um dos 12 da biblioteca) e o ajuste da confecção: `stretch_pct`, `drape` (1–5), `thickness_mm` (até 2,5), `texture` (foto, data URL) e `texture_cm` (largura real da foto). Teste da régua (fase E de `docs/10`, as cinco colunas juntas ou nenhuma): `ruler_overhang_mm`, `ruler_drop_warp_mm`, `ruler_drop_weft_mm`, `ruler_measured_on` e `bending_length_mm` (5–80), o comprimento de flexão que a Prova usa no lugar de `drape`. Para o Encaixe (Fase 12.17): `rapport_warp_mm` e `rapport_weft_mm` (repetição da listra ou do xadrez no fio e na trama, 2–1000), `selvage_mm` (ourela de cada lado, fora da largura útil) e `tubular`; `width_mm` é sempre a largura útil do tecido **aberto**, também na malha em tubo.
 
 | Tabela | Campos principais |
 |---|---|
