@@ -10,22 +10,26 @@ import { ui } from "@/components/ui";
 import { useHydrated } from "@/components/use-hydrated";
 import {
   blankDraft,
+  answerCheck,
   blankItem,
   chosenBlock,
   fittingFormData,
   isBlankItem,
   readFittingDraft,
+  reconcileChecks,
   writeFittingDraft,
   type DraftItem,
   type FittingDraft,
   type FittingPatternBlock,
 } from "@/lib/fitting-draft";
+import type { PendingAdjustment, ProofAdjustments } from "@/lib/fitting-diary";
 import { discardFittingFiles, removeFittingFiles, type FittingFilesClient } from "@/lib/fitting-files";
 import { FITTING_ITEMS_MAX, readFittingRequest } from "@/lib/fitting-requests";
 import { FITTING_CRITERIA, FITTING_MAX_PHOTOS, FITTING_MAX_ROUNDS, FITTING_PHOTO_MAX_BYTES } from "@/lib/fittings";
-import type { FittingResult } from "@/lib/supabase/database.types";
+import type { FittingCheckResult, FittingResult } from "@/lib/supabase/database.types";
 import { getBrowserClient } from "@/lib/supabase/client";
 import { registerFitting } from "../provas-actions";
+import { CheckButtons, proofName } from "./fitting-check";
 import { FittingItemCard, type LocalPhoto } from "./fitting-item-card";
 
 const ACCEPT = "image/jpeg,image/png,image/webp";
@@ -73,6 +77,10 @@ type Props = {
   fittingIds: string[];
   sealed: boolean;
   blocks: FittingPatternBlock[];
+  /** Os ajustes a conferir e os que a modelista ainda não fez. */
+  adjustments: ProofAdjustments;
+  /** Id da prova → número dela. */
+  rounds: Record<string, number>;
 };
 
 export function FittingForm(props: Props) {
@@ -80,7 +88,7 @@ export function FittingForm(props: Props) {
   return useHydrated() ? <Form {...props} /> : <p className={ui.muted}>Carregando o formulário da prova…</p>;
 }
 
-function Form({ orgId, productId, userId, round, fittingIds, sealed, blocks }: Props) {
+function Form({ orgId, productId, userId, round, fittingIds, sealed, blocks, adjustments, rounds }: Props) {
   const [restored] = useState(() => readFittingDraft(userId, productId, fittingIds));
   const [draft, setDraft] = useState<FittingDraft>(() => restored?.draft ?? blankDraft(crypto.randomUUID()));
   const [notice, setNotice] = useState(restored);
@@ -104,9 +112,15 @@ function Form({ orgId, productId, userId, round, fittingIds, sealed, blocks }: P
     doneRef.current?.focus({ preventScroll: true });
   }, [done]);
 
+  // O rascunho contra a lista de agora: outra pessoa pode ter conferido um ajuste depois que ele foi anotado.
+  const current = reconcileChecks(draft, adjustments.failed ? null : new Set(adjustments.toCheck.map((i) => i.id)));
+  const stale = fittingIds.includes(draft.id) ? 0 : current.stale;
+  const items = current.draft.items;
+  // O ajuste novo de um "Ainda não" aparece junto do anterior, não na lista dos anotados agora.
+  const added = items.filter((i) => !i.previous);
   const chosen = chosenBlock(blocks, draft);
   const discarded = draft.result === "descartar";
-  const hasItems = draft.items.some((i) => !isBlankItem(i));
+  const hasItems = items.some((i) => !isBlankItem(i));
 
   const keep = (next: FittingDraft) => setUnsaved(!writeFittingDraft(userId, productId, { ...next, hadPhotos: photos.length > 0 }));
   // Guarda a cada mudança: a tela pode recarregar a qualquer momento (a câmera do celular faz isso).
@@ -125,6 +139,13 @@ function Form({ orgId, productId, userId, round, fittingIds, sealed, blocks }: P
     setDone(null);
     setDraft((d) => ({ ...d, items: d.items.map((i) => (i.key === key ? { ...i, ...p } : i)) }));
   };
+
+  function check(previous: PendingAdjustment, result: FittingCheckResult | null) {
+    setDone(null);
+    const key = crypto.randomUUID();
+    setDraft((d) => answerCheck(d, previous, result, key));
+    if (result === "ainda_nao") setOpenKey(key);
+  }
 
   function addItem() {
     const item = blankItem(crypto.randomUUID(), draft.items.at(-1)?.photo ?? null);
@@ -191,7 +212,7 @@ function Form({ orgId, productId, userId, round, fittingIds, sealed, blocks }: P
     setDone(null);
     // Confere antes de enviar arquivo: os ids das fotos fazem as vezes dos caminhos.
     const local = new Map(photos.map((p) => [p.id, p.id]));
-    const check = readFittingRequest(fittingFormData(draft, { blocks, paths: local, sealed }), { photos: [...local.values()], discarded });
+    const check = readFittingRequest(fittingFormData(current.draft, { blocks, paths: local, sealed }), { photos: [...local.values()], discarded });
     if ("error" in check) return setError(check.error);
 
     const supabase = getBrowserClient();
@@ -227,7 +248,7 @@ function Form({ orgId, productId, userId, round, fittingIds, sealed, blocks }: P
 
     let state;
     try {
-      state = await registerFitting(orgId, productId, fittingFormData(withSent, { blocks, paths: sending, sealed }));
+      state = await registerFitting(orgId, productId, fittingFormData({ ...current.draft, sent }, { blocks, paths: sending, sealed }));
     } catch {
       return setError("Sem resposta do servidor. Toque de novo em Registrar: a prova não é registrada duas vezes.");
     }
@@ -289,6 +310,69 @@ function Form({ orgId, productId, userId, round, fittingIds, sealed, blocks }: P
             Começar de novo
           </button>
         </p>
+      )}
+
+      {adjustments.toCheck.length > 0 && (
+        <div className="space-y-2" data-conference>
+          <p className={ui.label}>Confira o que a modelista fez</p>
+          <p className="text-xs text-tinta-suave">O que ficar sem resposta continua para conferir depois.</p>
+          {sealed && <p className="text-xs text-tinta-suave">Piloto lacrada: para marcar “Ainda não”, destrave.</p>}
+          <ul className="space-y-2">
+            {adjustments.toCheck.map((previous) => {
+              // Lacrada depois de anotado: o "Ainda não" fica guardado, mas não vai, então não aparece marcado.
+              const noted = current.draft.checks[previous.id] ?? null;
+              const result = noted === "ainda_nao" && sealed && !discarded ? null : noted;
+              const repeat = items.find((i) => i.previous === previous.id);
+              return (
+                <li key={previous.id} className="space-y-2 rounded-xl border border-tinta/15 p-3" data-conference-item>
+                  <p className="text-sm wrap-anywhere">
+                    <span className="font-medium">{previous.text}</span>
+                    {previous.note && <span className="block text-xs">“{previous.note}”</span>}
+                    <span className="block text-xs text-tinta-suave">
+                      Pedido na {proofName(rounds, previous.fittingId)} · feito na versão {previous.version}
+                    </span>
+                  </p>
+                  <CheckButtons value={result} onChange={(v) => check(previous, v)} cannotAsk={sealed && !discarded} label={`Conferir: ${previous.text}`} />
+                  {result === "ainda_nao" && discarded && <p className="text-xs text-tinta-suave">A prova descartada não pede o ajuste de novo.</p>}
+                  {repeat && !discarded && !sealed && (
+                    <ul>
+                      <FittingItemCard
+                        number={1}
+                        title="Novo ajuste: "
+                        item={repeat}
+                        open={openKey === repeat.key}
+                        regions={chosen?.block.regions ?? []}
+                        allRegions={allRegions}
+                        onShowAll={() => setAllRegions(true)}
+                        photos={photos}
+                        onChange={(p) => patchItem(repeat.key, p)}
+                        onOpen={() => setOpenKey(repeat.key)}
+                        onRemove={() => check(previous, null)}
+                      />
+                    </ul>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+      {stale > 0 && (
+        <p className="rounded-lg bg-papel p-3 text-sm" role="status" data-stale-checks>
+          Alguém já conferiu um ajuste que você tinha respondido. Se você anotou um ajuste novo para ele, ele está na lista abaixo: tire se não precisar.
+        </p>
+      )}
+      {adjustments.open.length > 0 && (
+        <div className="space-y-1" data-still-open>
+          <p className={ui.label}>A modelista ainda não fez</p>
+          <ul className="list-disc space-y-0.5 pl-5 text-sm text-tinta-suave">
+            {adjustments.open.map((i) => (
+              <li key={i.id} className="wrap-anywhere">
+                {i.text} ({proofName(rounds, i.fittingId)})
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
 
       <div className="grid gap-3 sm:grid-cols-3">
@@ -401,9 +485,9 @@ function Form({ orgId, productId, userId, round, fittingIds, sealed, blocks }: P
           </p>
         ) : (
           <>
-            {draft.items.length > 0 && (
+            {added.length > 0 && (
               <ul className="space-y-2">
-                {draft.items.map((item, i) => (
+                {added.map((item, i) => (
                   <FittingItemCard
                     key={item.key}
                     number={i + 1}
@@ -415,13 +499,13 @@ function Form({ orgId, productId, userId, round, fittingIds, sealed, blocks }: P
                     photos={photos}
                     onChange={(p) => patchItem(item.key, p)}
                     onOpen={() => setOpenKey(item.key)}
-                    onRemove={() => patch({ items: draft.items.filter((o) => o.key !== item.key) })}
+                    onRemove={() => setDraft((d) => ({ ...d, items: d.items.filter((o) => o.key !== item.key) }))}
                   />
                 ))}
               </ul>
             )}
             <button type="button" className={`${ui.buttonGhost} w-full text-sm sm:w-auto`} onClick={addItem} disabled={draft.items.length >= FITTING_ITEMS_MAX}>
-              {draft.items.length === 0 ? "Adicionar ajuste" : "Adicionar outro ajuste"}
+              {added.length === 0 ? "Adicionar ajuste" : "Adicionar outro ajuste"}
             </button>
             {draft.result === "ajustar" && !hasItems && (
               <p className="text-xs text-tinta-suave" data-no-items>

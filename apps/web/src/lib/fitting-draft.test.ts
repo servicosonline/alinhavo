@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { examplePants, exampleTee } from "./examples";
-import { blankDraft, blankItem, chosenBlock, fittingFormData, readFittingDraft, regionsFor, writeFittingDraft, type FittingDraft, type FittingPatternBlock } from "./fitting-draft";
+import { answerCheck, blankDraft, blankItem, chosenBlock, fittingFormData, readFittingDraft, reconcileChecks, regionsFor, repeatItem, writeFittingDraft, type FittingDraft, type FittingPatternBlock } from "./fitting-draft";
 import { pruneDrafts } from "./editor/draft";
 
 function store(): Storage {
@@ -87,5 +87,53 @@ describe("formulário da prova", () => {
     const shirt = regionsFor(exampleTee());
     expect(shirt).toEqual(expect.arrayContaining(["ombro", "cava", "manga", "punho"]));
     expect(shirt).not.toContain("gancho");
+  });
+});
+
+describe("conferência no rascunho (Fase 21.4)", () => {
+  const done = { id: "antigo", text: "Quadril, frente e costas: soltar 2 cm na volta", note: null, fittingId: "f1", version: 2 };
+  const hips = { ...done, region: "quadril" as const, side: "ambos" as const, action: "soltar" as const, mm: 20 };
+
+  it("'Ainda não' abre um ajuste preenchido e ligado; mudar a resposta o tira", () => {
+    const asked = answerCheck(blankDraft("x"), hips, "ainda_nao", "n");
+    expect(asked.items).toEqual([expect.objectContaining({ region: "quadril", side: "ambos", action: "soltar", cm: "2", previous: "antigo" })]);
+    expect(answerCheck(asked, hips, "ainda_nao", "outro").items).toHaveLength(1);
+    expect(answerCheck(asked, hips, "resolveu", "n")).toMatchObject({ items: [], checks: { antigo: "resolveu" } });
+    expect(answerCheck(asked, hips, null, "n")).toMatchObject({ items: [], checks: {} });
+  });
+
+  it("o da Prova 3D não copia os centímetros: o texto vai no recado", () => {
+    const item = repeatItem("n", { ...hips, region: null, side: null, text: "Frente · barra: soltar 2 cm em cada borda" });
+    expect(item).toMatchObject({ region: "", cm: "", note: "Frente · barra: soltar 2 cm em cada borda", previous: "antigo" });
+  });
+
+  it("volta depois de recarregar, com a resposta e o ajuste ligado", () => {
+    const s = store();
+    writeFittingDraft("u", "p", answerCheck(blankDraft("x"), hips, "resolveu", "n"), s);
+    expect(readFittingDraft("u", "p", [], s)!.draft.checks).toEqual({ antigo: "resolveu" });
+    writeFittingDraft("u", "p", answerCheck(blankDraft("x"), hips, "ainda_nao", "n"), s);
+    expect(readFittingDraft("u", "p", [], s)!.draft.items[0]!.previous).toBe("antigo");
+  });
+
+  it("outra pessoa já conferiu: a resposta sai e o ajuste anotado vira um ajuste comum", () => {
+    const asked = answerCheck(blankDraft("x"), hips, "ainda_nao", "n");
+    expect(reconcileChecks(asked, null).draft).toBe(asked);
+    expect(reconcileChecks(asked, new Set(["antigo"]))).toMatchObject({ stale: 0 });
+    const { draft, stale } = reconcileChecks(asked, new Set());
+    expect(stale).toBe(1);
+    expect(draft.checks).toEqual({});
+    expect(draft.items[0]!.previous).toBeNull();
+  });
+
+  it("com o lacre só vai 'Resolveu'; descartada manda as respostas sem ajuste", () => {
+    const draft = { ...answerCheck(blankDraft("x"), hips, "ainda_nao", "n"), checks: { antigo: "ainda_nao" as const, outro: "resolveu" as const } };
+    const sent = (d: FittingDraft, sealed: boolean) => {
+      const fd = fittingFormData(d, { blocks: [block], paths: new Map(), sealed });
+      return { checks: JSON.parse(String(fd.get("checks"))) as { item: string }[], items: JSON.parse(String(fd.get("items"))) as unknown[] };
+    };
+    expect(sent(draft, false).checks).toHaveLength(2);
+    expect(sent(draft, false).items).toHaveLength(1);
+    expect(sent(draft, true)).toEqual({ checks: [{ item: "outro", result: "resolveu" }], items: [] });
+    expect(sent({ ...draft, result: "descartar" }, true).checks).toHaveLength(2);
   });
 });

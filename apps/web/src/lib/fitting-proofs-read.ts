@@ -1,6 +1,6 @@
 import "server-only";
 import { chosenBlock, regionsFor, type FittingPatternBlock } from "./fitting-draft";
-import { diaryAdjustments, type DiaryRequest } from "./fitting-diary";
+import { diaryAdjustments, NO_ADJUSTMENTS, pendingAdjustments, type ProofAdjustments } from "./fitting-diary";
 import { readPatternDocument } from "./garment-chart-server";
 import type { createClient } from "./supabase/server";
 
@@ -39,16 +39,13 @@ export async function loadFittingBlocks(
   return blocks.map((b, i) => (i === 0 ? b : { ...b, sizes: b.sizes.filter((s) => !first.includes(s)) }));
 }
 
-/** Os ajustes de cada prova do produto; `failed` = a leitura falhou, o que nunca vira "nenhum ajuste". */
-export async function loadDiaryAdjustments(
-  supabase: Supabase,
-  orgId: string,
-  productId: string,
-): Promise<{ byFitting: Record<string, DiaryRequest>; failed: boolean }> {
+/** Os ajustes de cada prova do produto e o que falta neles; `failed` = a leitura falhou. */
+export async function loadDiaryAdjustments(supabase: Supabase, orgId: string, productId: string): Promise<ProofAdjustments> {
   const [requests, items] = await Promise.all([
     supabase.from("fitting_requests").select("*").eq("org_id", orgId).eq("product_id", productId),
     supabase.from("fitting_request_items").select("*").eq("org_id", orgId).eq("product_id", productId),
   ]);
-  if (requests.error || items.error) return { byFitting: {}, failed: true };
-  return { byFitting: diaryAdjustments(requests.data ?? [], items.data ?? []), failed: false };
+  if (requests.error || items.error) return { ...NO_ADJUSTMENTS, failed: true };
+  const rows = [requests.data ?? [], items.data ?? []] as const;
+  return { byFitting: diaryAdjustments(...rows), ...pendingAdjustments(...rows), failed: false };
 }

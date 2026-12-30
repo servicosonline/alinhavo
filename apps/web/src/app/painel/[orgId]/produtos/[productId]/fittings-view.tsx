@@ -19,8 +19,10 @@ import type { FittingResult, ProcessOverrideRow, ProductFittingRow, ProductSealR
 import { readVirtualSetup, virtualSetupText } from "@/lib/prova/virtual-fitting";
 import Link from "next/link";
 import { deleteVirtualFitting, sealProduct, unsealProduct } from "../provas-actions";
+import { openItemsText } from "@/lib/fitting-requests";
+import { DiaryCheck, proofName } from "./fitting-check";
 import { FittingForm } from "./fitting-form";
-import type { DiaryRequest } from "@/lib/fitting-diary";
+import type { DiaryRequest, PendingAdjustment, ProofAdjustments } from "@/lib/fitting-diary";
 import type { FittingPatternBlock } from "@/lib/fitting-draft";
 import { PhotoDialog } from "@/components/photo-dialog";
 import { GenerateTechPack } from "./tech-pack-parts";
@@ -65,9 +67,13 @@ function SealSection({
   check,
   outcome,
   overrides,
+  adjustments,
+  rounds,
 }: {
   orgId: string;
   productId: string;
+  adjustments: ProofAdjustments;
+  rounds: Record<string, number>;
   sealedAt: string | null;
   lastResult: FittingResult | null;
   seals: ProductSealRow[];
@@ -173,6 +179,29 @@ function SealSection({
                 Sem comparação com o molde: {check.notCompared.join(", ")}. Confira o tamanho da piloto e o encolhimento do tecido em Materiais.
               </p>
             )}
+            {adjustments.failed && (
+              <p className={`${ui.error} text-xs`} role="alert">
+                Não deu para ler os ajustes em aberto. Recarregue a página antes de lacrar.
+              </p>
+            )}
+            {adjustments.open.length > 0 && (
+              // A chave desmarca a confirmação quando a lista muda.
+              <div key={adjustments.open.map((i) => i.id).join()} className="space-y-2" data-seal-open>
+                <p className={`${ui.error} text-sm`}>{openItemsText(adjustments.open.length)}. O lacre encerra o que ainda não foi feito:</p>
+                <ul className="list-disc space-y-0.5 pl-5 text-sm">
+                  {adjustments.open.map((i) => (
+                    <li key={i.id} className="wrap-anywhere">
+                      {i.text} ({proofName(rounds, i.fittingId)})
+                      <input type="hidden" name="open_item" value={i.id} />
+                    </li>
+                  ))}
+                </ul>
+                <label className="flex min-h-11 items-center gap-2 text-sm">
+                  <input type="checkbox" name="confirm_open" value="sim" required />
+                  Entendi: lacrar encerra {adjustments.open.length === 1 ? "esse ajuste" : "esses ajustes"}.
+                </label>
+              </div>
+            )}
             <div className="flex flex-wrap items-center gap-3">
               <SubmitButton pendingText="Lacrando…">Lacrar piloto</SubmitButton>
               <p className="min-w-0 flex-1 basis-64 text-xs text-tinta-suave" data-seal-outcome={outcome.hasPattern ? (outcome.missing ? "piloto" : "definitiva") : "sem-ficha"}>
@@ -220,7 +249,26 @@ function SealSection({
     </section>
   );
 }
-function PhysicalEntry({ f, names, request }: { f: FittingWithUrls; names: Record<string, string>; request?: DiaryRequest }) {
+function PhysicalEntry({
+  f,
+  names,
+  request,
+  rounds,
+  check,
+}: {
+  f: FittingWithUrls;
+  names: Record<string, string>;
+  request?: DiaryRequest;
+  rounds: Record<string, number>;
+  /** Para conferir direto daqui; sem ele, a pessoa só lê. */
+  check?: {
+    orgId: string;
+    productId: string;
+    sealed: boolean;
+    regions: FittingPatternBlock["regions"];
+    toCheck: PendingAdjustment[];
+  };
+}) {
   const [shown, setShown] = useState<number | null>(null);
   const photos = f.photoUrls.flatMap((p, i) => (p.url ? [{ path: p.path, url: p.url, number: i + 1 }] : []));
   const items = request?.items ?? [];
@@ -253,16 +301,26 @@ function PhysicalEntry({ f, names, request }: { f: FittingWithUrls; names: Recor
         <ol className="space-y-1.5" data-fitting-adjustments>
           {items.map((i, n) => {
             const photo = photoNumber(i.photo);
+            const previous = check?.toCheck.find((p) => p.id === i.id);
             return (
               <li key={i.id} className="text-sm wrap-anywhere" data-fitting-adjustment>
                 <span className="font-medium">
                   {n + 1}. {i.text}
                 </span>
                 {i.note && <span className="block text-xs">“{i.note}”</span>}
+                {i.repeats && (
+                  <span className="block text-xs text-tinta-suave" data-repeats>
+                    Pedido de novo: o ajuste {i.repeats.number} da {proofName(rounds, i.repeats.fittingId)} não resolveu.
+                  </span>
+                )}
                 <span className="block text-xs text-tinta-suave">
                   <span className={i.open ? ui.tagAlert : ui.tag}>{i.status}</span>
                   {photo > 0 && ` · foto ${photo}${i.x !== null ? ", com o ponto marcado" : ""}`}
+                  {i.version !== null && ` · pedido na versão ${i.version}`}
                 </span>
+                {check && previous && (
+                  <DiaryCheck orgId={check.orgId} productId={check.productId} previous={previous} sealed={check.sealed} regions={check.regions} />
+                )}
               </li>
             );
           })}
@@ -435,13 +493,17 @@ export function FittingsView({
   userId: string;
   /** Os moldes que o formulário oferece (o do produto e o outro bloco). */
   blocks: FittingPatternBlock[];
-  /** Os ajustes de cada prova; `failed` = a leitura falhou. */
-  adjustments: { byFitting: Record<string, DiaryRequest>; failed: boolean };
+  /** Os ajustes de cada prova e o que falta neles; `failed` = a leitura falhou. */
+  adjustments: ProofAdjustments;
   canEdit: boolean;
   patternChangedAfterSeal: boolean;
 } & SealInfo) {
   const nextRound = fittings.length + 1;
   const lastResult = fittings[fittings.length - 1]?.result ?? null;
+  const rounds = Object.fromEntries(fittings.map((f) => [f.id, f.number]));
+  const conference = canEdit
+    ? { orgId, productId, sealed: Boolean(sealedAt), regions: blocks[0]?.regions ?? [], toCheck: adjustments.toCheck }
+    : undefined;
 
   return (
     <div className="space-y-6" data-tab-provas>
@@ -479,7 +541,7 @@ export function FittingsView({
               entry.kind === "virtual" ? (
                 <VirtualEntry key={entry.f.id} f={entry.f} names={names} orgId={orgId} productId={productId} canEdit={canEdit} />
               ) : (
-                <PhysicalEntry key={entry.f.id} f={entry.f} names={names} request={adjustments.byFitting[entry.f.id]} />
+                <PhysicalEntry key={entry.f.id} f={entry.f} names={names} request={adjustments.byFitting[entry.f.id]} rounds={rounds} check={conference} />
               ),
             )}
           </ol>
@@ -495,6 +557,8 @@ export function FittingsView({
             fittingIds={fittings.map((f) => f.id)}
             sealed={Boolean(sealedAt)}
             blocks={blocks}
+            adjustments={adjustments}
+            rounds={rounds}
           />
         )}
       </section>
@@ -511,6 +575,8 @@ export function FittingsView({
         check={check}
         outcome={outcome}
         overrides={overrides}
+        adjustments={adjustments}
+        rounds={rounds}
       />
     </div>
   );
