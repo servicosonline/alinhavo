@@ -41,7 +41,7 @@ async function Tecidos({ params }: { params: PageProps<"/painel/[orgId]/tecidos"
     // Sem a foto (pesada): a lista só diz se tem.
     supabase
       .from("fabrics")
-      .select("id, name, composition, width_mm, weight_gsm, price_cents, price_per_kg_cents, shrinkage_warp_pct, shrinkage_weft_pct, preset, stretch_pct, drape, texture_cm, rapport_warp_mm, rapport_weft_mm, tubular")
+      .select("id, name, composition, width_mm, weight_gsm, price_cents, price_per_kg_cents, shrinkage_warp_pct, shrinkage_weft_pct, preset, stretch_pct, drape, texture_cm, rapport_warp_mm, rapport_weft_mm, tubular, bending_length_mm")
       .eq("org_id", orgId)
       .order("name"),
   ]);
@@ -89,6 +89,7 @@ async function Tecidos({ params }: { params: PageProps<"/painel/[orgId]/tecidos"
                     f.tubular && "em tubo",
                     f.rapport_warp_mm != null && f.rapport_weft_mm != null ? "xadrez" : (f.rapport_warp_mm != null || f.rapport_weft_mm != null) && "listrado",
                     f.stretch_pct != null && `estica ${String(f.stretch_pct).replace(".", ",")}%`,
+                    f.bending_length_mm != null && "caimento medido na régua",
                     f.texture_cm != null && "com foto",
                   ]
                     .filter(Boolean)
