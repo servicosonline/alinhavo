@@ -5,7 +5,8 @@ import { ActionForm } from "@/components/action-form";
 import { ProductionGateFields } from "@/components/production-gate";
 import { SubmitButton } from "@/components/submit-button";
 import { ui } from "@/components/ui";
-import type { OrderProductOption } from "@/lib/production";
+import { orderGrade, type OrderProductOption } from "@/lib/production";
+import type { RepeatDraft } from "@/lib/repeat-order";
 import { createOrder, updateOrder, updateOrderLaundry, updateOrderMarker } from "./actions";
 
 function Feedback({ state }: { state: { error?: string; ok?: string } | undefined }) {
@@ -26,30 +27,36 @@ function Feedback({ state }: { state: { error?: string; ok?: string } | undefine
 
 /**
  * Nova OP. No quadro escolhe o produto; na aba Produção do produto vem um só. A grade começa
- * na da variante escolhida (a pessoa ajusta); o risco começa no mais novo. Sem a piloto lacrada, mostra o
+ * na da variante escolhida (a pessoa ajusta); o risco começa no mais novo. Repetindo uma OP (`repeat`, com um
+ * produto só), cor, grade e risco vêm dela, e trocar a cor não mexe na grade (Fase 20.3). Sem a piloto lacrada, mostra o
  * que falta e pede o motivo (Fase 13.4). Criar a OP passa o produto para Produção, e a tela avisa antes (Fase 14.7).
  */
 export function NewOrderForm({
   orgId,
   products,
   openAfter = false,
+  repeat = null,
 }: {
   orgId: string;
   products: OrderProductOption[];
   /** Depois de criar, abre a OP (no quadro). */
   openAfter?: boolean;
+  /** A OP que está sendo repetida. Quem usa troca a `key` junto, para os campos começarem de novo. */
+  repeat?: RepeatDraft | null;
 }) {
   const [state, action, pending] = useActionState(createOrder.bind(null, orgId), undefined);
   const [productId, setProductId] = useState(products[0]?.id ?? "");
   const product = products.find((p) => p.id === productId) ?? products[0];
-  const [colorwayId, setColorwayId] = useState(product?.colorways[0]?.id ?? "");
+  const [colorwayId, setColorwayId] = useState(repeat ? repeat.colorwayId : (product?.colorways[0]?.id ?? ""));
   if (!product) return <p className={ui.muted}>Nenhum produto para produzir ainda.</p>;
   const colorway = product.colorways.find((c) => c.id === colorwayId);
   // Remonta a grade quando muda o produto ou a cor (os valores iniciais vêm da variante).
-  const gradeKey = `${product.id}:${colorway?.id ?? ""}`;
+  const gradeKey = repeat ? "repetir" : `${product.id}:${colorway?.id ?? ""}`;
+  const start = repeat ? repeat.quantities : colorway?.quantities;
+  const sizes = orderGrade(product.sizes, start, colorway?.quantities);
   return (
     <ActionForm action={action} state={state} pending={pending} resetOnOk className="space-y-3" data-form="nova-op">
-      <input type="hidden" name="sizes" value={product.sizes.join(",")} />
+      <input type="hidden" name="sizes" value={sizes.join(",")} />
       {openAfter && <input type="hidden" name="open" value="1" />}
       <div className="grid gap-3 sm:grid-cols-4">
         {products.length > 1 ? (
@@ -92,7 +99,7 @@ export function NewOrderForm({
         </label>
         <label className="block">
           <span className={ui.label}>Risco</span>
-          <select name="markerId" defaultValue={product.markers[0]?.id ?? ""} key={product.id} className={ui.input}>
+          <select name="markerId" defaultValue={repeat ? repeat.markerId : (product.markers[0]?.id ?? "")} key={product.id} className={ui.input}>
             {product.markers.map((m) => (
               <option key={m.id} value={m.id}>
                 Risco nº {m.number}
@@ -105,8 +112,13 @@ export function NewOrderForm({
       </div>
       <div key={gradeKey}>
         <span className={ui.label}>Grade (peças por tamanho)</span>
+        {product.sizesUnread && (
+          <p className={`${ui.error} mt-1 text-sm`} role="status" data-op-sizes-unread>
+            Não foi possível ler os tamanhos do molde. Confira a grade antes de criar, ou atualize a página.
+          </p>
+        )}
         <div className="mt-1 grid grid-cols-3 gap-2 sm:grid-cols-6">
-          {product.sizes.map((s) => (
+          {sizes.map((s) => (
             <label key={s} className="block">
               <span className="text-xs text-tinta-suave">{s}</span>
               <input
@@ -114,7 +126,7 @@ export function NewOrderForm({
                 type="number"
                 min={0}
                 max={100000}
-                defaultValue={colorway?.quantities[s] ?? 0}
+                defaultValue={start?.[s] ?? 0}
                 className={ui.input}
               />
             </label>

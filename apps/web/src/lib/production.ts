@@ -309,8 +309,12 @@ export function orderSizes(...sources: (Record<string, number> | string[] | null
 export type OrderProductOption = {
   id: string;
   label: string;
-  /** Tamanhos da grade (os da variante ou do risco, senão os de sempre). */
+  /** Tamanhos da grade: os do molde; sem ele, os das cores e do risco; sem nada, vazio. Na tela, `orderGrade`. */
   sizes: string[];
+  /** Os da versão atual do molde (null sem molde, ou quando não vieram). */
+  patternSizes: string[] | null;
+  /** Há molde, mas os tamanhos dele não vieram: a tela avisa, porque a grade pode não ser a certa. */
+  sizesUnread: boolean;
   colorways: { id: string; name: string; quantities: Record<string, number> }[];
   /** Riscos salvos: os do tecido principal primeiro (a Ordem de Corte conta as folhas por ele), o mais novo antes. */
   markers: { id: string; number: number; role: string | null }[];
@@ -320,25 +324,37 @@ export type OrderProductOption = {
   toProduction: boolean;
 };
 
+/**
+ * Os tamanhos que o formulário mostra (Fase 20.3): os do molde (ou o que há no lugar dele) e mais os que têm peça na
+ * cor escolhida ou na OP repetida. O formulário só envia os tamanhos da lista: um que ficasse de fora sumiria calado.
+ */
+export function orderGrade(sizes: readonly string[], ...counts: (Record<string, number> | undefined)[]): string[] {
+  const extra = counts.flatMap((c) => (c ? Object.keys(c).filter((s) => c[s]! > 0) : []));
+  const all = [...sizes, ...sortSizes(new Set(extra.filter((s) => !sizes.includes(s))))];
+  return all.length > 0 ? all : orderSizes();
+}
+
 /** As opções do formulário de OP, a partir das linhas do banco. */
 export function orderProductOptions(
   products: { id: string; name: string; reference: string | null; status: string; sealed_at: string | null; sourcing_mode: ProductSourcingMode }[],
   colorways: { id: string; product_id: string; name: string; quantities: unknown }[],
   markers: { id: string; product_id: string; number: number; demand: unknown; fabric_role: string | null }[],
-  sizesFor: (productId: string) => string[] | null = () => null,
+  patternSizesFor: (productId: string) => { sizes: string[] | null; unread: boolean } = () => ({ sizes: null, unread: false }),
 ): OrderProductOption[] {
   return products.map((p) => {
     const cws = colorways
       .filter((c) => c.product_id === p.id)
       .map((c) => ({ id: c.id, name: c.name, quantities: readSizeCounts(c.quantities) }));
     const mks = markers.filter((m) => m.product_id === p.id).sort((a, b) => Number(isMainFabricMarker(b)) - Number(isMainFabricMarker(a)) || b.number - a.number);
+    const pattern = patternSizesFor(p.id);
     return {
       id: p.id,
       label: p.reference ? `${p.reference} · ${p.name}` : p.name,
-      sizes: orderSizes(
-        sizesFor(p.id),
+      sizes:
+        pattern.sizes ??
         sortSizes(new Set([...cws.flatMap((c) => Object.keys(c.quantities)), ...Object.keys(mks[0] ? readSizeCounts(mks[0].demand) : {})])),
-      ),
+      patternSizes: pattern.sizes,
+      sizesUnread: pattern.unread,
       colorways: cws,
       markers: mks.map((m) => ({ id: m.id, number: m.number, role: markerRoleLabel(m) })),
       gate: orderGate({ ...p, colorways: cws.length, markers: mks.filter(isMainFabricMarker).length }),

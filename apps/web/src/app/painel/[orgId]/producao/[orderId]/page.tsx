@@ -275,6 +275,13 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
         description={[o.colorway_name, `${sumCounts(quantities)} peças (${gradeText(quantities, sizes)})`, o.due_on && `entrega ${formatDay(o.due_on)}`]
           .filter(Boolean)
           .join(" · ")}
+        actions={
+          canEdit && (
+            <Link href={`/painel/${orgId}/producao?repetir=${o.id}#nova-op`} className={ui.buttonGhost} data-repeat-order>
+              Repetir OP
+            </Link>
+          )
+        }
       />
       {!planAllows(plan, "producao") && <PlanLock feature="producao" />}
       {noPilot && isOpenStage(o.stage) && (
