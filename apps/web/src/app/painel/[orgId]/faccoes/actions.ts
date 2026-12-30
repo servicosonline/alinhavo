@@ -10,7 +10,7 @@ import { dbErrorMessage } from "@/lib/db-error";
 import { parseDocument } from "@/lib/document";
 import { isUuid } from "@/lib/ids";
 import { readReturnForm } from "@/lib/lot-return";
-import { canManageContractors, getMember, getOrgPlan } from "@/lib/org-access";
+import { canManageContractors, canPayContractors, getMember, getOrgPlan } from "@/lib/org-access";
 import { getOrigin } from "@/lib/origin";
 import { parseMoneyToCents } from "@/lib/money";
 import { sumCounts } from "@/lib/production";
@@ -90,7 +90,10 @@ export async function setContractorActive(formData: FormData) {
 
 export async function registerPayment(orgId: string, contractorId: string, _prev: FormState, formData: FormData): Promise<FormState> {
   const c = await ctx(orgId);
-  if (!c || !isUuid(contractorId)) return { error: EXPIRED };
+  const user = await getCurrentUser();
+  if (!c || !user || !isUuid(contractorId)) return { error: EXPIRED };
+  const [member, plan] = await Promise.all([getMember(c.supabase, orgId, user.id), getOrgPlan(c.supabase, orgId)]);
+  if (!canPayContractors(member, plan)) return { error: NO_PAY_PERMISSION };
   const amount = parseMoneyToCents(formData.get("amount"));
   if (amount === undefined || amount === null || amount <= 0) return { error: "Informe o valor pago, por exemplo 350,00." };
   const paidRaw = String(formData.get("paidOn") ?? "").trim();
@@ -103,6 +106,7 @@ export async function registerPayment(orgId: string, contractorId: string, _prev
     .insert({ org_id: orgId, contractor_id: contractorId, amount_cents: amount, lot_id: lotId, note, ...(paidOn ? { paid_on: paidOn } : {}) });
   if (error) return { error: dbErrorMessage(error, { noPermission: NO_PAY_PERMISSION, fallback: "Não foi possível registrar o pagamento." }) };
   revalidate(orgId, contractorId);
+  revalidatePath(`/painel/${orgId}/producao`, "layout");
   return { ok: "Pagamento registrado. O saldo da facção já desconta." };
 }
 
@@ -113,6 +117,7 @@ export async function deletePayment(formData: FormData) {
   if (!c || !isUuid(paymentId)) return;
   await c.supabase.from("contractor_payments").delete().eq("id", paymentId).eq("org_id", c.orgId);
   revalidate(c.orgId, isUuid(contractorId) ? contractorId : undefined);
+  revalidatePath(`/painel/${c.orgId}/producao`, "layout");
 }
 
 /** Cria (ou troca) o link da facção; o anterior deixa de valer. */

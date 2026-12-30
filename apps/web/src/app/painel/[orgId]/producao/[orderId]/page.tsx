@@ -10,11 +10,13 @@ import { SubmitButton } from "@/components/submit-button";
 import { ui } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { formatDay, todayInBrazil } from "@/lib/collection";
+import { CONTRACTOR_LOT_COLUMNS, contractorMoney, lotFromRow, type ContractorMoney } from "@/lib/contractors";
 import { isMainFabricMarker, MARKER_ROLE_COLUMN, markerRoleLabel } from "@/lib/encaixe/marker-role";
 import { isUuid } from "@/lib/ids";
 import { getOrigin } from "@/lib/origin";
-import { canManageContractors, canManageLots, canManageProduction, canNest, canSeeContractorMoney, getMember, getOrgPlan } from "@/lib/org-access";
+import { canManageContractors, canManageLots, canManageProduction, canNest, canPayContractors, canSeeContractorMoney, getMember, getOrgPlan } from "@/lib/org-access";
 import { planAllows } from "@/lib/plans";
+import { readAll } from "@/lib/read-all";
 import {
   daysAtStage,
   daysInStage,
@@ -234,6 +236,36 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
   const lotLinks = new Map(
     (linkRows ?? []).filter((k) => !k.expires_at || k.expires_at > now).map((k) => [k.contractor_id, `${origin}/faccao/${k.token}`]),
   );
+  // Os valores, só para quem tem "Pagamentos às facções": sem o acesso, nada é lido. O saldo soma todas as
+  // remessas e pagamentos da facção, de todas as OPs, como em Facções e no Início.
+  let money: ContractorMoney | "falhou" | null = null;
+  if (canSeeContractorMoney(member)) {
+    const [allLots, payments] = await Promise.all([
+      readAll(() =>
+        supabase
+          .from("product_subcontract_lots")
+          .select(CONTRACTOR_LOT_COLUMNS, { count: "exact" })
+          .eq("org_id", orgId)
+          .in("contractor_id", lotContractorIds),
+      ),
+      readAll(() =>
+        supabase
+          .from("contractor_payments")
+          .select("id, contractor_id, lot_id, amount_cents", { count: "exact" })
+          .eq("org_id", orgId)
+          .in("contractor_id", lotContractorIds),
+      ),
+    ]);
+    money =
+      allLots.error || payments.error
+        ? "falhou"
+        : contractorMoney(
+            lotContractorIds,
+            allLots.data.map(lotFromRow),
+            payments.data.map((x) => ({ contractorId: x.contractor_id, lotId: x.lot_id, amountCents: x.amount_cents })),
+            today,
+          );
+  }
   const late = orderDaysLate({ stage: o.stage, dueOn: o.due_on }, today);
   const canEdit = canManageProduction(member, plan);
   const inStage = daysInStage(events.at(-1)?.entered_at ?? null);
@@ -514,7 +546,8 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
             canManage={canEdit}
             canCheck={canManageLots(member, plan)}
             canSend={canManageContractors(member, plan)}
-            showMoney={canSeeContractorMoney(member)}
+            money={money}
+            canPay={canPayContractors(member, plan)}
           />
         )}
         {canEdit && isOpenStage(o.stage) && allSent && (
