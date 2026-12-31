@@ -318,8 +318,8 @@ function RequestEntry({ r, names, rounds, check }: { r: DiaryLooseRequest; names
         </span>
       </div>
       {r.version !== null && <p className="text-xs text-tinta-suave">Molde na versão {r.version}</p>}
-      <DiaryItems items={r.items} rounds={rounds} check={check} />
       {r.note && <p className="text-xs wrap-anywhere">“{r.note}”</p>}
+      <DiaryItems items={r.items} rounds={rounds} check={check} />
     </li>
   );
 }

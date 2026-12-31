@@ -96,7 +96,9 @@ export function FittingAdjustmentsPanel({ items, failed, patternId, version, mar
                     {own.length === 1 ? "Aplicar no molde" : `Aplicar os ${own.length} ajustes no molde`}
                   </button>
                   <p className="text-tinta-suave">
-                    {dirty
+                    {dirty && own.every((id) => marked.has(id))
+                      ? "Marcado como feito: salve a nova versão para responder ao pedido."
+                      : dirty
                       ? "Salve ou desfaça as suas alterações para aplicar este pedido com um clique."
                       : "Refaz o que foi visto na Prova 3D. Ctrl+Z desfaz; só vira versão quando você salvar."}
                   </p>
