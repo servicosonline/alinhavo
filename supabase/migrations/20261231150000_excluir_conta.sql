@@ -125,7 +125,9 @@ create table public.account_deletions (
   status text not null default 'pendente' check (status in ('pendente', 'parada', 'feita')),
   requested_at timestamptz not null default now(),
   run_at timestamptz not null,
-  -- Por que parou (private.account_deletion_block) ou o código do último erro. Nunca dado pessoal.
+  -- As organizações que a tela disse que sairiam junto. Outra que passe a ser só dela na espera não sai sem ela saber.
+  orgs uuid[] not null,
+  -- Por que parou (private.account_deletion_block ou 'mudou') ou o código do último erro. Nunca dado pessoal.
   reason text,
   finished_at timestamptz
 );
@@ -235,9 +237,10 @@ begin
     else null;
   end case;
   -- Pedir de novo não adianta nem atrasa um pedido que já está correndo.
-  insert into public.account_deletions as d (user_id, run_at) values (v_user, v_run)
+  insert into public.account_deletions as d (user_id, run_at, orgs)
+  values (v_user, v_run, array(select private.account_solo_orgs(v_user)))
   on conflict (user_id) do update
-    set status = 'pendente', reason = null, requested_at = now(), run_at = excluded.run_at
+    set status = 'pendente', reason = null, requested_at = now(), run_at = excluded.run_at, orgs = excluded.orgs
     where d.status = 'parada'
   returning d.run_at into v_run;
   if v_run is null then
@@ -271,7 +274,7 @@ grant execute on function public.cancel_account_deletion() to authenticated;
 -- ---------------------------------------------------------------------------
 
 -- Uma conta inteira, ou nada. Devolve o motivo se parou.
-create function private.delete_account(p_user uuid)
+create function private.delete_account(p_user uuid, p_orgs uuid[])
 returns text
 language plpgsql
 security definer
@@ -291,6 +294,9 @@ begin
   end if;
   select lower(u.email) into v_email from auth.users u where u.id = p_user for update;
   v_orgs := array(select private.account_solo_orgs(p_user));
+  if not v_orgs <@ p_orgs then
+    return 'mudou';
+  end if;
 
   insert into public.storage_purges (bucket, folder)
   select b.bucket, o.id from unnest(v_orgs) as o (id)
@@ -310,7 +316,7 @@ begin
   return null;
 end;
 $$;
-revoke all on function private.delete_account(uuid) from public, anon, authenticated;
+revoke all on function private.delete_account(uuid, uuid[]) from public, anon, authenticated;
 
 -- Os pedidos vencidos. Um que falha não segura os outros, e tenta de novo em uma hora.
 create function public.run_account_deletions(p_limit integer default 10)
@@ -318,6 +324,8 @@ returns table (done integer, held integer, failed integer)
 language plpgsql
 security definer
 set search_path = ''
+-- A API do Supabase corta em poucos segundos, e um corte desfaz tudo sem deixar o motivo.
+set statement_timeout = '50s'
 as $$
 declare
   d record;
@@ -325,13 +333,13 @@ declare
 begin
   done := 0; held := 0; failed := 0;
   for d in
-    select a.user_id, a.reason from public.account_deletions a
+    select a.user_id, a.reason, a.orgs from public.account_deletions a
     where a.status = 'pendente' and a.run_at <= now()
     order by a.run_at limit greatest(1, least(coalesce(p_limit, 10), 50))
     for update skip locked
   loop
     begin
-      v_block := private.delete_account(d.user_id);
+      v_block := private.delete_account(d.user_id, d.orgs);
       if v_block is null then
         update public.account_deletions set status = 'feita', reason = null, finished_at = now() where user_id = d.user_id;
         done := done + 1;

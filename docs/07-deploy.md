@@ -183,7 +183,7 @@ select cron.schedule(
 );
 ```
 
-Pedido que falha tenta de novo a cada hora, e os donos da plataforma são avisados pelo sino na primeira vez. Para ver os pedidos: `select status, reason, run_at from public.account_deletions order by run_at;`. **Pedido que chegou por e-mail:** confira que veio do e-mail da conta e peça à pessoa para usar o botão; se ela não conseguir entrar, `insert into public.account_deletions (user_id, run_at) select id, now() from auth.users where email = '…';` põe na fila para a próxima hora, com as mesmas travas.
+Pedido que falha tenta de novo a cada hora, e os donos da plataforma são avisados pelo sino na primeira vez. Para ver os pedidos: `select status, reason, run_at from public.account_deletions order by run_at;`. **Pedido que chegou por e-mail:** confira que veio do e-mail da conta e peça à pessoa para usar o botão; se ela não conseguir entrar, `insert into public.account_deletions (user_id, run_at, orgs) select id, now(), array(select private.account_solo_orgs(id)) from auth.users where email = '…';` põe na fila para a próxima hora, com as mesmas travas. Antes, diga à pessoa quais organizações saem junto (`select name from public.orgs where id in (select private.account_solo_orgs('…'));`).
 
 ### Assinatura pelo Stripe
 

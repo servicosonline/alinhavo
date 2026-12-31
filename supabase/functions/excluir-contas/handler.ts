@@ -46,7 +46,15 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
   if (!deps.dispatchSecret || !given || !sameSecret(given, deps.dispatchSecret)) return json(401, { error: "Não autorizado." });
 
   try {
-    const accounts = await deps.run(ACCOUNTS_PER_RUN);
+    // Uma por vez: cada conta fica gravada sozinha, e uma demorada não desfaz as outras.
+    const accounts = { done: 0, held: 0, failed: 0 };
+    for (let i = 0; i < ACCOUNTS_PER_RUN; i++) {
+      const r = await deps.run(1);
+      if (r.done + r.held + r.failed === 0) break;
+      accounts.done += r.done;
+      accounts.held += r.held;
+      accounts.failed += r.failed;
+    }
     let removed = 0;
     for (let round = 0; round < MAX_ROUNDS; round++) {
       const files = await deps.files(FILES_PER_ROUND);

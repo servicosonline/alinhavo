@@ -68,7 +68,7 @@ describe("pedido de exclusão", () => {
       "select * from public.run_account_deletions()",
       "select * from public.storage_purge_files()",
       "select public.finish_storage_purges()",
-      "select private.delete_account(gen_random_uuid())",
+      "select private.delete_account(gen_random_uuid(), '{}')",
     ]) {
       await expect(as(db, bia, (q) => q.query(sql)), sql).rejects.toThrow(/permission denied/);
     }
@@ -114,6 +114,26 @@ describe("pedido de exclusão", () => {
 });
 
 describe("execução", () => {
+  it("organização que ficou só dela durante a espera não sai sem ela saber", async () => {
+    const [ana, bel] = [await createUser(db, "duas-ana@exemplo.com"), await createUser(db, "duas-bel@exemplo.com")];
+    const org = await novaOrg(db, bel, "Duas donas");
+    await entrarComo(db, bel, org.id, ana, "modelista");
+    await db.query("update public.org_members set role = 'owner' where org_id = $1", [org.id]);
+    expect((await ver(ana)).orgs_kept).toEqual(["Duas donas"]);
+    await pedir(ana);
+    await db.query("delete from public.org_members where user_id = $1", [bel.id]);
+    await vencer(ana);
+    expect(await rodar()).toEqual({ done: 0, held: 1, failed: 0 });
+    expect(await pedido(ana)).toEqual({ status: "parada", reason: "mudou" });
+    expect(await n("public.orgs where id = $1", [org.id])).toBe(1);
+    // Vendo o aviso novo e pedindo de novo, aí sim.
+    expect((await ver(ana)).orgs_deleted).toEqual(["Duas donas"]);
+    await pedir(ana);
+    await vencer(ana);
+    expect(await rodar()).toEqual({ done: 1, held: 0, failed: 0 });
+    expect(await n("public.orgs where id = $1", [org.id])).toBe(0);
+  });
+
   it("um pedido que falha não segura os outros nem deixa a conta pela metade", async () => {
     const eva = await createUser(db, "eva@exemplo.com");
     const flor = await createUser(db, "flor@exemplo.com");
@@ -244,9 +264,10 @@ describe("Edge Function excluir-contas", () => {
   const req = (auth = "Bearer segredo", method = "POST") => new Request("https://x.co/f", { method, headers: { authorization: auth } });
   const deps = <T extends Partial<Deps>>(files: { bucket: string; name: string }[], over: T = {} as T) => {
     const left = [...files];
+    let accounts = 1;
     return {
       dispatchSecret: "segredo",
-      run: vi.fn(async () => ({ done: 1, held: 0, failed: 0 })),
+      run: vi.fn(async () => ({ done: accounts-- > 0 ? 1 : 0, held: 0, failed: 0 })),
       files: vi.fn(async (limit: number) => left.slice(0, limit)),
       remove: vi.fn(async (bucket: string, names: string[]) => {
         for (const name of names) left.splice(left.findIndex((f) => f.bucket === bucket && f.name === name), 1);
