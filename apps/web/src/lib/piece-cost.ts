@@ -90,6 +90,20 @@ function consumptionOf(i: PieceCostInput): { used: Used | null; check: string | 
   return { used: null, check: null };
 }
 
+/** Só os metros, sem valor nenhum: o que vê quem não tem "Ver valores" (Fase 18.5). */
+export function pieceConsumption(i: Pick<PieceCostInput, "base" | "marker" | "pilotMeters" | "techPack"> & { fabricWidthMm: number | null }): { note: string | null; check: string | null } {
+  const { used, check } = consumptionOf({
+    ...i,
+    fabric: { widthMm: i.fabricWidthMm, priceCents: null },
+    trims: [],
+    sewingCents: null,
+    sequenceSewingCents: null,
+    laundryCents: null,
+    wastePct: null,
+  });
+  return { note: used?.note ?? null, check };
+}
+
 export function pieceCost(input: PieceCostInput): PieceCost {
   const missing: string[] = [];
   const lines: PieceCostLine[] = [];

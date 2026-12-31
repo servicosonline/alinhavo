@@ -9,13 +9,15 @@ import { SubmitButton } from "@/components/submit-button";
 import { ui } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { formatDay, todayInBrazil } from "@/lib/collection";
-import { balanceText, CONTRACTOR_LOT_COLUMNS, contractorSummaries, formatPercent, lotFromRow, lotState } from "@/lib/contractors";
+import { balanceText, CONTRACTOR_LOT_COLUMNS, contractorSummaries, formatPercent, lotFromRow, lotState, rateText } from "@/lib/contractors";
 import { contractorWhatsappUrl, receiptDiff, returnToCheck } from "@/lib/contractor-link";
 import { formatDocument } from "@/lib/document";
 import { isUuid } from "@/lib/ids";
+import { readContractorDetails, readRates, withRates } from "@/lib/lot-values";
 import { readReturnBySize, returnBySizeText, returnLimits, sizesText } from "@/lib/lot-return";
+import { HIDDEN_VALUE, noAccessText } from "@/lib/member-access";
 import { formatMoney } from "@/lib/money";
-import { canManageContractors, canPayContractors, canSeeContractorMoney, getMember, getOrgPlan } from "@/lib/org-access";
+import { canManageContractors, canPayContractors, canSeeContractorMoney, canSeeValues, getMember, getOrgPlan } from "@/lib/org-access";
 import { planAllows } from "@/lib/plans";
 import { getOrigin } from "@/lib/origin";
 import { readAll } from "@/lib/read-all";
@@ -42,8 +44,8 @@ async function Faccao({ params }: { params: PageProps<"/painel/[orgId]/faccoes/[
   if (!isUuid(orgId) || !isUuid(contractorId)) notFound();
   const user = await requireUser(`/painel/${orgId}/faccoes/${contractorId}`);
   const supabase = await createClient();
-  const [conRes, member, plan, lotRes, payRes, linkRes, orgRes] = await Promise.all([
-    supabase.from("contractors").select("id, name, contact, document, second_quality_pct, active, notes").eq("org_id", orgId).eq("id", contractorId).maybeSingle(),
+  const [conRes, member, plan, lotRes, payRes, linkRes, orgRes, details] = await Promise.all([
+    supabase.from("contractors").select("id, name, second_quality_pct, active").eq("org_id", orgId).eq("id", contractorId).maybeSingle(),
     getMember(supabase, orgId, user.id),
     getOrgPlan(supabase, orgId),
     // Remessas e pagamentos inteiros, sem o limite de 1000 linhas do Supabase: o saldo é a soma deles (Fase 20.1).
@@ -73,12 +75,21 @@ async function Faccao({ params }: { params: PageProps<"/painel/[orgId]/faccoes/[
       .is("revoked_at", null)
       .maybeSingle(),
     supabase.from("orgs").select("name").eq("id", orgId).maybeSingle(),
+    // Vazio para quem não tem "Produção e facções".
+    readContractorDetails(supabase, orgId, [contractorId]),
   ]);
   const c = conRes.data;
   if (!c) notFound();
   const showMoney = canSeeContractorMoney(member);
-  if (lotRes.error || (showMoney && payRes.error)) throw new Error("Facção: a leitura do banco falhou.");
-  const lots = lotRes.data.toSorted((a, b) => b.sent_on.localeCompare(a.sent_on));
+  const priced = showMoney && !lotRes.error ? withRates(lotRes.data, await readRates(supabase, orgId)) : null;
+  const canManage = canManageContractors(member, plan);
+  // Sem a resposta, o formulário abriria em branco e apagaria contato, documento e observações ao salvar.
+  if (lotRes.error || priced === "falhou" || details === "falhou" || (canManage && !details.has(c.id)) || (showMoney && payRes.error)) {
+    throw new Error("Facção: a leitura do banco falhou.");
+  }
+  const info = details.get(c.id);
+  const seeValues = canSeeValues(member);
+  const lots = (priced ?? lotRes.data.map((l) => ({ ...l, rate_cents: null }))).toSorted((a, b) => b.sent_on.localeCompare(a.sent_on));
   const payments = (payRes.data ?? []).toSorted((a, b) => b.paid_on.localeCompare(a.paid_on));
   const productIds = [...new Set(lots.map((l) => l.product_id))];
   const { data: products } = productIds.length
@@ -93,7 +104,6 @@ async function Faccao({ params }: { params: PageProps<"/painel/[orgId]/faccoes/[
     payments.map((p) => ({ contractorId: c.id, amountCents: p.amount_cents })),
     today,
   ).get(c.id)!;
-  const canManage = canManageContractors(member, plan);
   const canPay = canPayContractors(member, plan);
   const link = linkRes.data && (!linkRes.data.expires_at || linkRes.data.expires_at > new Date().toISOString()) ? linkRes.data : null;
   const linkUrl = link ? `${await getOrigin()}/faccao/${link.token}` : null;
@@ -105,7 +115,7 @@ async function Faccao({ params }: { params: PageProps<"/painel/[orgId]/faccoes/[
       <PageHeader
         trail={[{ href: `/painel/${orgId}/faccoes`, label: "Facções" }]}
         title={c.name}
-        description={[c.contact, c.document && formatDocument(c.document), `2ª escolha paga a ${formatPercent(Number(c.second_quality_pct) || 0)}`]
+        description={[info?.contact, info?.document && formatDocument(info.document), `2ª escolha paga a ${formatPercent(Number(c.second_quality_pct) || 0)}`]
           .filter(Boolean)
           .join(" · ")}
         actions={
@@ -124,7 +134,27 @@ async function Faccao({ params }: { params: PageProps<"/painel/[orgId]/faccoes/[
       {!planAllows(plan, "producao") && <PlanLock feature="producao" />}
       {!c.active && <p className={ui.muted}>Desativada: não aparece para novas remessas. As remessas e os pagamentos ficam.</p>}
 
-      {canManage && c.active && (
+      {!info && (
+        <p className={ui.muted} data-details-hidden>
+          Contato, CPF ou CNPJ e observações: só para quem tem o acesso &ldquo;Produção e facções&rdquo;.
+        </p>
+      )}
+      {!seeValues && (
+        <p className={ui.muted} data-values-hidden>
+          Saldo e valores: {HIDDEN_VALUE.toLowerCase()}.
+        </p>
+      )}
+
+      {canManage && c.active && !seeValues && (
+        <section className={ui.card} aria-labelledby="link-faccao" data-contractor-link>
+          <h2 id="link-faccao" className={`${ui.eyebrow} mb-2`}>
+            Link da facção
+          </h2>
+          <p className={`${ui.muted} text-sm`}>O link mostra quanto a facção recebe. {noAccessText("valores")}</p>
+        </section>
+      )}
+
+      {canManage && c.active && seeValues && (
         <section className={ui.card} aria-labelledby="link-faccao" data-contractor-link>
           <h2 id="link-faccao" className={`${ui.eyebrow} mb-2`}>
             Link da facção
@@ -137,7 +167,7 @@ async function Faccao({ params }: { params: PageProps<"/painel/[orgId]/faccoes/[
             <div className="mb-4 space-y-2">
               <CopyLink link={linkUrl} label="Link da facção" />
               <div className="flex flex-wrap items-center gap-3 text-sm">
-                <a href={contractorWhatsappUrl(linkUrl, c.name, orgRes.data?.name ?? "", c.contact)} target="_blank" rel="noreferrer" className={ui.buttonGhost}>
+                <a href={contractorWhatsappUrl(linkUrl, c.name, orgRes.data?.name ?? "", info?.contact)} target="_blank" rel="noreferrer" className={ui.buttonGhost}>
                   Mandar pelo WhatsApp
                 </a>
                 <span className="text-tinta-suave">
@@ -212,12 +242,19 @@ async function Faccao({ params }: { params: PageProps<"/painel/[orgId]/faccoes/[
           <>
             <div className="rounded-2xl border border-tinta/10 bg-white px-5 py-4">
               <dt className={ui.eyebrow}>Devido pelo conferido</dt>
-              <dd className="mt-1 font-display text-2xl font-semibold">{formatMoney(summary.earnedCents)}</dd>
+              <dd className="mt-1 font-display text-2xl font-semibold">
+                {summary.unpricedLots > 0 && summary.earnedCents === 0 ? "a combinar" : formatMoney(summary.earnedCents)}
+                {summary.unpricedLots > 0 && (
+                  <span className="block font-sans text-xs font-normal text-tinta-suave" data-unpriced>
+                    {summary.unpricedLots} remessa{summary.unpricedLots === 1 ? "" : "s"} com valor a combinar, fora desta soma
+                  </span>
+                )}
+              </dd>
             </div>
             <div className="rounded-2xl border border-tinta/10 bg-white px-5 py-4">
               <dt className={ui.eyebrow}>Saldo a pagar</dt>
               <dd className="mt-1 font-display text-2xl font-semibold" data-balance>
-                {balanceText(summary.balanceCents)}
+                {balanceText(summary.balanceCents, summary.unpricedLots)}
               </dd>
             </div>
           </>
@@ -285,7 +322,7 @@ async function Faccao({ params }: { params: PageProps<"/painel/[orgId]/faccoes/[
                           </span>
                         )}
                       </td>
-                      {showMoney && <td className="px-4 py-2 text-right">{formatMoney(st.earnedCents)}</td>}
+                      {showMoney && <td className="px-4 py-2 text-right">{rateText(st.earnedCents)}</td>}
                     </tr>
                   );
                 })}
@@ -346,10 +383,10 @@ async function Faccao({ params }: { params: PageProps<"/painel/[orgId]/faccoes/[
             contractorId={c.id}
             values={{
               name: c.name,
-              contact: c.contact ?? "",
-              document: c.document ? formatDocument(c.document) : "",
+              contact: info?.contact ?? "",
+              document: info?.document ? formatDocument(info.document) : "",
               secondQualityPct: String(Number(c.second_quality_pct) || 0).replace(".", ","),
-              notes: c.notes ?? "",
+              notes: info?.notes ?? "",
             }}
           />
         </section>

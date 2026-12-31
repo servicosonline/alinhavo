@@ -71,7 +71,7 @@ export function SavedBodiesSection({ library, values, conditions, heel, estimate
       {list.length === 0 ? (
         <p className="text-[11px] text-tinta-suave">
           {library.canEdit
-            ? "Nenhum ainda. Ajuste o corpo abaixo e salve com um nome (ex.: o da cliente) para usar em qualquer molde."
+            ? "Nenhum ainda. Ajuste o corpo abaixo e salve com um nome (ex.: Feminino 42, quadril largo) para usar em qualquer molde."
             : "Nenhum manequim salvo na organização."}
         </p>
       ) : (
@@ -119,7 +119,7 @@ export function SavedBodiesSection({ library, values, conditions, heel, estimate
         >
           <input
             className={`${ui.input} min-w-0 flex-1 text-sm`}
-            placeholder="Nome (ex.: Maria, 42)"
+            placeholder="Ex.: Feminino 42, quadril largo"
             aria-label="Nome do manequim"
             maxLength={SAVED_BODY_NAME_MAX}
             value={name}
@@ -137,6 +137,7 @@ export function SavedBodiesSection({ library, values, conditions, heel, estimate
           </button>
         </form>
       )}
+      {library.canEdit && <p className="text-[11px] text-tinta-suave">Dê o nome do tamanho ou do tipo de corpo. Não use o nome de uma pessoa.</p>}
       {full && <p className="text-[11px] text-tinta-suave">Limite de {SAVED_BODIES_MAX} manequins. Apague um para salvar outro.</p>}
       {message && (
         <p className={message.kind === "error" ? ui.error : "text-[11px] text-tinta-suave"} role={message.kind === "error" ? "alert" : "status"}>

@@ -38,6 +38,13 @@ describe("diário com provas virtuais", () => {
     ];
     expect(fittingDiary(fis, vir).map((e) => `${e.kind}${e.f.number}`)).toEqual(["virtual1", "fisica1", "fisica2", "virtual2"]);
     expect(fittingDiary(fis, [])).toHaveLength(2);
+    // Fase 21.5: o pedido da Prova 3D entra pelo dia do envio, depois da prova do mesmo dia.
+    const order = fittingDiary(
+      [{ number: 1, fitted_on: "2026-12-30" }],
+      [],
+      [{ createdAt: "2026-12-31T01:00:00Z" }, { createdAt: "2026-12-30T12:00:00Z" }, { createdAt: "2026-12-29T12:00:00Z" }],
+    ).map((e) => (e.kind === "pedido" ? e.f.createdAt : e.kind));
+    expect(order).toEqual(["2026-12-29T12:00:00Z", "fisica", "2026-12-30T12:00:00Z", "2026-12-31T01:00:00Z"]);
   });
 
   it("a virtual registrada à noite fica no dia de Brasília, não no de UTC", () => {

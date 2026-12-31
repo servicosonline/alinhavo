@@ -1,6 +1,7 @@
 import "server-only";
 import { migratePattern, validatePattern, type PatternDocument } from "@alinhavo/geometry";
 import { readOperationalSequence } from "@alinhavo/export/tech-pack";
+import { readProductValues, withPrices } from "./product-values";
 import type { createClient } from "@/lib/supabase/server";
 
 type Supabase = Awaited<ReturnType<typeof createClient>>;
@@ -10,16 +11,17 @@ type Supabase = Awaited<ReturnType<typeof createClient>>;
  * sessão do usuário (pela RLS): o produto, o tecido, os aviamentos e a versão
  * atual do molde. `pattern` é null sem molde ligado ou sem versão salva;
  * `doc` é null também quando a versão não lê ou não valida.
+ *
+ * Sem valores em reais: os textos por IA não os usam, e a ficha os junta por `loadTechPackSources` (Fase 18.5).
  */
 export async function loadProductSources(supabase: Supabase, orgId: string, productId: string) {
-  const [{ data: product }, { data: orgRow }, { data: roiRow }] = await Promise.all([
+  const [{ data: product }, { data: roiRow }] = await Promise.all([
     supabase
       .from("products")
-      .select("reference, name, status, pattern_id, fabric_id, size_chart_id, technical_description, sewing_cents, laundry_cents, waste_pct, mix_tier, target_price_cents, cost_ceiling_cents, sealed_at, reissued_from_product_id, pilot_consumption_m, pilot_measurements, sourcing_mode, sketch_board_decision, surface_briefing, laundry_briefing, operational_sequence, collections(name, cost_ceiling_cents)")
+      .select("reference, name, status, pattern_id, fabric_id, size_chart_id, technical_description, collection_id, waste_pct, mix_tier, sealed_at, reissued_from_product_id, pilot_consumption_m, pilot_measurements, sourcing_mode, sketch_board_decision, surface_briefing, laundry_briefing, operational_sequence, collections(name)")
       .eq("id", productId)
       .eq("org_id", orgId)
       .maybeSingle(),
-    supabase.from("orgs").select("minute_cost_cents").eq("id", orgId).maybeSingle(),
     // Aproveitamento de antes (Resultados): a referência do alerta de desperdício, a mesma do Encaixe.
     supabase.from("roi_settings").select("efficiency_pct").eq("org_id", orgId).maybeSingle(),
   ]);
@@ -32,14 +34,14 @@ export async function loadProductSources(supabase: Supabase, orgId: string, prod
     product.fabric_id
       ? supabase
           .from("fabrics")
-          .select("name, composition, width_mm, weight_gsm, price_cents, price_per_kg_cents, shrinkage_warp_pct, shrinkage_weft_pct")
+          .select("name, composition, width_mm, weight_gsm, shrinkage_warp_pct, shrinkage_weft_pct")
           .eq("id", product.fabric_id)
           .eq("org_id", orgId)
           .maybeSingle()
       : Promise.resolve({ data: null }),
     supabase
       .from("product_trims")
-      .select("name, quantity, unit, unit_price_cents")
+      .select("id, name, quantity, unit")
       .eq("product_id", productId)
       .eq("org_id", orgId)
       .order("position")
@@ -122,7 +124,7 @@ export async function loadProductSources(supabase: Supabase, orgId: string, prod
     }
   }
 
-  const coll = product.collections as unknown as { name: string; cost_ceiling_cents: number | null } | null;
+  const coll = product.collections as unknown as { name: string } | null;
   const orig = origProdRes.data;
   const reissuedFrom = orig
     ? {
@@ -136,14 +138,14 @@ export async function loadProductSources(supabase: Supabase, orgId: string, prod
       product,
       reissuedFrom,
       collection: coll?.name ?? null,
-      collectionCeilingCents: coll?.cost_ceiling_cents ?? null,
-      minuteCostCents: orgRow?.minute_cost_cents ?? null,
       referenceEfficiencyPct: roiRow?.efficiency_pct == null ? null : Number(roiRow.efficiency_pct),
       operationalSequence: readOperationalSequence(product.operational_sequence),
       pattern,
     doc,
     fabric: fabricRes.data,
-    trims: (trimsRes.data ?? []).map((t) => ({ name: t.name, quantity: Number(t.quantity), unit: t.unit, unitPriceCents: t.unit_price_cents })),
+    trims: (trimsRes.data ?? []).map((t) => ({ id: t.id, name: t.name, quantity: Number(t.quantity), unit: t.unit })),
+    /** O tecido ou os aviamentos não puderam ser lidos: a ficha não sai sem eles. */
+    materialsFailed: Boolean(("error" in fabricRes && fabricRes.error) || trimsRes.error),
     sizeChart,
     fittings: fittingsRes.data ?? [],
     seals: sealsRes.data ?? [],
@@ -163,5 +165,29 @@ export async function loadProductSources(supabase: Supabase, orgId: string, prod
         ? Object.fromEntries(Object.entries(cw.quantities as Record<string, unknown>).map(([k, v]) => [k, Math.max(0, Math.trunc(Number(v) || 0))]))
         : {},
     })),
+  };
+}
+
+/**
+ * O mesmo, com os valores que a ficha técnica guarda. Só para quem tem "Ver valores". A ficha não se reescreve: qualquer
+ * falha nos valores ou nos materiais volta `"falhou"`, e a ficha não é gerada.
+ */
+export async function loadTechPackSources(supabase: Supabase, orgId: string, productId: string) {
+  const src = await loadProductSources(supabase, orgId, productId);
+  if (!src) return null;
+  const { product, fabric } = src;
+  if (src.materialsFailed || (product.fabric_id && !fabric)) return "falhou";
+  const values = await readProductValues(supabase, orgId, { id: productId, fabric_id: product.fabric_id, collection_id: product.collection_id });
+  if (values === "falhou") return "falhou";
+  const priced = withPrices(src.trims, values.trimPrices);
+  if (priced === "falhou") return "falhou";
+  return {
+    ...src,
+    product: { ...product, ...values.product },
+    fabric: fabric && values.fabric ? { ...fabric, ...values.fabric } : null,
+    // Sem o id: a linha do aviamento vai inteira para a ficha.
+    trims: priced.map((t) => ({ name: t.name, quantity: t.quantity, unit: t.unit, unitPriceCents: t.unit_price_cents })),
+    collectionCeilingCents: values.collectionCeilingCents,
+    minuteCostCents: values.minuteCostCents,
   };
 }

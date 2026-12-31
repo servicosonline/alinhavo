@@ -11,11 +11,12 @@ import { readPatternDocument } from "@/lib/garment-chart-server";
 import { isUuid } from "@/lib/ids";
 import { noAccessText } from "@/lib/member-access";
 import type { OrderMarker, OrderRolls } from "@/lib/new-order";
-import { canManageProduction, canNest, getMember, getOrgPlan } from "@/lib/org-access";
+import { canManageProduction, canNest, canSeeValues, getMember, getOrgPlan } from "@/lib/org-access";
 import { loadPatternSizes } from "@/lib/pattern-sizes";
 import type { PieceCost } from "@/lib/piece-cost";
 import { planAllows } from "@/lib/plans";
-import { productPackMarker, productPieceCost, type CostPackData } from "@/lib/product-piece-cost";
+import { productPackMarker, productPieceCost } from "@/lib/product-piece-cost";
+import { readLastPack, readProductValues, withPrices } from "@/lib/product-values";
 import { orderProductOptions, readSizeCounts } from "@/lib/production";
 import { readAll } from "@/lib/read-all";
 import { repeatDraft } from "@/lib/repeat-order";
@@ -26,7 +27,7 @@ import { NewOrderScreen, type NewOrderProduct } from "./new-order-form";
 type Props = PageProps<"/painel/[orgId]/producao/nova">;
 
 const PRODUCT_COLUMNS =
-  "id, name, reference, status, pattern_id, fabric_id, sealed_at, sourcing_mode, pilot_consumption_m, sewing_cents, laundry_cents, waste_pct, operational_sequence" as const;
+  "id, name, reference, status, pattern_id, fabric_id, collection_id, sealed_at, sourcing_mode, pilot_consumption_m, waste_pct, operational_sequence" as const;
 
 export default function NovaOpPage({ params, searchParams }: Props) {
   if (!getSupabaseConfig()) return <NotConfigured />;
@@ -50,7 +51,7 @@ async function NovaOp({ params, searchParams }: Pick<Props, "params" | "searchPa
   const user = await requireUser(`${here}${query}`);
   const supabase = await createClient();
   const [orgRes, member, plan, productsRes, patternRes, repeatRes] = await Promise.all([
-    supabase.from("orgs").select("minute_cost_cents").eq("id", orgId).maybeSingle(),
+    supabase.from("orgs").select("id").eq("id", orgId).maybeSingle(),
     getMember(supabase, orgId, user.id),
     getOrgPlan(supabase, orgId),
     supabase.from("products").select("id, name, reference").eq("org_id", orgId).order("name"),
@@ -118,7 +119,9 @@ async function NovaOp({ params, searchParams }: Pick<Props, "params" | "searchPa
   let product: NewOrderProduct | null = null;
   if (productId) {
     const patterns = patternRes.data;
-    const [pRes, colorwayRes, markerRes, trimRes, packRes, orderRes] = await Promise.all([
+    // Sem "Ver valores" nenhum valor é lido e o custo não é calculado (Fase 18.5).
+    const seeValues = canSeeValues(member);
+    const [pRes, colorwayRes, markerRes, trimRes, lastPack, orderRes] = await Promise.all([
       supabase.from("products").select(PRODUCT_COLUMNS).eq("org_id", orgId).eq("id", productId).maybeSingle(),
       supabase.from("product_colorways").select("id, product_id, name, quantities").eq("org_id", orgId).eq("product_id", productId).order("position").order("created_at"),
       supabase
@@ -128,50 +131,46 @@ async function NovaOp({ params, searchParams }: Pick<Props, "params" | "searchPa
         )
         .eq("org_id", orgId)
         .eq("product_id", productId),
-      supabase.from("product_trims").select("quantity, unit_price_cents").eq("org_id", orgId).eq("product_id", productId),
+      supabase.from("product_trims").select("id, quantity").eq("org_id", orgId).eq("product_id", productId),
       // Da última ficha, só o que o custo e a grade usam (o resto é pesado).
-      supabase
-        .from("tech_packs")
-        .select("number, pattern:data->pattern, consumption:data->consumption, operations:data->operations, materialCentsBySize:data->materialCentsBySize")
-        .eq("org_id", orgId)
-        .eq("product_id", productId)
-        .order("number", { ascending: false })
-        .limit(1),
+      readLastPack(supabase, orgId, productId),
       supabase.from("production_orders").select("number, stage, marker_id").eq("org_id", orgId).eq("product_id", productId),
     ]);
     const p = pRes.data;
     if (!p || colorwayRes.error || markerRes.error) return failed;
     const pattern = patterns.find((m) => m.id === p.pattern_id) ?? null;
-    const [fabricRes, patternSizes, patternDoc, rolls] = await Promise.all([
+    const [fabricRes, values, patternSizes, patternDoc, rolls] = await Promise.all([
       p.fabric_id
-        ? supabase.from("fabrics").select("id, name, width_mm, price_cents").eq("org_id", orgId).eq("id", p.fabric_id).maybeSingle()
+        ? supabase.from("fabrics").select("id, name, width_mm").eq("org_id", orgId).eq("id", p.fabric_id).maybeSingle()
         : Promise.resolve({ data: null, error: null }),
+      seeValues ? readProductValues(supabase, orgId, p) : null,
       pattern ? loadPatternSizes(supabase, orgId, [pattern.id], patterns) : null,
       pattern ? readPatternDocument(supabase, pattern) : { doc: null, failed: false },
       readRolls(supabase, orgId, p.fabric_id),
     ]);
-    const fabric = fabricRes.data;
-    const pack = packRes.data?.[0] ?? null;
-    const packData = pack as unknown as CostPackData | null;
+    // Falha na leitura dos valores não vira "sem preço": o custo não é calculado.
+    const money = values === "falhou" ? null : values;
+    const pricedTrims = money && trimRes.data ? withPrices(trimRes.data, money.trimPrices) : "falhou";
+    const fabric = fabricRes.data && { ...fabricRes.data, price_cents: money?.fabric?.price_cents ?? null };
     const markerRows = markerRes.data;
     const option = orderProductOptions([p], colorwayRes.data, markerRows, () => ({
       sizes: (pattern && patternSizes?.sizes.get(pattern.id)) || null,
       unread: Boolean(pattern && patternSizes?.unread.has(pattern.id)),
     }))[0]!;
     // Sem os tamanhos do molde, valem os da última ficha, antes dos das cores e do risco.
-    const packSizes = packData?.pattern?.sizes;
+    const packSizes = lastPack !== "falhou" ? lastPack?.data.pattern?.sizes : null;
     const sizes = option.patternSizes ?? (packSizes?.length ? packSizes : option.sizes);
     const cost: PieceCost | null =
-      fabricRes.error || patternDoc.failed || trimRes.error || packRes.error || orderRes.error
+      !money || pricedTrims === "falhou" || fabricRes.error || patternDoc.failed || lastPack === "falhou" || orderRes.error
         ? null
         : productPieceCost({
-            product: p,
+            product: { ...p, ...money.product },
             fabric,
             doc: patternDoc.doc,
             packMarker: productPackMarker(pattern, fabric, markerRows, orderRes.data ?? []),
-            lastPack: pack ? { number: pack.number, data: packData } : null,
-            trims: trimRes.data ?? [],
-            minuteCostCents: orgRes.data.minute_cost_cents,
+            lastPack,
+            trims: pricedTrims,
+            minuteCostCents: money.minuteCostCents,
           });
     const markers: OrderMarker[] = option.markers.map(({ id }) => {
       const m = markerRows.find((x) => x.id === id)!;
@@ -192,8 +191,9 @@ async function NovaOp({ params, searchParams }: Pick<Props, "params" | "searchPa
       option: { ...option, sizes },
       markers,
       rolls,
-      fabric: fabric ? { id: fabric.id, name: fabric.name, priceCents: fabric.price_cents } : null,
+      fabric: fabric ? { id: fabric.id, name: fabric.name, priceCents: values === "falhou" ? "falhou" : fabric.price_cents } : null,
       cost,
+      valuesHidden: !seeValues,
       canNest: canNest(member, plan),
       hasPattern: pattern !== null && pattern.current_version > 0,
       repeat: repeated

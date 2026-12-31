@@ -2,7 +2,7 @@
 
 import { otherBlockDocument } from "@/lib/pattern-blocks";
 import { readPilotForm } from "@/lib/pilot-measurements";
-import { buildTechPack, readOperationalSequence, readPilotMeasurements } from "@alinhavo/export/tech-pack";
+import { buildTechPack, readPilotMeasurements } from "@alinhavo/export/tech-pack";
 import { revalidatePath } from "next/cache";
 import type { FormState } from "@/components/ui";
 import { generateProductTexts } from "@/lib/ai/generate-texts";
@@ -12,25 +12,29 @@ import { productFacts, SALES_MAX, TECHNICAL_MAX } from "@/lib/ai/product-text";
 import { getCurrentUser } from "@/lib/auth";
 import { dbErrorMessage } from "@/lib/db-error";
 import { MARKER_ROLE_COLUMN, techPackMarker } from "@/lib/encaixe/marker-role";
-import { isHomologationStatus, isProductMixTier, isSketchBoardDecision, isSourcingMode, type ProductMixTier } from "@/lib/collection";
-import { loadProductSources } from "@/lib/product-sources";
+import { isHomologationStatus, isSketchBoardDecision, isSourcingMode } from "@/lib/collection";
+import { canSeeValues, getMember } from "@/lib/org-access";
+import { loadProductSources, loadTechPackSources } from "@/lib/product-sources";
+import { mixPricingUpdate, operationsUpdate, sequenceUpdate, trimInsert } from "@/lib/product-writes";
 import { isUuid } from "@/lib/ids";
-import { parseMoneyToCents, parseQuantity } from "@/lib/money";
 import { getSupabaseConfig } from "@/lib/supabase/config";
-import type { Json, TrimUnit } from "@/lib/supabase/database.types";
+import type { Json } from "@/lib/supabase/database.types";
 import { createClient } from "@/lib/supabase/server";
-import { noAccessText } from "@/lib/member-access";
+import { noAccessText, TECH_PACK_NEEDS_VALUES } from "@/lib/member-access";
 
 // Permissão de verdade: RLS e create_tech_pack (owner, admin, modelista e estilista).
 
 const NO_PERMISSION = noAccessText("colecao");
-const UNITS: TrimUnit[] = ["un", "par", "m", "cm"];
 
 async function ctx(orgId: unknown, productId: unknown) {
   if (!getSupabaseConfig() || !isUuid(orgId) || !isUuid(productId)) return null;
-  if (!(await getCurrentUser())) return null;
-  return { supabase: await createClient(), orgId, productId, path: `/painel/${orgId}/produtos/${productId}` };
+  const user = await getCurrentUser();
+  if (!user) return null;
+  return { supabase: await createClient(), userId: user.id, orgId, productId, path: `/painel/${orgId}/produtos/${productId}` };
 }
+
+/** O banco confere de novo; aqui decide quais colunas vão no pedido. */
+const seesValues = async (c: NonNullable<Awaited<ReturnType<typeof ctx>>>) => canSeeValues(await getMember(c.supabase, c.orgId, c.userId));
 
 export async function setProductFabric(formData: FormData) {
   const c = await ctx(formData.get("orgId"), formData.get("productId"));
@@ -44,51 +48,23 @@ export async function setProductFabric(formData: FormData) {
 export async function updateProductOperations(orgId: string, productId: string, _prev: FormState, formData: FormData): Promise<FormState> {
   const c = await ctx(orgId, productId);
   if (!c) return { error: "Sua sessão expirou ou o pedido é inválido." };
-  const sewingCents = parseMoneyToCents(formData.get("sewing"));
-  const laundryCents = parseMoneyToCents(formData.get("laundry"));
-  const wasteRaw = String(formData.get("waste") ?? "").trim().replace(",", ".");
-  const wastePct = wasteRaw === "" ? null : /^\d+(\.\d+)?$/.test(wasteRaw) ? Number(wasteRaw) : Number.NaN;
-  if (sewingCents === undefined) return { error: "Valor de costura/facção inválido. Use, por exemplo, 14,50." };
-  if (laundryCents === undefined) return { error: "Valor de lavanderia inválido. Use, por exemplo, 4,00." };
-  if (wastePct !== null && (!Number.isFinite(wastePct) || wastePct < 0 || wastePct > 50)) {
-    return { error: "Perda de corte entre 0 e 50%." };
-  }
-  const { error } = await c.supabase
-    .from("products")
-    .update({
-      sewing_cents: sewingCents,
-      laundry_cents: laundryCents,
-      waste_pct: wastePct === null ? null : Math.round(wastePct * 10) / 10,
-    })
-    .eq("id", productId)
-    .eq("org_id", orgId);
-  if (error) return { error: error.code === "42501" ? NO_PERMISSION : "Não foi possível salvar os custos operacionais." };
+  const read = operationsUpdate(formData, await seesValues(c));
+  if ("error" in read) return read;
+  const { error } = await c.supabase.from("products").update(read.values).eq("id", productId).eq("org_id", orgId);
+  if (error) return { error: dbErrorMessage(error, { noPermission: NO_PERMISSION, fallback: "Não foi possível salvar os custos operacionais." }) };
   revalidatePath(c.path);
-  return { ok: "Custos operacionais salvos para a próxima ficha técnica." };
+  return { ok: `${"sewing_cents" in read.values ? "Custos operacionais salvos" : "Perda de corte salva"} para a próxima ficha técnica.` };
 }
 
 export async function updateProductMixPricing(orgId: string, productId: string, _prev: FormState, formData: FormData): Promise<FormState> {
   const c = await ctx(orgId, productId);
   if (!c) return { error: "Sua sessão expirou ou o pedido é inválido." };
-  const mixRaw = String(formData.get("mix_tier") ?? "").trim();
-  const mixTier = !mixRaw ? null : isProductMixTier(mixRaw) ? mixRaw : undefined;
-  const targetPriceCents = parseMoneyToCents(formData.get("target_price"));
-  const costCeilingCents = parseMoneyToCents(formData.get("cost_ceiling"));
-  if (mixTier === undefined) return { error: "Categoria de mix inválida." };
-  if (targetPriceCents === undefined) return { error: "Preço-alvo inválido. Use, por exemplo, 199,90." };
-  if (costCeilingCents === undefined) return { error: "Teto de custo inválido. Use, por exemplo, 45,00." };
-  const { error } = await c.supabase
-    .from("products")
-    .update({
-      mix_tier: mixTier,
-      target_price_cents: targetPriceCents,
-      cost_ceiling_cents: costCeilingCents,
-    })
-    .eq("id", productId)
-    .eq("org_id", orgId);
+  const read = mixPricingUpdate(formData, await seesValues(c));
+  if ("error" in read) return read;
+  const { error } = await c.supabase.from("products").update(read.values).eq("id", productId).eq("org_id", orgId);
   if (error) return { error: dbErrorMessage(error, { noPermission: NO_PERMISSION, fallback: "Não foi possível salvar o mix e o preço-alvo." }) };
   revalidatePath(c.path);
-  return { ok: "Mix, preço-alvo e teto de custo salvos." };
+  return { ok: "target_price_cents" in read.values ? "Mix, preço-alvo e teto de custo salvos." : "Categoria no mix salva." };
 }
 
 export async function updateProductReissueAndPilot(orgId: string, productId: string, _prev: FormState, formData: FormData): Promise<FormState> {
@@ -105,71 +81,27 @@ export async function updateProductReissueAndPilot(orgId: string, productId: str
     return { error: "Consumo da piloto inválido (informe metros entre 0,01 e 50, ex.: 1,35)." };
   }
   const inheritBox = formData.get("inherit_box") === "1" && reissuedFromProductId !== null;
-  let inheritedNote = "";
-  const updatePayload: {
-    reissued_from_product_id: string | null;
-    pilot_consumption_m: number | null;
-    sewing_cents?: number | null;
-    laundry_cents?: number | null;
-    waste_pct?: number | null;
-    mix_tier?: ProductMixTier | null;
-  } = {
-    reissued_from_product_id: reissuedFromProductId,
-    pilot_consumption_m: pilotConsumptionM === null ? null : Math.round(pilotConsumptionM * 1000) / 1000,
-  };
-
-  if (inheritBox && reissuedFromProductId) {
-    const [srcProdRes, srcTrimsRes, curTrimsRes] = await Promise.all([
-      c.supabase
-        .from("products")
-        .select("sewing_cents, laundry_cents, waste_pct, mix_tier")
-        .eq("id", reissuedFromProductId)
-        .eq("org_id", orgId)
-        .maybeSingle(),
-      c.supabase
-        .from("product_trims")
-        .select("name, quantity, unit, unit_price_cents, position")
-        .eq("product_id", reissuedFromProductId)
-        .eq("org_id", orgId)
-        .order("position"),
-      c.supabase
-        .from("product_trims")
-        .select("name")
-        .eq("product_id", productId)
-        .eq("org_id", orgId),
-    ]);
-    const sp = srcProdRes.data;
-    if (sp) {
-      if (sp.sewing_cents !== null) updatePayload.sewing_cents = sp.sewing_cents;
-      if (sp.laundry_cents !== null) updatePayload.laundry_cents = sp.laundry_cents;
-      if (sp.waste_pct !== null) updatePayload.waste_pct = sp.waste_pct;
-      if (sp.mix_tier !== null) updatePayload.mix_tier = sp.mix_tier;
-    }
-    const existingNames = new Set((curTrimsRes.data ?? []).map((t) => t.name.toLowerCase()));
-    const toInsert = (srcTrimsRes.data ?? [])
-      .filter((t) => !existingNames.has(t.name.toLowerCase()))
-      .map((t) => ({
-        org_id: orgId,
-        product_id: productId,
-        name: t.name,
-        quantity: Number(t.quantity),
-        unit: t.unit,
-        unit_price_cents: t.unit_price_cents,
-        position: t.position,
-      }));
-    if (toInsert.length > 0) {
-      await c.supabase.from("product_trims").insert(toInsert);
-    }
-    inheritedNote = ` Herdados da caixa: custos operacionais${toInsert.length > 0 ? ` e ${toInsert.length} aviamento(s)` : ""}.`;
-  }
-
   const { error } = await c.supabase
     .from("products")
-    .update(updatePayload)
+    .update({
+      reissued_from_product_id: reissuedFromProductId,
+      pilot_consumption_m: pilotConsumptionM === null ? null : Math.round(pilotConsumptionM * 1000) / 1000,
+    })
     .eq("id", productId)
     .eq("org_id", orgId);
   if (error) {
     return { error: dbErrorMessage(error, { noPermission: NO_PERMISSION, fallback: "Não foi possível salvar a reedição e o consumo da piloto." }) };
+  }
+  // A cópia é do banco (Fase 18.5): leva os custos e os preços também quando quem pede não os vê.
+  let inheritedNote = "";
+  if (inheritBox && reissuedFromProductId) {
+    const { data: trims, error: boxError } = await c.supabase.rpc("inherit_product_box", { p_product_id: productId, p_from_product_id: reissuedFromProductId });
+    if (boxError) {
+      revalidatePath(c.path);
+      const why = dbErrorMessage(boxError, { noPermission: NO_PERMISSION, fallback: "Tente de novo." });
+      return { error: `A reedição e o consumo da piloto foram salvos, mas não foi possível herdar da caixa. ${why}` };
+    }
+    inheritedNote = ` Herdados da caixa: custos operacionais${trims ? ` e ${trims} aviamento(s)` : ""}.`;
   }
   revalidatePath(c.path);
   return { ok: `Reedição e consumo medido na piloto salvos.${inheritedNote}` };
@@ -206,28 +138,12 @@ export async function updateProductBriefingAndBanca(orgId: string, productId: st
 export async function updateOperationalSequence(orgId: string, productId: string, _prev: FormState, formData: FormData): Promise<FormState> {
   const c = await ctx(orgId, productId);
   if (!c) return { error: "Sua sessão expirou ou o pedido é inválido." };
-  const rawJson = String(formData.get("steps_json") ?? "[]").trim();
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(rawJson);
-  } catch {
-    return { error: "Não foi possível ler as etapas da sequência operacional." };
-  }
-  const steps = readOperationalSequence(parsed);
-  const applySuggested = formData.get("apply_suggested_sewing") === "1";
-  const suggestedRaw = formData.get("suggested_sewing_cents");
-  const suggestedCents =
-    applySuggested && suggestedRaw !== null && /^\d+$/.test(String(suggestedRaw).trim())
-      ? Math.trunc(Number(suggestedRaw))
-      : undefined;
-
-  const payload: { operational_sequence: Json; sewing_cents?: number } = {
-    operational_sequence: steps as unknown as Json,
-    ...(suggestedCents !== undefined && suggestedCents >= 0 && suggestedCents <= 10000000 ? { sewing_cents: suggestedCents } : {}),
-  };
+  const read = sequenceUpdate(formData, await seesValues(c));
+  if ("error" in read) return read;
+  const { operational_sequence: steps, ...sewing } = read.values;
   const { error } = await c.supabase
     .from("products")
-    .update(payload)
+    .update({ operational_sequence: steps as unknown as Json, ...sewing })
     .eq("id", productId)
     .eq("org_id", orgId);
   if (error) {
@@ -235,27 +151,19 @@ export async function updateOperationalSequence(orgId: string, productId: string
   }
   revalidatePath(c.path);
   return {
-    ok: `Sequência operacional salva (${steps.length} ${steps.length === 1 ? "etapa" : "etapas"})${suggestedCents !== undefined ? " e custo de costura atualizado pelo minuto costurado" : ""}.`,
+    ok: `Sequência operacional salva (${steps.length} ${steps.length === 1 ? "etapa" : "etapas"})${sewing.sewing_cents !== undefined ? " e custo de costura atualizado pelo minuto costurado" : ""}.`,
   };
 }
 
 export async function addTrim(orgId: string, productId: string, _prev: FormState, formData: FormData): Promise<FormState> {
   const c = await ctx(orgId, productId);
   if (!c) return { error: "Sua sessão expirou ou o pedido é inválido." };
-  const name = String(formData.get("name") ?? "").trim();
-  const quantity = parseQuantity(formData.get("quantity"));
-  const unit = String(formData.get("unit") ?? "") as TrimUnit;
-  const price = parseMoneyToCents(formData.get("price"));
-  if (name.length < 1 || name.length > 120) return { error: "Dê um nome ao aviamento (até 120 caracteres)." };
-  if (quantity === undefined) return { error: "Quantidade inválida (ex.: 1 ou 1,5)." };
-  if (!UNITS.includes(unit)) return { error: "Escolha a unidade." };
-  if (price === undefined) return { error: "Preço inválido. Use, por exemplo, 2,50." };
-  const { error } = await c.supabase
-    .from("product_trims")
-    .insert({ org_id: orgId, product_id: productId, name, quantity, unit, unit_price_cents: price });
-  if (error) return { error: error.code === "42501" ? NO_PERMISSION : "Não foi possível adicionar o aviamento." };
+  const read = trimInsert(formData, await seesValues(c));
+  if ("error" in read) return read;
+  const { error } = await c.supabase.from("product_trims").insert({ org_id: orgId, product_id: productId, ...read.values });
+  if (error) return { error: dbErrorMessage(error, { noPermission: NO_PERMISSION, fallback: "Não foi possível adicionar o aviamento." }) };
   revalidatePath(c.path);
-  return { ok: `"${name}" adicionado.` };
+  return { ok: `"${read.values.name}" adicionado.` };
 }
 
 export async function deleteTrim(formData: FormData) {
@@ -365,8 +273,11 @@ export async function updatePilotMeasurements(orgId: string, productId: string, 
 export async function generateTechPack(orgId: string, productId: string): Promise<FormState> {
   const c = await ctx(orgId, productId);
   if (!c) return { error: "Sua sessão expirou ou o pedido é inválido." };
-  const src = await loadProductSources(c.supabase, orgId, productId);
+  // A ficha guarda o custo e não se reescreve: quem não vê valores não a gera (o banco também recusa).
+  if (!(await seesValues(c))) return { error: TECH_PACK_NEEDS_VALUES };
+  const src = await loadTechPackSources(c.supabase, orgId, productId);
   if (!src) return { error: "Produto não encontrado." };
+  if (src === "falhou") return { error: "Não foi possível ler os custos do produto, e a ficha não foi gerada. Tente de novo." };
   const { product, pattern, doc } = src;
   if (!product.pattern_id) return { error: "Ligue um molde ao produto antes de gerar a ficha." };
   if (!pattern) return { error: "O molde ligado ainda não tem versão salva." };

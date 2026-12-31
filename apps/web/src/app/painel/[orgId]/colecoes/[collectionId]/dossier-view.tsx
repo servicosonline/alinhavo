@@ -12,6 +12,7 @@ import {
   type CollectionDossierProductInput,
   type CollectionMixTarget,
 } from "@/lib/collection";
+import { HIDDEN_VALUE } from "@/lib/member-access";
 import { formatMoney } from "@/lib/money";
 
 /**
@@ -27,6 +28,7 @@ export function CollectionDossierView({
   products,
   mixTarget,
   costCeilingCents,
+  valuesHidden,
 }: {
   orgId: string;
   collectionName: string;
@@ -34,6 +36,8 @@ export function CollectionDossierView({
   products: CollectionDossierProductInput[];
   mixTarget: CollectionMixTarget;
   costCeilingCents: number | null;
+  /** Sem "Ver valores": os produtos vêm sem preço, teto e custo, e o quadro de custo diz que é oculto. */
+  valuesHidden: boolean;
 }) {
   const d = buildCollectionDossier(products, mixTarget, costCeilingCents);
   const carryovers = activeProducts(products).filter((p) => p.reissued_from_product_id !== null);
@@ -83,48 +87,55 @@ export function CollectionDossierView({
             </p>
           </div>
 
-          <div className="rounded-lg border border-tinta/15 bg-papel/50 p-3">
-            <p className="text-xs text-tinta-suave">Custo industrial médio × preço-alvo médio</p>
-            <p className="mt-1 font-mono text-base font-semibold text-tinta">
-              {d.avgIndustrialCostCents != null ? formatMoney(d.avgIndustrialCostCents) : "—"}{" "}
-              <span className="text-xs font-normal text-tinta-suave">
-                / alvo {d.avgTargetPriceCents != null ? formatMoney(d.avgTargetPriceCents) : "—"}
-              </span>
-            </p>
-            <p className="mt-0.5 text-[11px] text-tinta-suave" data-dossier-priced>
-              {d.priced.count} de {d.priced.of} {d.priced.of === 1 ? "produto" : "produtos"} com custo completo e alvo
-            </p>
-            {d.priced.missing.length > 0 && (
-              <ul className="mt-1 space-y-0.5 text-[11px] text-tinta-suave" data-dossier-missing-price>
-                {d.priced.missing.map((p) => (
-                  <li key={p.id}>
-                    <Link href={`/painel/${orgId}/produtos/${p.id}?aba=materiais`} className={ui.link}>
-                      {p.reference ? `${p.reference} · ` : ""}
-                      {p.name}
-                    </Link>
-                    : {p.lacks.join(", ")}
-                  </li>
-                ))}
-              </ul>
-            )}
-            {d.priced.missing.some((p) => p.costToFill) && (
-              <p className="mt-1 text-[11px] text-tinta-suave" data-dossier-cost-hint>
-                O custo vem da última ficha: lance o que falta em Materiais e gere uma ficha nova.
+          {valuesHidden ? (
+            <div className="rounded-lg border border-tinta/15 bg-papel/50 p-3" data-value-hidden>
+              <p className="text-xs text-tinta-suave">Custo industrial médio × preço-alvo médio</p>
+              <p className="mt-1 text-sm text-tinta-suave">{HIDDEN_VALUE}.</p>
+            </div>
+          ) : (
+            <div className="rounded-lg border border-tinta/15 bg-papel/50 p-3">
+              <p className="text-xs text-tinta-suave">Custo industrial médio × preço-alvo médio</p>
+              <p className="mt-1 font-mono text-base font-semibold text-tinta">
+                {d.avgIndustrialCostCents != null ? formatMoney(d.avgIndustrialCostCents) : "—"}{" "}
+                <span className="text-xs font-normal text-tinta-suave">
+                  / alvo {d.avgTargetPriceCents != null ? formatMoney(d.avgTargetPriceCents) : "—"}
+                </span>
               </p>
-            )}
-            {d.ceiling.of > 0 && (
-              <p className="mt-1 text-[11px] text-tinta-suave" data-dossier-ceiling>
-                {costCeilingCents != null ? `Teto da coleção ${formatMoney(costCeilingCents)}: ` : "Teto por produto: "}
-                {[
-                  `${d.ceiling.within} de ${d.ceiling.of} dentro`,
-                  d.overCeilingCount > 0 && `${d.overCeilingCount} acima`,
-                  d.ceiling.unknown > 0 && `${d.ceiling.unknown} sem custo completo`,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
+              <p className="mt-0.5 text-[11px] text-tinta-suave" data-dossier-priced>
+                {d.priced.count} de {d.priced.of} {d.priced.of === 1 ? "produto" : "produtos"} com custo completo e alvo
               </p>
-            )}
-          </div>
+              {d.priced.missing.length > 0 && (
+                <ul className="mt-1 space-y-0.5 text-[11px] text-tinta-suave" data-dossier-missing-price>
+                  {d.priced.missing.map((p) => (
+                    <li key={p.id}>
+                      <Link href={`/painel/${orgId}/produtos/${p.id}?aba=materiais`} className={ui.link}>
+                        {p.reference ? `${p.reference} · ` : ""}
+                        {p.name}
+                      </Link>
+                      : {p.lacks.join(", ")}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {d.priced.missing.some((p) => p.costToFill) && (
+                <p className="mt-1 text-[11px] text-tinta-suave" data-dossier-cost-hint>
+                  O custo vem da última ficha: lance o que falta em Materiais e gere uma ficha nova.
+                </p>
+              )}
+              {d.ceiling.of > 0 && (
+                <p className="mt-1 text-[11px] text-tinta-suave" data-dossier-ceiling>
+                  {costCeilingCents != null ? `Teto da coleção ${formatMoney(costCeilingCents)}: ` : "Teto por produto: "}
+                  {[
+                    `${d.ceiling.within} de ${d.ceiling.of} dentro`,
+                    d.overCeilingCount > 0 && `${d.overCeilingCount} acima`,
+                    d.ceiling.unknown > 0 && `${d.ceiling.unknown} sem custo completo`,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </p>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="grid gap-4 md:grid-cols-2">

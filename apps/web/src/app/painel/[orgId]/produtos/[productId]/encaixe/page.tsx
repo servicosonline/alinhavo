@@ -16,6 +16,8 @@ import { ui } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { clothNotes, crossGrainText, DEFAULT_WIDTH_MM, formatDemand, formatEfficiency, formatMeters, formatPerGarment, markerReference } from "@/lib/encaixe/marker";
 import { isUuid } from "@/lib/ids";
+import { canSeeValues } from "@/lib/member-access";
+import { readFabricPrices } from "@/lib/product-values";
 import { PlanLock } from "@/components/plan-lock";
 import { canNest, getMember, getOrgPlan } from "@/lib/org-access";
 import { planAllows } from "@/lib/plans";
@@ -63,7 +65,7 @@ async function Encaixe({ params, searchParams }: Pick<Props, "params" | "searchP
       ? supabase.from("patterns").select("id, name, current_version").eq("id", p.pattern_id).eq("org_id", orgId).maybeSingle()
       : Promise.resolve({ data: null }),
     p.fabric_id
-      ? supabase.from("fabrics").select("name, preset, width_mm, price_cents, weight_gsm, rapport_warp_mm, rapport_weft_mm, selvage_mm, tubular").eq("id", p.fabric_id).eq("org_id", orgId).maybeSingle()
+      ? supabase.from("fabrics").select("name, preset, width_mm, weight_gsm, rapport_warp_mm, rapport_weft_mm, selvage_mm, tubular").eq("id", p.fabric_id).eq("org_id", orgId).maybeSingle()
       : Promise.resolve({ data: null }),
     supabase
       .from("markers")
@@ -106,10 +108,16 @@ async function Encaixe({ params, searchParams }: Pick<Props, "params" | "searchP
   const block = doc && pattern ? await otherBlockDocument(supabase, orgId, pattern.id) : null;
 
   const chosen = selected !== null ? markers.find((m) => m.number === selected) : undefined;
-  const { data: chosenRow } = chosen ? await supabase.from("markers").select("layout, fabric_id, fabrics(price_cents)").eq("id", chosen.id).maybeSingle() : { data: null };
+  const { data: chosenRow } = chosen ? await supabase.from("markers").select("layout, fabric_id").eq("id", chosen.id).maybeSingle() : { data: null };
   const chosenLayout = readMarkerLayout(chosenRow?.layout);
   // O preço do risco salvo é o do tecido dele, como em Resultados (Fase 14.5); sem tecido guardado, o do produto.
-  const chosenPriceCents = chosenRow?.fabric_id ? (chosenRow.fabrics?.price_cents ?? null) : (fabric?.price_cents ?? null);
+  // Preço do tecido só para quem tem "Ver valores"; sem o acesso, nem é lido.
+  const seeValues = canSeeValues(member);
+  const fabricIds = [...new Set([p.fabric_id, chosenRow?.fabric_id].filter((id): id is string => !!id))];
+  const prices = seeValues ? await readFabricPrices(supabase, orgId, fabricIds) : new Map<string, { price_cents: number | null }>();
+  if (prices === "falhou") throw new Error("Encaixe: a leitura dos preços falhou.");
+  const productPriceCents = (p.fabric_id ? prices.get(p.fabric_id)?.price_cents : null) ?? null;
+  const chosenPriceCents = chosenRow?.fabric_id ? (prices.get(chosenRow.fabric_id)?.price_cents ?? null) : productPriceCents;
   // Mexer à mão só vale na versão atual: o servidor confere as peças contra ela.
   const outdated =
     !!chosen &&
@@ -180,7 +188,8 @@ async function Encaixe({ params, searchParams }: Pick<Props, "params" | "searchP
                 }
               : null
           }
-          fabricPriceCents={fabric?.price_cents ?? null}
+          fabricPriceCents={productPriceCents}
+          valuesHidden={!seeValues}
           fabricWeightGsm={fabric?.weight_gsm ?? null}
           rolls={rolls}
           reference={reference}
@@ -212,6 +221,7 @@ async function Encaixe({ params, searchParams }: Pick<Props, "params" | "searchP
             canEdit={canEdit}
             lockedReason={lockedReason}
             priceCentsPerMeter={chosenPriceCents}
+            valuesHidden={!seeValues}
             weightGsm={fabric?.weight_gsm ?? null}
             reference={reference}
           />

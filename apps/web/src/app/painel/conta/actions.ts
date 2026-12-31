@@ -102,6 +102,31 @@ export async function removeAiApp(formData: FormData): Promise<void> {
   revalidatePath("/painel/conta");
 }
 
+/** Marca a exclusão da conta para daqui a 7 dias. Quem confere o e-mail e o que impede é o banco. */
+export async function requestAccountDeletion(_prev: FormState, formData: FormData): Promise<FormState> {
+  await requireUser("/painel/conta");
+  const email = String(formData.get("email") ?? "").slice(0, 320);
+  const { error } = await (await createClient()).rpc("request_account_deletion", { p_email: email });
+  if (error) {
+    console.error("[conta] exclusão não marcada:", error.code);
+    return { error: dbErrorMessage(error, { ...TEXTS, fallback: "Não conseguimos marcar a exclusão agora. Tente de novo em instantes." }) };
+  }
+  revalidatePath("/painel/conta");
+  return { ok: "Exclusão marcada." };
+}
+
+/** Desiste da exclusão antes do prazo. */
+export async function cancelAccountDeletion(): Promise<FormState> {
+  await requireUser("/painel/conta");
+  const { error } = await (await createClient()).rpc("cancel_account_deletion");
+  if (error) {
+    console.error("[conta] exclusão não cancelada:", error.code);
+    return { error: "Não conseguimos cancelar a exclusão. Tente de novo; se não der, fale com o suporte." };
+  }
+  revalidatePath("/painel/conta");
+  return { ok: "Exclusão cancelada. A sua conta continua como antes." };
+}
+
 /** Primeiro acesso: as boas-vindas já foram vistas. */
 export async function markWelcomeSeen(): Promise<void> {
   const user = await requireUser("/painel");

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { balanceText, contractorMoney, contractorSummaries, contractorTotals, lotFromRow, lotState, missingPieces, parsePercent, readSentQuantities, type ContractorLot } from "./contractors";
+import { balanceText, contractorMoney, contractorSummaries, contractorTotals, lotFromRow, lotState, missingPieces, parsePercent, rateText, readSentQuantities, type ContractorLot } from "./contractors";
 
 const TODAY = "2026-12-16";
 
@@ -88,26 +88,58 @@ describe("contractorSummaries (o Pronto quando da 11.7: três facções, produto
   const s = contractorSummaries(["A", "B", "C"], lots, payments, TODAY);
 
   it("A: 28 × 8,00 devidos, 100,00 pagos; 40 peças atrasadas na segunda remessa", () => {
-    expect(s.get("A")).toEqual({ piecesHeld: 40, openLots: 1, lateLots: 1, earnedCents: 22400, paidCents: 10000, balanceCents: 12400 });
+    expect(s.get("A")).toEqual({ piecesHeld: 40, openLots: 1, lateLots: 1, earnedCents: 22400, paidCents: 10000, balanceCents: 12400, unpricedLots: 0 });
   });
 
   it("B: 76 × 8,50 + 3 × 8,50 × 50% na primeira, 10 × 9,00 na segunda", () => {
     // 64.600 + 1.275 = 65.875 (pago) e 9.000 da parcial.
-    expect(s.get("B")).toEqual({ piecesHeld: 10, openLots: 1, lateLots: 0, earnedCents: 74875, paidCents: 65875, balanceCents: 9000 });
+    expect(s.get("B")).toEqual({ piecesHeld: 10, openLots: 1, lateLots: 0, earnedCents: 74875, paidCents: 65875, balanceCents: 9000, unpricedLots: 0 });
   });
 
   it("C: a cancelada não deve nada; 10 peças com ela, sem prazo", () => {
-    expect(s.get("C")).toEqual({ piecesHeld: 10, openLots: 1, lateLots: 0, earnedCents: 0, paidCents: 0, balanceCents: 0 });
+    expect(s.get("C")).toEqual({ piecesHeld: 10, openLots: 1, lateLots: 0, earnedCents: 0, paidCents: 0, balanceCents: 0, unpricedLots: 0 });
   });
 
   it("o total é a soma das três", () => {
-    expect(contractorTotals(s.values())).toEqual({ piecesHeld: 60, openLots: 3, lateLots: 1, earnedCents: 97275, paidCents: 75875, owedCents: 21400, advancedCents: 0 });
+    expect(contractorTotals(s.values())).toEqual({ piecesHeld: 60, openLots: 3, lateLots: 1, earnedCents: 97275, paidCents: 75875, owedCents: 21400, advancedCents: 0, unpricedLots: 0 });
   });
 
   it("pagar a mais deixa o saldo negativo (adiantado), e o adiantado a uma não desconta a dívida com outra", () => {
     const m = contractorSummaries(["A", "B"], [lot({ id: "x", contractorId: "B", status: "concluido", returnedFirstQty: 10 })], [{ contractorId: "A", amountCents: 500 }], TODAY);
     expect(m.get("A")!.balanceCents).toBe(-500);
     expect(contractorTotals(m.values())).toMatchObject({ owedCents: 8000, advancedCents: 500 });
+  });
+});
+
+describe("valor a combinar (Fase 18.5)", () => {
+  const lots = [
+    lot({ id: "p", contractorId: "f", status: "concluido", returnedFirstQty: 10 }),
+    lot({ id: "c", contractorId: "f", status: "concluido", returnedFirstQty: 10, rateCents: null }),
+    lot({ id: "x", contractorId: "f", status: "cancelado", rateCents: null }),
+  ];
+
+  it("fica fora da soma, contado à parte, e nunca vira R$ 0,00", () => {
+    expect(lotState(lots[1]!, TODAY).earnedCents).toBeNull();
+    expect(lotState(lots[2]!, TODAY).earnedCents).toBe(0);
+    const s = contractorSummaries(["f"], lots, [], TODAY).get("f")!;
+    expect(s).toMatchObject({ earnedCents: 8000, balanceCents: 8000, unpricedLots: 1 });
+    expect(contractorTotals([s]).unpricedLots).toBe(1);
+    expect(rateText(null)).toBe("a combinar");
+    expect(balanceText(0, 1)).toBe("a combinar");
+    expect(balanceText(8000, 1).replace(/\s/g, " ")).toBe("R$ 80,00 + a combinar");
+    expect(balanceText(0).replace(/\s/g, " ")).toBe("R$ 0,00");
+  });
+
+  it("o mesmo saldo em Facções e na OP", () => {
+    const payments = [{ contractorId: "f", lotId: "p", amountCents: 3000 }];
+    const money = contractorMoney(["f"], lots, payments, TODAY);
+    expect(money.balances.get("f")).toEqual({ cents: 5000, unpricedLots: 1 });
+    expect(contractorSummaries(["f"], lots, payments, TODAY).get("f")!.balanceCents).toBe(5000);
+  });
+
+  it("a linha do banco sem valor continua sem valor", () => {
+    const row = { id: "x", contractor_id: "f", status: "enviado" as const, rate_cents: null, second_quality_pct: 0, sent_quantities: {}, returned_first_qty: 0, returned_second_qty: 0, lost_qty: 0, due_on: null };
+    expect(lotFromRow(row).rateCents).toBeNull();
   });
 });
 
@@ -157,8 +189,8 @@ describe("contractorMoney (a OP)", () => {
     const money = contractorMoney(["f"], lots, payments, TODAY);
     expect(money.paidByLot.get("a")).toBe(5000);
     expect(money.paidByLot.get("b")).toBeUndefined();
-    expect(money.balances.get("f")).toBe(12000 - 6000);
-    expect(money.balances.get("f")).toBe(contractorSummaries(["f"], lots, payments, TODAY).get("f")!.balanceCents);
+    expect(money.balances.get("f")).toEqual({ cents: 12000 - 6000, unpricedLots: 0 });
+    expect(money.balances.get("f")!.cents).toBe(contractorSummaries(["f"], lots, payments, TODAY).get("f")!.balanceCents);
   });
 
   it("pagamento a mais aparece como adiantado", () => {

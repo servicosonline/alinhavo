@@ -29,6 +29,8 @@ import { useKept } from "@/lib/use-kept";
 import { ui } from "../ui";
 import { StudioPanel } from "./studio-panel";
 import { addCaptures, type Capture } from "@/lib/prova/captures";
+import { RequestForm } from "./request-form";
+import type { FittingAdjustment } from "@/lib/supabase/database.types";
 import { AdjustPanel, type AdjustPreset, type ProvaSaveMode } from "./adjust-panel";
 import { EasePanel } from "./ease-panel";
 import { SitPanel } from "./sit-panel";
@@ -141,6 +143,8 @@ type Props = {
    * `null` = o elemento ainda está montando.
    */
   controlsTarget?: HTMLElement | null;
+  /** Avisa a cor do tecido escolhido (o modo Estampa do editor pinta as peças com ela). */
+  onFabricColor?: (hex: string) => void;
   /** Tecidos cadastrados pela confecção (com propriedades e foto); sem eles, só a biblioteca. */
   fabricOptions?: ProvaFabricOption[];
   /** Tecido cadastrado que já começa escolhido (o do produto ligado ao molde). */
@@ -188,7 +192,7 @@ function writeStoredTargets(key: string, targets: EaseTargets): boolean {
   }
 }
 
-export function ProvaStudio({ doc: sourceDoc, measurementsBySize: measurementsProp, estimatedBySize, saveMode, approval, catalogPhoto, virtualFitting, lookOptions = NO_LOOK, controlsTarget, fabricOptions = NO_FABRICS, defaultFabricId = null, productFabric, loadFabricPhoto, bodyLibrary, easeKey, start }: Props) {
+export function ProvaStudio({ doc: sourceDoc, measurementsBySize: measurementsProp, estimatedBySize, saveMode, approval, catalogPhoto, virtualFitting, lookOptions = NO_LOOK, controlsTarget, onFabricColor, fabricOptions = NO_FABRICS, defaultFabricId = null, productFabric, loadFabricPhoto, bodyLibrary, easeKey, start }: Props) {
   const split = controlsTarget !== undefined;
   // Ação do painel que revalida a rota (gerar o link, por exemplo) atualiza a página, e os mesmos dados
   // voltam em objetos novos. O que entra na montagem da Prova é comparado pelo conteúdo (`useKept`: as
@@ -224,6 +228,8 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize: measurementsPr
   const [runCount, setRunCount] = useState(0);
   const [easeBefore, setEaseBefore] = useState<{ doc: PatternDocument; size: string; cloth: ClothState; run: number; readings: EaseReading[] } | null>(null);
   const [pendingBusy, setPendingBusy] = useState(false);
+  // Pedido à modelista em envio, ou sem resposta: os ajustes não mudam até mandar de novo ou desfazer.
+  const [requestLocked, setRequestLocked] = useState(false);
   const storedTargets = useSyncExternalStore(
     subscribeTargets,
     () => (easeKey ? readStoredTargets(easeKey) : null),
@@ -359,6 +365,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize: measurementsPr
   // Com a foto do tecido, a cor vem dela (o material fica branco para não tingir).
   const color = photo ? "#ffffff" : FABRIC_COLOR[fabric];
   const colorRef = useRef(color);
+  useEffect(() => onFabricColor?.(FABRIC_COLOR[fabric]), [onFabricColor, fabric]);
   /** Lavagem escolhida; vale só com jeans e sem a foto do tecido (a foto já traz a cor). */
   const [washChosen, setWashChosen] = useState<WashId>("crua");
   const wash: WashId = washable(fabric) && !photo ? washChosen : "crua";
@@ -676,8 +683,8 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize: measurementsPr
     setEaseBefore(maps && maps.ease.length > 0 ? { doc: next, size, cloth, run: runCount, readings: maps.ease } : null);
 
   // Ver antes de salvar: o ajuste entra só na tela; a barra "Ajuste em prova" salva ou desfaz.
-  const previewed = (next: PatternDocument, message: string, text: string) => {
-    setPending({ source: sourceDoc, ...addPreview(pendingNow, doc, message) });
+  const previewed = (next: PatternDocument, message: string, text: string, adjustment: FittingAdjustment) => {
+    setPending({ source: sourceDoc, ...addPreview(pendingNow, doc, message, adjustment) });
     setPendingError(null);
     applied(next, text);
   };
@@ -692,18 +699,26 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize: measurementsPr
     setPending(null);
     setNotice(`Versão ${saved.version} salva: ${pendingMessage.replace(/^Prova: /, "")}.`);
   };
-  const undoPending = () => {
+  /** Volta ao molde de antes dos ajustes: o próximo ajuste (e o próximo pedido) parte sempre da versão salva. */
+  const leavePending = (text: string) => {
     if (!pendingNow) return;
     setWork({ source: sourceDoc, doc: pendingNow.before });
     setPending(null);
     setPendingError(null);
+    setRequestLocked(false);
     setSelected(null);
     setPreset(null);
-    setNotice("Ajuste desfeito: a Prova voltou ao molde salvo.");
+    setNotice(text);
     rememberEase(pendingNow.before);
   };
+  const undoPending = () => leavePending("Ajuste desfeito: a Prova voltou ao molde salvo.");
+  const requester = saveMode.kind === "save" || saveMode.kind === "request" ? saveMode.request : undefined;
+  const requestSent = (count: number) =>
+    leavePending(`Pedido enviado à modelista: ${count === 1 ? "1 ajuste" : `${count} ajustes`}. A Prova voltou à versão ${requester?.version ?? "salva"} do molde.`);
+  /** O que fazer com o ajuste em prova antes de usar a versão salva. */
+  const settlePending = saveMode.kind === "request" ? "Peça à modelista ou desfaça o ajuste em prova" : "Salve ou desfaça o ajuste em prova";
   // O link de aprovação sai da versão salva: com ajuste em prova, salve ou desfaça antes.
-  const approvalNow = approval && pendingNow ? { ...approval, blocked: "Salve ou desfaça o ajuste em prova antes de pedir aprovação." } : approval;
+  const approvalNow = approval && pendingNow ? { ...approval, blocked: `${settlePending} antes de pedir aprovação.` } : approval;
   const adjustFromEase = (region: EaseRegion, s: EaseSuggestion) => {
     const name = EASE_REGION_AT[region];
     const local = s.at.some((t) => t !== null);
@@ -979,7 +994,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize: measurementsPr
       {mode === "grade" && <GradeView doc={sewn} worn={worn} cloth={doc.shrinkage ? cloth : undefined} measurementsBySize={measurementsBySize} estimatedBySize={estimatedBySize} fabric={fabric} pose={pose} bodyKind={bodyKind} sex={sex} color={color} view={view === "fio" ? "tecido" : view} layer={layer} extras={extras} quality={quality} />}
       <div
         ref={viewRef}
-        className={`${mode === "grade" ? "hidden" : "relative"} h-[50vh] min-h-[18rem] overflow-hidden rounded-lg border border-tinta/15 bg-papel ${split ? "lg:h-[calc(100vh-15rem)]" : "lg:h-[calc(100vh-10rem)]"}`}
+        className={`${mode === "grade" ? "hidden" : "relative"} h-[var(--prova-altura,50vh)] min-h-[var(--prova-minimo,18rem)] overflow-hidden rounded-lg border border-tinta/15 bg-papel ${split ? "lg:h-[calc(100vh-15rem)]" : "lg:h-[calc(100vh-10rem)]"}`}
       >
         {status.kind === "loading" && (
           <p className="absolute inset-x-0 top-3 text-center text-xs text-tinta-suave" role="status">
@@ -1415,7 +1430,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize: measurementsPr
               size={size}
               setup={virtualSetup}
               easeNote={pose === "sentada" ? sitNoteFrom(sit) : pose === "em-pe" && easeSettled && maps ? easeNoteFrom(maps.ease, maps.crotch) : ""}
-              blocked={pendingNow ? "Salve ou desfaça o ajuste em prova antes de registrar: o diário guarda uma versão salva do molde." : null}
+              blocked={pendingNow ? `${settlePending} antes de registrar: o diário guarda uma versão salva do molde.` : null}
             />
           )}
         </CapturesPanel>
@@ -1444,10 +1459,20 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize: measurementsPr
           }}
           mode={saveMode}
           onApplied={applied}
-          onPreview={saveMode.kind === "save" ? previewed : undefined}
+          onPreview={saveMode.kind === "save" || saveMode.kind === "request" ? previewed : undefined}
           preset={preset}
-          disabled={status.kind === "loading" || status.kind === "error"}
+          disabled={status.kind === "loading" || status.kind === "error" || requestLocked}
         />
+        {pendingNow && saveMode.kind === "request" && (
+          <div className={`${ui.card} space-y-2 border-linha/40 p-4 text-xs`} data-adjust-pending>
+            <p className="font-medium">Ajuste em prova, ainda não pedido</p>
+            <p className="text-tinta-suave">{pendingMessage.replace(/^Prova: /, "")}</p>
+            <RequestForm requester={saveMode.request} adjustments={pendingNow.adjustments} size={size} onLock={setRequestLocked} onSent={requestSent} />
+            <button type="button" className={`${ui.buttonGhost} min-h-11 w-full`} onClick={undoPending} data-adjust-undo>
+              Desfazer
+            </button>
+          </div>
+        )}
         {pendingNow && saveMode.kind === "save" && (
           <div className={`${ui.card} space-y-2 border-linha/40 p-4 text-xs`} data-adjust-pending>
             <p className="font-medium">Ajuste em prova, ainda não salvo</p>
@@ -1459,13 +1484,24 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize: measurementsPr
             )}
             {saveMode.extra}
             <div className="flex gap-2">
-              <button type="button" className={`${ui.buttonPrimary} flex-1`} onClick={savePending} disabled={pendingBusy} data-adjust-save>
+              <button type="button" className={`${ui.buttonPrimary} flex-1`} onClick={savePending} disabled={pendingBusy || requestLocked} data-adjust-save>
                 {pendingBusy ? "Salvando…" : `Salvar como versão ${saveMode.nextVersion}`}
               </button>
               <button type="button" className={ui.buttonGhost} onClick={undoPending} disabled={pendingBusy} data-adjust-undo>
                 Desfazer
               </button>
             </div>
+            {saveMode.request && (
+              <RequestForm
+                secondary
+                requester={saveMode.request}
+                adjustments={pendingNow.adjustments}
+                size={size}
+                disabled={pendingBusy}
+                onLock={setRequestLocked}
+                onSent={requestSent}
+              />
+            )}
           </div>
         )}
         {notice && (

@@ -12,14 +12,16 @@ import { getSupabaseConfig } from "@/lib/supabase/config";
 import type { Json, SubcontractLotStatus } from "@/lib/supabase/database.types";
 import { createClient } from "@/lib/supabase/server";
 import { noAccessText } from "@/lib/member-access";
+import { canManageLots, canSeeValues, getMember, getOrgPlan } from "@/lib/org-access";
 
 const NO_PERMISSION = noAccessText("producao");
 const VALID_STATUSES: SubcontractLotStatus[] = ["enviado", "parcial", "concluido", "cancelado"];
 
 async function ctx(orgId: unknown, productId: unknown) {
   if (!getSupabaseConfig() || !isUuid(orgId) || !isUuid(productId)) return null;
-  if (!(await getCurrentUser())) return null;
-  return { supabase: await createClient(), orgId, productId, path: `/painel/${orgId}/produtos/${productId}` };
+  const user = await getCurrentUser();
+  if (!user) return null;
+  return { supabase: await createClient(), userId: user.id, orgId, productId, path: `/painel/${orgId}/produtos/${productId}` };
 }
 
 export async function createSubcontractLot(
@@ -71,6 +73,11 @@ export async function createSubcontractLot(
     .maybeSingle();
   const nextNumber = (lastRow?.number ?? 0) + 1;
 
+  // Sem "Ver valores" (ou sem o campo no formulário) a remessa nasce a combinar, nunca com R$ 0,00 (Fase 18.5).
+  const member = await getMember(c.supabase, orgId, c.userId);
+  if (!member) return { error: "Não foi possível conferir o seu acesso. Tente de novo." };
+  const priced = canSeeValues(member) && formData.has("rate");
+
   const { data: inserted, error } = await c.supabase.from("product_subcontract_lots").insert({
     org_id: orgId,
     product_id: productId,
@@ -80,7 +87,7 @@ export async function createSubcontractLot(
     contractor_contact: contractorContact,
     colorway_name: colorwayName,
     due_on: dueOn,
-    rate_cents: rateCents ?? 0,
+    rate_cents: priced ? (rateCents ?? 0) : null,
     sent_quantities: sentQuantities as unknown as Json,
     seam_notes: seamNotes,
     order_id: orderId,
@@ -95,6 +102,33 @@ export async function createSubcontractLot(
     revalidatePath(`/painel/${orgId}/producao/${orderId}`);
   }
   return { ok: `Romaneio de facção nº ${nextNumber} registrado (${totalSent} peças para ${inserted?.contractor_name ?? contractorName}).` };
+}
+
+/** Informar o valor por peça de uma remessa que ficou "a combinar" (Fase 18.5). */
+export async function setSubcontractRate(orgId: string, productId: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  const c = await ctx(orgId, productId);
+  if (!c) return { error: "Sua sessão expirou ou o pedido é inválido." };
+  const lotId = String(formData.get("lotId") ?? "").trim();
+  if (!isUuid(lotId)) return { error: "Romaneio inválido." };
+  const rateCents = parseMoneyToCents(formData.get("rate"));
+  if (!rateCents || rateCents <= 0) return { error: "Informe o valor por peça, por exemplo 8,50." };
+  const [member, plan] = await Promise.all([getMember(c.supabase, orgId, c.userId), getOrgPlan(c.supabase, orgId)]);
+  if (!canManageLots(member, plan)) return { error: NO_PERMISSION };
+  if (!canSeeValues(member)) return { error: noAccessText("valores") };
+  const { data, error } = await c.supabase
+    .from("product_subcontract_lots")
+    .update({ rate_cents: rateCents })
+    .eq("id", lotId)
+    .eq("org_id", orgId)
+    .eq("product_id", productId)
+    .select("id");
+  if (error) return { error: dbErrorMessage(error, { noPermission: NO_PERMISSION, fallback: "Não foi possível salvar o valor." }) };
+  // A RLS não dá erro quando recusa a mudança: sem linha de volta, nada foi gravado.
+  if (!data || data.length === 0) return { error: NO_PERMISSION };
+  revalidatePath(c.path);
+  revalidatePath(`/painel/${orgId}/faccoes`, "layout");
+  revalidatePath(`/painel/${orgId}/producao`, "layout");
+  return { ok: "Valor salvo." };
 }
 
 export async function updateSubcontractReturn(

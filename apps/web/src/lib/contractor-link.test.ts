@@ -75,7 +75,14 @@ describe("link da facção", () => {
     })!;
     expect(lotMoney(v.lots[0]!)).toEqual({ checkedCents: 8000, toCheckCents: 20800 });
     expect(lotMoney(v.lots[1]!)).toEqual({ checkedCents: 24000, toCheckCents: null });
-    expect(viewTotals(v.lots)).toEqual({ checkedCents: 32000, toCheckCents: 12800 });
+    expect(viewTotals(v.lots)).toEqual({ checkedCents: 32000, toCheckCents: 12800, unpricedLots: 0 });
+  });
+
+  it("remessa a combinar não mostra R$ 0,00 nem entra no total (Fase 18.5)", () => {
+    const v = readContractorView({ org_name: "Ateliê", contractor_name: "Facção A", lots: [raw({ rate_cents: null, returned_first_qty: 30, status: "concluido" })] })!;
+    expect(v.lots[0]!.rateCents).toBeNull();
+    expect(lotMoney(v.lots[0]!).checkedCents).toBeNull();
+    expect(viewTotals(v.lots)).toEqual({ checkedCents: 0, toCheckCents: 0, unpricedLots: 1 });
   });
 });
 

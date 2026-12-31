@@ -52,6 +52,11 @@ export const SUPPORT_FAQ: FaqItem[] = [
     tags: "prova 3d manequim vestir simular",
   },
   {
+    q: "Como ponho uma estampa na roupa?",
+    a: "No editor do molde, clique em Estampa, ao lado de Molde. As peças aparecem abertas e a Prova 3D ao lado. Clique em Arte nova, solte o arquivo em cima da peça ou cole com Ctrl+V. Arraste a arte para mover, puxe um canto para mudar o tamanho e use a bolinha de cima para girar: a roupa em 3D acompanha. Os botões Peito, Costas, Manga direita e os outros já põem a arte num lugar comum, numa medida inicial que você ajusta. Na faixa da barra, use Copiar para as costas. Em Camadas você esconde, copia, apaga e muda a ordem das artes. O molde não muda enquanto a Estampa está aberta.",
+    tags: "estampa estampar arte logo imagem desenho silk serigrafia sublimacao dtf peito costas manga nuca faixa barra camada posicionar",
+  },
+  {
     q: "Como provo em plus size, petite ou 60+?",
     a: "Para tamanhos maiores, abra a tabela em Tabelas de medidas e use Estender a tabela: os tamanhos novos seguem o passo dos dois últimos e ficam marcados como estimados até você digitar a medida certa ou confirmar. Inclua os mesmos tamanhos na grade do molde. Para petite e 60+, na Prova abra o painel do corpo (Manequim ou Corpo realista, pelo corpo escolhido) e escolha o Tipo de corpo. Tudo isso é estimativa: a Prova avisa Corpo estimado, e o que vale é a medida tirada numa pessoa.",
     tags: "plus size petite idosa 60 tamanho grande estender tabela corpo estimado medidas",
@@ -108,7 +113,7 @@ export const SUPPORT_FAQ: FaqItem[] = [
   },
   {
     q: "Como registro a prova da piloto e lacro a peça para produção?",
-    a: "Na página do produto, aba Provas, registre as provas de caimento no Diário de provas. Com a última prova aprovada, clique em Lacrar piloto: a ficha técnica sai junto, e sai Definitiva quando já há risco do encaixe e grade de corte. Se alguma medida da piloto estiver fora da tolerância, o app pede o motivo.",
+    a: "Na página do produto, aba Provas, registre as provas de caimento no Diário de provas. Com a última prova aprovada, clique em Lacrar piloto: a ficha técnica sai junto, e sai Definitiva quando já há risco do encaixe e grade de corte. Se alguma medida da piloto estiver fora da tolerância, o app pede o motivo. Sem o acesso Ver valores você lacra do mesmo jeito, e a ficha sai depois, gerada por alguém que tenha esse acesso.",
     tags: "diario prova caimento piloto lacre lacrar liberar produção",
   },
   {
@@ -133,7 +138,7 @@ export const SUPPORT_FAQ: FaqItem[] = [
   },
   {
     q: "Como emito o Romaneio de Facção e confiro o retorno de 1ª e 2ª escolha?",
-    a: "Na página do produto, aba Produção, em Romaneio de Facção (Remessa e Retorno), cadastre a facção, o valor por peça e a grade enviada. Baixe o PDF para assinar na entrega e, quando o lote voltar, preencha 1ª escolha, 2ª escolha e extravio de cada tamanho para calcular o líquido a pagar. Se a remessa saiu de uma ordem de produção, dá para fazer tudo na própria OP, em Produção: Avisar no WhatsApp, Conferir e Baixar Romaneio. Se a facção confirmou pelo link que recebeu menos peças, a diferença aparece como não chegou, por tamanho, e não conta como peça com ela.",
+    a: "Na página do produto, aba Produção, em Romaneio de Facção (Remessa e Retorno), cadastre a facção, o valor por peça e a grade enviada. Baixe o PDF para assinar na entrega e, quando o lote voltar, preencha 1ª escolha, 2ª escolha e extravio de cada tamanho para calcular o líquido a pagar. Para ver e informar o valor por peça é preciso o acesso Ver valores; sem ele, a remessa sai com o valor \"a combinar\" e quem vê valores é avisado para informar (botão Informar valor, na OP ou na aba Produção). Se a remessa saiu de uma ordem de produção, dá para fazer tudo na própria OP, em Produção: Avisar no WhatsApp, Conferir e Baixar Romaneio. Se a facção confirmou pelo link que recebeu menos peças, a diferença aparece como não chegou, por tamanho, e não conta como peça com ela.",
     tags: "romaneio facção remessa retorno lote primeira segunda escolha perda extravio pdf costura tamanho falta não chegou recebido",
   },
   {
@@ -158,18 +163,23 @@ export const SUPPORT_FAQ: FaqItem[] = [
   },
   {
     q: "Como calculo o custo-minuto de costura e monto a sequência operacional?",
-    a: "Em Configurações › Geral, informe o Custo-minuto da fábrica (R$/min). Depois, na aba Materiais do produto, em Sequência operacional, adicione as etapas de costura com máquina e tempo padrão em minutos para calcular o custo pelo minuto costurado e receber um aviso se o valor pago na facção ficar abaixo.",
+    a: "Em Configurações › Geral, informe o Custo-minuto da fábrica (R$/min). Depois, na aba Materiais do produto, em Sequência operacional, adicione as etapas de costura com máquina e tempo padrão em minutos para calcular o custo pelo minuto costurado e receber um aviso se o valor pago na facção ficar abaixo. Sem o acesso Ver valores, dá para montar as etapas e os tempos, mas os custos não aparecem.",
     tags: "custo minuto costurado sequencia operacional costura maquina overloque galoneira faccao poka yoke",
   },
   {
     q: "De onde sai o custo da peça?",
-    a: "Na aba Materiais, o custo usa o consumo do risco do encaixe, na largura do tecido ou de uma OP. Sem risco, vale o medido na piloto; sem piloto, uma estimativa pela área das peças. A ficha técnica faz a mesma conta. Se algo mudou depois da última ficha, a tela avisa: gere outra para os dois ficarem iguais.",
+    a: "Na aba Materiais, o custo usa o consumo do risco do encaixe, na largura do tecido ou de uma OP. Sem risco, vale o medido na piloto; sem piloto, uma estimativa pela área das peças. A ficha técnica faz a mesma conta. Se algo mudou depois da última ficha, a tela avisa: gere outra para os dois ficarem iguais. Para ver o custo e gerar a ficha é preciso o acesso Ver valores; sem ele, a tela, o PDF e a planilha mostram os metros e os materiais, sem os valores em reais.",
     tags: "custo peça preço consumo tecido risco encaixe piloto ficha diferente",
   },
   {
     q: "Por que a economia do encaixe está em R$ 0 em Resultados?",
     a: "Só conta o tecido cortado: a OP precisa ter o risco do encaixe e sair do corte, ou ter os metros dos rolos confirmados. Confira também se o aproveitamento do risco está preenchido em Como era antes. O que ainda não foi cortado aparece à parte, em Economia prevista.",
     tags: "resultados economia zero roi encaixe op cortada prevista aproveitamento",
+  },
+  {
+    q: "Por que aparece \"Valor oculto para o seu acesso\"?",
+    a: "Preços, custos, tetos e a economia em reais são de quem tem o acesso Ver valores; o dono e os admins sempre têm. Sem ele, Tecidos, Coleções, Encaixe e Resultados continuam com o restante (medidas, metros, aproveitamento, andamento) e os formulários não mostram os campos de valor: salvar não apaga o que já está gravado.",
+    tags: "valor oculto acesso ver valores preco sumiu",
   },
   {
     q: "Esqueci a senha.",

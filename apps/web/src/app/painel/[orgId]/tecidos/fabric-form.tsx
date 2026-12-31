@@ -3,6 +3,7 @@
 import { DRAPE_DEFAULT, FABRIC_PRESETS, FABRIC_TUNING_RANGE, FABRICS } from "@alinhavo/cloth";
 import { useActionState, useState } from "react";
 import { ActionForm } from "@/components/action-form";
+import { HiddenField } from "@/components/hidden-field";
 import { SubmitButton } from "@/components/submit-button";
 import { ui } from "@/components/ui";
 import { FABRIC_IMAGE_SIDE, prepareFinishImage } from "@/lib/finish-image";
@@ -42,7 +43,7 @@ function Feedback({ state }: { state: { error?: string; ok?: string } | undefine
   );
 }
 
-export function FabricForm({ orgId }: { orgId: string }) {
+export function FabricForm({ orgId, canSeeValues }: { orgId: string; canSeeValues: boolean }) {
   const [state, action, pending] = useActionState(createFabric.bind(null, orgId), undefined);
   return (
     <ActionForm action={action} state={state} pending={pending} className="grid gap-3 sm:grid-cols-3" data-form="tecido">
@@ -66,14 +67,20 @@ export function FabricForm({ orgId }: { orgId: string }) {
         <span className={ui.label}>Gramatura (g/m²)</span>
         <input name="weight" inputMode="decimal" placeholder="Ex.: 280" className={ui.input} />
       </label>
-      <label className="block">
-        <span className={ui.label}>Preço por metro (R$)</span>
-        <input name="price" inputMode="decimal" placeholder="Ex.: 39,90" className={ui.input} />
-      </label>
-      <label className="block">
-        <span className={ui.label}>Preço por quilo (R$/kg · malha)</span>
-        <input name="pricePerKg" inputMode="decimal" placeholder="Ex.: 54,90 (calcula R$/m)" className={ui.input} />
-      </label>
+      {canSeeValues ? (
+        <>
+          <label className="block">
+            <span className={ui.label}>Preço por metro (R$)</span>
+            <input name="price" inputMode="decimal" placeholder="Ex.: 39,90" className={ui.input} />
+          </label>
+          <label className="block">
+            <span className={ui.label}>Preço por quilo (R$/kg · malha)</span>
+            <input name="pricePerKg" inputMode="decimal" placeholder="Ex.: 54,90 (calcula R$/m)" className={ui.input} />
+          </label>
+        </>
+      ) : (
+        <HiddenField label="Preço por metro e por quilo" />
+      )}
       <label className="block">
         <span className={ui.label}>Encolhimento urdume (%)</span>
         <input name="shrinkageWarp" inputMode="decimal" placeholder="Ex.: 4" className={ui.input} />
@@ -97,7 +104,8 @@ export type EditableFabric = {
   composition: string | null;
   width_mm: number | null;
   weight_gsm: number | null;
-  price_cents: number | null;
+  /** Sem "Ver valores", os preços não vêm (Fase 18.5). */
+  price_cents?: number | null;
   price_per_kg_cents?: number | null;
   shrinkage_warp_pct?: number | null;
   shrinkage_weft_pct?: number | null;
@@ -117,7 +125,17 @@ const numText = (v: number | string | null) => (v === null || v === "" ? "" : St
 const DRAPE_LABEL = ["", "Armado", "Firme", "Médio", "Macio", "Fluido"];
 
 /** Edição do tecido: dados técnicos e o comportamento na Prova, com a foto. */
-export function FabricEditForm({ orgId, fabric, canEdit }: { orgId: string; fabric: EditableFabric; canEdit: boolean }) {
+export function FabricEditForm({
+  orgId,
+  fabric,
+  canEdit,
+  canSeeValues,
+}: {
+  orgId: string;
+  fabric: EditableFabric;
+  canEdit: boolean;
+  canSeeValues: boolean;
+}) {
   const [state, action, pending] = useActionState(updateFabric.bind(null, orgId, fabric.id), undefined);
   const [texture, setTexture] = useState(fabric.texture ?? "");
   const [photoError, setPhotoError] = useState<string | null>(null);
@@ -153,25 +171,31 @@ export function FabricEditForm({ orgId, fabric, canEdit }: { orgId: string; fabr
           <span className={ui.label}>Gramatura (g/m²)</span>
           <input name="weight" inputMode="decimal" defaultValue={numText(fabric.weight_gsm)} className={ui.input} />
         </label>
-        <label className="block">
-          <span className={ui.label}>Preço por metro (R$)</span>
-          <input
-            name="price"
-            inputMode="decimal"
-            defaultValue={fabric.price_cents === null ? "" : formatMoney(fabric.price_cents).replace(/^R\$\s*/, "")}
-            className={ui.input}
-          />
-        </label>
-        <label className="block">
-          <span className={ui.label}>Preço por quilo (R$/kg · malha)</span>
-          <input
-            name="pricePerKg"
-            inputMode="decimal"
-            defaultValue={fabric.price_per_kg_cents == null ? "" : formatMoney(fabric.price_per_kg_cents).replace(/^R\$\s*/, "")}
-            placeholder="Opcional (converte se R$/m vazio)"
-            className={ui.input}
-          />
-        </label>
+        {canSeeValues ? (
+          <>
+            <label className="block">
+              <span className={ui.label}>Preço por metro (R$)</span>
+              <input
+                name="price"
+                inputMode="decimal"
+                defaultValue={fabric.price_cents == null ? "" : formatMoney(fabric.price_cents).replace(/^R\$\s*/, "")}
+                className={ui.input}
+              />
+            </label>
+            <label className="block">
+              <span className={ui.label}>Preço por quilo (R$/kg · malha)</span>
+              <input
+                name="pricePerKg"
+                inputMode="decimal"
+                defaultValue={fabric.price_per_kg_cents == null ? "" : formatMoney(fabric.price_per_kg_cents).replace(/^R\$\s*/, "")}
+                placeholder="Opcional (converte se R$/m vazio)"
+                className={ui.input}
+              />
+            </label>
+          </>
+        ) : (
+          <HiddenField label="Preço por metro e por quilo" />
+        )}
         <label className="block">
           <span className={ui.label}>Encolhimento urdume (%)</span>
           <input name="shrinkageWarp" inputMode="decimal" defaultValue={numText(fabric.shrinkage_warp_pct ?? null)} className={ui.input} />

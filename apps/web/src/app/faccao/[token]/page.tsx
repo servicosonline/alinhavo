@@ -7,6 +7,7 @@ import { formatDay, todayInBrazil } from "@/lib/collection";
 import { lotMoney, readContractorView, receiptDiff, returnToCheck, viewTotals, type PublicLot } from "@/lib/contractor-link";
 import { isUuid } from "@/lib/ids";
 import { returnBySizeText, returnLimits } from "@/lib/lot-return";
+import { rateText } from "@/lib/contractors";
 import { formatMoney } from "@/lib/money";
 import { gradeText, sumCounts } from "@/lib/production";
 import { getSupabaseConfig } from "@/lib/supabase/config";
@@ -105,14 +106,14 @@ function LotCard({ lot, token, today }: { lot: PublicLot; token: string; today: 
         <div>
           <dt className="text-tinta-suave">Por peça</dt>
           <dd className="font-semibold">
-            {formatMoney(lot.rateCents)}
+            {rateText(lot.rateCents)}
             {lot.secondQualityPct > 0 && <span className="block text-xs font-normal text-tinta-suave">2ª paga {String(lot.secondQualityPct).replace(".", ",")}%</span>}
           </dd>
         </div>
         <div>
           <dt className="text-tinta-suave">A receber</dt>
           <dd className="font-semibold">
-            {formatMoney(money.checkedCents)}
+            {rateText(money.checkedCents)}
             {money.toCheckCents != null && <span className="block text-xs font-normal text-tinta-suave">{formatMoney(money.toCheckCents)} se a conferência bater</span>}
           </dd>
         </div>
@@ -192,12 +193,22 @@ async function Remessas({ params }: { params: PageProps<"/faccao/[token]">["para
       <section className="grid grid-cols-2 gap-3" aria-label="Quanto vou receber" data-contractor-money>
         <div className="rounded-2xl border border-tinta/10 bg-white px-4 py-3">
           <p className={ui.eyebrow}>Conferido</p>
-          <p className="mt-1 font-display text-2xl font-semibold">{formatMoney(totals.checkedCents)}</p>
+          <p className="mt-1 font-display text-2xl font-semibold">
+            {totals.unpricedLots > 0 && totals.checkedCents === 0 ? "A combinar" : formatMoney(totals.checkedCents)}
+          </p>
         </div>
         <div className="rounded-2xl border border-tinta/10 bg-white px-4 py-3">
           <p className={ui.eyebrow}>A conferir</p>
-          <p className="mt-1 font-display text-2xl font-semibold">{formatMoney(totals.toCheckCents)}</p>
+          <p className="mt-1 font-display text-2xl font-semibold">
+            {totals.unpricedLots > 0 && totals.toCheckCents === 0 ? "A combinar" : formatMoney(totals.toCheckCents)}
+          </p>
         </div>
+        {totals.unpricedLots > 0 && (
+          <p className="col-span-2 text-sm" data-unpriced>
+            {totals.unpricedLots === 1 ? "1 remessa está" : `${totals.unpricedLots} remessas estão`} com o valor a combinar e não entra
+            {totals.unpricedLots === 1 ? "" : "m"} nestes totais. Combine com a confecção.
+          </p>
+        )}
         <p className="col-span-2 text-xs text-tinta-suave">
           Pelas remessas abertas e as encerradas nos últimos 60 dias. O que você informa vale depois que a confecção conferir. O pagamento é
           combinado direto com a confecção.

@@ -9,8 +9,10 @@ import { todayInBrazil } from "@/lib/collection";
 import { returnToCheck } from "@/lib/contractor-link";
 import { balanceText, CONTRACTOR_LOT_COLUMNS, contractorSummaries, contractorTotals, formatPercent, lotFromRow, lotState, type ContractorSummary } from "@/lib/contractors";
 import { isUuid } from "@/lib/ids";
+import { readContractorDetails, readRates, withRates } from "@/lib/lot-values";
+import { HIDDEN_VALUE } from "@/lib/member-access";
 import { formatMoney } from "@/lib/money";
-import { canManageContractors, canPayContractors, canSeeContractorMoney, getMember, getOrgPlan } from "@/lib/org-access";
+import { canManageContractors, canPayContractors, canSeeContractorMoney, canSeeValues, getMember, getOrgPlan } from "@/lib/org-access";
 import { planAllows } from "@/lib/plans";
 import { readAll } from "@/lib/read-all";
 import { getSupabaseConfig } from "@/lib/supabase/config";
@@ -40,11 +42,11 @@ async function Faccoes({ params }: { params: PageProps<"/painel/[orgId]/faccoes"
   if (!isUuid(orgId)) notFound();
   const user = await requireUser(`/painel/${orgId}/faccoes`);
   const supabase = await createClient();
-  const [orgRes, member, plan, conRes, lotRes, payRes] = await Promise.all([
+  const [orgRes, member, plan, conRes, lotRes, payRes, details] = await Promise.all([
     supabase.from("orgs").select("name").eq("id", orgId).maybeSingle(),
     getMember(supabase, orgId, user.id),
     getOrgPlan(supabase, orgId),
-    readAll(() => supabase.from("contractors").select("id, name, contact, second_quality_pct, active", { count: "exact" }).eq("org_id", orgId)),
+    readAll(() => supabase.from("contractors").select("id, name, second_quality_pct, active", { count: "exact" }).eq("org_id", orgId)),
     // Todas, sem o limite de 1000 linhas do Supabase: o saldo é a soma delas (Fase 20.1).
     readAll(() =>
       supabase
@@ -54,23 +56,30 @@ async function Faccoes({ params }: { params: PageProps<"/painel/[orgId]/faccoes"
     ),
     // Só dono e admin leem (RLS); para os outros vem vazio.
     readAll(() => supabase.from("contractor_payments").select("id, contractor_id, amount_cents", { count: "exact" }).eq("org_id", orgId)),
+    // Vazio para quem não tem "Produção e facções".
+    readContractorDetails(supabase, orgId),
   ]);
   if (!orgRes.data) notFound();
   const today = todayInBrazil();
   const showMoney = canSeeContractorMoney(member);
   // Leitura que falhou não vira "nenhuma facção" nem saldo maior do que é: a tela de erro oferece tentar de novo.
-  if (conRes.error || lotRes.error || (showMoney && payRes.error)) throw new Error("Facções: a leitura do banco falhou.");
+  // Quem mostra o saldo tem "Ver valores" (os pagamentos pedem os dois): só então os valores são lidos.
+  const priced = showMoney && !lotRes.error ? withRates(lotRes.data, await readRates(supabase, orgId)) : null;
+  if (conRes.error || lotRes.error || priced === "falhou" || details === "falhou" || (showMoney && payRes.error)) {
+    throw new Error("Facções: a leitura do banco falhou.");
+  }
+  const lots = priced ?? lotRes.data.map((l) => ({ ...l, rate_cents: null }));
   const contractors = conRes.data.toSorted((a, b) => a.name.localeCompare(b.name, "pt-BR"));
   const summaries = contractorSummaries(
     contractors.map((c) => c.id),
-    lotRes.data.map(lotFromRow),
+    lots.map(lotFromRow),
     (payRes.data ?? []).map((p) => ({ contractorId: p.contractor_id, amountCents: p.amount_cents })),
     today,
   );
   const totals = contractorTotals(summaries.values());
   // As remessas atrasadas, as mais atrasadas primeiro, com o nome do produto.
   const contractorName = new Map(contractors.map((c) => [c.id, c.name]));
-  const late = lotRes.data
+  const late = lots
     .map((l) => ({ l, st: lotState(lotFromRow(l), today) }))
     .filter(({ l, st }) => st.late && l.contractor_id && contractorName.has(l.contractor_id))
     .sort((a, b) => b.st.daysLate - a.st.daysLate);
@@ -81,7 +90,7 @@ async function Faccoes({ params }: { params: PageProps<"/painel/[orgId]/faccoes"
   const productName = new Map((lateProducts ?? []).map((p) => [p.id, p.reference ? `${p.reference} · ${p.name}` : p.name]));
   // Retornos que a facção informou pelo link e a confecção ainda não conferiu (Fase 11.9).
   const toCheck = new Map<string, number>();
-  for (const l of lotRes.data) {
+  for (const l of lots) {
     if (l.contractor_id && returnToCheck({ declaredAt: l.declared_at, checkedAt: l.return_checked_at, status: l.status })) {
       toCheck.set(l.contractor_id, (toCheck.get(l.contractor_id) ?? 0) + 1);
     }
@@ -105,7 +114,7 @@ async function Faccoes({ params }: { params: PageProps<"/painel/[orgId]/faccoes"
             </Link>
           )}
           <span className="mt-0.5 block font-mono text-[11px] text-tinta-suave">
-            {[c.contact, `2ª escolha ${formatPercent(Number(c.second_quality_pct) || 0)}`].filter(Boolean).join(" · ")}
+            {[details.get(c.id)?.contact, `2ª escolha ${formatPercent(Number(c.second_quality_pct) || 0)}`].filter(Boolean).join(" · ")}
           </span>
         </span>
         <dl className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
@@ -126,7 +135,7 @@ async function Faccoes({ params }: { params: PageProps<"/painel/[orgId]/faccoes"
             <div>
               <dt className="text-tinta-suave">Saldo a pagar</dt>
               <dd className="font-semibold" data-balance>
-                {balanceText(s.balanceCents)}
+                {balanceText(s.balanceCents, s.unpricedLots)}
               </dd>
             </div>
           )}
@@ -160,7 +169,12 @@ async function Faccoes({ params }: { params: PageProps<"/painel/[orgId]/faccoes"
               label="Saldo a pagar"
               value={
                 <>
-                  {formatMoney(totals.owedCents)}
+                  {totals.unpricedLots > 0 && totals.owedCents === 0 ? "a combinar" : formatMoney(totals.owedCents)}
+                  {totals.unpricedLots > 0 && (
+                    <span className="block font-sans text-xs font-normal text-tinta-suave" data-unpriced>
+                      {totals.unpricedLots} remessa{totals.unpricedLots === 1 ? "" : "s"} com valor a combinar, fora desta soma
+                    </span>
+                  )}
                   {totals.advancedCents > 0 && (
                     <span className="block font-sans text-xs font-normal text-tinta-suave">+ {formatMoney(totals.advancedCents)} pago adiantado</span>
                   )}
@@ -212,6 +226,12 @@ async function Faccoes({ params }: { params: PageProps<"/painel/[orgId]/faccoes"
         <p className={ui.muted}>
           Saldo = 1ª escolha conferida × valor por peça + 2ª escolha × valor × a % combinada na remessa − os pagamentos registrados. É
           um controle: a Sartelia não faz o pagamento.
+        </p>
+      )}
+
+      {!canSeeValues(member) && contractors.length > 0 && (
+        <p className={ui.muted} data-values-hidden>
+          Saldo e valores: {HIDDEN_VALUE.toLowerCase()}.
         </p>
       )}
 

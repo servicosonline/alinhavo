@@ -2,26 +2,27 @@ import { SUBCONTRACT_STATUS_PT } from "@alinhavo/export/subcontract-pdf";
 import Link from "next/link";
 import { ui } from "@/components/ui";
 import { formatDay } from "@/lib/collection";
-import { balanceText, lotFromRow, lotState, type ContractorMoney } from "@/lib/contractors";
+import { balanceText, lotFromRow, lotState, rateText, type ContractorMoney } from "@/lib/contractors";
 import { checkPrefill } from "@/lib/contractor-link";
 import { readReturnBySize, returnBySizeText, returnLimits, sizesText } from "@/lib/lot-return";
+import { HIDDEN_VALUE } from "@/lib/member-access";
 import { formatMoney } from "@/lib/money";
 import { gradeText, readSizeCounts } from "@/lib/production";
-import { subcontractLotItem } from "@/lib/subcontract-item";
+import { subcontractLotItem, type LotExtra } from "@/lib/subcontract-item";
 import type { Database } from "@/lib/supabase/database.types";
 import { PaymentForm } from "../faccoes/contractor-forms";
 import { CheckReturnForm } from "../faccoes/link-forms";
-import { DownloadSubcontractPdfButton } from "../produtos/[productId]/subcontract-view";
+import { DownloadSubcontractPdfButton, SetRateForm } from "../produtos/[productId]/subcontract-view";
 import { LotCheckPanel, LotWhatsappButton } from "./order-lots";
 
 /** As colunas da remessa que os cartões leem (o mesmo `select` da página da OP). */
 export const ORDER_LOT_COLUMNS =
-  "id, number, contractor_id, second_quality_pct, contractor_name, contractor_contact, colorway_name, sent_on, due_on, returned_on, status, rate_cents, sent_quantities, returned_first_qty, returned_second_qty, lost_qty, received_quantities, returned_by_size, declared_first_qty, declared_second_qty, declared_lost_qty, declared_by_size, declared_notes, declared_at, return_checked_at, seam_notes, return_notes";
+  "id, number, contractor_id, second_quality_pct, contractor_name, colorway_name, sent_on, due_on, returned_on, status, sent_quantities, returned_first_qty, returned_second_qty, lost_qty, received_quantities, returned_by_size, declared_first_qty, declared_second_qty, declared_lost_qty, declared_by_size, declared_notes, declared_at, return_checked_at, seam_notes, return_notes";
 
 export type OrderLotRow = Pick<
   Database["public"]["Tables"]["product_subcontract_lots"]["Row"],
-  | "id" | "number" | "contractor_id" | "second_quality_pct" | "contractor_name" | "contractor_contact" | "colorway_name"
-  | "sent_on" | "due_on" | "returned_on" | "status" | "rate_cents" | "sent_quantities" | "returned_first_qty"
+  | "id" | "number" | "contractor_id" | "second_quality_pct" | "contractor_name" | "colorway_name"
+  | "sent_on" | "due_on" | "returned_on" | "status" | "sent_quantities" | "returned_first_qty"
   | "returned_second_qty" | "lost_qty" | "received_quantities" | "returned_by_size" | "declared_first_qty"
   | "declared_second_qty" | "declared_lost_qty" | "declared_by_size" | "declared_notes" | "declared_at"
   | "return_checked_at" | "seam_notes" | "return_notes"
@@ -42,6 +43,8 @@ export function OrderLotList({
   product,
   totalSewingMinutes,
   minuteCostCents,
+  extras,
+  sewingCents,
   contractors,
   links,
   canManage,
@@ -58,6 +61,10 @@ export function OrderLotList({
   product: { id: string; label: string; reference: string | null; name: string; collection: string | null; fileBase: string };
   totalSewingMinutes: number | null;
   minuteCostCents: number | null;
+  /** Contato e valor de cada remessa, das funções do banco (Fase 18.5). */
+  extras: ReadonlyMap<string, LotExtra>;
+  /** Custo de costura do produto, como referência ao informar o valor; null sem "Ver valores". */
+  sewingCents: number | null;
   contractors: ReadonlyMap<string, LotContractor>;
   /** Link ativo de cada facção (endereço inteiro). */
   links: ReadonlyMap<string, string>;
@@ -75,8 +82,9 @@ export function OrderLotList({
   return (
     <ul className="space-y-3" data-order-lots>
       {lots.map((l) => {
-        const item = subcontractLotItem(l);
-        const st = lotState(lotFromRow(l), today);
+        const extra = extras.get(l.id)!;
+        const item = subcontractLotItem(l, extra);
+        const st = lotState(lotFromRow({ ...l, rate_cents: item.rateCents }), today);
         const contractor = l.contractor_id ? contractors.get(l.contractor_id) : undefined;
         const open = l.status === "enviado" || l.status === "parcial";
         const declared = { first: l.declared_first_qty ?? 0, second: l.declared_second_qty ?? 0, lost: l.declared_lost_qty ?? 0 };
@@ -147,7 +155,7 @@ export function OrderLotList({
                   <LotWhatsappButton
                     orgId={orgId}
                     contractorId={l.contractor_id}
-                    contact={contractor.contact ?? l.contractor_contact}
+                    contact={contractor.contact ?? extra.contact}
                     link={links.get(l.contractor_id) ?? null}
                     message={{
                       contractorName: l.contractor_name,
@@ -184,17 +192,31 @@ export function OrderLotList({
                 )}
               </div>
             )}
+            {item.rateHidden && (
+              <p className="text-xs text-tinta-suave" data-rate-hidden>
+                Valor por peça: {HIDDEN_VALUE.toLowerCase()}.
+              </p>
+            )}
+            {!item.rateHidden && item.rateCents === null && l.status !== "cancelado" && (
+              <>
+                {canCheck ? (
+                  <SetRateForm orgId={orgId} productId={product.id} lotId={l.id} sewingCents={sewingCents} />
+                ) : (
+                  <p className="text-xs text-tinta-suave">Valor por peça a combinar.</p>
+                )}
+              </>
+            )}
             {money === "falhou" && checked && (
               <p className={`${ui.error} text-sm`} role="status">
                 Não foi possível carregar os valores desta remessa. Atualize a página.
               </p>
             )}
-            {values && (checked || paidCents > 0) && (
+            {values && !item.rateHidden && (checked || paidCents > 0) && (
               <div className="space-y-3 rounded-xl border border-tinta/10 bg-papel/40 p-3" data-lot-money>
                 <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-sm sm:grid-cols-3">
                   <div data-lot-earned>
                     <dt className="text-xs text-tinta-suave">Vale pelo conferido</dt>
-                    <dd className="font-semibold">{formatMoney(st.earnedCents)}</dd>
+                    <dd className="font-semibold">{rateText(st.earnedCents)}</dd>
                   </div>
                   <div data-lot-paid>
                     <dt className="text-xs text-tinta-suave">Já pago por ela</dt>
@@ -203,7 +225,7 @@ export function OrderLotList({
                   {balance !== undefined && (
                     <div className="col-span-2 sm:col-span-1" data-lot-balance>
                       <dt className="text-xs text-tinta-suave">Saldo total de {l.contractor_name}</dt>
-                      <dd className="font-semibold">{balanceText(balance)}</dd>
+                      <dd className="font-semibold">{balanceText(balance.cents, balance.unpricedLots)}</dd>
                     </div>
                   )}
                 </dl>

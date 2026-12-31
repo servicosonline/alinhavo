@@ -13,8 +13,9 @@ import { formatDay, todayInBrazil } from "@/lib/collection";
 import { CONTRACTOR_LOT_COLUMNS, contractorMoney, lotFromRow, type ContractorMoney } from "@/lib/contractors";
 import { isMainFabricMarker, MARKER_ROLE_COLUMN, markerRoleLabel } from "@/lib/encaixe/marker-role";
 import { isUuid } from "@/lib/ids";
+import { readContractorDetails, readLotContacts, readRates, withRates } from "@/lib/lot-values";
 import { getOrigin } from "@/lib/origin";
-import { canManageContractors, canManageLots, canManageProduction, canNest, canPayContractors, canSeeContractorMoney, getMember, getOrgPlan } from "@/lib/org-access";
+import { canManageContractors, canManageLots, canManageProduction, canNest, canPayContractors, canSeeContractorMoney, canSeeValues, getMember, getOrgPlan } from "@/lib/org-access";
 import { planAllows } from "@/lib/plans";
 import { readAll } from "@/lib/read-all";
 import {
@@ -30,7 +31,6 @@ import {
   orderHasLaundry,
   orderSizes,
   PRODUCTION_STAGE_LABEL,
-  productHasLaundry,
   readSizeCounts,
   remainingToSend,
   rollUsagePending,
@@ -78,7 +78,7 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
   const [productRes, colorwayRes, markersRes, eventRes, lotRes, contractorRes, overrideRes, orgRes] = await Promise.all([
     supabase
       .from("products")
-      .select("id, reference, name, pattern_id, fabric_id, sealed_at, sourcing_mode, sewing_cents, laundry_cents, laundry_briefing, operational_sequence, collections(name)")
+      .select("id, reference, name, pattern_id, fabric_id, sealed_at, sourcing_mode, operational_sequence, collections(name)")
       .eq("org_id", orgId)
       .eq("id", o.product_id)
       .maybeSingle(),
@@ -105,7 +105,7 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
       .eq("order_id", o.id)
       .order("number"),
     // Também as desativadas: a remessa antiga mostra o contato e se o link ainda abre.
-    supabase.from("contractors").select("id, name, contact, active").eq("org_id", orgId).order("name"),
+    supabase.from("contractors").select("id, name, active").eq("org_id", orgId).order("name"),
     // As exceções da OP, com o motivo, quem e quando: sem a piloto lacrada (13.4) e rolo estreito (13.5).
     supabase
       .from("process_overrides")
@@ -113,16 +113,30 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
       .eq("org_id", orgId)
       .eq("order_id", o.id)
       .order("created_at"),
-    supabase.from("orgs").select("name, minute_cost_cents").eq("id", orgId).maybeSingle(),
+    supabase.from("orgs").select("name").eq("id", orgId).maybeSingle(),
   ]);
   const p = productRes.data;
   if (!p) notFound();
   const overrides = overrideRes.data ?? [];
   const { data: team } = overrides.length ? await supabase.rpc("org_team", { p_org_id: orgId }) : { data: [] };
   const names = Object.fromEntries((team ?? []).map((m) => [m.user_id, [m.first_name, m.last_name].filter(Boolean).join(" ") || m.email]));
+  // Valores e contatos pelas funções do banco (Fase 18.5). Sem "Ver valores" nenhum valor é lido.
+  const seeValues = canSeeValues(member);
+  const [productValueRes, orgValueRes, laundryRes, lotRates, lotContacts, contractorDetails] = await Promise.all([
+    seeValues ? supabase.rpc("product_values", { p_org_id: orgId, p_ids: [p.id] }) : null,
+    seeValues ? supabase.rpc("org_values", { p_org_id: orgId }) : null,
+    supabase.rpc("products_laundry", { p_org_id: orgId, p_ids: [p.id] }),
+    seeValues ? readRates(supabase, orgId, p.id) : null,
+    readLotContacts(supabase, orgId, p.id),
+    readContractorDetails(supabase, orgId),
+  ]);
+  if (productValueRes?.error || orgValueRes?.error || laundryRes.error || lotContacts === "falhou" || contractorDetails === "falhou") {
+    throw new Error("OP: a leitura do banco falhou.");
+  }
+  const sewingCents = productValueRes?.data?.[0]?.sewing_cents ?? null;
   // O custo da costura pelo minuto, para avisar já na remessa (Fase 13.8).
-  const minuteCostCents = orgRes.data?.minute_cost_cents ?? null;
-  const sewing = summarizeOperationalCost(readOperationalSequence(p.operational_sequence), minuteCostCents, p.sewing_cents);
+  const minuteCostCents = orgValueRes?.data?.[0]?.minute_cost_cents ?? null;
+  const sewing = summarizeOperationalCost(readOperationalSequence(p.operational_sequence), minuteCostCents, sewingCents);
   const noPilot = isPilotMissing(p);
   const [patternRes, fabricRes, rollsRes, orderReservationsRes] = await Promise.all([
     p.pattern_id ? supabase.from("patterns").select("name, current_version").eq("org_id", orgId).eq("id", p.pattern_id).maybeSingle() : Promise.resolve({ data: null }),
@@ -213,6 +227,12 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
   // Falha de leitura nunca vira "nenhuma remessa": o formulário ofereceria mandar a grade inteira de novo.
   if (lotRes.error) throw new Error("OP: a leitura das remessas falhou.");
   const lots = lotRes.data;
+  const priced = lotRates === null ? null : withRates(lots, lotRates);
+  if (priced === "falhou") throw new Error("OP: a leitura dos valores das remessas falhou.");
+  const extras = new Map(
+    lots.map((l, i) => [l.id, { contact: lotContacts.get(l.id) ?? null, rateCents: priced?.[i]!.rate_cents ?? null, rateHidden: priced === null }]),
+  );
+  const contractors = (contractorRes.data ?? []).map((c) => ({ ...c, contact: contractorDetails.get(c.id)?.contact ?? null }));
   const lotStates = lots.map((l) => ({ l, sent: readSizeCounts(l.sent_quantities) }));
   const remaining = remainingToSend(
     quantities,
@@ -240,7 +260,8 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
   // remessas e pagamentos da facção, de todas as OPs, como em Facções e no Início.
   let money: ContractorMoney | "falhou" | null = null;
   if (canSeeContractorMoney(member)) {
-    const [allLots, payments] = await Promise.all([
+    const [allRates, allLots, payments] = await Promise.all([
+      readRates(supabase, orgId),
       readAll(() =>
         supabase
           .from("product_subcontract_lots")
@@ -256,12 +277,13 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
           .in("contractor_id", lotContractorIds),
       ),
     ]);
+    const allPriced = allLots.error ? "falhou" : withRates(allLots.data, allRates);
     money =
-      allLots.error || payments.error
+      allPriced === "falhou" || payments.error
         ? "falhou"
         : contractorMoney(
             lotContractorIds,
-            allLots.data.map(lotFromRow),
+            allPriced.map(lotFromRow),
             payments.data.map((x) => ({ contractorId: x.contractor_id, lotId: x.lot_id, amountCents: x.amount_cents })),
             today,
           );
@@ -272,7 +294,7 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
 
   const reopenTo = reopenStage(events);
   // A lavanderia só aparece quando o produto passa por ela, ou a OP já passou (Fase 13.9).
-  const hasLaundry = orderHasLaundry(productHasLaundry(p), o.stage, events);
+  const hasLaundry = orderHasLaundry(laundryRes.data?.[0]?.has_laundry ?? false, o.stage, events);
   const stages = stagesFor(hasLaundry);
   const stageIndex = stages.indexOf(o.stage);
   const nextStage = nextStageOf(o.stage, hasLaundry);
@@ -541,11 +563,13 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
             product={{ id: p.id, label: productLabel, reference: p.reference, name: p.name, collection, fileBase: productFileBase(p) }}
             totalSewingMinutes={sewing.totalMinutes > 0 ? sewing.totalMinutes : null}
             minuteCostCents={minuteCostCents}
-            contractors={new Map((contractorRes.data ?? []).map((c) => [c.id, c]))}
+            extras={extras}
+            sewingCents={sewingCents}
+            contractors={new Map(contractors.map((c) => [c.id, c]))}
             links={lotLinks}
             canManage={canEdit}
             canCheck={canManageLots(member, plan)}
-            canSend={canManageContractors(member, plan)}
+            canSend={canManageContractors(member, plan) && seeValues}
             money={money}
             canPay={canPayContractors(member, plan)}
           />
@@ -561,10 +585,11 @@ async function Ordem({ params }: { params: PageProps<"/painel/[orgId]/producao/[
             productId={p.id}
             sizes={sizes}
             colorwayNames={o.colorway_name ? [o.colorway_name] : []}
-            defaultRateCents={p.sewing_cents}
+            canSeeValues={seeValues}
+            defaultRateCents={sewingCents}
             totalSewingMinutes={sewing.totalMinutes > 0 ? sewing.totalMinutes : null}
             minuteCostCents={minuteCostCents}
-            contractors={(contractorRes.data ?? []).filter((c) => c.active).map(({ id, name }) => ({ id, name }))}
+            contractors={contractors.filter((c) => c.active).map(({ id, name }) => ({ id, name }))}
             order={{ id: o.id, number: o.number, colorwayName: o.colorway_name, remaining }}
           />
         )}

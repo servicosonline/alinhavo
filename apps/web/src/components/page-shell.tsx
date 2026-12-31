@@ -3,6 +3,7 @@ import { BrandLogo } from "./brand-mark";
 import { Character, type CharacterName } from "./character";
 import { ModuleIcon, type ModuleIconName } from "./icons";
 import { InstallApp } from "./install-app";
+import { LegalLinks } from "./legal/legal-links";
 import { ui } from "./ui";
 
 /**
@@ -34,6 +35,7 @@ export function PageShell({
         <div className="flex w-full flex-wrap items-center gap-x-6 gap-y-2 px-4 py-5 text-sm text-tinta-suave sm:px-6 lg:px-10">
           <span className="font-display text-base text-tinta">Prove antes de cortar.</span>
           <InstallApp />
+          <LegalLinks />
           <span className="ml-auto font-mono text-[12px]">sartelia · molde, prova 3D e encaixe no navegador</span>
         </div>
       </footer>

@@ -13,6 +13,7 @@ import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import { AiAppsSection } from "./ai-apps-section";
 import { PasswordForm, ProfileForm } from "./account-forms";
+import { DeleteAccountSection } from "./delete-account-section";
 
 import { ReferralSection } from "./referral-section";
 export const metadata: Metadata = { title: "Minha conta" };
@@ -137,6 +138,7 @@ async function Conta({ searchParams }: { searchParams: PageProps<"/painel/conta"
           <ReferralSection cardClass={card} />
         </div>
       </div>
+      <DeleteAccountSection cardClass={card} email={user.email ?? ""} />
     </div>
   );
 }

@@ -535,14 +535,13 @@ export type ProductSubcontractLotRow = {
   product_id: string;
   number: number;
   contractor_name: string;
-  contractor_contact: string | null;
   colorway_name: string | null;
   sent_on: string;
   due_on: string | null;
   returned_on: string | null;
   status: SubcontractLotStatus;
-  /** Pode vir nulo do banco = valor a combinar (Fase 18.5); o tipo passa a `number | null` quando as telas tratarem esse caso. */
-  rate_cents: number;
+  /** null = valor a combinar (Fase 18.5); quem lê o valor usa `subcontract_lot_values`. */
+  rate_cents: number | null;
   /** Objeto JSON `{ "P": 20, "M": 40 }` com peças enviadas por tamanho. */
   sent_quantities: Json;
   returned_first_qty: number;
@@ -658,17 +657,13 @@ export type FabricRollReservationRow = {
   created_at: string;
 };
 
-/** Facção cadastrada (Fase 11.7). */
+/** Facção cadastrada (Fase 11.7). Contato, documento e observações: `contractor_details`. */
 export type ContractorRow = {
   id: string;
   org_id: string;
   name: string;
-  contact: string | null;
-  /** Só dígitos (CPF ou CNPJ válido). */
-  document: string | null;
   second_quality_pct: number;
   active: boolean;
-  notes: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -1255,6 +1250,12 @@ export type Database = {
         Update: never;
         Relationships: [];
       };
+      legal_acceptances: {
+        Row: { user_id: string; email: string; version: string; accepted_at: string };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       referral_codes: {
         Row: { user_id: string; code: string; created_at: string };
         Insert: never;
@@ -1757,6 +1758,10 @@ export type Database = {
       };
       revoke_tracking_link: { Args: { p_id: string }; Returns: undefined };
       public_tracking: { Args: { p_token: string }; Returns: unknown };
+      my_account_deletion: { Args: never; Returns: unknown };
+      request_account_deletion: { Args: { p_email: string }; Returns: string };
+      cancel_account_deletion: { Args: never; Returns: undefined };
+      accept_legal: { Args: { p_version: string }; Returns: undefined };
       touch_tracking: { Args: { p_token: string }; Returns: undefined };
       create_contractor_link: { Args: { p_contractor_id: string; p_days?: number | null }; Returns: { id: string; token: string }[] };
       revoke_contractor_link: { Args: { p_id: string }; Returns: undefined };

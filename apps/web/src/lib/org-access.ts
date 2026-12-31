@@ -60,4 +60,5 @@ export {
   canPayContractors,
   canRequestApproval,
   canSeeContractorMoney,
+  canSeeValues,
 } from "./member-access";

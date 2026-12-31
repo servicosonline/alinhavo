@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import type { FormState } from "@/components/ui";
+import { callbackUrl, googleLoginOn } from "@/lib/google-login";
 import { otpErrorLog, otpErrorMessage } from "@/lib/login-errors";
 import { getOrigin } from "@/lib/origin";
 import { passwordErrorLog, passwordErrorMessage, readCredentials } from "@/lib/password-auth";
@@ -30,6 +31,20 @@ export async function signInWithEmail(_prev: FormState, formData: FormData): Pro
     return { error: otpErrorMessage(error) };
   }
   return { ok: `Enviamos um link de acesso para ${email}. Abra o e-mail neste mesmo navegador.` };
+}
+
+/** Manda para a tela do Google; a volta é pelo /auth/callback, como o link do e-mail, e cria a conta na primeira vez. */
+export async function signInWithGoogle(_prev: FormState, formData: FormData): Promise<FormState> {
+  if (!getSupabaseConfig() || !googleLoginOn()) return { error: "Entrar com o Google não está ligado. Use o seu e-mail." };
+
+  const redirectTo = callbackUrl(await getOrigin(), safeNext(formData.get("next")));
+  const supabase = await createClient();
+  const { data, error } = await supabase.auth.signInWithOAuth({ provider: "google", options: { redirectTo } });
+  if (error || !data.url) {
+    console.error(`[entrar] Google não abriu: code=${error?.code ?? "?"}`);
+    return { error: "Não conseguimos abrir o Google agora. Tente de novo ou use o seu e-mail." };
+  }
+  redirect(data.url);
 }
 
 /** Entra com e-mail e senha e volta para onde a pessoa queria ir. */

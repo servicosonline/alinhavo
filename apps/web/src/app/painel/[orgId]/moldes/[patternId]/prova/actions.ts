@@ -29,6 +29,7 @@ import {
   virtualFittingPhotoPath,
   type VirtualFittingSetup,
 } from "@/lib/prova/virtual-fitting";
+import { requestAdjustmentWith, type AdjustmentRequestInput, type AdjustmentRequestResult } from "@/lib/prova/adjustment-request-send";
 import { FITTING_CRITERIA, type FittingCriterionKey } from "@/lib/fittings";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
@@ -314,4 +315,25 @@ export async function attachVirtualFittingVideo(orgId: string, productId: string
   }
   revalidatePath(`/painel/${orgId}/produtos/${productId}`);
   return null;
+}
+
+/**
+ * Pede à modelista os ajustes vistos na Prova (Fase 21.5), sem gravar versão: `requestAdjustmentWith` refaz a
+ * sequência a partir da versão pedida, e o banco confere o acesso Coleções, o produto e o lacre.
+ */
+export async function requestPatternAdjustment(
+  orgId: string,
+  patternId: string,
+  version: number,
+  input: AdjustmentRequestInput,
+): Promise<AdjustmentRequestResult> {
+  if (!getSupabaseConfig()) return { ok: false, error: "O Supabase ainda não foi configurado neste ambiente." };
+  if (!(await getCurrentUser())) return { ok: false, error: "Sua sessão expirou. Entre de novo para pedir." };
+  const result = await requestAdjustmentWith(await createClient(), orgId, patternId, version, input);
+  if (result.ok) {
+    revalidatePath(`/painel/${orgId}/moldes`);
+    revalidatePath(`/painel/${orgId}/moldes/${patternId}`);
+    revalidatePath(`/painel/${orgId}/produtos/[productId]`, "page");
+  }
+  return result;
 }

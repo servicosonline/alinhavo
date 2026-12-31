@@ -1,12 +1,14 @@
 "use client";
 
+import { HiddenField } from "@/components/hidden-field";
 import { SEWING_MACHINES, summarizeOperationalCost, type OperationalStep, type PilotMeasurements, type TechPackData } from "@alinhavo/export/tech-pack";
-import { useActionState, useState } from "react";
+import { createContext, use, useActionState, useState, type ReactNode } from "react";
 import { ActionForm } from "@/components/action-form";
 import { SubmitButton } from "@/components/submit-button";
 import { ui } from "@/components/ui";
 import { addTrim, generateTechPack, updateOperationalSequence, updatePilotMeasurements, updateProductBriefingAndBanca, updateProductMixPricing, updateProductOperations, updateProductReissueAndPilot } from "../actions";
 import { PRODUCT_MIX_LABEL, PRODUCT_MIX_TIERS, SKETCH_BOARD_DECISION_LABEL, SKETCH_BOARD_DECISIONS, SOURCING_MODE_LABEL, SOURCING_MODES, type ProductMixTier, type ProductSourcingMode, type SketchBoardDecision } from "@/lib/collection";
+import { HIDDEN_VALUE, TECH_PACK_NEEDS_VALUES } from "@/lib/member-access";
 import { formatMoney } from "@/lib/money";
 import { formatCm } from "@/lib/units";
 
@@ -26,7 +28,7 @@ function Feedback({ state }: { state: { error?: string; ok?: string } | undefine
   return null;
 }
 
-export function TrimForm({ orgId, productId }: { orgId: string; productId: string }) {
+export function TrimForm({ orgId, productId, canSeeValues }: { orgId: string; productId: string; canSeeValues: boolean }) {
   const [state, action, pending] = useActionState(addTrim.bind(null, orgId, productId), undefined);
   return (
     <ActionForm action={action} state={state} pending={pending} className="grid gap-2 sm:grid-cols-[2fr_1fr_1fr_1fr_auto] sm:items-end" data-form="aviamento">
@@ -47,10 +49,14 @@ export function TrimForm({ orgId, productId }: { orgId: string; productId: strin
           <option value="cm">cm</option>
         </select>
       </label>
-      <label className="block">
-        <span className={ui.label}>Preço unit. (R$)</span>
-        <input name="price" inputMode="decimal" placeholder="Ex.: 2,50" className={ui.input} />
-      </label>
+      {canSeeValues ? (
+        <label className="block">
+          <span className={ui.label}>Preço unit. (R$)</span>
+          <input name="price" inputMode="decimal" placeholder="Ex.: 2,50" className={ui.input} />
+        </label>
+      ) : (
+        <HiddenField label="Preço unit." note="O aviamento entra sem preço." />
+      )}
       <SubmitButton pendingText="…">Adicionar</SubmitButton>
       <div className="sm:col-span-5">
         <Feedback state={state} />
@@ -62,12 +68,14 @@ export function TrimForm({ orgId, productId }: { orgId: string; productId: strin
 export function OperationsForm({
   orgId,
   productId,
+  canSeeValues,
   sewingCents,
   laundryCents,
   wastePct,
 }: {
   orgId: string;
   productId: string;
+  canSeeValues: boolean;
   sewingCents: number | null;
   laundryCents: number | null;
   wastePct: number | null;
@@ -75,26 +83,32 @@ export function OperationsForm({
   const [state, action, pending] = useActionState(updateProductOperations.bind(null, orgId, productId), undefined);
   return (
     <ActionForm action={action} state={state} pending={pending} resetOnOk={false} className="grid gap-2 sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-end" data-form="operacoes">
-      <label className="block">
-        <span className={ui.label}>Costura / facção (R$/peça)</span>
-        <input
-          name="sewing"
-          inputMode="decimal"
-          defaultValue={sewingCents == null ? "" : formatMoney(sewingCents).replace(/^R\$\s*/, "")}
-          placeholder="Ex.: 14,50"
-          className={ui.input}
-        />
-      </label>
-      <label className="block">
-        <span className={ui.label}>Lavanderia / benef. (R$/peça)</span>
-        <input
-          name="laundry"
-          inputMode="decimal"
-          defaultValue={laundryCents == null ? "" : formatMoney(laundryCents).replace(/^R\$\s*/, "")}
-          placeholder="Ex.: 4,00"
-          className={ui.input}
-        />
-      </label>
+      {canSeeValues ? (
+        <>
+          <label className="block">
+            <span className={ui.label}>Costura / facção (R$/peça)</span>
+            <input
+              name="sewing"
+              inputMode="decimal"
+              defaultValue={sewingCents == null ? "" : formatMoney(sewingCents).replace(/^R\$\s*/, "")}
+              placeholder="Ex.: 14,50"
+              className={ui.input}
+            />
+          </label>
+          <label className="block">
+            <span className={ui.label}>Lavanderia / benef. (R$/peça)</span>
+            <input
+              name="laundry"
+              inputMode="decimal"
+              defaultValue={laundryCents == null ? "" : formatMoney(laundryCents).replace(/^R\$\s*/, "")}
+              placeholder="Ex.: 4,00"
+              className={ui.input}
+            />
+          </label>
+        </>
+      ) : (
+        <HiddenField label="Costura / facção e lavanderia" className="sm:col-span-2" />
+      )}
       <label className="block">
         <span className={ui.label}>Perda de corte (%)</span>
         <input
@@ -106,7 +120,7 @@ export function OperationsForm({
         />
       </label>
       <SubmitButton variant="ghost" pendingText="Salvando…">
-        Salvar custos
+        {canSeeValues ? "Salvar custos" : "Salvar perda de corte"}
       </SubmitButton>
       <div className="sm:col-span-4">
         <Feedback state={state} />
@@ -119,11 +133,13 @@ export function OperationalSequenceForm({
   orgId,
   productId,
   initialSteps,
+  canSeeValues,
   minuteCostCents,
   sewingCents,
 }: {
   orgId: string;
   productId: string;
+  canSeeValues: boolean;
   initialSteps: OperationalStep[];
   minuteCostCents: number | null;
   sewingCents: number | null;
@@ -171,7 +187,7 @@ export function OperationalSequenceForm({
       <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-tinta/10 bg-papel/50 px-3 py-2 text-xs">
         <span>
           Tempo padrão total: <strong>{String(summary.totalMinutes).replace(".", ",")} min</strong>
-          {summary.minuteCostCents != null ? ` · Custo-minuto da fábrica: ${formatMoney(summary.minuteCostCents)}/min` : " · Configure o custo-minuto em Configurações › Geral"}
+          {!canSeeValues ? ` · Custo-minuto e custo da costura: ${HIDDEN_VALUE.toLowerCase()}` : summary.minuteCostCents != null ? ` · Custo-minuto da fábrica: ${formatMoney(summary.minuteCostCents)}/min` : " · Configure o custo-minuto em Configurações › Geral"}
           {summary.calculatedSewingCents != null && (
             <>
               {" · "}Custo pelo minuto costurado: <strong className="text-tinta">{formatMoney(summary.calculatedSewingCents)}/peça</strong>
@@ -253,7 +269,7 @@ export function OperationalSequenceForm({
 
       <ActionForm action={action} state={state} pending={pending} resetOnOk={false} className="space-y-2" data-form="sequencia-operacional">
         <input type="hidden" name="steps_json" value={JSON.stringify(steps)} />
-        <input type="hidden" name="suggested_sewing_cents" value={summary.calculatedSewingCents ?? ""} />
+        {canSeeValues && <input type="hidden" name="suggested_sewing_cents" value={summary.calculatedSewingCents ?? ""} />}
         {summary.calculatedSewingCents != null && (
           <label className="flex cursor-pointer items-center gap-2 text-xs text-tinta-suave">
             <input type="checkbox" name="apply_suggested_sewing" value="1" className="h-4 w-4 accent-tinta" />
@@ -276,6 +292,7 @@ export function OperationalSequenceForm({
 export function MixPricingForm({
   orgId,
   productId,
+  canSeeValues,
   mixTier,
   targetPriceCents,
   costCeilingCents,
@@ -283,6 +300,7 @@ export function MixPricingForm({
 }: {
   orgId: string;
   productId: string;
+  canSeeValues: boolean;
   mixTier: ProductMixTier | null;
   targetPriceCents: number | null;
   costCeilingCents: number | null;
@@ -302,30 +320,36 @@ export function MixPricingForm({
           ))}
         </select>
       </label>
-      <label className="block">
-        <span className={ui.label}>Preço-alvo de venda (R$)</span>
-        <input
-          name="target_price"
-          inputMode="decimal"
-          defaultValue={targetPriceCents == null ? "" : formatMoney(targetPriceCents).replace(/^R\$\s*/, "")}
-          placeholder="Ex.: 199,90"
-          className={ui.input}
-        />
-      </label>
-      <label className="block">
-        <span className={ui.label}>
-          Teto de custo (R$){collectionCeilingCents != null ? ` · coleção ${formatMoney(collectionCeilingCents)}` : ""}
-        </span>
-        <input
-          name="cost_ceiling"
-          inputMode="decimal"
-          defaultValue={costCeilingCents == null ? "" : formatMoney(costCeilingCents).replace(/^R\$\s*/, "")}
-          placeholder={collectionCeilingCents != null ? `Padrão: ${formatMoney(collectionCeilingCents).replace(/^R\$\s*/, "")}` : "Ex.: 45,00"}
-          className={ui.input}
-        />
-      </label>
+      {canSeeValues ? (
+        <>
+          <label className="block">
+            <span className={ui.label}>Preço-alvo de venda (R$)</span>
+            <input
+              name="target_price"
+              inputMode="decimal"
+              defaultValue={targetPriceCents == null ? "" : formatMoney(targetPriceCents).replace(/^R\$\s*/, "")}
+              placeholder="Ex.: 199,90"
+              className={ui.input}
+            />
+          </label>
+          <label className="block">
+            <span className={ui.label}>
+              Teto de custo (R$){collectionCeilingCents != null ? ` · coleção ${formatMoney(collectionCeilingCents)}` : ""}
+            </span>
+            <input
+              name="cost_ceiling"
+              inputMode="decimal"
+              defaultValue={costCeilingCents == null ? "" : formatMoney(costCeilingCents).replace(/^R\$\s*/, "")}
+              placeholder={collectionCeilingCents != null ? `Padrão: ${formatMoney(collectionCeilingCents).replace(/^R\$\s*/, "")}` : "Ex.: 45,00"}
+              className={ui.input}
+            />
+          </label>
+        </>
+      ) : (
+        <HiddenField label="Preço-alvo de venda e teto de custo" className="sm:col-span-2" />
+      )}
       <SubmitButton variant="ghost" pendingText="Salvando…">
-        Salvar metas
+        {canSeeValues ? "Salvar metas" : "Salvar categoria"}
       </SubmitButton>
       <div className="sm:col-span-4">
         <Feedback state={state} />
@@ -521,12 +545,22 @@ export function BriefingAndBancaForm({
   );
 }
 
+const CanGenerate = createContext(true);
+
+/** Diz aos botões de gerar ficha, em qualquer aba, se a pessoa vê valores: a ficha guarda o custo (Fase 18.5). */
+export function TechPackAccess({ canSeeValues, children }: { canSeeValues: boolean; children: ReactNode }) {
+  return <CanGenerate value={canSeeValues}>{children}</CanGenerate>;
+}
+
 export function GenerateTechPack({ orgId, productId, disabledReason }: { orgId: string; productId: string; disabledReason: string | null }) {
+  const reason = use(CanGenerate) ? disabledReason : TECH_PACK_NEEDS_VALUES;
   const [state, action, pending] = useActionState(generateTechPack.bind(null, orgId, productId), undefined);
   return (
     <ActionForm action={action} state={state} pending={pending} className="space-y-2" data-form="ficha">
-      {disabledReason ? (
-        <p className="text-sm text-tinta-suave">{disabledReason}</p>
+      {reason ? (
+        <p className="text-sm text-tinta-suave" data-tech-pack-blocked>
+          {reason}
+        </p>
       ) : (
         <SubmitButton pendingText="Gerando…">Gerar ficha técnica</SubmitButton>
       )}
@@ -535,8 +569,11 @@ export function GenerateTechPack({ orgId, productId, disabledReason }: { orgId: 
   );
 }
 
-/** Baixa o PDF ou planilha .xlsx da ficha (gerados no navegador, sem passar pelo servidor). */
-export function DownloadTechPack({ data, number, fileName }: { data: TechPackData; number: number; fileName: string }) {
+/**
+ * Baixa o PDF ou planilha .xlsx da ficha (gerados no navegador, sem passar pelo servidor). Com `valuesHidden`, a ficha já
+ * chegou sem os valores, e os arquivos dizem isso.
+ */
+export function DownloadTechPack({ data, number, fileName, valuesHidden }: { data: TechPackData; number: number; fileName: string; valuesHidden: boolean }) {
   const [busy, setBusy] = useState<"pdf" | "xlsx" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const xlsxName = fileName.replace(/\.pdf$/i, ".xlsx");
@@ -552,7 +589,7 @@ export function DownloadTechPack({ data, number, fileName }: { data: TechPackDat
           setError(null);
           try {
             const { exportTechPackPdf } = await import("@alinhavo/export/tech-pack-pdf");
-            const bytes = await exportTechPackPdf(data, { number });
+            const bytes = await exportTechPackPdf(data, { number, valuesHidden });
             const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/pdf" }));
             const a = document.createElement("a");
             a.href = url;
@@ -579,7 +616,7 @@ export function DownloadTechPack({ data, number, fileName }: { data: TechPackDat
           try {
             import("@alinhavo/export/tech-pack-xlsx")
               .then(({ exportTechPackXlsx }) => {
-                const bytes = exportTechPackXlsx(data, { number });
+                const bytes = exportTechPackXlsx(data, { number, valuesHidden });
                 const url = URL.createObjectURL(
                   new Blob([bytes as BlobPart], {
                     type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

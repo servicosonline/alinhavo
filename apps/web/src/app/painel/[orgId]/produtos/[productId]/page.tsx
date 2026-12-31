@@ -28,12 +28,14 @@ import {
   canManageProduction,
   canNest,
   canRequestApproval,
+  canSeeValues,
   getMember,
   getOrgPlan,
 } from "@/lib/org-access";
 import { PLAN_LOCK_TEXT, planAllows } from "@/lib/plans";
 import { sortSizeCounts } from "@alinhavo/export/sizes";
 import { isPilotMissing, orderGrade, readSizeCounts, statusGate } from "@/lib/production";
+import { readLotContacts, readRates, withRates } from "@/lib/lot-values";
 import { productFileBase, subcontractLotItem } from "@/lib/subcontract-item";
 import { loadPatternSizes } from "@/lib/pattern-sizes";
 import { PlanLock } from "@/components/plan-lock";
@@ -59,6 +61,7 @@ import {
   OperationsForm,
   PilotMeasurementsForm,
   ReissueAndPilotForm,
+  TechPackAccess,
   TrimForm,
 } from "./tech-pack-parts";
 import { Comments } from "./comments";
@@ -83,7 +86,6 @@ import {
   pilotFields,
   techPackStageInfo,
   wasteAlertText,
-  type TechPackData,
 } from "@alinhavo/export/tech-pack";
 import { formatMoney } from "@/lib/money";
 import {
@@ -101,14 +103,18 @@ import { shrinkageWarning } from "@/lib/fittings";
 import { openItemsText } from "@/lib/fitting-requests";
 import { sealCheck } from "@/lib/seal-check";
 import { FittingsView } from "./fittings-view";
+import { NO_ADJUSTMENTS } from "@/lib/fitting-diary";
+import { loadDiaryAdjustments, loadFittingBlocks } from "@/lib/fitting-proofs-read";
 import { ColorwaysSection } from "./colorways-view";
 import { MinuteCostForm } from "@/app/painel/[orgId]/configuracoes/settings-forms";
 import { SubcontractLotsSection } from "./subcontract-view";
 import { ProductionOrdersSection } from "./production-orders-section";
-import { PieceCostCard } from "./piece-cost-card";
+import { HiddenPieceCostCard, PieceCostCard } from "./piece-cost-card";
 import { RememberedDetails } from "@/components/remembered-details";
 import { packCost } from "@/lib/pack-cost";
-import { productPackMarker, productPieceCost } from "@/lib/product-piece-cost";
+import { productConsumption, productPackMarker, productPieceCost } from "@/lib/product-piece-cost";
+import { readLastPack, readProductValues, readTechPacks, withPrices } from "@/lib/product-values";
+import { HIDDEN_VALUE } from "@/lib/member-access";
 
 /** A IA roda numa ação desta página: até 4 min no pior caso (AI_TEXT_REQUEST, com a reserva). */
 export const maxDuration = 300;
@@ -125,6 +131,8 @@ const TABS = [
   { id: "comentarios", label: "Comentários" },
 ] as const;
 type Tab = (typeof TABS)[number]["id"];
+
+const NO_VALUES = { sewing_cents: null, laundry_cents: null, target_price_cents: null, cost_ceiling_cents: null };
 
 export default function ProdutoPage({ params, searchParams }: Props) {
   if (!getSupabaseConfig()) return <NotConfigured />;
@@ -157,7 +165,7 @@ async function Produto({
     supabase
       .from("products")
       .select(
-        "id, reference, name, status, pattern_id, fabric_id, collection_id, sales_description, technical_description, due_on, photo_path, sewing_cents, laundry_cents, waste_pct, sealed_at, mix_tier, target_price_cents, cost_ceiling_cents, reissued_from_product_id, pilot_consumption_m, pilot_measurements, sourcing_mode, sketch_board_decision, surface_briefing, laundry_briefing, operational_sequence, updated_at, collections(name, cost_ceiling_cents)",
+        "id, reference, name, status, pattern_id, fabric_id, collection_id, sales_description, technical_description, due_on, photo_path, waste_pct, sealed_at, mix_tier, reissued_from_product_id, pilot_consumption_m, pilot_measurements, sourcing_mode, sketch_board_decision, surface_briefing, laundry_briefing, operational_sequence, updated_at, collections(name)",
       )
       .eq("id", productId)
       .eq("org_id", orgId)
@@ -176,8 +184,15 @@ async function Produto({
   const patterns = patRes.data ?? [];
   const pattern = patterns.find((m) => m.id === p.pattern_id) ?? null;
   const canEdit = canEditProducts(member, plan);
-  const collection = p.collections as unknown as { name: string; cost_ceiling_cents: number | null } | null;
-  const collectionCeilingCents = collection?.cost_ceiling_cents ?? null;
+  const collection = p.collections as unknown as { name: string } | null;
+  // Valores em reais só pelas funções do banco (Fase 18.5); sem "Ver valores" nada é lido (`values` null).
+  const seeValues = canSeeValues(member);
+  const values = seeValues ? await readProductValues(supabase, orgId, p) : null;
+  // Formulário aberto com o valor em branco por falha apagaria o que está gravado: a página inteira para.
+  if (values === "falhou") throw new Error("Produto: a leitura dos valores falhou.");
+  const { sewing_cents: sewingCents, laundry_cents: laundryCents, target_price_cents: targetPriceCents, cost_ceiling_cents: costCeilingCents } = values?.product ?? NO_VALUES;
+  const collectionCeilingCents = values?.collectionCeilingCents ?? null;
+  const minuteCostCents = values?.minuteCostCents ?? null;
 
   const { data: allLinks } = await supabase
     .from("products")
@@ -207,12 +222,11 @@ async function Produto({
     canEdit
       ? activeTrackingLinks(supabase, "produto", p.id)
       : Promise.resolve([]),
-    supabase.from("orgs").select("name, minute_cost_cents").eq("id", orgId).maybeSingle(),
+    supabase.from("orgs").select("name").eq("id", orgId).maybeSingle(),
   ]);
   const orgName = orgRow?.name ?? "";
-  const minuteCostCents = orgRow?.minute_cost_cents ?? null;
   const operationalSequence = readOperationalSequence(p.operational_sequence);
-  const opSummary = summarizeOperationalCost(operationalSequence, minuteCostCents, p.sewing_cents);
+  const opSummary = summarizeOperationalCost(operationalSequence, minuteCostCents, sewingCents);
 
   const [
     fabRes,
@@ -237,19 +251,19 @@ async function Produto({
   ] = await Promise.all([
     supabase
       .from("fabrics")
-      .select("id, name, composition, width_mm, weight_gsm, price_cents, shrinkage_warp_pct, shrinkage_weft_pct, selvage_mm, tubular")
+      .select("id, name, composition, width_mm, weight_gsm, shrinkage_warp_pct, shrinkage_weft_pct, selvage_mm, tubular")
       .eq("org_id", orgId)
       .order("name"),
     supabase
       .from("product_trims")
-      .select("id, name, quantity, unit, unit_price_cents")
+      .select("id, name, quantity, unit")
       .eq("product_id", p.id)
       .eq("org_id", orgId)
       .order("position")
       .order("created_at"),
     supabase
       .from("tech_packs")
-      .select("id, number, pattern_version, data, created_at")
+      .select("id, number, pattern_version, created_at")
       .eq("product_id", p.id)
       .eq("org_id", orgId)
       .order("number", { ascending: false })
@@ -271,13 +285,13 @@ async function Produto({
     supabase.rpc("ai_limit_for", { p_org_id: orgId, p_kind: "foto_catalogo" }),
     supabase
       .from("product_fittings")
-      .select("*")
+      .select("id, org_id, product_id, number, fitted_on, fitted_by, size, grain_note, hang_note, line_note, balance_note, ease_note, donning_note, note, result, photos, created_at, updated_at")
       .eq("product_id", p.id)
       .eq("org_id", orgId)
       .order("number"),
     supabase
       .from("product_seals")
-      .select("*")
+      .select("id, org_id, product_id, revision, action, reason, tech_pack_id, pattern_version, created_by, created_at")
       .eq("product_id", p.id)
       .eq("org_id", orgId)
       .order("revision"),
@@ -290,12 +304,17 @@ async function Produto({
       .order("created_at"),
     supabase
       .from("product_subcontract_lots")
-      .select("id, number, contractor_id, second_quality_pct, contractor_name, contractor_contact, colorway_name, sent_on, due_on, returned_on, status, rate_cents, sent_quantities, returned_first_qty, returned_second_qty, lost_qty, received_quantities, returned_by_size, declared_at, return_checked_at, seam_notes, return_notes")
+      .select("id, number, contractor_id, second_quality_pct, contractor_name, colorway_name, sent_on, due_on, returned_on, status, sent_quantities, returned_first_qty, returned_second_qty, lost_qty, received_quantities, returned_by_size, declared_at, return_checked_at, seam_notes, return_notes")
       .eq("product_id", p.id)
       .eq("org_id", orgId)
       .order("number", { ascending: false }),
     // Provas virtuais (Fase 10.3): rodadas da Prova 3D, fora do limite de 3 e do lacre.
-    supabase.from("product_virtual_fittings").select("*").eq("product_id", p.id).eq("org_id", orgId).order("number"),
+    supabase
+      .from("product_virtual_fittings")
+      .select("id, org_id, product_id, number, pattern_id, pattern_version, size, setup, grain_note, hang_note, line_note, balance_note, ease_note, donning_note, note, photos, video_path, fitted_by, created_at")
+      .eq("product_id", p.id)
+      .eq("org_id", orgId)
+      .order("number"),
     // Facções ativas para a remessa nova (Fase 11.7).
     supabase.from("contractors").select("id, name").eq("org_id", orgId).eq("active", true).order("name"),
     // Ordens de produção do produto (Fase 11.8).
@@ -314,7 +333,7 @@ async function Produto({
     // Exceções registradas: no lacre (Fase 13.3), na produção sem a piloto (Fase 13.4) e na baixa de rolo estreito (Fase 13.5).
     supabase
       .from("process_overrides")
-      .select("*")
+      .select("id, org_id, kind, product_id, order_id, reason, details, created_by, created_at")
       .eq("org_id", orgId)
       .eq("product_id", p.id)
       .order("created_at"),
@@ -345,12 +364,31 @@ async function Produto({
   );
   const fabrics = fabRes.data ?? [];
   const trims = trimRes.data ?? [];
+  const pricedTrims = values ? withPrices(trims, values.trimPrices) : null;
+  if (tab === "materiais" && (fabRes.error || trimRes.error || pricedTrims === "falhou")) throw new Error("Produto: a leitura dos materiais falhou.");
+  // Sem "Ver valores" a ficha chega sem eles, com `valuesHidden`. Só na aba que a mostra: o desenho pesa.
   const packs = packRes.data ?? [];
+  const [packData, lastPack] = await Promise.all([
+    tab === "producao" ? readTechPacks(supabase, orgId, packs.map((t) => t.id)) : null,
+    tab === "materiais" ? readLastPack(supabase, orgId, p.id) : null,
+  ]);
+  if (packData === "falhou" || lastPack === "falhou" || (packData && packRes.error)) throw new Error("Produto: a leitura das fichas falhou.");
+  const latestPack = packs[0] ? (packData?.get(packs[0].id) ?? null) : null;
   const fittingsRaw = fittingsRes.data ?? [];
   const openAdjustmentsCount = openAdjustments.count ?? 0;
   const virtualRaw = virtualRes.data ?? [];
   const seals = sealsRes.data ?? [];
-  const subcontractLots = (subcontractRes.data ?? []).map(subcontractLotItem);
+  // Valor e contato das remessas pelas funções do banco (Fase 18.5); sem "Ver valores" o valor nem é lido.
+  const [lotRates, lotContacts] = await Promise.all([
+    seeValues ? readRates(supabase, orgId, p.id) : null,
+    readLotContacts(supabase, orgId, p.id),
+  ]);
+  const lotRows = subcontractRes.data ?? [];
+  const pricedLots = lotRates === null ? null : withRates(lotRows, lotRates);
+  if (pricedLots === "falhou" || lotContacts === "falhou") throw new Error("Produto: a leitura das remessas falhou.");
+  const subcontractLots = lotRows.map((l, i) =>
+    subcontractLotItem(l, { contact: lotContacts.get(l.id) ?? null, rateCents: pricedLots?.[i]!.rate_cents ?? null, rateHidden: pricedLots === null }),
+  );
   const colorways = (colorwaysRes.data ?? []).map((cw) => ({
     id: cw.id,
     name: cw.name,
@@ -373,15 +411,17 @@ async function Produto({
   // O mesmo risco que a ficha usaria (generateTechPack): tecido principal, versão atual do molde, na largura do tecido ou de uma OP.
   const packMarker = productPackMarker(pattern, fabric, markerList, productOrders);
   // Custo da peça no topo de Materiais: a conta da ficha que sairia agora (Fase 13.11). O molde vem da tabela da peça pronta.
-  const cost = productPieceCost({
-    product: p,
-    fabric,
-    doc: chartRead?.doc ?? null,
-    packMarker,
-    lastPack: packs[0] ? { number: packs[0].number, data: packs[0].data as unknown as TechPackData } : null,
-    trims,
-    minuteCostCents,
-  });
+  const costSources = { doc: chartRead?.doc ?? null, packMarker, lastPack };
+  const cost =
+    values && pricedTrims && pricedTrims !== "falhou"
+      ? productPieceCost({
+          ...costSources,
+          product: { ...p, ...values.product },
+          fabric: fabric && values.fabric ? { ...fabric, ...values.fabric } : null,
+          trims: pricedTrims,
+          minuteCostCents,
+        })
+      : null;
   const shrinkWarn = shrinkageWarning(fabric);
   const sealed = Boolean(p.sealed_at);
   const cutGrade = hasCutGrade(colorways);
@@ -430,8 +470,16 @@ async function Produto({
           : [],
     })),
   );
+  // Aba Provas (Fase 21.3): o que o formulário precisa do molde e os ajustes de cada rodada.
+  const [fittingBlocks, fittingAdjustments] =
+    tab === "provas"
+      ? await Promise.all([
+          canEdit ? loadFittingBlocks(supabase, orgId, pattern, patterns) : [],
+          loadDiaryAdjustments(supabase, orgId, p.id),
+        ])
+      : [[], NO_ADJUSTMENTS];
   const fileBase = productFileBase(p);
-  const lastPackSizes = (packs[0]?.data as unknown as TechPackData | undefined)?.pattern?.sizes;
+  const lastPackSizes = latestPack?.data.pattern?.sizes;
   const packSizes = lastPackSizes?.length ? lastPackSizes : null;
   const sizesMarker = cutMarker ?? lastMarker;
   // A grade é a do molde de agora (Fase 20.3); sem ele, a da última ficha ou a do risco.
@@ -530,9 +578,9 @@ async function Produto({
                 {PRODUCT_MIX_LABEL[p.mix_tier]}
               </span>
             )}
-            {p.target_price_cents != null && (
+            {targetPriceCents != null && (
               <span className="font-mono text-xs text-tinta-suave" data-product-target-price>
-                alvo {formatMoney(p.target_price_cents)}
+                alvo {formatMoney(targetPriceCents)}
               </span>
             )}
             {p.due_on && (
@@ -775,22 +823,26 @@ async function Produto({
       )}
 
       {tab === "provas" && (
-        <FittingsView
-          orgId={orgId}
-          productId={p.id}
-          sealedAt={p.sealed_at}
-          fittings={fittings}
-          virtualFittings={virtualFittings}
-          patternHref={p.pattern_id ? `/painel/${orgId}/moldes/${p.pattern_id}/prova` : null}
-          seals={seals}
-          names={names}
-          sizes={[]}
-          canEdit={canEdit}
-          patternChangedAfterSeal={patternChangedAfterSeal}
-          check={sealCheck(garmentChart, pilot)}
-          outcome={sealOutcome}
-          overrides={overrides.filter((o) => o.kind === "lacre_fora_tolerancia")}
-        />
+        <TechPackAccess canSeeValues={seeValues}>
+          <FittingsView
+            orgId={orgId}
+            productId={p.id}
+            sealedAt={p.sealed_at}
+            fittings={fittings}
+            virtualFittings={virtualFittings}
+            patternHref={p.pattern_id ? `/painel/${orgId}/moldes/${p.pattern_id}/prova` : null}
+            seals={seals}
+            names={names}
+            userId={user.id}
+            blocks={fittingBlocks}
+            adjustments={fittingAdjustments}
+            canEdit={canEdit}
+            patternChangedAfterSeal={patternChangedAfterSeal}
+            check={sealCheck(garmentChart, pilot)}
+            outcome={sealOutcome}
+            overrides={overrides.filter((o) => o.kind === "lacre_fora_tolerancia")}
+          />
+        </TechPackAccess>
       )}
 
       {tab === "materiais" && (
@@ -805,12 +857,16 @@ async function Produto({
               {shrinkWarn}
             </p>
           )}
-          <PieceCostCard
-            cost={cost}
-            targetPriceCents={p.target_price_cents}
-            productCeilingCents={p.cost_ceiling_cents}
-            collectionCeilingCents={collectionCeilingCents}
-          />
+          {cost ? (
+            <PieceCostCard
+              cost={cost}
+              targetPriceCents={targetPriceCents}
+              productCeilingCents={costCeilingCents}
+              collectionCeilingCents={collectionCeilingCents}
+            />
+          ) : (
+            <HiddenPieceCostCard consumption={productConsumption({ ...costSources, product: p, fabric })} />
+          )}
           <section
             className={`${ui.card} space-y-3`}
             aria-labelledby="tecido"
@@ -882,35 +938,43 @@ async function Produto({
               <p className={ui.muted}>Nenhum aviamento ainda.</p>
             ) : (
               <ul className="divide-y divide-tinta/10 text-sm" data-trims>
-                {trims.map((t) => (
-                  <li
-                    key={t.id}
-                    className="flex flex-wrap items-center justify-between gap-2 py-2"
-                  >
-                    <span>
-                      {t.name} · {String(t.quantity).replace(".", ",")} {t.unit}
-                      {t.unit_price_cents != null && (
-                        <span className="text-tinta-suave">
-                          {" "}
-                          · {formatMoney(t.unit_price_cents)} cada
-                        </span>
+                {trims.map((t) => {
+                  const price = values?.trimPrices.get(t.id);
+                  return (
+                    <li
+                      key={t.id}
+                      className="flex flex-wrap items-center justify-between gap-2 py-2"
+                    >
+                      <span>
+                        {t.name} · {String(t.quantity).replace(".", ",")} {t.unit}
+                        {price != null && (
+                          <span className="text-tinta-suave">
+                            {" "}
+                            · {formatMoney(price)} cada
+                          </span>
+                        )}
+                      </span>
+                      {canEdit && !sealed && (
+                        <form action={deleteTrim}>
+                          <input type="hidden" name="orgId" value={orgId} />
+                          <input type="hidden" name="productId" value={p.id} />
+                          <input type="hidden" name="trimId" value={t.id} />
+                          <SubmitButton variant="ghost" pendingText="…">
+                            Tirar
+                          </SubmitButton>
+                        </form>
                       )}
-                    </span>
-                    {canEdit && !sealed && (
-                      <form action={deleteTrim}>
-                        <input type="hidden" name="orgId" value={orgId} />
-                        <input type="hidden" name="productId" value={p.id} />
-                        <input type="hidden" name="trimId" value={t.id} />
-                        <SubmitButton variant="ghost" pendingText="…">
-                          Tirar
-                        </SubmitButton>
-                      </form>
-                    )}
-                  </li>
-                ))}
+                    </li>
+                  );
+                })}
               </ul>
             )}
-            {canEdit && !sealed && <TrimForm orgId={orgId} productId={p.id} />}
+            {!seeValues && trims.length > 0 && (
+              <p className="text-xs text-tinta-suave" data-value-hidden>
+                Preços: {HIDDEN_VALUE.toLowerCase()}.
+              </p>
+            )}
+            {canEdit && !sealed && <TrimForm orgId={orgId} productId={p.id} canSeeValues={seeValues} />}
           </section>
 
           <section
@@ -930,17 +994,19 @@ async function Produto({
               <OperationsForm
                 orgId={orgId}
                 productId={p.id}
-                sewingCents={p.sewing_cents}
-                laundryCents={p.laundry_cents}
+                canSeeValues={seeValues}
+                sewingCents={sewingCents}
+                laundryCents={laundryCents}
                 wastePct={p.waste_pct}
               />
             ) : (
               <p className="text-sm text-tinta-suave">
                 {[
-                  p.sewing_cents != null &&
-                    `Costura: ${formatMoney(p.sewing_cents)}`,
-                  p.laundry_cents != null &&
-                    `Lavanderia: ${formatMoney(p.laundry_cents)}`,
+                  !seeValues && `Costura e lavanderia: ${HIDDEN_VALUE.toLowerCase()}`,
+                  sewingCents != null &&
+                    `Costura: ${formatMoney(sewingCents)}`,
+                  laundryCents != null &&
+                    `Lavanderia: ${formatMoney(laundryCents)}`,
                   p.waste_pct != null &&
                     `Perda de corte: ${String(p.waste_pct).replace(".", ",")}%`,
                 ]
@@ -966,8 +1032,9 @@ async function Produto({
                 orgId={orgId}
                 productId={p.id}
                 initialSteps={operationalSequence}
+                canSeeValues={seeValues}
                 minuteCostCents={minuteCostCents}
-                sewingCents={p.sewing_cents}
+                sewingCents={sewingCents}
               />
             ) : operationalSequence.length === 0 ? (
               <p className={ui.muted}>Nenhuma etapa operacional cadastrada.</p>
@@ -975,6 +1042,7 @@ async function Produto({
               <div className="space-y-2 text-xs">
                 <p className="text-tinta-suave">
                   Tempo padrão total: <strong>{String(opSummary.totalMinutes).replace(".", ",")} min</strong>
+                  {!seeValues && ` · Custo pelo minuto costurado: ${HIDDEN_VALUE.toLowerCase()}`}
                   {opSummary.calculatedSewingCents != null && (
                     <>
                       {" · "}Custo pelo minuto costurado: <strong>{formatMoney(opSummary.calculatedSewingCents)}/peça</strong>
@@ -1021,19 +1089,21 @@ async function Produto({
               <MixPricingForm
                 orgId={orgId}
                 productId={p.id}
+                canSeeValues={seeValues}
                 mixTier={p.mix_tier}
-                targetPriceCents={p.target_price_cents}
-                costCeilingCents={p.cost_ceiling_cents}
+                targetPriceCents={targetPriceCents}
+                costCeilingCents={costCeilingCents}
                 collectionCeilingCents={collectionCeilingCents}
               />
             ) : (
               <p className="text-sm text-tinta-suave">
                 {[
                   p.mix_tier && `Categoria: ${PRODUCT_MIX_LABEL[p.mix_tier]}`,
-                  p.target_price_cents != null &&
-                    `Preço-alvo: ${formatMoney(p.target_price_cents)}`,
-                  (p.cost_ceiling_cents ?? collectionCeilingCents) != null &&
-                    `Teto de custo: ${formatMoney((p.cost_ceiling_cents ?? collectionCeilingCents)!)}`,
+                  !seeValues && `Preço-alvo e teto de custo: ${HIDDEN_VALUE.toLowerCase()}`,
+                  targetPriceCents != null &&
+                    `Preço-alvo: ${formatMoney(targetPriceCents)}`,
+                  (costCeilingCents ?? collectionCeilingCents) != null &&
+                    `Teto de custo: ${formatMoney((costCeilingCents ?? collectionCeilingCents)!)}`,
                 ]
                   .filter(Boolean)
                   .join(" · ") || "Nenhuma meta de mix ou preço-alvo informada."}
@@ -1193,7 +1263,7 @@ async function Produto({
           />
           <PilotOverrides overrides={overrides} names={names} />
           <NarrowRollOverrides overrides={overrides} names={names} />
-          {minuteCostCents === null && (
+          {seeValues && minuteCostCents === null && (
             <section className={`${ui.card} space-y-3 border-linha/40`} aria-labelledby="falta-custo-minuto" data-missing-minute-cost>
               <h2 id="falta-custo-minuto" className={ui.h2}>
                 Falta o custo-minuto da fábrica
@@ -1215,7 +1285,8 @@ async function Produto({
             canEdit={canManageLots(member, plan)}
             sizes={variantSizes}
             colorwayNames={colorways.map((c) => c.name)}
-            defaultRateCents={p.sewing_cents}
+            canSeeValues={seeValues}
+            defaultRateCents={sewingCents}
             totalSewingMinutes={opSummary.totalMinutes > 0 ? opSummary.totalMinutes : null}
             minuteCostCents={minuteCostCents}
             lots={subcontractLots}
@@ -1294,29 +1365,26 @@ async function Produto({
               </p>
             )}
             {canEdit && (
-              <GenerateTechPack
-                orgId={orgId}
-                productId={p.id}
-                disabledReason={
-                  !pattern
-                    ? "Ligue um molde para gerar a ficha."
-                    : pattern.current_version === 0
-                      ? "Salve uma versão do molde para gerar a ficha."
-                      : null
-                }
-              />
+              <TechPackAccess canSeeValues={seeValues}>
+                <GenerateTechPack
+                  orgId={orgId}
+                  productId={p.id}
+                  disabledReason={
+                    !pattern
+                      ? "Ligue um molde para gerar a ficha."
+                      : pattern.current_version === 0
+                        ? "Salve uma versão do molde para gerar a ficha."
+                        : null
+                  }
+                />
+              </TechPackAccess>
             )}
             {(() => {
-              const latestData = packs[0]
-                ? (packs[0].data as unknown as TechPackData)
-                : null;
+              const latestData = latestPack?.data ?? null;
               const baseSize = latestData?.pattern?.baseSize;
               const baseCost = packCost(latestData);
-              const excess = costCeilingExcessCents(
-                baseCost.cents,
-                p.cost_ceiling_cents,
-                collectionCeilingCents,
-              );
+              // Sem os valores a ficha não diz o custo, e o teto não é conferido.
+              const excess = latestPack?.valuesHidden ? null : costCeilingExcessCents(baseCost.cents, costCeilingCents, collectionCeilingCents);
               const cs = latestData?.consumptionStages;
               return (
                 <>
@@ -1356,11 +1424,7 @@ async function Produto({
             })()}
             {(() => {
               // Desenho técnico da ficha mais recente (fichas antigas não têm).
-              const latestSketch = packs[0]
-                ? readFlatSketch(
-                    (packs[0].data as unknown as TechPackData).sketch,
-                  )
-                : null;
+              const latestSketch = latestPack ? readFlatSketch(latestPack.data.sketch) : null;
               return latestSketch && latestSketch.views.length > 0 ? (
                 <div className="rounded-md border border-tinta/10 bg-papel/40 p-3">
                   <p className="mb-2 text-xs font-medium">
@@ -1375,7 +1439,7 @@ async function Produto({
             ) : (
               <ul className="divide-y divide-tinta/10 text-sm" data-packs>
                 {packs.map((pk) => {
-                  const d = pk.data as unknown as TechPackData;
+                  const { data: d, valuesHidden } = packData!.get(pk.id)!;
                   const base = d.pattern?.baseSize;
                   const c = base ? d.consumption?.bySize?.[base] : undefined;
                   return (
@@ -1390,8 +1454,8 @@ async function Produto({
                         {c && (
                           <span className="block text-xs text-tinta-suave">
                             Tamanho {base}: {meters(c.meters)} de tecido (
-                            {consumptionSource(d.consumption)}) · material{" "}
-                            {money(d.materialCentsBySize?.[base!] ?? null)}
+                            {consumptionSource(d.consumption)}) ·{" "}
+                            {valuesHidden ? `custo: ${HIDDEN_VALUE.toLowerCase()}` : `material ${money(d.materialCentsBySize?.[base!] ?? null)}`}
                             {d.operations?.totalCentsBySize?.[base!] !=
                               null && (
                               <>
@@ -1421,6 +1485,7 @@ async function Produto({
                       </span>
                       <DownloadTechPack
                         data={d}
+                        valuesHidden={valuesHidden}
                         number={pk.number}
                         fileName={`ficha-${fileBase}-${pk.number}.pdf`}
                       />

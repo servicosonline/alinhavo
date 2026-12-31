@@ -18,7 +18,8 @@ export type PublicLot = {
   sentOn: string;
   dueOn: string | null;
   status: SubcontractNoteStatus;
-  rateCents: number;
+  /** null = valor a combinar. */
+  rateCents: number | null;
   secondQualityPct: number;
   sent: Record<string, number>;
   seamNotes: string | null;
@@ -59,7 +60,7 @@ export function readContractorView(raw: unknown): ContractorView | null {
         sentOn: String(l.sent_on ?? ""),
         dueOn: strOrNull(l.due_on),
         status: l.status as SubcontractNoteStatus,
-        rateCents: int(l.rate_cents),
+        rateCents: l.rate_cents == null ? null : int(l.rate_cents),
         secondQualityPct: Math.min(100, Math.max(0, Number(l.second_quality_pct) || 0)),
         sent: readSizeCounts(l.sent_quantities),
         seamNotes: strOrNull(l.seam_notes),
@@ -101,23 +102,28 @@ const payable = (lot: Pick<PublicLot, "rateCents" | "secondQualityPct" | "sent">
     lostQty: n.lost,
   }).netPayableCents;
 
-/** Quanto a remessa paga: pelo conferido e, se houver retorno a conferir, pelo declarado. */
-export function lotMoney(lot: PublicLot): { checkedCents: number; toCheckCents: number | null } {
+/** Quanto a remessa paga: pelo conferido e, se houver retorno a conferir, pelo declarado. null = a combinar. */
+export function lotMoney(lot: PublicLot): { checkedCents: number | null; toCheckCents: number | null } {
   const checkedCents = payable(lot, lot.checked);
   return { checkedCents, toCheckCents: lot.declared && returnToCheck(lot) ? payable(lot, lot.declared) : null };
 }
 
-/** "Quanto vou receber": conferido e o que ainda está a conferir (a diferença do declarado). */
-export function viewTotals(lots: PublicLot[]): { checkedCents: number; toCheckCents: number } {
+/** "Quanto vou receber": conferido, o que ainda está a conferir (a diferença do declarado) e o que está a combinar. */
+export function viewTotals(lots: PublicLot[]): { checkedCents: number; toCheckCents: number; unpricedLots: number } {
   let checkedCents = 0;
   let toCheckCents = 0;
+  let unpricedLots = 0;
   for (const l of lots) {
     if (l.status === "cancelado") continue;
     const m = lotMoney(l);
+    if (m.checkedCents === null) {
+      unpricedLots++;
+      continue;
+    }
     checkedCents += m.checkedCents;
     if (m.toCheckCents != null) toCheckCents += Math.max(0, m.toCheckCents - m.checkedCents);
   }
-  return { checkedCents, toCheckCents };
+  return { checkedCents, toCheckCents, unpricedLots };
 }
 
 /**

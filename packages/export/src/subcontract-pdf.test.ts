@@ -1,5 +1,5 @@
-import { PDFDocument } from "pdf-lib";
-import { describe, expect, it } from "vitest";
+import { PDFDocument, PDFPage } from "pdf-lib";
+import { describe, expect, it, vi } from "vitest";
 import { exportSubcontractNotePdf, minuteCostCheck, summarizeSubcontractLot, type SubcontractNoteInput } from "./subcontract-pdf";
 
 describe("subcontract-pdf", () => {
@@ -142,5 +142,33 @@ describe("subcontract-pdf", () => {
     expect(bytes.byteLength).toBeGreaterThan(500);
     const doc = await PDFDocument.load(bytes);
     expect(doc.getPageCount()).toBe(1);
+  });
+
+  it("valor a combinar ou oculto nunca sai como R$ 0,00 (Fase 18.5)", async () => {
+    const lot = { rateCents: null, sentQuantities: { M: 10 }, returnedFirstQty: 9, returnedSecondQty: 1, lostQty: 0 };
+    expect(summarizeSubcontractLot({ ...lot, secondQualityPct: 50 })).toMatchObject({ grossPayableCents: null, netPayableCents: null, secondPayableCents: null });
+    const input: SubcontractNoteInput = {
+      generatedAt: "2026-12-30T12:00:00.000Z",
+      product: { reference: null, name: "Saia", collection: null },
+      sizes: ["M"],
+      totalSewingMinutes: 24,
+      minuteCostCents: 41,
+      lot: { number: 1, contractorName: "Maria", contractorContact: null, colorwayName: null, sentOn: "2026-12-30", dueOn: null, returnedOn: null, status: "parcial", seamNotes: null, returnNotes: null, ...lot },
+    };
+    const textOf = async (i: SubcontractNoteInput) => {
+      const spy = vi.spyOn(PDFPage.prototype, "drawText");
+      await exportSubcontractNotePdf(i);
+      const text = spy.mock.calls.map(([t]) => t).join("\n");
+      spy.mockRestore();
+      return text;
+    };
+    const toAgree = await textOf(input);
+    expect(toAgree).toContain("Valor acordado por peca (1a qualidade): a combinar");
+    expect(toAgree).toContain("VALOR LIQUIDO A PAGAR: a combinar");
+    // O custo pelo minuto é só referência; nenhum valor sai zerado.
+    expect(toAgree).not.toContain("R$ 0,00");
+    const hidden = await textOf({ ...input, hideValues: true });
+    expect(hidden).toContain("GRADE REMETIDA");
+    expect(hidden).not.toMatch(/R\$|VALOR|Valor|APURACAO/);
   });
 });
