@@ -228,6 +228,7 @@ function FinishRow({
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-medium">
           {number}. {finishName(f)}
+          {f.kind === "estampa" && f.hidden ? " (escondida)" : ""}
         </span>
         {!readOnly && (
           <button

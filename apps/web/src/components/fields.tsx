@@ -86,11 +86,13 @@ export function TextField({
   value,
   onCommit,
   disabled,
+  maxLength = 120,
 }: {
   label: string;
   value: string;
   onCommit: (v: string) => void;
   disabled?: boolean;
+  maxLength?: number;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   return (
@@ -100,7 +102,7 @@ export function TextField({
         className={`${ui.input} text-sm`}
         value={draft ?? value}
         disabled={disabled}
-        maxLength={120}
+        maxLength={maxLength}
         onChange={(e) => setDraft(e.target.value)}
         onBlur={() => {
           if (draft !== null && draft.trim() && draft.trim() !== value) onCommit(draft);

@@ -147,7 +147,7 @@ export type Finish =
 
 /**
  * O que a estampa tem além do lugar e da arte. A ordem dos acabamentos na parte é a das camadas: a última fica
- * por cima. `name`, `hidden`, `opacity` e `adjust` ainda não têm tela nem desenho (Fases 17.4 e 17.6).
+ * por cima. `opacity` e `adjust` ainda não têm tela nem desenho (Fase 17.6).
  */
 export type PrintOptions = {
   /** Nome da camada. */
