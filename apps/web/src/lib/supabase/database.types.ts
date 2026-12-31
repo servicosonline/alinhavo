@@ -541,8 +541,8 @@ export type ProductSubcontractLotRow = {
   due_on: string | null;
   returned_on: string | null;
   status: SubcontractLotStatus;
-  /** Pode vir nulo do banco = valor a combinar (Fase 18.5); o tipo passa a `number | null` quando as telas tratarem esse caso. */
-  rate_cents: number;
+  /** null = valor a combinar (Fase 18.5); quem lê o valor usa `subcontract_lot_values`. */
+  rate_cents: number | null;
   /** Objeto JSON `{ "P": 20, "M": 40 }` com peças enviadas por tamanho. */
   sent_quantities: Json;
   returned_first_qty: number;

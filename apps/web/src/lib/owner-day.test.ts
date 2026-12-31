@@ -177,14 +177,23 @@ describe("leitura do banco", () => {
   /** Banco falso: cada tabela devolve o combinado, seja qual for o filtro. */
   function banco(respostas: Record<string, unknown[] | "erro"> = {}) {
     const lidas: string[] = [];
-    const from = (nome: string) => {
-      lidas.push(nome);
-      const r = respostas[nome] ?? [];
+    const answer = (r: unknown[] | "erro") => {
       const fim = r === "erro" ? { data: null, error: { code: "57014" }, count: null } : { data: r, error: null, count: r.length };
       const q: object = new Proxy({}, { get: (_t, k) => (k === "then" ? (ok: (v: unknown) => void) => ok(fim) : () => q) });
       return q;
     };
-    return { lidas, db: { from } as unknown as Parameters<typeof readOwnerDay>[0] };
+    const from = (nome: string) => {
+      lidas.push(nome);
+      return answer(respostas[nome] ?? []);
+    };
+    // Os valores das remessas vêm da função; o padrão é o de cada remessa falsa.
+    const rpc = (nome: string) => {
+      lidas.push(nome);
+      const lots = respostas.product_subcontract_lots;
+      const r = respostas[nome] ?? (Array.isArray(lots) ? (lots as DayLot[]).map((l) => ({ id: l.id, product_id: l.product_id, rate_cents: l.rate_cents })) : []);
+      return answer(r);
+    };
+    return { lidas, db: { from, rpc } as unknown as Parameters<typeof readOwnerDay>[0] };
   }
   const agora = new Date("2026-12-29T15:00:00Z");
   const dono = { role: "owner", access: {} } as const;
@@ -200,6 +209,32 @@ describe("leitura do banco", () => {
     expect(b.lidas).not.toContain("contractor_payments");
     expect((await readOwnerDay(b.db, "org", dono, "confeccao", agora)).lines).toHaveLength(1);
   });
+  it("o saldo lido pela função é o mesmo, e a combinar nunca vira R$ 0,00 (Fase 18.5)", async () => {
+    const done = [lote({ status: "concluido", returned_first_qty: 40 }), lote({ id: "l2", number: 9, status: "concluido", returned_first_qty: 5 })];
+    const values = (second: number | null) => [
+      { id: "l1", product_id: "p1", rate_cents: 1000 },
+      { id: "l2", product_id: "p1", rate_cents: second },
+    ];
+    const read = async (second: number | null) => {
+      const b = banco({ product_subcontract_lots: done, subcontract_lot_values: values(second) });
+      return (await readOwnerDay(b.db, "org", dono, "confeccao", agora)).lines.map((l) => l.text.replace(/\u00a0/g, " "));
+    };
+    expect(await read(1000)).toEqual(["Você deve R$ 450,00 a 1 facção"]);
+    const lines = await read(null);
+    expect(lines).toEqual(["Você deve R$ 400,00 a 1 facção", "1 remessa de facção com o valor por peça a combinar"]);
+  });
+
+  it("sem os valores, o saldo vira falha e o resto continua", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const late = lote({ due_on: "2026-12-26" });
+    for (const values of ["erro" as const, []]) {
+      const b = banco({ product_subcontract_lots: [late], subcontract_lot_values: values });
+      const { lines, failed } = await readOwnerDay(b.db, "org", dono, "confeccao", agora);
+      expect(failed).toEqual(["o saldo das facções"]);
+      expect(lines).toHaveLength(1);
+    }
+  });
+
   it("erro do banco vira falha na parte dela", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const { lines, failed } = await readOwnerDay(banco({ pattern_versions: "erro", milestones: [etapa({})] }).db, "org", dono, "confeccao", agora);

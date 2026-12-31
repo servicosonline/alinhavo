@@ -8,6 +8,7 @@ import { ProductionGateFields } from "@/components/production-gate";
 import { SubmitButton } from "@/components/submit-button";
 import { ui } from "@/components/ui";
 import { isMainFabricMarker } from "@/lib/encaixe/marker-role";
+import { HIDDEN_VALUE } from "@/lib/member-access";
 import { formatMoney } from "@/lib/money";
 import { orderMarkerLabel, orderSpread, orderStock, staleText, stockText, suggestMarker, type OrderMarker, type OrderRolls } from "@/lib/new-order";
 import type { PieceCost } from "@/lib/piece-cost";
@@ -24,6 +25,8 @@ export type NewOrderProduct = {
   fabric: { id: string; name: string; priceCents: number | null } | null;
   /** O mesmo custo da aba Materiais; null quando a leitura falhou. */
   cost: PieceCost | null;
+  /** Sem "Ver valores": nenhum preço vem do servidor. */
+  valuesHidden: boolean;
   canNest: boolean;
   hasPattern: boolean;
   repeat: RepeatDraft | null;
@@ -419,7 +422,9 @@ function Preview({
       {main && spread.plies > 0 && product.fabric && (
         <p data-op-fabric-cost>
           Tecido do enfesto:{" "}
-          {price === null ? (
+          {product.valuesHidden ? (
+            <span className="text-tinta-suave">{HIDDEN_VALUE.toLowerCase()}.</span>
+          ) : price === null ? (
             <span className="text-tinta-suave">falta o preço do metro de {product.fabric.name}.</span>
           ) : (
             <>
@@ -438,6 +443,13 @@ function Preview({
 
 function Cost({ orgId, product }: { orgId: string; product: NewOrderProduct }) {
   const { cost } = product;
+  if (product.valuesHidden) {
+    return (
+      <p className="border-t border-tinta/10 pt-4 text-sm" data-op-piece-cost>
+        Custo da peça: <span className="text-tinta-suave">{HIDDEN_VALUE.toLowerCase()}.</span>
+      </p>
+    );
+  }
   const fabricLine = cost?.lines.find((l) => l.key === "tecido");
   return (
     <div className="space-y-1 border-t border-tinta/10 pt-4 text-sm" data-op-piece-cost>

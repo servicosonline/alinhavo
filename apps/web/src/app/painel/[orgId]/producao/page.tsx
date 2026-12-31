@@ -10,6 +10,7 @@ import { CONTRACTOR_LOT_COLUMNS, lotFromRow, lotState } from "@/lib/contractors"
 import { isUuid } from "@/lib/ids";
 import { canManageProduction, getMember, getOrgPlan } from "@/lib/org-access";
 import { planAllows } from "@/lib/plans";
+import { readAll } from "@/lib/read-all";
 import {
   daysInStage,
   gradeText,
@@ -20,7 +21,6 @@ import {
   orderDaysLate,
   orderHasLaundry,
   PRODUCTION_STAGE_LABEL,
-  productHasLaundry,
   readSizeCounts,
   stageTimes,
   sumCounts,
@@ -47,7 +47,7 @@ async function Producao({ params, searchParams }: Pick<PageProps<"/painel/[orgId
   if (typeof repeatId === "string" && isUuid(repeatId)) redirect(`/painel/${orgId}/producao/nova?repetir=${repeatId}`);
   const user = await requireUser(`/painel/${orgId}/producao`);
   const supabase = await createClient();
-  const [orgRes, member, plan, orderRes, eventRes, lotRes, productRes] = await Promise.all([
+  const [orgRes, member, plan, orderRes, eventRes, lotRes, productRes, laundryRes] = await Promise.all([
     supabase.from("orgs").select("name").eq("id", orgId).maybeSingle(),
     getMember(supabase, orgId, user.id),
     getOrgPlan(supabase, orgId),
@@ -58,14 +58,17 @@ async function Producao({ params, searchParams }: Pick<PageProps<"/painel/[orgId
       .order("number", { ascending: false }),
     supabase.from("production_order_events").select("order_id, stage, entered_at").eq("org_id", orgId),
     supabase.from("product_subcontract_lots").select(`${CONTRACTOR_LOT_COLUMNS}, order_id`).eq("org_id", orgId).not("order_id", "is", null),
-    supabase.from("products").select("id, name, reference, sealed_at, sourcing_mode, laundry_briefing, laundry_cents").eq("org_id", orgId).order("name"),
+    supabase.from("products").select("id, name, reference, sealed_at, sourcing_mode").eq("org_id", orgId).order("name"),
+    // Só sim ou não: o custo de lavanderia é um valor (Fase 18.5).
+    readAll(() => supabase.rpc("products_laundry", { p_org_id: orgId }, { count: "exact" })),
   ]);
   if (!orgRes.data) notFound();
   const today = todayInBrazil();
   const products = productRes.data ?? [];
   const productLabel = new Map(products.map((p) => [p.id, p.reference ? `${p.reference} · ${p.name}` : p.name]));
   const noPilot = new Set(products.filter(isPilotMissing).map((p) => p.id));
-  const washed = new Set(products.filter(productHasLaundry).map((p) => p.id));
+  if (laundryRes.error) throw new Error("Produção: a leitura do banco falhou.");
+  const washed = new Set(laundryRes.data.filter((p) => p.has_laundry).map((p) => p.id));
   const events = (eventRes.data ?? []).map((e) => ({ orderId: e.order_id, stage: e.stage as ProductionStage, enteredAt: e.entered_at }));
   const lastEntry = new Map<string, string>();
   for (const e of events) if (!lastEntry.has(e.orderId) || lastEntry.get(e.orderId)! < e.enteredAt) lastEntry.set(e.orderId, e.enteredAt);
@@ -73,7 +76,7 @@ async function Producao({ params, searchParams }: Pick<PageProps<"/painel/[orgId
   const heldByOrder = new Map<string, number>();
   for (const l of lotRes.data ?? []) {
     if (!l.order_id) continue;
-    heldByOrder.set(l.order_id, (heldByOrder.get(l.order_id) ?? 0) + lotState(lotFromRow(l), today).pendingQty);
+    heldByOrder.set(l.order_id, (heldByOrder.get(l.order_id) ?? 0) + lotState(lotFromRow({ ...l, rate_cents: null }), today).pendingQty);
   }
   const cards: OrderCard[] = (orderRes.data ?? []).map((o) => {
     const q = readSizeCounts(o.quantities);

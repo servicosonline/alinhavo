@@ -85,7 +85,7 @@ export async function moveOrderStage(orgId: string, orderId: string, stage: stri
       .order("number");
     if (lots.error) return { error: "Não foi possível conferir as remessas da OP. Tente de novo." };
     const missing = missingPieces(
-      lots.data.map((l) => ({ ...lotFromRow(l), number: l.number, contractorName: l.contractor_name })),
+      lots.data.map((l) => ({ ...lotFromRow({ ...l, rate_cents: null }), number: l.number, contractorName: l.contractor_name })),
       todayInBrazil(),
     );
     if (missing.length > 0) return { missing };

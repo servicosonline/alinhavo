@@ -15,9 +15,11 @@ import { LotReturnFields } from "@/components/lot-return-fields";
 import { SubmitButton } from "@/components/submit-button";
 import { ui } from "@/components/ui";
 import { formatDay } from "@/lib/collection";
+import { rateText } from "@/lib/contractors";
 import { returnBySizeText, returnLimits, sizesText } from "@/lib/lot-return";
+import { HIDDEN_VALUE } from "@/lib/member-access";
 import { formatMoney, parseMoneyToCents } from "@/lib/money";
-import { createSubcontractLot, deleteSubcontractLot, updateSubcontractReturn } from "../subcontract-actions";
+import { createSubcontractLot, deleteSubcontractLot, setSubcontractRate, updateSubcontractReturn } from "../subcontract-actions";
 
 function Feedback({ state }: { state: { error?: string; ok?: string } | undefined }) {
   if (state?.error)
@@ -49,7 +51,10 @@ export type SubcontractLotItem = {
   dueOn: string | null;
   returnedOn: string | null;
   status: SubcontractNoteStatus;
-  rateCents: number;
+  /** null = a combinar, ou oculto (veja `rateHidden`). */
+  rateCents: number | null;
+  /** Quem vê a tela não tem "Ver valores". */
+  rateHidden: boolean;
   sentQuantities: Record<string, number>;
   returnedFirstQty: number;
   returnedSecondQty: number;
@@ -70,6 +75,8 @@ type Props = {
   canEdit: boolean;
   sizes: string[];
   colorwayNames: string[];
+  /** Tem "Ver valores": sem ele o formulário não pede o valor. */
+  canSeeValues: boolean;
   defaultRateCents: number | null;
   totalSewingMinutes?: number | null;
   minuteCostCents?: number | null;
@@ -118,7 +125,8 @@ export function DownloadSubcontractPdfButton({
             },
             sizes,
             totalSewingMinutes,
-            minuteCostCents,
+            minuteCostCents: lot.rateHidden ? null : minuteCostCents,
+            hideValues: lot.rateHidden,
             lot: {
               number: lot.number,
               contractorName: lot.contractorName,
@@ -167,6 +175,41 @@ function MinuteCostAlert({ rateCents, calculatedCents, deficitCents }: { rateCen
   );
 }
 
+/** A remessa ficou "a combinar": quem vê valores informa o valor por peça aqui (Fase 18.5). */
+export function SetRateForm({
+  orgId,
+  productId,
+  lotId,
+  sewingCents,
+}: {
+  orgId: string;
+  productId: string;
+  lotId: string;
+  /** O custo de costura do produto, só como referência: nunca entra sozinho. */
+  sewingCents: number | null;
+}) {
+  const [state, action, pending] = useActionState(setSubcontractRate.bind(null, orgId, productId), undefined);
+  return (
+    <ActionForm action={action} state={state} pending={pending} className="space-y-2 rounded-xl border border-linha/30 bg-linha/5 p-3" data-set-rate>
+      <input type="hidden" name="lotId" value={lotId} />
+      <p className="text-sm">
+        Valor a combinar: informe o valor por peça quando fechar com a facção.
+        {sewingCents != null && <span className="block text-xs text-tinta-suave">Costura cadastrada no produto: {formatMoney(sewingCents)} por peça.</span>}
+      </p>
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="block">
+          <span className={ui.label}>Valor por peça (R$)</span>
+          <input name="rate" inputMode="decimal" required placeholder="Ex.: 8,50" className={ui.input} />
+        </label>
+        <SubmitButton variant="ghost" pendingText="Salvando…">
+          Informar valor
+        </SubmitButton>
+      </div>
+      <Feedback state={state} />
+    </ActionForm>
+  );
+}
+
 /** OP de onde a remessa sai (Fase 11.8): a cor e o que falta mandar já vêm preenchidos. */
 export type LotOrderPreset = { id: string; number: number; colorwayName: string | null; remaining: Record<string, number> };
 
@@ -175,6 +218,7 @@ export function NewSubcontractLotForm({
   productId,
   sizes,
   colorwayNames,
+  canSeeValues,
   defaultRateCents,
   totalSewingMinutes,
   minuteCostCents,
@@ -186,6 +230,7 @@ export function NewSubcontractLotForm({
   productId: string;
   sizes: string[];
   colorwayNames: string[];
+  canSeeValues: boolean;
   defaultRateCents: number | null;
   /** Os dois juntos dão o custo da costura por peça, para avisar enquanto a pessoa digita o valor. */
   totalSewingMinutes?: number | null;
@@ -285,10 +330,17 @@ export function NewSubcontractLotForm({
         </label>
       </div>
       <div className="grid gap-2 sm:grid-cols-3">
-        <label className="block">
-          <span className={ui.label}>Valor por peça 1ª escolha (R$)</span>
-          <input name="rate" inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} placeholder="Ex.: 8,50" className={ui.input} />
-        </label>
+        {canSeeValues ? (
+          <label className="block">
+            <span className={ui.label}>Valor por peça 1ª escolha (R$)</span>
+            <input name="rate" inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} placeholder="Ex.: 8,50" className={ui.input} />
+          </label>
+        ) : (
+          <p className="text-sm" data-rate-hidden>
+            <span className={ui.label}>Valor por peça</span>
+            <span className="block text-tinta-suave">{HIDDEN_VALUE}. A remessa sai com o valor a combinar, e quem vê valores é avisado.</span>
+          </p>
+        )}
         <label className="block">
           <span className={ui.label}>Prazo acordado de retorno</span>
           <input name="dueOn" type="date" className={ui.input} />
@@ -333,10 +385,12 @@ function SubcontractLotCard({
   canEdit,
   orgId,
   productId,
+  sewingCents,
   totalSewingMinutes,
   minuteCostCents,
   productMeta,
 }: {
+  sewingCents: number | null;
   lot: SubcontractLotItem;
   sizes: string[];
   canEdit: boolean;
@@ -396,11 +450,27 @@ function SubcontractLotCard({
         Enviado em <strong>{formatDay(lot.sentOn)}</strong>
         {lot.dueOn ? ` · Prazo: ${formatDay(lot.dueOn)}` : ""}
         {lot.returnedOn ? ` · Retorno: ${formatDay(lot.returnedOn)}` : ""}
-        {" · "}Valor/peça 1ª escolha: <strong>{formatMoney(lot.rateCents)}</strong>
+        {!lot.rateHidden && (
+          <>
+            {" · "}Valor/peça 1ª escolha: <strong>{rateText(lot.rateCents)}</strong>
+          </>
+        )}
         {" · "}Remessa: <strong>{summary.sentTotal} pçs</strong>
-        {" · "}Líquido a pagar ({summary.secondPayableCents > 0 ? `1ª escolha + ${String(lot.secondQualityPct).replace(".", ",")}% da 2ª` : "1ª escolha"}):{" "}
-        <strong>{formatMoney(summary.netPayableCents)}</strong>
+        {!lot.rateHidden && (
+          <>
+            {" · "}Líquido a pagar ({summary.secondPayableCents ? `1ª escolha + ${String(lot.secondQualityPct).replace(".", ",")}% da 2ª` : "1ª escolha"}):{" "}
+            <strong>{rateText(summary.netPayableCents)}</strong>
+          </>
+        )}
       </p>
+      {lot.rateHidden && (
+        <p className="text-xs text-tinta-suave" data-rate-hidden>
+          Valor por peça: {HIDDEN_VALUE.toLowerCase()}.
+        </p>
+      )}
+      {!lot.rateHidden && lot.rateCents === null && canEdit && lot.status !== "cancelado" && (
+        <SetRateForm orgId={orgId} productId={productId} lotId={lot.id} sewingCents={sewingCents} />
+      )}
       <div className="flex flex-wrap gap-1.5" data-subcontract-grade>
         {sizes.map((s) => (
           <span key={s} className="rounded border border-tinta/15 bg-papel px-2 py-0.5 font-mono text-xs">
@@ -437,7 +507,7 @@ function SubcontractLotCard({
         </p>
       )}
       {summary.belowMinuteCostAlert && summary.calculatedMinuteCostCents !== null && (
-        <MinuteCostAlert rateCents={lot.rateCents} calculatedCents={summary.calculatedMinuteCostCents} deficitCents={summary.minuteCostDeficitPerPieceCents} />
+        <MinuteCostAlert rateCents={lot.rateCents!} calculatedCents={summary.calculatedMinuteCostCents} deficitCents={summary.minuteCostDeficitPerPieceCents} />
       )}
       {canEdit ? (
         <ActionForm
@@ -493,6 +563,7 @@ export function SubcontractLotsSection({
   canEdit,
   sizes,
   colorwayNames,
+  canSeeValues,
   defaultRateCents,
   totalSewingMinutes,
   minuteCostCents,
@@ -523,6 +594,7 @@ export function SubcontractLotsSection({
               canEdit={canEdit}
               orgId={orgId}
               productId={productId}
+              sewingCents={defaultRateCents}
               totalSewingMinutes={totalSewingMinutes}
               minuteCostCents={minuteCostCents}
               productMeta={productMeta}
@@ -536,6 +608,7 @@ export function SubcontractLotsSection({
           productId={productId}
           sizes={sizes}
           colorwayNames={colorwayNames}
+          canSeeValues={canSeeValues}
           defaultRateCents={defaultRateCents}
           totalSewingMinutes={totalSewingMinutes}
           minuteCostCents={minuteCostCents}

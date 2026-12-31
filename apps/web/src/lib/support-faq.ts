@@ -133,7 +133,7 @@ export const SUPPORT_FAQ: FaqItem[] = [
   },
   {
     q: "Como emito o Romaneio de Facção e confiro o retorno de 1ª e 2ª escolha?",
-    a: "Na página do produto, aba Produção, em Romaneio de Facção (Remessa e Retorno), cadastre a facção, o valor por peça e a grade enviada. Baixe o PDF para assinar na entrega e, quando o lote voltar, preencha 1ª escolha, 2ª escolha e extravio de cada tamanho para calcular o líquido a pagar. Se a remessa saiu de uma ordem de produção, dá para fazer tudo na própria OP, em Produção: Avisar no WhatsApp, Conferir e Baixar Romaneio. Se a facção confirmou pelo link que recebeu menos peças, a diferença aparece como não chegou, por tamanho, e não conta como peça com ela.",
+    a: "Na página do produto, aba Produção, em Romaneio de Facção (Remessa e Retorno), cadastre a facção, o valor por peça e a grade enviada. Baixe o PDF para assinar na entrega e, quando o lote voltar, preencha 1ª escolha, 2ª escolha e extravio de cada tamanho para calcular o líquido a pagar. Para ver e informar o valor por peça é preciso o acesso Ver valores; sem ele, a remessa sai com o valor \"a combinar\" e quem vê valores é avisado para informar (botão Informar valor, na OP ou na aba Produção). Se a remessa saiu de uma ordem de produção, dá para fazer tudo na própria OP, em Produção: Avisar no WhatsApp, Conferir e Baixar Romaneio. Se a facção confirmou pelo link que recebeu menos peças, a diferença aparece como não chegou, por tamanho, e não conta como peça com ela.",
     tags: "romaneio facção remessa retorno lote primeira segunda escolha perda extravio pdf costura tamanho falta não chegou recebido",
   },
   {

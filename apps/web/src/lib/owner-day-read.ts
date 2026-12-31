@@ -5,6 +5,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { todayInBrazil } from "./collection";
 import { CONTRACTOR_LOT_COLUMNS } from "./contractors";
+import { readRates, withRates } from "./lot-values";
 import { canSeeContractorMoney, type OrgMember } from "./member-access";
 import { CHANGES_DAYS, ownerDay, type DayRead, type OwnerDay } from "./owner-day";
 import { planAllows, type PlanId } from "./plans";
@@ -55,7 +56,8 @@ export async function readOwnerDay(db: Db, orgId: string, member: OrgMember | nu
   const today = todayInBrazil(now);
   const production = planAllows(plan, "producao");
   const only = <T>(applies: boolean, read: () => Promise<DayRead<T>>) => (applies ? read() : Promise.resolve(null));
-  const [lots, orders, reservations, answers, products, milestones, payments] = await Promise.all([
+  const money = production && canSeeContractorMoney(member);
+  const [lots, orders, reservations, answers, products, milestones, payments, rates] = await Promise.all([
     only(production, () =>
       part("remessas", readAll(() =>
         db
@@ -103,10 +105,20 @@ export async function readOwnerDay(db: Db, orgId: string, member: OrgMember | nu
         .is("done_at", null)
         .lt("due_on", today),
     )),
-    only(production && canSeeContractorMoney(member), async () => {
+    only(money, async () => {
       const rows = await part("pagamentos", readAll(() => db.from("contractor_payments").select("id, contractor_id, amount_cents", EXACT).eq("org_id", orgId)));
       return rows === "falhou" ? rows : rows.map((p) => ({ contractorId: p.contractor_id, amountCents: p.amount_cents }));
     }),
+    // O valor por peça só entra no saldo: quem não o mostra não o lê.
+    money ? readRates(db, orgId) : null,
   ]);
-  return ownerDay(orgId, { lots, orders, reservations, approvals: answers, products, milestones, payments }, today);
+  // Sem os valores, só o saldo falha: os atrasos e o que há a conferir continuam.
+  const priced = Array.isArray(lots) && rates !== null ? withRates(lots, rates) : null;
+  if (rates === "falhou") console.error("[dia do dono] valores das remessas");
+  const dayLots = Array.isArray(priced) ? priced : Array.isArray(lots) ? lots.map((l) => ({ ...l, rate_cents: null })) : lots;
+  return ownerDay(
+    orgId,
+    { lots: dayLots, orders, reservations, approvals: answers, products, milestones, payments: priced === "falhou" || rates === "falhou" ? "falhou" : payments },
+    today,
+  );
 }

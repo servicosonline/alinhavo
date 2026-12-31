@@ -16,7 +16,8 @@ export type ContractorLot = {
   id: string;
   contractorId: string | null;
   status: SubcontractLotStatus;
-  rateCents: number;
+  /** Valor por peça; null = a combinar (ou não lido, quando a tela só conta peças). */
+  rateCents: number | null;
   /** % da 2ª escolha combinada na remessa (a foto do cadastro na hora do envio). */
   secondQualityPct: number;
   sentQuantities: Record<string, number>;
@@ -44,8 +45,8 @@ export type LotState = {
   late: boolean;
   /** Dias de atraso (0 sem atraso). */
   daysLate: number;
-  /** A pagar pelo que voltou conferido: 1ª × valor + 2ª × valor × % da remessa. Cancelada não paga. */
-  earnedCents: number;
+  /** A pagar pelo que voltou conferido: 1ª × valor + 2ª × valor × % da remessa. Cancelada não paga; null = a combinar. */
+  earnedCents: number | null;
 };
 
 export function lotState(lot: ContractorLot, today: string): LotState {
@@ -94,6 +95,8 @@ export type ContractorSummary = {
   openLots: number;
   /** Remessas atrasadas. */
   lateLots: number;
+  /** Remessas com o valor a combinar: ficam fora de `earnedCents`. */
+  unpricedLots: number;
   earnedCents: number;
   paidCents: number;
   /** earned − paid; negativo = a confecção pagou adiantado. */
@@ -108,7 +111,7 @@ export function contractorSummaries(
   today: string,
 ): Map<string, ContractorSummary> {
   const out = new Map<string, ContractorSummary>(
-    contractorIds.map((id) => [id, { piecesHeld: 0, openLots: 0, lateLots: 0, earnedCents: 0, paidCents: 0, balanceCents: 0 }]),
+    contractorIds.map((id) => [id, { piecesHeld: 0, openLots: 0, lateLots: 0, unpricedLots: 0, earnedCents: 0, paidCents: 0, balanceCents: 0 }]),
   );
   for (const lot of lots) {
     const s = lot.contractorId ? out.get(lot.contractorId) : undefined;
@@ -117,7 +120,8 @@ export function contractorSummaries(
     s.piecesHeld += st.pendingQty;
     if (st.pendingQty > 0) s.openLots++;
     if (st.late) s.lateLots++;
-    s.earnedCents += st.earnedCents;
+    if (st.earnedCents === null) s.unpricedLots++;
+    else s.earnedCents += st.earnedCents;
   }
   for (const p of payments) {
     const s = out.get(p.contractorId);
@@ -129,7 +133,7 @@ export function contractorSummaries(
 
 export type ContractorMoney = {
   /** Saldo de cada facção, o mesmo de `contractorSummaries`. */
-  balances: Map<string, number>;
+  balances: Map<string, { cents: number; unpricedLots: number }>;
   /** Quanto já foi pago por remessa; o pagamento sem remessa só entra no saldo da facção. */
   paidByLot: Map<string, number>;
 };
@@ -146,12 +150,19 @@ export function contractorMoney(
   for (const p of payments) {
     if (p.lotId) paidByLot.set(p.lotId, (paidByLot.get(p.lotId) ?? 0) + Math.max(0, Math.trunc(p.amountCents)));
   }
-  return { balances: new Map([...summaries].map(([id, s]) => [id, s.balanceCents])), paidByLot };
+  return { balances: new Map([...summaries].map(([id, s]) => [id, { cents: s.balanceCents, unpricedLots: s.unpricedLots }])), paidByLot };
 }
 
-/** O saldo em texto: negativo é pagamento adiantado. */
-export function balanceText(cents: number): string {
-  return cents < 0 ? `${formatMoney(-cents)} adiantado` : formatMoney(cents);
+/** O saldo em texto: negativo é pagamento adiantado. Com remessa a combinar, o zero nunca aparece sozinho. */
+export function balanceText(cents: number, unpricedLots = 0): string {
+  if (unpricedLots > 0 && cents === 0) return "a combinar";
+  const text = cents < 0 ? `${formatMoney(-cents)} adiantado` : formatMoney(cents);
+  return unpricedLots > 0 ? `${text} + a combinar` : text;
+}
+
+/** Um valor em reais de remessa; null = a combinar. */
+export function rateText(cents: number | null): string {
+  return cents === null ? "a combinar" : formatMoney(cents);
 }
 
 export type ContractorTotals = Omit<ContractorSummary, "balanceCents"> & {
@@ -163,11 +174,12 @@ export type ContractorTotals = Omit<ContractorSummary, "balanceCents"> & {
 
 /** Total das facções (o topo do painel). */
 export function contractorTotals(summaries: Iterable<ContractorSummary>): ContractorTotals {
-  const t: ContractorTotals = { piecesHeld: 0, openLots: 0, lateLots: 0, earnedCents: 0, paidCents: 0, owedCents: 0, advancedCents: 0 };
+  const t: ContractorTotals = { piecesHeld: 0, openLots: 0, lateLots: 0, unpricedLots: 0, earnedCents: 0, paidCents: 0, owedCents: 0, advancedCents: 0 };
   for (const s of summaries) {
     t.piecesHeld += s.piecesHeld;
     t.openLots += s.openLots;
     t.lateLots += s.lateLots;
+    t.unpricedLots += s.unpricedLots;
     t.earnedCents += s.earnedCents;
     t.paidCents += s.paidCents;
     if (s.balanceCents > 0) t.owedCents += s.balanceCents;
@@ -176,9 +188,12 @@ export function contractorTotals(summaries: Iterable<ContractorSummary>): Contra
   return t;
 }
 
-/** As colunas do romaneio que a conta lê (o mesmo `select` nas telas de facção). */
+/**
+ * As colunas do romaneio que a conta lê (o mesmo `select` nas telas de facção). O valor por peça vem à parte,
+ * por `lot-values.ts`, só para quem tem "Ver valores".
+ */
 export const CONTRACTOR_LOT_COLUMNS =
-  "id, contractor_id, status, rate_cents, second_quality_pct, sent_quantities, returned_first_qty, returned_second_qty, lost_qty, received_quantities, returned_by_size, due_on";
+  "id, contractor_id, status, second_quality_pct, sent_quantities, returned_first_qty, returned_second_qty, lost_qty, received_quantities, returned_by_size, due_on";
 
 /** Lê `sent_quantities` do banco (objeto de tamanho → peças) com tolerância. */
 export function readSentQuantities(raw: unknown): Record<string, number> {
@@ -196,7 +211,8 @@ export function lotFromRow(r: {
   id: string;
   contractor_id: string | null;
   status: SubcontractLotStatus;
-  rate_cents: number;
+  /** Obrigatório de propósito: quem só conta peças passa null, quem mostra dinheiro lê por `lot-values.ts`. */
+  rate_cents: number | null;
   second_quality_pct: number | string | null;
   sent_quantities: unknown;
   returned_first_qty: number;
