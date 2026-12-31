@@ -17,7 +17,8 @@ import {
   type SketchBoardDecision,
 } from "@/lib/collection";
 import type { ProductionGate } from "@/lib/production";
-import { changeProductStatus, setProductSketchBoard } from "./actions";
+import { keepFormOnFailure } from "@/lib/form-connection";
+import { changeProductStatus, linkProductPattern, setProductSketchBoard } from "./actions";
 
 /** O erro do formulário. Dentro do menu ⋯, que recolhe ao enviar, abre o menu de volta para ele aparecer. */
 function FormError({ state }: { state: FormState }) {
@@ -89,6 +90,47 @@ export function ProductStatusForm({
           <SubmitButton pendingText="Mandando…">Mandar mesmo assim</SubmitButton>
         </>
       )}
+      <FormError state={state} />
+    </ActionForm>
+  );
+}
+
+/** Ligar o produto a um molde, na página dele e no menu ⋯ da coleção. Sem internet, o aviso sai aqui e a escolha fica. */
+export function ProductPatternForm({
+  orgId,
+  productId,
+  back,
+  patternId,
+  patterns,
+  label,
+  compact = false,
+}: {
+  orgId: string;
+  productId: string;
+  back: string;
+  patternId: string | null;
+  /** Os moldes livres e o ligado a este produto. */
+  patterns: { id: string; name: string }[];
+  label: string;
+  compact?: boolean;
+}) {
+  const [state, action, pending] = useActionState(keepFormOnFailure(linkProductPattern.bind(null, orgId, productId, back)), undefined);
+  return (
+    <ActionForm action={action} state={state} pending={pending} resetOnOk={false} className="flex flex-wrap items-end gap-2" data-form="molde-produto">
+      <label className={compact ? "block min-w-0 flex-1" : "block"}>
+        <span className={ui.label}>{label}</span>
+        <select name="patternId" defaultValue={patternId ?? ""} className={compact ? `${ui.select} w-full` : ui.input}>
+          <option value="">Sem molde</option>
+          {patterns.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <SubmitButton variant="ghost" pendingText="…">
+        Ligar
+      </SubmitButton>
       <FormError state={state} />
     </ActionForm>
   );

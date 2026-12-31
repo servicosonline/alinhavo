@@ -8,7 +8,7 @@ import { dbErrorMessage } from "../db-error";
 import { isUuid } from "../ids";
 import { noAccessText } from "../member-access";
 import type { createClient } from "../supabase/server";
-import { readAdjustments, replayAdjustments, REQUEST_NOTE_MAX } from "./adjustment-request";
+import { readAdjustments, replayAdjustments, REQUEST_NOTE_MAX, type LabeledAdjustment } from "./adjustment-request";
 
 type Supabase = Awaited<ReturnType<typeof createClient>>;
 
@@ -49,14 +49,20 @@ export async function requestAdjustmentWith(
     return { ok: false, error: `Os ajustes não se aplicam à versão ${version} do molde. Desfaça, recarregue a página e ajuste de novo. Nada foi enviado.` };
   }
 
-  const sent = await supabase.rpc("request_pattern_adjustment", {
-    p_id: id,
-    p_pattern_id: patternId,
-    p_pattern_version: version,
-    p_adjustments: replayed.adjustments,
-    p_size: size.trim() || null,
-    p_note: note.trim() || null,
-  });
+  const send = (adjustments: LabeledAdjustment[]) =>
+    supabase.rpc("request_pattern_adjustment", {
+      p_id: id,
+      p_pattern_id: patternId,
+      p_pattern_version: version,
+      p_adjustments: adjustments,
+      p_size: size.trim() || null,
+      p_note: note.trim() || null,
+    });
+  let sent = await send(replayed.adjustments);
+  // O site pode entrar no ar antes da migração: o banco de antes recusa o campo `action`, sem gravar nada.
+  if (sent.error?.code === "22023" && sent.error.message.includes("formato inválido")) {
+    sent = await send(replayed.adjustments.map((a) => ({ ...a, action: undefined })));
+  }
   if (sent.error || !sent.data) return { ok: false, error: dbErrorMessage(sent.error, TEXTS) };
   return { ok: true, count: list.length };
 }

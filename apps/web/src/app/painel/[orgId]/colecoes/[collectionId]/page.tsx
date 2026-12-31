@@ -41,9 +41,9 @@ import { isPilotMissing, statusGate } from "@/lib/production";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import { activeTrackingLinks } from "../../tracking-links";
-import { acceptSuggestedStatus, deleteMilestone, linkProductPattern, setCollectionArchived, setProductDue, toggleMilestone } from "../actions";
+import { acceptSuggestedStatus, deleteMilestone, setCollectionArchived, setProductDue, toggleMilestone } from "../actions";
 import { CreateMilestoneForm, CreateProductForm, EditCollectionForm } from "../forms";
-import { ProductStatusForm, SketchBoardForm } from "../product-forms";
+import { ProductPatternForm, ProductStatusForm, SketchBoardForm } from "../product-forms";
 import { CollectionMixBar, CollectionProgress } from "../progress";
 import { CollectionDossierView } from "./dossier-view";
 import { MoodboardPaletteView } from "./moodboard-palette-view";
@@ -285,25 +285,16 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
                         label="Estágio"
                         compact
                       />
-                      <form key={`molde-${p.pattern_id ?? ""}`} action={linkProductPattern} className="flex items-end gap-2">
-                        {hidden({ productId: p.id })}
-                        <label className="block min-w-0 flex-1">
-                          <span className={ui.label}>Molde</span>
-                          <select name="patternId" defaultValue={p.pattern_id ?? ""} className={`${ui.select} w-full`}>
-                            <option value="">Sem molde</option>
-                            {patterns
-                              .filter((m) => !takenBy.has(m.id) || takenBy.get(m.id) === p.id)
-                              .map((m) => (
-                                <option key={m.id} value={m.id}>
-                                  {m.name}
-                                </option>
-                              ))}
-                          </select>
-                        </label>
-                        <SubmitButton variant="ghost" pendingText="…">
-                          Ligar
-                        </SubmitButton>
-                      </form>
+                      <ProductPatternForm
+                        key={`molde-${p.pattern_id ?? ""}`}
+                        orgId={orgId}
+                        productId={p.id}
+                        back={base}
+                        patternId={p.pattern_id}
+                        patterns={patterns.filter((m) => !takenBy.has(m.id) || takenBy.get(m.id) === p.id).map(({ id, name }) => ({ id, name }))}
+                        label="Molde"
+                        compact
+                      />
                       <form key={`entrega-${p.due_on ?? ""}`} action={setProductDue} className="flex items-end gap-2">
                         {hidden({ productId: p.id })}
                         <label className="block min-w-0 flex-1">

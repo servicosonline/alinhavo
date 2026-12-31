@@ -1,8 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { FITTING_CRITERIA, fittingDiary, isFittingPhotoPath, shrinkageWarning } from "./fittings";
+import { FITTING_CRITERIA, fittingDiary, fittingLimitReached, isFittingPhotoPath, shrinkageWarning } from "./fittings";
 
 const ORG = "11111111-2222-3333-4444-555555555555";
 const PROD = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+
+describe("aviso de que as 3 provas acabaram", () => {
+  it("só depois da 3ª, se ela ainda pediu ajustes e a piloto não foi lacrada", () => {
+    expect(fittingLimitReached(3, "ajustar", false)).toBe(true);
+    expect(fittingLimitReached(2, "ajustar", false)).toBe(false);
+    expect(fittingLimitReached(0, null, false)).toBe(false);
+    expect(fittingLimitReached(3, "aprovada", false)).toBe(false);
+    expect(fittingLimitReached(3, "aprovada", true)).toBe(false);
+    expect(fittingLimitReached(3, "descartar", false)).toBe(false);
+    expect(fittingLimitReached(3, "ajustar", true)).toBe(false);
+  });
+});
 
 describe("diário de provas e encolhimento", () => {
   it("lista os 6 critérios de caimento da estilista", () => {
