@@ -51,23 +51,32 @@ export function shrinkageWarning(
   return `O tecido ${fabric.name} está sem encolhimento completo cadastrado (urdume e trama). Confira o teste de lavanderia antes de cortar o lote.`;
 }
 
-/** Uma entrada do diário: prova física (pelo dia da prova) ou virtual (pelo dia do registro). */
-export type FittingDiaryEntry<P, V> = { kind: "fisica"; f: P; at: string } | { kind: "virtual"; f: V; at: string };
+/** Uma entrada do diário: prova física (pelo dia da prova), virtual ou pedido sem prova no corpo (pelo dia do registro). */
+export type FittingDiaryEntry<P, V, R = never> =
+  | { kind: "fisica"; f: P; at: string }
+  | { kind: "virtual"; f: V; at: string }
+  | { kind: "pedido"; f: R; at: string };
+const DIARY_ORDER = { fisica: 0, virtual: 1, pedido: 2 } as const;
 
 /**
- * Diário de provas com as físicas e as virtuais (Fase 10.3) pela data de Brasília; no mesmo
- * dia, a física antes, e cada tipo pela sua numeração. O limite e o lacre
+ * Diário de provas com as físicas, as virtuais (Fase 10.3) e os pedidos da Prova 3D (Fase 21.5) pela data de
+ * Brasília; no mesmo dia, a física antes, depois a virtual e o pedido, e cada tipo na sua ordem. O limite e o lacre
  * continuam contados só pelas físicas (quem chama conta à parte).
  */
-export function fittingDiary<P extends { number: number; fitted_on: string }, V extends { number: number; created_at: string }>(
-  fittings: readonly P[],
-  virtual: readonly V[],
-): FittingDiaryEntry<P, V>[] {
-  const all: FittingDiaryEntry<P, V>[] = [
+export function fittingDiary<
+  P extends { number: number; fitted_on: string },
+  V extends { number: number; created_at: string },
+  R extends { createdAt: string } = never,
+>(fittings: readonly P[], virtual: readonly V[], requests: readonly R[] = []): FittingDiaryEntry<P, V, R>[] {
+  const all: FittingDiaryEntry<P, V, R>[] = [
     ...fittings.map((f) => ({ kind: "fisica" as const, f, at: f.fitted_on })),
     ...virtual.map((f) => ({ kind: "virtual" as const, f, at: todayInBrazil(new Date(f.created_at)) })),
+    ...requests.map((f) => ({ kind: "pedido" as const, f, at: todayInBrazil(new Date(f.createdAt)) })),
   ];
-  return all.sort(
-    (a, b) => a.at.localeCompare(b.at) || (a.kind === b.kind ? a.f.number - b.f.number : a.kind === "fisica" ? -1 : 1),
-  );
+  return all.sort((a, b) => {
+    const order = a.at.localeCompare(b.at) || DIARY_ORDER[a.kind] - DIARY_ORDER[b.kind];
+    if (order !== 0) return order;
+    if (a.kind === "pedido" || b.kind === "pedido") return a.kind === "pedido" && b.kind === "pedido" ? a.f.createdAt.localeCompare(b.f.createdAt) : 0;
+    return a.f.number - b.f.number;
+  });
 }
