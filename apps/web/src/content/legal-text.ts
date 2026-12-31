@@ -128,9 +128,9 @@ Podemos mudar ou retirar recursos. Se retirarmos algo essencial de um plano pago
 
 ## 14. Suspensão e encerramento
 
-- Você pode encerrar a conta quando quiser, escrevendo para contato@sartelia.com. Com assinatura ativa, cancele antes. Se você é o único dono e há mais gente na equipe, passe a posse ou retire as pessoas antes. Se você é a única pessoa, a organização é apagada junto.
+- Você pode encerrar a conta quando quiser, em **Minha conta** ou escrevendo para contato@sartelia.com. Em Minha conta, você tem 7 dias para desistir. Com assinatura ativa, cancele antes. Se você é o único dono e há mais gente na equipe, passe a posse ou retire as pessoas antes. Se você é a única pessoa, a organização é apagada junto.
 - Podemos suspender uma conta que viole estes Termos ou ponha o serviço em risco. Sempre que possível, avisamos antes e damos prazo para corrigir.
-- **Baixe os seus arquivos antes de pedir a exclusão**, ou peça os arquivos no mesmo e-mail. Enviamos sem custo, mesmo no plano Grátis, antes de excluir. Depois da exclusão, não há como recuperar.
+- **Baixe os seus arquivos antes da exclusão.** Se precisar de ajuda, peça por contato@sartelia.com antes de pedir a exclusão: enviamos sem custo, mesmo no plano Grátis. Depois da exclusão, não há como recuperar.
 - Excluímos os dados em até 30 dias depois do seu pedido, menos o que a Política de Privacidade diz que fica guardado.
 - Se formos nós a encerrar a conta, você tem 30 dias, contados do nosso aviso, para pedir os arquivos.
 
@@ -232,7 +232,7 @@ Esta seção vale quando o botão **Continuar com o Google** estiver na tela de 
 - **Para que usamos:** o e-mail e o código servem para criar a sua conta e deixar você entrar. O e-mail também é o endereço da sua conta: usamos para avisos, convites, suporte e, se você assinar, cobrança. O nome e a foto chegam junto e ficam guardados no serviço de login; hoje não aparecem no aplicativo.
 - **Onde guardamos:** no nosso serviço de login e banco de dados, do Supabase, em São Paulo, enquanto a conta existir. O e-mail fica também na prova do aceite dos Termos e, se você assinar, nos registros de cobrança, pelos prazos da seção 9.
 - **Com quem dividimos:** com o Supabase, que guarda os dados; com a Vercel, que hospeda o aplicativo; com a Hostinger, quando trocamos e-mails com você; e com o Stripe, que recebe o e-mail do dono da organização que assina. A sua organização também pode ver o seu e-mail.
-- **Como apagar:** peça a exclusão da conta por contato@sartelia.com. Excluímos em até 30 dias, menos o que a seção 9 diz que fica guardado.
+- **Como apagar:** peça a exclusão em **Minha conta** ou por contato@sartelia.com, como explica a seção 10. Fica guardado só o que a seção 9 diz.
 - **Não** pedimos acesso ao seu Gmail, Drive, agenda ou contatos.
 - **Não** vendemos esses dados e não os usamos para publicidade nem para treinar inteligência artificial.
 
@@ -346,7 +346,9 @@ O pedido é gratuito.
 
 ### Exclusão da conta
 
-Peça por contato@sartelia.com, pelo e-mail da sua conta. Excluímos em até 30 dias. **Antes de pedir, baixe os seus moldes** ou peça os arquivos no mesmo e-mail: nesse caso, enviamos antes de excluir. Depois da exclusão, não há como recuperar.
+Peça em **Minha conta**, na parte **Excluir a conta**. A exclusão fica marcada para 7 dias depois, e até lá você pode desistir no mesmo lugar. Se não conseguir entrar, escreva para contato@sartelia.com pelo e-mail da sua conta. Em qualquer caso, excluímos em até 30 dias depois do pedido.
+
+**Baixe os seus moldes antes da exclusão.** Se precisar de outros arquivos, peça por contato@sartelia.com antes de pedir a exclusão. Depois dela, não há como recuperar.
 
 - **O que apagamos:** o seu login, o seu perfil, as suas notificações e as suas conversas com o suporte.
 - **Se você é a única pessoa da organização:** ela e os arquivos dela são apagados junto.
