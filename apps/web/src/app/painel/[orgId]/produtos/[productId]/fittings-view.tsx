@@ -22,7 +22,7 @@ import { deleteVirtualFitting, sealProduct, unsealProduct } from "../provas-acti
 import { openItemsText } from "@/lib/fitting-requests";
 import { DiaryCheck, proofName } from "./fitting-check";
 import { FittingForm } from "./fitting-form";
-import type { DiaryRequest, PendingAdjustment, ProofAdjustments } from "@/lib/fitting-diary";
+import type { DiaryLooseRequest, DiaryRequest, PendingAdjustment, ProofAdjustments } from "@/lib/fitting-diary";
 import type { FittingPatternBlock } from "@/lib/fitting-draft";
 import { PhotoDialog } from "@/components/photo-dialog";
 import { GenerateTechPack } from "./tech-pack-parts";
@@ -249,6 +249,81 @@ function SealSection({
     </section>
   );
 }
+/** Para conferir direto do diário; sem ele, a pessoa só lê. */
+type DiaryConference = {
+  orgId: string;
+  productId: string;
+  sealed: boolean;
+  regions: FittingPatternBlock["regions"];
+  toCheck: PendingAdjustment[];
+};
+
+/** Os ajustes de uma entrada do diário, com a situação e a conferência dos que a modelista já fez. */
+function DiaryItems({
+  items,
+  rounds,
+  check,
+  photoNumber = () => 0,
+}: {
+  items: DiaryRequest["items"];
+  rounds: Record<string, number>;
+  check?: DiaryConference;
+  photoNumber?: (path: string | null) => number;
+}) {
+  return (
+    <ol className="space-y-1.5" data-fitting-adjustments>
+      {items.map((i, n) => {
+        const photo = photoNumber(i.photo);
+        const previous = check?.toCheck.find((p) => p.id === i.id);
+        return (
+          <li key={i.id} className="text-sm wrap-anywhere" data-fitting-adjustment>
+            <span className="font-medium">
+              {n + 1}. {i.text}
+            </span>
+            {i.note && <span className="block text-xs">“{i.note}”</span>}
+            {i.repeats && (
+              <span className="block text-xs text-tinta-suave" data-repeats>
+                Pedido de novo: o ajuste {i.repeats.number} da {proofName(rounds, i.repeats.fittingId)} não resolveu.
+              </span>
+            )}
+            <span className="block text-xs text-tinta-suave">
+              <span className={i.open ? ui.tagAlert : ui.tag}>{i.status}</span>
+              {photo > 0 && ` · foto ${photo}${i.x !== null ? ", com o ponto marcado" : ""}`}
+              {i.version !== null && ` · pedido na versão ${i.version}`}
+            </span>
+            {check && previous && (
+              <DiaryCheck orgId={check.orgId} productId={check.productId} previous={previous} sealed={check.sealed} regions={check.regions} />
+            )}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+/**
+ * Pedido sem prova no corpo (Fase 21.5): o da Prova 3D ou o "Ainda não" dele. Não conta no limite de 3 provas nem
+ * no lacre, e se confere aqui também depois da 3ª prova.
+ */
+function RequestEntry({ r, names, rounds, check }: { r: DiaryLooseRequest; names: Record<string, string>; rounds: Record<string, number>; check?: DiaryConference }) {
+  return (
+    <li className="space-y-2 rounded-md border border-dashed border-tinta/25 bg-papel/20 p-3" data-fitting-request={r.id}>
+      <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
+        <span>
+          <strong>{r.origin === "prova_3d" ? "Pedido pela Prova 3D" : "Pedido de novo ao molde"}</strong>
+          {r.size ? ` · tamanho ${r.size}` : ""} · <span className={ui.tag}>Pedido</span>
+        </span>
+        <span className="text-xs text-tinta-suave">
+          {(r.createdBy && names[r.createdBy]) || "Equipe"} · {formatDate(r.createdAt)}
+        </span>
+      </div>
+      {r.version !== null && <p className="text-xs text-tinta-suave">Molde na versão {r.version}</p>}
+      <DiaryItems items={r.items} rounds={rounds} check={check} />
+      {r.note && <p className="text-xs wrap-anywhere">“{r.note}”</p>}
+    </li>
+  );
+}
+
 function PhysicalEntry({
   f,
   names,
@@ -260,14 +335,7 @@ function PhysicalEntry({
   names: Record<string, string>;
   request?: DiaryRequest;
   rounds: Record<string, number>;
-  /** Para conferir direto daqui; sem ele, a pessoa só lê. */
-  check?: {
-    orgId: string;
-    productId: string;
-    sealed: boolean;
-    regions: FittingPatternBlock["regions"];
-    toCheck: PendingAdjustment[];
-  };
+  check?: DiaryConference;
 }) {
   const [shown, setShown] = useState<number | null>(null);
   const photos = f.photoUrls.flatMap((p, i) => (p.url ? [{ path: p.path, url: p.url, number: i + 1 }] : []));
@@ -298,33 +366,7 @@ function PhysicalEntry({
         </p>
       )}
       {items.length > 0 && (
-        <ol className="space-y-1.5" data-fitting-adjustments>
-          {items.map((i, n) => {
-            const photo = photoNumber(i.photo);
-            const previous = check?.toCheck.find((p) => p.id === i.id);
-            return (
-              <li key={i.id} className="text-sm wrap-anywhere" data-fitting-adjustment>
-                <span className="font-medium">
-                  {n + 1}. {i.text}
-                </span>
-                {i.note && <span className="block text-xs">“{i.note}”</span>}
-                {i.repeats && (
-                  <span className="block text-xs text-tinta-suave" data-repeats>
-                    Pedido de novo: o ajuste {i.repeats.number} da {proofName(rounds, i.repeats.fittingId)} não resolveu.
-                  </span>
-                )}
-                <span className="block text-xs text-tinta-suave">
-                  <span className={i.open ? ui.tagAlert : ui.tag}>{i.status}</span>
-                  {photo > 0 && ` · foto ${photo}${i.x !== null ? ", com o ponto marcado" : ""}`}
-                  {i.version !== null && ` · pedido na versão ${i.version}`}
-                </span>
-                {check && previous && (
-                  <DiaryCheck orgId={check.orgId} productId={check.productId} previous={previous} sealed={check.sealed} regions={check.regions} />
-                )}
-              </li>
-            );
-          })}
-        </ol>
+        <DiaryItems items={items} rounds={rounds} check={check} photoNumber={photoNumber} />
       )}
       <dl className="grid gap-2 text-xs sm:grid-cols-2">
         {FITTING_CRITERIA.map((c) => {
@@ -514,7 +556,7 @@ export function FittingsView({
           </h2>
           <p className="text-xs text-tinta-suave">
             Até 3 rodadas de prova no corpo antes de aprovar ou descartar a piloto. Os ajustes anotados vão para o molde. As provas
-            virtuais, registradas na Prova 3D, ficam no diário mas não contam nesse limite nem servem para lacrar
+            virtuais e os pedidos feitos pela Prova 3D ficam no diário, mas não contam nesse limite nem servem para lacrar
             {patternHref ? (
               <>
                 {" "}
@@ -533,12 +575,14 @@ export function FittingsView({
             Não deu para ler os ajustes das provas. Recarregue a página.
           </p>
         )}
-        {fittings.length === 0 && virtualFittings.length === 0 ? (
+        {fittings.length === 0 && virtualFittings.length === 0 && adjustments.loose.length === 0 ? (
           <p className={ui.muted}>Nenhuma prova registrada ainda.</p>
         ) : (
           <ol className="space-y-3" data-fittings>
-            {fittingDiary(fittings, virtualFittings).map((entry) =>
-              entry.kind === "virtual" ? (
+            {fittingDiary(fittings, virtualFittings, adjustments.loose).map((entry) =>
+              entry.kind === "pedido" ? (
+                <RequestEntry key={entry.f.id} r={entry.f} names={names} rounds={rounds} check={conference} />
+              ) : entry.kind === "virtual" ? (
                 <VirtualEntry key={entry.f.id} f={entry.f} names={names} orgId={orgId} productId={productId} canEdit={canEdit} />
               ) : (
                 <PhysicalEntry key={entry.f.id} f={entry.f} names={names} request={adjustments.byFitting[entry.f.id]} rounds={rounds} check={conference} />

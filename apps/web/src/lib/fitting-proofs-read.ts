@@ -47,5 +47,5 @@ export async function loadDiaryAdjustments(supabase: Supabase, orgId: string, pr
   ]);
   if (requests.error || items.error) return { ...NO_ADJUSTMENTS, failed: true };
   const rows = [requests.data ?? [], items.data ?? []] as const;
-  return { byFitting: diaryAdjustments(...rows), ...pendingAdjustments(...rows), failed: false };
+  return { ...diaryAdjustments(...rows), ...pendingAdjustments(...rows), failed: false };
 }

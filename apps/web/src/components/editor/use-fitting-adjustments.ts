@@ -22,6 +22,8 @@ export type FittingAdjustmentsState = {
   /** Os marcados como feitos na próxima versão salva. */
   marked: ReadonlySet<string>;
   toggle: (itemId: string) => void;
+  /** Marca ou desmarca vários de uma vez ("Aplicar no molde" e o desfazer dele). */
+  mark: (itemIds: readonly string[], on: boolean) => void;
   reload: () => Promise<void>;
   /** A versão salva marcou estes: saem da lista. */
   resolved: (itemIds: readonly string[]) => void;
@@ -55,6 +57,12 @@ export function useFittingAdjustments({ initial, patternId, version, load, decli
       setMarked((m) => {
         const next = new Set(m);
         if (!next.delete(id)) next.add(id);
+        return next;
+      }),
+    mark: (ids, on) =>
+      setMarked((m) => {
+        const next = new Set(m);
+        for (const id of ids) if (on) next.add(id); else next.delete(id);
         return next;
       }),
     reload,
