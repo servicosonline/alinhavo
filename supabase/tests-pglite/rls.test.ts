@@ -97,7 +97,7 @@ describe("isolamento entre organizações", () => {
   it("visitante sem login não vê nada nem cria organização", async () => {
     const dono = await createUser(db, "visivel@v.com");
     await novaOrg(dono);
-    expect(await contar(null, "select 1 from public.orgs")).toBe(0);
+    await expect(contar(null, "select 1 from public.orgs")).rejects.toThrow(/permission denied/);
     expect(await contar(null, "select 1 from public.org_members")).toBe(0);
     expect(await contar(null, "select 1 from public.invites")).toBe(0);
     await expect(as(db, null, (q) => q.query("select public.create_org('Anônima')"))).rejects.toThrow(

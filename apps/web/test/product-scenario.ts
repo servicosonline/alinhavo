@@ -8,12 +8,17 @@ import { exampleDocument } from "../src/lib/examples";
 /** Os valores do cenário: números que não aparecem em mais nada da tela. */
 export const CENTS = { fabric: 3993, perKg: 9517, trim: 257, sewing: 1613, laundry: 419, target: 29991, ceiling: 1511, collection: 1733, minute: 83 };
 
+/** Um id sorteado: os números de dentro dele não são valores. */
+const RANDOM_ID = /[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}/gi;
+
 /** Como cada valor apareceria numa tela, num arquivo ou nos dados mandados ao navegador. */
-export const leaks = (text: string): string[] =>
-  Object.values(CENTS).flatMap((c) => {
+export const leaks = (page: string): string[] => {
+  const text = page.replace(RANDOM_ID, "id");
+  return Object.values(CENTS).flatMap((c) => {
     const [int, dec] = (c / 100).toFixed(2).split(".") as [string, string];
     return [`${int},${dec}`, `${int}.${dec}`, ...(c > 999 ? [String(c)] : [])].filter((s) => new RegExp(`(?<![\\d.,])${s.replace(".", "\\.")}(?![\\d])`).test(text));
   });
+};
 
 export async function productScenario(db: PGlite) {
   const person = (name: string) => createUser(db, `${name}-${randomUUID()}@valores.test`);

@@ -42,9 +42,8 @@ describe("Fase 8.2 · mix, preço-alvo e teto de custo", () => {
           mix_basic_pct: number;
           mix_elaborate_pct: number;
           mix_fashion_pct: number;
-          cost_ceiling_cents: number;
         }>(
-          "select mix_basic_pct, mix_elaborate_pct, mix_fashion_pct, cost_ceiling_cents from public.collections where id = $1",
+          "select mix_basic_pct, mix_elaborate_pct, mix_fashion_pct from public.collections where id = $1",
           [c.collectionId],
         )
       ).rows[0]!,
@@ -53,8 +52,10 @@ describe("Fase 8.2 · mix, preço-alvo e teto de custo", () => {
       mix_basic_pct: 50,
       mix_elaborate_pct: 35,
       mix_fashion_pct: 15,
-      cost_ceiling_cents: 4500,
     });
+    expect(await as(db, c.estilista, async (q) => (await q.query("select * from public.collection_values($1)", [c.orgId])).rows)).toEqual([
+      { id: c.collectionId, cost_ceiling_cents: 4500 },
+    ]);
 
     await expect(
       as(db, c.estilista, (q) =>
@@ -111,19 +112,16 @@ describe("Fase 8.2 · mix, preço-alvo e teto de custo", () => {
       (
         await q.query<{
           mix_tier: string;
-          target_price_cents: number;
-          cost_ceiling_cents: number;
         }>(
-          "select mix_tier, target_price_cents, cost_ceiling_cents from public.products where id = $1",
+          "select mix_tier from public.products where id = $1",
           [productId],
         )
       ).rows[0]!,
     );
-    expect(prod).toEqual({
-      mix_tier: "fashion",
-      target_price_cents: 24990,
-      cost_ceiling_cents: 5000,
-    });
+    expect(prod).toEqual({ mix_tier: "fashion" });
+    expect(await as(db, c.estilista, async (q) => (await q.query("select * from public.product_values($1)", [c.orgId])).rows)).toEqual([
+      { id: productId, sewing_cents: null, laundry_cents: null, target_price_cents: 24990, cost_ceiling_cents: 5000 },
+    ]);
   });
 });
 
