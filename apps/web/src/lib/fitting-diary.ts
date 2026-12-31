@@ -19,7 +19,8 @@ export type DiaryAdjustment = {
   /** A versão citada, quando não é a do alto da prova (o "Ainda não" dado fora dela). */
   version: number | null;
 };
-export type DiaryRequest = { version: number | null; washed: boolean | null; items: DiaryAdjustment[] };
+/** `version` e `washed`: do envio que nasceu com a prova. Sem ele, vazios: a versão de um "Ainda não" é a que resolveu, não a provada. */
+export type DiaryRequest = ProvenPattern & { items: DiaryAdjustment[] };
 /**
  * Um envio sem prova no corpo (Fase 21.5): o pedido da Prova 3D ou o "Ainda não" dele num produto que ainda não
  * tem prova. Fica no diário como pedido, fora do limite de 3 provas e do lacre.
@@ -42,7 +43,12 @@ export type PendingAdjustment = Pick<FittingItemRow, "id" | "region" | "side" | 
   version: number | null;
 };
 
+/** O que a prova no corpo provou; vazio quando ninguém anotou. */
+export type ProvenPattern = { version: number | null; washed: boolean | null };
+
 export type ProofAdjustments = {
+  /** Por prova, o que ela mesma guardou (as de antes da migração `prova_guarda_versao`, nada). */
+  proven: Record<string, ProvenPattern>;
   byFitting: Record<string, DiaryRequest>;
   /** Os envios sem prova no corpo, do mais antigo ao mais novo. */
   loose: DiaryLooseRequest[];
@@ -52,7 +58,7 @@ export type ProofAdjustments = {
   failed: boolean;
 };
 
-export const NO_ADJUSTMENTS: ProofAdjustments = { byFitting: {}, loose: [], toCheck: [], open: [], failed: false };
+export const NO_ADJUSTMENTS: ProofAdjustments = { proven: {}, byFitting: {}, loose: [], toCheck: [], open: [], failed: false };
 
 /** Na ordem em que foram pedidos. */
 export function pendingAdjustments(
@@ -101,6 +107,16 @@ export function fittingStatusText(
 }
 
 /**
+ * "Molde na versão 3 · piloto lavada", do que a prova guardou ou, nas de antes disso, do envio dela. Vazio quando
+ * ninguém anotou: a versão de uma prova antiga nunca é deduzida.
+ */
+export function provenText(proof: ProvenPattern | undefined, request: ProvenPattern | undefined): string {
+  const version = proof?.version ?? request?.version ?? null;
+  const washed = proof?.washed ?? request?.washed ?? null;
+  return [version === null ? null : `Molde na versão ${version}`, washed === null ? null : washed ? "piloto lavada" : "piloto sem lavar"].filter(Boolean).join(" · ");
+}
+
+/**
  * Prova → ajustes dela, na ordem em que foram anotados (um "Ainda não" acrescenta um envio à mesma prova), e os
  * envios sem prova à parte.
  */
@@ -120,8 +136,11 @@ export function diaryAdjustments(
     const own = byRequest.get(r.id);
     if (!own) continue;
     let entry: DiaryRequest;
-    if (r.fitting_id) entry = byFitting[r.fitting_id] ??= { version: r.pattern_version, washed: r.pilot_washed, items: [] };
-    else {
+    if (r.fitting_id) {
+      entry = byFitting[r.fitting_id] ??= { version: null, washed: null, items: [] };
+      // O envio da própria prova tem o id dela (`register_fitting`).
+      if (r.id === r.fitting_id) Object.assign(entry, { version: r.pattern_version, washed: r.pilot_washed });
+    } else {
       const request: DiaryLooseRequest = {
         id: r.id,
         origin: r.origin,

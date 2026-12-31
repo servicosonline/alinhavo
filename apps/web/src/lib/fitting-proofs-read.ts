@@ -39,13 +39,16 @@ export async function loadFittingBlocks(
   return blocks.map((b, i) => (i === 0 ? b : { ...b, sizes: b.sizes.filter((s) => !first.includes(s)) }));
 }
 
-/** Os ajustes de cada prova do produto e o que falta neles; `failed` = a leitura falhou. */
+/** Os ajustes de cada prova do produto, o que falta neles e o que cada prova provou; `failed` = a leitura falhou. */
 export async function loadDiaryAdjustments(supabase: Supabase, orgId: string, productId: string): Promise<ProofAdjustments> {
-  const [requests, items] = await Promise.all([
+  const [requests, items, proofs] = await Promise.all([
     supabase.from("fitting_requests").select("*").eq("org_id", orgId).eq("product_id", productId),
     supabase.from("fitting_request_items").select("*").eq("org_id", orgId).eq("product_id", productId),
+    supabase.from("product_fittings").select("id, pattern_version, pilot_washed").eq("org_id", orgId).eq("product_id", productId),
   ]);
-  if (requests.error || items.error) return { ...NO_ADJUSTMENTS, failed: true };
+  // 42703 = o site entrou no ar antes da migração que cria as colunas: o diário fica como era.
+  if (requests.error || items.error || (proofs.error && proofs.error.code !== "42703")) return { ...NO_ADJUSTMENTS, failed: true };
   const rows = [requests.data ?? [], items.data ?? []] as const;
-  return { ...diaryAdjustments(...rows), ...pendingAdjustments(...rows), failed: false };
+  const proven = Object.fromEntries((proofs.data ?? []).map((f) => [f.id, { version: f.pattern_version, washed: f.pilot_washed }]));
+  return { proven, ...diaryAdjustments(...rows), ...pendingAdjustments(...rows), failed: false };
 }

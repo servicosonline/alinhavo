@@ -9,8 +9,9 @@ import { ModuleIcon } from "@/components/icons";
 import { OrgCover } from "@/components/org-cover";
 import { Container, Loading, NotConfigured, PageHeader } from "@/components/page-shell";
 import { ROLE_LABEL, ui } from "@/components/ui";
-import { displayName, onboardingSteps, readTrack, STEPS_COOKIE, stepsTrack, trialNotice } from "@/lib/account";
+import { displayName, onboardingSteps, readTrack, STEPS_COOKIE, stepsTrack, trialNotice, welcomeNote } from "@/lib/account";
 import { requireUser } from "@/lib/auth";
+import { effectivePlan, planAllows } from "@/lib/plans";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import { CreateOrgForm } from "./create-org-form";
@@ -83,11 +84,13 @@ async function Organizacoes({ searchParams }: Pick<PageProps<"/painel">, "search
   const { track, canSwitch } = stepsTrack(orgs.map((m) => m.role), chosen);
   const welcomeTrack = orgs.length === 0 ? (chosen ?? "molde") : track;
   const remember = asked ? <RememberSteps track={asked} /> : null;
-  const welcome = !profile?.welcome_seen_at ? <WelcomeDialog name={profile?.first_name ?? displayName(null, user.email)} track={welcomeTrack} /> : null;
-  const product = products?.find((p) => orgs.some((m) => m.orgs.id === p.org_id && m.role !== "leitura"));
-  const target = { orgId: orgs[0]?.orgs.id ?? null, product: product ? { id: product.id, orgId: product.org_id } : null };
-  const steps = progress?.[0] ? onboardingSteps(progress[0], target, { track, team: canSwitch }) : [];
-  const showSteps = !profile?.onboarding_closed_at && steps.some((s) => !s.done);
+  const first = orgs[0];
+  const note = welcomeNote({
+    org: first ? { name: first.orgs.name, role: first.role, roleLabel: ROLE_LABEL[first.role] ?? first.role } : null,
+    canCreate,
+    trialAvailable,
+  });
+  const welcome = !profile?.welcome_seen_at ? <WelcomeDialog name={profile?.first_name ?? displayName(null, user.email)} note={note} track={welcomeTrack} /> : null;
 
   if (orgs.length === 0) {
     return (
@@ -108,6 +111,10 @@ async function Organizacoes({ searchParams }: Pick<PageProps<"/painel">, "search
   }
 
   const plans = await Promise.all(orgs.map(async (m) => (await supabase.rpc("org_plan_status", { p_org_id: m.orgs.id })).data?.[0] ?? null));
+  const product = products?.find((p) => orgs.some((m) => m.orgs.id === p.org_id && m.role !== "leitura"));
+  const target = { orgId: orgs[0]?.orgs.id ?? null, product: product ? { id: product.id, orgId: product.org_id } : null };
+  const steps = progress?.[0] ? onboardingSteps(progress[0], target, { track, team: canSwitch, collection: planAllows(effectivePlan(plans[0] ?? null), "colecao") }) : [];
+  const showSteps = !profile?.onboarding_closed_at && steps.some((s) => !s.done);
   const orgName = (id: string) => orgs.find((m) => m.orgs.id === id)?.orgs.name ?? "";
 
   return (

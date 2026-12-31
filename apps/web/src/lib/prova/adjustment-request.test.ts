@@ -1,7 +1,7 @@
-import { applyShrinkage, validatePattern, type PatternDocument, type SeamEdge } from "@alinhavo/geometry";
+import { applyShrinkage, splitSegment, validatePattern, type PatternDocument, type SeamEdge } from "@alinhavo/geometry";
 import { describe, expect, it } from "vitest";
 import { examplePants } from "../examples";
-import { applyProvaAdjustment, edgeTitle, type ProvaAdjustment } from "./adjustment";
+import { adjustmentAction, applyProvaAdjustment, edgeTitle, type ProvaAdjustment } from "./adjustment";
 import { canApplyRequest, readAdjustments, recordAdjustment, replayAdjustments, requestBlocked } from "./adjustment-request";
 import { sameDocument } from "./handoff";
 import { addPreview, type PendingAdjustment } from "./pending";
@@ -98,6 +98,40 @@ describe("o molde aplicado é o que a estilista viu", () => {
     expect(pending.adjustments[0]!.edges).toEqual(legs);
     expect(pending.adjustments[0]!.at!.map(({ piece, segment }) => ({ piece, segment }))).toEqual(legs);
     expect(sameDocument(replayAdjustments(pants, sent(pending))!.doc, seen)).toBe(true);
+  });
+});
+
+describe("o que o ajuste é, no pedido", () => {
+  const pants = examplePants();
+  const action = (name: string, mm: number, doc = pants) => adjustmentAction(doc, { edges: edgesNamed(doc, name), mm });
+  const waist = edgesNamed(pants, "· cintura");
+  const hem = edgesNamed(pants, "· barra");
+
+  it("barra e cintura alongam para fora e encurtam para dentro; a lateral solta e aperta", () => {
+    expect([hem.length, waist.length]).toEqual([2, 2]);
+    expect([action("· barra", -20), action("· barra", 20)]).toEqual(["encurtar", "alongar"]);
+    expect([action("· cintura", -10), action("· cintura", 10)]).toEqual(["encurtar", "alongar"]);
+    expect([action("· lateral", -20), action("· lateral", 20)]).toEqual(["apertar", "soltar"]);
+  });
+
+  it("sem regra segura, continua soltar ou apertar: mistura, trecho e borda sem nome", () => {
+    expect(adjustmentAction(pants, { edges: [...hem, ...edgesNamed(pants, "· lateral")], mm: -20 })).toBe("apertar");
+    expect(adjustmentAction(pants, { edges: hem, mm: -20, at: [{ ...hem[0]!, at: 0.5 }] })).toBe("apertar");
+    expect(adjustmentAction(pants, { edges: [{ piece: hem[0]!.piece, segment: 99 }], mm: -20 })).toBe("apertar");
+    expect(adjustmentAction(pants, { edges: [], mm: 20 })).toBe("soltar");
+  });
+
+  it("vale o nome da borda, não o da parte", () => {
+    const doc = { ...pants, pieces: pants.pieces.map((p) => ({ ...p, name: `${p.name} · barra` })) };
+    expect(adjustmentAction(doc, { edges: edgesNamed(pants, "· lateral"), mm: -20 })).toBe("apertar");
+  });
+
+  it("a barra dividida em trechos continua barra", () => {
+    const { piece, segment } = hem[0]!;
+    const { doc } = splitSegment(pants, piece, segment, 0.5);
+    const parts = edgesNamed(doc, "· barra, trecho").filter((e) => e.piece === piece);
+    expect(parts).toHaveLength(2);
+    expect(adjustmentAction(doc, { edges: parts, mm: -20 })).toBe("encurtar");
   });
 });
 

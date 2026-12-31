@@ -41,7 +41,7 @@ async function Conversas() {
     <div className="space-y-6">
       <PageHeader title="Minhas conversas" description="Com o suporte da Sartelia. Para abrir uma nova, use o botão Ajuda na barra do alto." />
       {threads.length === 0 ? (
-        <EmptyState icon="inicio" title="Nenhuma conversa ainda">
+        <EmptyState character="garca" title="Nenhuma conversa ainda">
           Dúvida ou problema? O botão Ajuda tem as perguntas frequentes e o caminho para falar com a gente.
         </EmptyState>
       ) : (

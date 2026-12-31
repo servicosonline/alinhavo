@@ -11,6 +11,7 @@ import { prerender } from "react-dom/static";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { as, createDb, createUser, type User } from "../../../../../../../supabase/tests-pglite/db";
 import { entrarComo } from "../../../../../../../supabase/tests-pglite/helpers";
+import { exampleDocument } from "@/lib/examples";
 import { restClient, type RestCall } from "../../../../../test/pglite-rest";
 import { CENTS, leaks, productScenario } from "../../../../../test/product-scenario";
 
@@ -37,6 +38,7 @@ const { default: ProdutoPage } = await import("./[productId]/page");
 const { default: NovaOpPage } = await import("../producao/nova/page");
 const actions = await import("./actions");
 const { sealProduct } = await import("./provas-actions");
+const { linkProductPattern } = await import("../colecoes/actions");
 const { HIDDEN_VALUE, TECH_PACK_NEEDS_VALUES } = await import("@/lib/member-access");
 
 let db: PGlite;
@@ -245,6 +247,43 @@ describe("gravar", () => {
     expect(r).toMatchObject({ ok: expect.stringContaining("Herdados da caixa") });
     expect(leaks(JSON.stringify(r))).toEqual([]);
     expect(await stored("products", s.otherId)).toMatchObject({ sewing_cents: CENTS.sewing, laundry_cents: CENTS.laundry, pilot_consumption_m: "1.200" });
+  });
+});
+
+describe("ligar o molde e a versão provada", () => {
+  const link = (user: Parameters<typeof enter>[0], patternId: string, back = `/painel/${s.orgId}/produtos/${s.otherId}`) => {
+    enter(user);
+    return linkProductPattern(s.orgId, s.otherId, back, undefined, form({ patternId }));
+  };
+  const linked = async () => (await stored("products", s.otherId)).pattern_id;
+
+  it("diz o que houve quando não dá, e a estilista liga e desliga", async () => {
+    const free = (
+      await as(db, s.owner, (q) => q.query<{ id: string }>("insert into public.patterns (org_id, name) values ($1, 'Blusa') returning id", [s.orgId]))
+    ).rows[0]!.id;
+    await as(db, s.owner, (q) => q.query("select public.save_pattern_version($1, $2, 'editor', 0)", [free, JSON.stringify(exampleDocument("saia"))]));
+    expect(await link(s.stylist, s.patternId)).toEqual({ error: expect.stringContaining("já está ligado a outro produto") });
+    const viewer = await createUser(db, "leitura-molde@valores.test");
+    await entrarComo(db, s.owner, s.orgId, viewer, "leitura");
+    expect(await link(viewer, free)).toEqual({ error: expect.stringContaining("Coleções") });
+    expect(await link(s.stylist, free, "https://outro.test/")).toEqual({ error: "Pedido inválido." });
+    expect(await linked()).toBeNull();
+    expect(await link(s.stylist, free)).toEqual({ ok: "Molde ligado." });
+    expect(await linked()).toBe(free);
+    expect(await link(s.stylist, "")).toEqual({ ok: "Produto sem molde." });
+    expect(await link(s.stylist, free)).toEqual({ ok: "Molde ligado." });
+  });
+
+  it("a prova aprovada sem ajustes mostra a versão no diário; a de antes, sem o dado, não", async () => {
+    const diary = async () => text(await html(ProdutoPage, { orgId: s.orgId, productId: s.otherId }, { aba: "provas" }));
+    await as(db, s.stylist, (q) => q.query("insert into public.product_fittings (org_id, product_id, number, result) values ($1, $2, 1, 'ajustar')", [s.orgId, s.otherId]));
+    enter(s.stylist);
+    const before = await diary();
+    expect(before).toContain("1ª prova");
+    expect(before).not.toContain("Molde na versão");
+    await as(db, s.stylist, (q) => q.query("select public.register_fitting(gen_random_uuid(), $1, 'aprovada', 'M', p_pattern_version => 1, p_pilot_washed => true)", [s.otherId]));
+    enter(s.stylist);
+    expect(await diary()).toContain("Molde na versão 1 · piloto lavada");
   });
 });
 

@@ -20,6 +20,14 @@ export const FITTING_CRITERIA = [
   { key: "donning", column: "donning_note", label: "Vestir", hint: "Passagem fácil por cabeça, ombros, quadril e aberturas." },
 ] as const;
 
+/**
+ * O aviso de que as provas acabaram: só quando a última ainda pediu ajustes e a piloto não foi lacrada. Aprovada,
+ * descartada ou lacrada, a decisão já foi tomada.
+ */
+export function fittingLimitReached(rounds: number, lastResult: FittingResult | null, sealed: boolean): boolean {
+  return rounds >= FITTING_MAX_ROUNDS && lastResult === "ajustar" && !sealed;
+}
+
 export type FittingCriterionKey = (typeof FITTING_CRITERIA)[number]["key"];
 
 export const FITTING_RESULT_LABEL: Record<FittingResult, string> = {

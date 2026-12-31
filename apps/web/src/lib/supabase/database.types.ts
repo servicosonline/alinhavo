@@ -535,7 +535,6 @@ export type ProductSubcontractLotRow = {
   product_id: string;
   number: number;
   contractor_name: string;
-  contractor_contact: string | null;
   colorway_name: string | null;
   sent_on: string;
   due_on: string | null;
@@ -658,17 +657,13 @@ export type FabricRollReservationRow = {
   created_at: string;
 };
 
-/** Facção cadastrada (Fase 11.7). */
+/** Facção cadastrada (Fase 11.7). Contato, documento e observações: `contractor_details`. */
 export type ContractorRow = {
   id: string;
   org_id: string;
   name: string;
-  contact: string | null;
-  /** Só dígitos (CPF ou CNPJ válido). */
-  document: string | null;
   second_quality_pct: number;
   active: boolean;
-  notes: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -718,6 +713,11 @@ export type ProductFittingRow = {
   result: FittingResult;
   /** Caminhos no bucket privado `provas` (`<org>/<produto>/<rodada>/<nome>`), até 6. */
   photos: string[];
+  /** O molde e a versão provados; null no produto sem molde e nas provas anteriores à migração `prova_guarda_versao`. */
+  pattern_id: string | null;
+  pattern_version: number | null;
+  /** A piloto já tinha sido lavada? null = não se aplica ou não informado. */
+  pilot_washed: boolean | null;
 } & Timestamps;
 /** Ajustes da prova (Fase 21.1): as listas estão em `lib/fitting-requests.ts`. */
 export type FittingItemRegion =
@@ -1595,7 +1595,10 @@ export type Database = {
           note?: string | null;
           photos?: string[];
         };
-        Relationships: [OrgFk<"product_fittings_product_id_org_id_fkey", "product_id", "products">];
+        Relationships: [
+          OrgFk<"product_fittings_product_id_org_id_fkey", "product_id", "products">,
+          OrgFk<"product_fittings_pattern_id_org_id_fkey", "pattern_id", "patterns">,
+        ];
       };
       product_virtual_fittings: {
         Row: ProductVirtualFittingRow;
@@ -1834,7 +1837,7 @@ export type Database = {
           p_id: string;
           p_pattern_id: string;
           p_pattern_version: number;
-          p_adjustments: (FittingAdjustment & { label: string })[];
+          p_adjustments: (FittingAdjustment & { label: string; action?: FittingItemAction })[];
           p_size?: string | null;
           p_note?: string | null;
         };
