@@ -2,8 +2,8 @@
  * O mínimo da API do Supabase sobre o banco dos testes (PGlite com as migrações): responde aos endereços que o
  * supabase-js monta, como a pessoa logada, então RLS, funções e gatilhos valem de verdade. Só para testes.
  *
- * Entende: `select` com colunas, um nível de tabela ligada (pela coluna `<singular>_id`) e `campo->chave`; filtros
- * eq, neq, in, is, not.is, gt, gte, lt, lte; `order`, `limit`, `offset`, contagem exata, insert, update, delete e rpc.
+ * Entende: `select` com colunas, tabelas ligadas (a de um, pela coluna `<singular>_id`; a de vários, `TO_MANY`) e
+ * `campo->chave` ou `->>`; filtros eq, neq, in, is, not.is, gt, gte, lt, lte e `or`; `order`, `limit`, `offset`, contagem exata, insert, update, delete e rpc.
  */
 import type { PGlite } from "@electric-sql/pglite";
 import { createClient } from "@supabase/supabase-js";
@@ -13,7 +13,9 @@ import type { Database } from "../src/lib/supabase/database.types";
 export type RestCall = { method: string; target: string; select: string; body: unknown };
 
 const RESERVED = new Set(["select", "order", "limit", "offset", "on_conflict", "columns"]);
-const FIXED: Record<string, string> = { collections: "collection_id", products: "product_id", fabrics: "fabric_id", patterns: "pattern_id", contractors: "contractor_id", orgs: "org_id" };
+const FIXED: Record<string, string> = { collections: "collection_id", products: "product_id", fabrics: "fabric_id", patterns: "pattern_id", contractors: "contractor_id", orgs: "org_id", markers: "marker_id" };
+/** As ligadas de vários: a coluna delas que aponta para a linha de quem pede. */
+const TO_MANY: Record<string, string> = { production_order_events: "order_id", fabric_roll_reservations: "order_id" };
 const ident = (s: string) => {
   if (!/^[a-z_][a-z0-9_]*$/.test(s)) throw new Error(`nome inesperado: ${s}`);
   return `"${s}"`;
@@ -35,19 +37,24 @@ function split(list: string): string[] {
   return cur ? [...out, cur] : out;
 }
 
-function columns(select: string, from: string): string {
+function columns(select: string, from: string, depth = 1): string {
+  // Cada nível ligado tem o seu apelido, para uma ligada dentro de outra.
+  const r = `r${depth}`;
   return split(select || "*")
     .map((c) => {
       if (c === "*") return `${from}.*`;
       const rel = /^([a-z_]+)(?:!\w+)?\((.*)\)$/.exec(c);
       if (rel) {
         const [, table, inner] = rel as unknown as [string, string, string];
-        return `(select to_jsonb(x) from (select ${columns(inner, "r")} from public.${ident(table)} r where r.id = ${from}.${ident(FIXED[table]!)}) x) as ${ident(table)}`;
+        if (TO_MANY[table])
+          return `(select coalesce(jsonb_agg(to_jsonb(x)), '[]') from (select ${columns(inner, r, depth + 1)} from public.${ident(table)} ${r} where ${r}.${ident(TO_MANY[table])} = ${from}.id) x) as ${ident(table)}`;
+        return `(select to_jsonb(x) from (select ${columns(inner, r, depth + 1)} from public.${ident(table)} ${r} where ${r}.id = ${from}.${ident(FIXED[table]!)}) x) as ${ident(table)}`;
       }
       const [alias, path] = c.includes(":") ? (c.split(":") as [string, string]) : [null, c];
-      const [col, ...keys] = path.split("->");
-      const expr = `${from}.${ident(col!)}${keys.map((k) => `->'${k.replace(/'/g, "")}'`).join("")}`;
-      return `${expr} as ${ident(alias ?? keys.at(-1) ?? col!)}`;
+      const [col, ...steps] = path.split(/(->>?)/);
+      let expr = `${from}.${ident(col!)}`;
+      for (let i = 0; i < steps.length; i += 2) expr += `${steps[i]}'${steps[i + 1]!.replace(/'/g, "")}'`;
+      return `${expr} as ${ident(alias ?? steps.at(-1) ?? col!)}`;
     })
     .join(", ");
 }
@@ -55,8 +62,7 @@ function columns(select: string, from: string): string {
 function filters(params: URLSearchParams, values: unknown[]): string {
   const ops: Record<string, string> = { eq: "=", neq: "<>", gt: ">", gte: ">=", lt: "<", lte: "<=" };
   const parts: string[] = [];
-  for (const [key, raw] of params) {
-    if (RESERVED.has(key)) continue;
+  const one = (key: string, raw: string): string => {
     const not = raw.startsWith("not.");
     const [, op, value] = /^(\w+)\.([\s\S]*)$/.exec(not ? raw.slice(4) : raw) as unknown as [string, string, string];
     let sql: string;
@@ -70,7 +76,17 @@ function filters(params: URLSearchParams, values: unknown[]): string {
     } else if (ops[op]) {
       sql = `t.${ident(key)} ${ops[op]} '${value.replace(/'/g, "''")}'`;
     } else throw new Error(`filtro fora do que o teste entende: ${key}=${raw}`);
-    parts.push(not ? `not (${sql})` : sql);
+    return not ? `not (${sql})` : sql;
+  };
+  for (const [key, raw] of params) {
+    if (RESERVED.has(key)) continue;
+    if (key !== "or") parts.push(one(key, raw));
+    else
+      parts.push(
+        `(${split(raw.slice(1, -1))
+          .map((c) => one(c.slice(0, c.indexOf(".")), c.slice(c.indexOf(".") + 1)))
+          .join(" or ")})`,
+      );
   }
   return parts.length ? `where ${parts.join(" and ")}` : "";
 }

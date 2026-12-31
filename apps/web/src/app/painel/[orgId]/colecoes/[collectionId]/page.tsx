@@ -32,6 +32,8 @@ import {
 } from "@/lib/collection";
 import { isMainFabricMarker, MARKER_ROLE_COLUMN } from "@/lib/encaixe/marker-role";
 import { isUuid } from "@/lib/ids";
+import { canSeeValues } from "@/lib/member-access";
+import { readCollectionValues } from "@/lib/product-values";
 import { formatMoney } from "@/lib/money";
 import { canEditProducts, getMember, getOrgPlan } from "@/lib/org-access";
 import { packCost } from "@/lib/pack-cost";
@@ -100,7 +102,7 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
   const [colRes, member, plan, prodRes, msRes, patRes, teamRes, fabRes] = await Promise.all([
     supabase
       .from("collections")
-      .select("id, name, season, starts_on, launch_on, archived_at, mix_basic_pct, mix_elaborate_pct, mix_fashion_pct, cost_ceiling_cents, moodboard_notes, color_palette, fabric_palette_ids")
+      .select("id, name, season, starts_on, launch_on, archived_at, mix_basic_pct, mix_elaborate_pct, mix_fashion_pct, moodboard_notes, color_palette, fabric_palette_ids")
       .eq("id", collectionId)
       .eq("org_id", orgId)
       .maybeSingle(),
@@ -108,7 +110,7 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
     getOrgPlan(supabase, orgId),
     supabase
       .from("products")
-      .select("id, reference, name, status, pattern_id, due_on, photo_path, mix_tier, target_price_cents, cost_ceiling_cents, sourcing_mode, sketch_board_decision, sealed_at, reissued_from_product_id, updated_at")
+      .select("id, reference, name, status, pattern_id, due_on, photo_path, mix_tier, sourcing_mode, sketch_board_decision, sealed_at, reissued_from_product_id, updated_at")
       .eq("collection_id", collectionId)
       .eq("org_id", orgId)
       .order("created_at"),
@@ -153,27 +155,31 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
   const linked = products.map((p) => p.pattern_id).filter((id): id is string => !!id);
   const productIds = products.map((p) => p.id);
   const nothing = Promise.resolve({ data: [] });
-  const [{ data: approvals }, { data: techPacks }, colorwayRes, markerRes, orderRes] = await Promise.all([
+  // Teto, preço-alvo e custo só para quem tem "Ver valores"; sem o acesso, nem são lidos.
+  const seeValues = canSeeValues(member);
+  const [{ data: approvals }, values, colorwayRes, markerRes, orderRes] = await Promise.all([
     linked.length
       ? supabase.from("approvals").select("pattern_id, status, created_at").in("pattern_id", linked).eq("org_id", orgId).order("created_at", { ascending: false })
       : Promise.resolve({ data: [] as { pattern_id: string; status: "pendente" | "aprovado" | "ajustes"; created_at: string }[] }),
-    productIds.length
-      ? supabase.from("tech_packs").select("product_id, number, data").in("product_id", productIds).eq("org_id", orgId).order("number", { ascending: false })
-      : Promise.resolve({ data: [] as { product_id: string; number: number; data: unknown }[] }),
+    seeValues ? readCollectionValues(supabase, orgId, collectionId, productIds) : Promise.resolve(null),
     // O que falta para produzir (Fase 13.4), para a confirmação de quem edita.
     canEdit && productIds.length ? supabase.from("product_colorways").select("product_id").eq("org_id", orgId).in("product_id", productIds) : nothing,
     canEdit && productIds.length ? supabase.from("markers").select(`product_id, ${MARKER_ROLE_COLUMN}`).eq("org_id", orgId).in("product_id", productIds) : nothing,
     canEdit && productIds.length ? supabase.from("production_orders").select("product_id").eq("org_id", orgId).in("product_id", productIds) : nothing,
   ]);
+  if (values === "falhou") throw new Error("Coleção: a leitura dos valores falhou.");
+  const collectionCeilingCents = values?.ceilingCents ?? null;
+  const NO_PRICES = { target_price_cents: null, cost_ceiling_cents: null };
+  const pricesOf = (productId: string) => values?.products.get(productId) ?? NO_PRICES;
   const countOf = (rows: { product_id: string }[] | null, productId: string) => (rows ?? []).filter((r) => r.product_id === productId).length;
   const mainMarkers = (markerRes.data ?? []).filter(isMainFabricMarker);
   const gateOf = (p: (typeof products)[number]) =>
     statusGate({ ...p, colorways: countOf(colorwayRes.data, p.id), markers: countOf(mainMarkers, p.id), orders: countOf(orderRes.data, p.id) });
   const latestApproval = (patternId: string | null) => (patternId ? ((approvals ?? []).find((a) => a.pattern_id === patternId)?.status ?? null) : null);
-  // A última ficha de cada produto (a consulta vem da mais nova para a mais antiga).
-  const costOf = (productId: string) => packCost((techPacks ?? []).find((t) => t.product_id === productId)?.data as unknown as TechPackData | undefined);
+  // O custo sai da última ficha de cada produto.
+  const costOf = (productId: string) => packCost(values?.packs.get(productId) as TechPackData | undefined);
   const excessOf = (p: (typeof products)[number]) =>
-    isDiscarded(p) ? null : costCeilingExcessCents(costOf(p.id).cents, p.cost_ceiling_cents, col.cost_ceiling_cents);
+    isDiscarded(p) ? null : costCeilingExcessCents(costOf(p.id).cents, pricesOf(p.id).cost_ceiling_cents, collectionCeilingCents);
   const overCeilingCount = active.filter((p) => excessOf(p) !== null).length;
 
   const lateMilestones = milestones.filter((m) => milestoneState(m.due_on, m.done_at, today) === "atrasada").length;
@@ -200,6 +206,10 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
 
   // Troca o endereço da miniatura quando a foto ou o produto mudam (o navegador guarda a imagem por 5 min).
   const thumbVersion = (p: (typeof products)[number]) => `${p.photo_path ?? ""}|${p.updated_at}`;
+  const targetOf = (productId: string) => {
+    const cents = pricesOf(productId).target_price_cents;
+    return cents != null ? formatMoney(cents) : null;
+  };
   const cards: ProductCard[] = shown.map((p) => {
     const ex = excessOf(p);
     return {
@@ -212,7 +222,7 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
       patternName: patterns.find((m) => m.id === p.pattern_id)?.name ?? null,
       due: dueOf(p),
       mixLabel: p.mix_tier ? PRODUCT_MIX_LABEL[p.mix_tier] : null,
-      targetPriceLabel: p.target_price_cents != null ? formatMoney(p.target_price_cents) : null,
+      targetPriceLabel: targetOf(p.id),
       overCeilingLabel: ex ? `${costOf(p.id).complete ? "custo" : "custo parcial"} +${formatMoney(ex.excessCents)} acima do teto` : null,
       gate: gateOf(p),
     };
@@ -239,7 +249,7 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
                 <p className="mt-0.5 truncate text-sm text-tinta-suave">
                   {pattern ? `Molde: ${pattern.name} · v${pattern.current_version}` : "Sem molde ligado"}
                   {p.mix_tier && ` · ${PRODUCT_MIX_LABEL[p.mix_tier]}`}
-                  {p.target_price_cents != null && ` · alvo ${formatMoney(p.target_price_cents)}`}
+                  {targetOf(p.id) && ` · alvo ${targetOf(p.id)}`}
                   {` · ${SKETCH_BOARD_DECISION_LABEL[p.sketch_board_decision]}`}
                   {p.sourcing_mode === "private_label" && " · Private label"}
                   {approval && ` · ${APPROVAL_TEXT[approval]}`}
@@ -354,13 +364,13 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
             <details className={ui.popoverRoot} open={editing} id="editar-colecao">
               <summary className={`${ui.buttonSecondary} ${summaryReset}`}>Editar</summary>
               <div className={`${ui.popover} md:w-[28rem]`}>
-                <EditCollectionForm orgId={orgId} collection={col} />
+                <EditCollectionForm orgId={orgId} collection={{ ...col, cost_ceiling_cents: collectionCeilingCents }} canSeeValues={seeValues} />
               </div>
             </details>
             <details className={ui.popoverRoot}>
               <summary className={`${ui.buttonPrimary} ${summaryReset}`}>+ Novo produto</summary>
               <div className={`${ui.popover} md:w-[30rem]`}>
-                <CreateProductForm orgId={orgId} collectionId={collectionId} />
+                <CreateProductForm orgId={orgId} collectionId={collectionId} canSeeValues={seeValues} />
               </div>
             </details>
             <div className="ml-auto">
@@ -407,8 +417,9 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
           elaboratePct: col.mix_elaborate_pct,
           fashionPct: col.mix_fashion_pct,
         }}
-        costCeilingCents={col.cost_ceiling_cents}
+        costCeilingCents={collectionCeilingCents}
         overCeilingCount={overCeilingCount}
+        valuesHidden={!seeValues}
       />
 
       <PageTabs
@@ -451,8 +462,7 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
             mix_tier: p.mix_tier,
             sourcing_mode: p.sourcing_mode,
             sketch_board_decision: p.sketch_board_decision,
-            target_price_cents: p.target_price_cents,
-            cost_ceiling_cents: p.cost_ceiling_cents,
+            ...pricesOf(p.id),
             cost: costOf(p.id),
             sealed_at: p.sealed_at,
             reissued_from_product_id: p.reissued_from_product_id,
@@ -462,7 +472,8 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
             elaboratePct: col.mix_elaborate_pct,
             fashionPct: col.mix_fashion_pct,
           }}
-          costCeilingCents={col.cost_ceiling_cents}
+          costCeilingCents={collectionCeilingCents}
+          valuesHidden={!seeValues}
         />
       ) : tab === "cartela" ? (
         <MoodboardPaletteView

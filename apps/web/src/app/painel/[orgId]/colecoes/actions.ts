@@ -10,10 +10,11 @@ import { getCurrentUser } from "@/lib/auth";
 import { dbErrorMessage } from "@/lib/db-error";
 import { isProductMixTier, isProductStatus, isSketchBoardDecision, isSourcingMode, normalizeColorPalette, parseMixTarget, readDay, type ProductStatus } from "@/lib/collection";
 import { isUuid } from "@/lib/ids";
-import { parseMoneyToCents } from "@/lib/money";
+import { getMember } from "@/lib/org-access";
+import { moneyFields } from "@/lib/product-writes";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
-import { noAccessText } from "@/lib/member-access";
+import { canSeeValues, noAccessText } from "@/lib/member-access";
 
 // Permissão de verdade: RLS (owner, admin, modelista e estilista editam). Aqui, validação e mensagens.
 
@@ -26,6 +27,14 @@ async function ready(path: string) {
   if (!user) redirect(`/entrar?next=${encodeURIComponent(path)}`);
   return createClient();
 }
+
+/** O teto e o preço-alvo do formulário: a coluna só vai se o campo veio de quem tem "Ver valores" (Fase 18.5). */
+async function money<K extends string>(supabase: NonNullable<Awaited<ReturnType<typeof ready>>>, orgId: string, form: FormData, field: { field: string; column: K; invalid: string }) {
+  const user = await getCurrentUser();
+  return moneyFields(form, canSeeValues(await getMember(supabase, orgId, user!.id)), [field]);
+}
+
+const CEILING = { field: "cost_ceiling", column: "cost_ceiling_cents", invalid: "Teto de custo inválido (ex.: 45,00)." } as const;
 
 const text = (v: FormDataEntryValue | null, max: number) => {
   const s = String(v ?? "").trim();
@@ -42,13 +51,13 @@ export async function createCollection(orgId: string, _prev: FormState, formData
   const startsOn = readDay(formData.get("starts_on"));
   const launchOn = readDay(formData.get("launch_on"));
   const mix = parseMixTarget(formData.get("mix_basic_pct"), formData.get("mix_elaborate_pct"), formData.get("mix_fashion_pct"));
-  const ceilingCents = parseMoneyToCents(formData.get("cost_ceiling"));
   if (!name) return { error: "Dê um nome à coleção (até 120 caracteres)." };
   if (season === null) return { error: "Temporada com até 60 caracteres." };
   if (startsOn === undefined || launchOn === undefined) return { error: "Data inválida." };
   if (startsOn && launchOn && launchOn < startsOn) return { error: "O lançamento não pode vir antes do início." };
   if (!mix) return { error: "A pirâmide de mix (básico, elaborado e fashion) precisa ter os 3 percentuais somando 100%." };
-  if (ceilingCents === undefined) return { error: "Teto de custo inválido (ex.: 45,00)." };
+  const ceiling = await money(supabase, orgId, formData, CEILING);
+  if ("error" in ceiling) return ceiling;
 
   const { data, error } = await supabase
     .from("collections")
@@ -61,7 +70,7 @@ export async function createCollection(orgId: string, _prev: FormState, formData
       mix_basic_pct: mix.basicPct,
       mix_elaborate_pct: mix.elaboratePct,
       mix_fashion_pct: mix.fashionPct,
-      cost_ceiling_cents: ceilingCents,
+      ...ceiling.values,
     })
     .select("id")
     .single();
@@ -84,8 +93,8 @@ export async function createProduct(orgId: string, collectionId: string, _prev: 
   const mixTierRaw = String(formData.get("mix_tier") ?? "").trim();
   const mixTier = !mixTierRaw ? null : isProductMixTier(mixTierRaw) ? mixTierRaw : undefined;
   if (mixTier === undefined) return { error: "Categoria de mix inválida." };
-  const targetPriceCents = parseMoneyToCents(formData.get("target_price"));
-  if (targetPriceCents === undefined) return { error: "Preço-alvo inválido (ex.: 199,90)." };
+  const target = await money(supabase, orgId, formData, { field: "target_price", column: "target_price_cents", invalid: "Preço-alvo inválido (ex.: 199,90)." });
+  if ("error" in target) return target;
 
   const { error } = await supabase
     .from("products")
@@ -96,7 +105,7 @@ export async function createProduct(orgId: string, collectionId: string, _prev: 
       reference: reference || null,
       due_on: dueOn,
       mix_tier: mixTier,
-      target_price_cents: targetPriceCents,
+      ...target.values,
     });
   if (error) {
     if (error.code === "23505") return { error: "Já existe um produto com essa referência." };
@@ -236,13 +245,13 @@ export async function updateCollection(orgId: string, collectionId: string, _pre
   const startsOn = readDay(formData.get("starts_on"));
   const launchOn = readDay(formData.get("launch_on"));
   const mix = parseMixTarget(formData.get("mix_basic_pct"), formData.get("mix_elaborate_pct"), formData.get("mix_fashion_pct"));
-  const ceilingCents = parseMoneyToCents(formData.get("cost_ceiling"));
   if (!name) return { error: "Dê um nome à coleção (até 120 caracteres)." };
   if (season === null) return { error: "Temporada com até 60 caracteres." };
   if (startsOn === undefined || launchOn === undefined) return { error: "Data inválida." };
   if (startsOn && launchOn && launchOn < startsOn) return { error: "O lançamento não pode vir antes do início." };
   if (!mix) return { error: "A pirâmide de mix (básico, elaborado e fashion) precisa ter os 3 percentuais somando 100%." };
-  if (ceilingCents === undefined) return { error: "Teto de custo inválido (ex.: 45,00)." };
+  const ceiling = await money(supabase, orgId, formData, CEILING);
+  if ("error" in ceiling) return ceiling;
 
   const { data, error } = await supabase
     .from("collections")
@@ -254,7 +263,7 @@ export async function updateCollection(orgId: string, collectionId: string, _pre
       mix_basic_pct: mix.basicPct,
       mix_elaborate_pct: mix.elaboratePct,
       mix_fashion_pct: mix.fashionPct,
-      cost_ceiling_cents: ceilingCents,
+      ...ceiling.values,
     })
     .eq("id", collectionId)
     .eq("org_id", orgId)
