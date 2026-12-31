@@ -4,8 +4,11 @@ import { continuationSegments, segmentLengths, type PatternDocument, type SeamEd
 import { useMemo, useState } from "react";
 import type { SaveResult } from "@/components/editor/pattern-editor";
 import { LOCAL_SKIP_TEXT, applyProvaAdjustment, describeAdjustment, edgeTitle, localAdjustmentWorks, offsetInPattern } from "@/lib/prova/adjustment";
+import { recordAdjustment } from "@/lib/prova/adjustment-request";
+import type { FittingAdjustment } from "@/lib/supabase/database.types";
 import { formatCm, parseCmToMm } from "@/lib/units";
 import { ui } from "../ui";
+import type { AdjustmentRequester } from "./request-form";
 
 /**
  * O que a Prova faz com um ajuste:
@@ -13,6 +16,8 @@ import { ui } from "../ui";
  * - local: só muda a Prova na tela (demonstração, sem onde salvar);
  * - editor: volta para o editor ao lado (tela dividida), como uma edição que
  *   se desfaz; salvar continua sendo no editor;
+ * - request: testa na tela e pede à modelista, sem gravar versão (quem tem
+ *   Coleções, mas não Moldes; Fase 21.5);
  * - readonly: mostra, mas não aplica (quem só tem leitura).
  */
 export type ProvaSaveMode =
@@ -23,7 +28,10 @@ export type ProvaSaveMode =
       onSave: (doc: PatternDocument, message: string) => Promise<SaveResult>;
       /** Na barra "Ajuste em prova", acima do botão de salvar (ajustes da prova a marcar). */
       extra?: React.ReactNode;
+      /** Pedir à modelista como segunda opção (quem também tem Coleções). */
+      request?: AdjustmentRequester;
     }
+  | { kind: "request"; request: AdjustmentRequester }
   | { kind: "local" }
   | { kind: "editor"; onApply: (doc: PatternDocument, message: string) => void }
   | { kind: "readonly" };
@@ -57,10 +65,10 @@ type Props = {
   /** O ajuste entrou: a Prova recomeça com o molde novo. */
   onApplied: (doc: PatternDocument, notice: string) => void;
   /**
-   * Ver antes de salvar (modo `save`): o ajuste entra só na tela e a Prova
-   * decide depois se grava a versão ou desfaz.
+   * Ver antes de salvar ou de pedir (modos `save` e `request`): o ajuste entra só
+   * na tela e a Prova decide depois se grava a versão, pede ou desfaz.
    */
-  onPreview?: (doc: PatternDocument, message: string, notice: string) => void;
+  onPreview?: (doc: PatternDocument, message: string, notice: string, adjustment: FittingAdjustment) => void;
   /** Bordas e valor já escolhidos (a folga por região sugeriu). */
   preset?: AdjustPreset | null;
   disabled: boolean;
@@ -190,7 +198,8 @@ function AdjustForm({
     setError(null);
     if (mm === null || mm === 0) return setError("Digite quantos cm, por exemplo 4 para alongar ou -3 para encurtar.");
     if (Math.abs(mm) > 500) return setError("Ajuste de até 50 cm por vez.");
-    const result = applyProvaAdjustment(doc, local ? { edges: chosen, mm, at: initialAt, place, washed } : { edges: chosen, mm, washed });
+    const adjustment = local ? { edges: chosen, mm, at: initialAt, place, washed } : { edges: chosen, mm, washed };
+    const result = applyProvaAdjustment(doc, adjustment);
     const why = (s: SeamEdge) => {
       const reason = result.reasons.get(key(s));
       return reason ? `${edgeLabel(worn, s)} (${LOCAL_SKIP_TEXT[reason]})` : edgeLabel(worn, s);
@@ -212,11 +221,13 @@ function AdjustForm({
       onApplied(result.doc, `Ajuste aplicado só na tela: ${result.message.replace(/^Prova: /, "")}.${skippedNote}`);
       return;
     }
-    if (mode.kind !== "save") return;
+    if (mode.kind === "readonly") return;
     if (onPreview) {
-      onPreview(result.doc, result.message, `Ajuste em prova na tela: ${result.message.replace(/^Prova: /, "")}. Confira e salve ou desfaça.${skippedNote}`);
+      const next = mode.kind === "request" ? "Confira e peça à modelista, ou desfaça." : "Confira e salve ou desfaça.";
+      onPreview(result.doc, result.message, `Ajuste em prova na tela: ${result.message.replace(/^Prova: /, "")}. ${next}${skippedNote}`, recordAdjustment(adjustment, result));
       return;
     }
+    if (mode.kind !== "save") return;
     setBusy(true);
     const message = result.message + (mode.unsaved ? " (com as alterações do editor)" : "");
     const saved = await mode.onSave(result.doc, message);
@@ -303,6 +314,11 @@ function AdjustForm({
       )}
       {mode.kind === "editor" && <p className="text-[11px] text-tinta-suave">O ajuste muda o molde no editor ao lado; ainda não salva versão.</p>}
       {mode.kind === "local" && <p className="text-[11px] text-tinta-suave">Na demonstração, o ajuste vale só nesta tela.</p>}
+      {mode.kind === "request" && (
+        <p className="text-[11px] text-tinta-suave" data-adjust-request-hint>
+          O ajuste entra só na tela. {mode.request.blocked ?? "Depois de conferir, peça à modelista: quem salva a versão é ela."}
+        </p>
+      )}
       {mode.kind === "readonly" && <p className="text-[11px] text-tinta-suave">Só donos, admins e modelistas salvam ajustes no molde.</p>}
       {error && (
         <p className={`${ui.error} text-xs`} role="alert">
@@ -320,7 +336,9 @@ function AdjustForm({
                 : `Salvar como versão ${mode.nextVersion}`
             : mode.kind === "editor"
               ? "Aplicar no molde"
-              : "Aplicar na Prova"}
+              : mode.kind === "request"
+                ? "Ver na Prova"
+                : "Aplicar na Prova"}
         </button>
         <button type="button" className={ui.buttonGhost} onClick={onCancel}>
           Cancelar

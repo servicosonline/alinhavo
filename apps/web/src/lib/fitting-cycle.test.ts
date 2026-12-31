@@ -110,7 +110,7 @@ describe("conferir na prova seguinte", () => {
     const third = answerCheck(blankDraft(randomUUID()), last!, "resolveu", "-");
     expect((await register(s, third, 3)).ok).toBe("Prova 3 registrada. 1 ajuste conferido.");
 
-    const diary = diaryAdjustments(...(await rows(s)));
+    const diary = diaryAdjustments(...(await rows(s))).byFitting;
     expect(Object.keys(diary)).toEqual([first.id, second.id]);
     expect(diary[first.id]!.items.map((i) => [i.text, i.status])).toEqual([
       ["Quadril, frente e costas: soltar 2 cm na volta", "Feito na versão 2, ainda não resolveu"],
@@ -138,7 +138,7 @@ describe("conferir na prova seguinte", () => {
 
     const [requests, items] = await rows(s);
     expect(items).toHaveLength(2);
-    const diary = diaryAdjustments(requests, items)[first.id]!;
+    const diary = diaryAdjustments(requests, items).byFitting[first.id]!;
     expect(diary.items.map((i) => [i.status, i.repeats?.number ?? null, i.version])).toEqual([
       ["Feito na versão 2, ainda não resolveu", null, null],
       ["Em aberto", 1, 2],

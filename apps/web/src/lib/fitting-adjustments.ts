@@ -4,6 +4,7 @@
  */
 import { fittingItemText } from "./fitting-requests";
 import { isUuid } from "./ids";
+import type { AdjustmentRequest } from "./prova/adjustment-request";
 import type { FittingItemRow, FittingRequestRow } from "./supabase/database.types";
 
 /** O limite de `pattern_versions.message`, o mesmo corte de `savePatternVersion`. */
@@ -26,6 +27,8 @@ export type OpenAdjustment = Pick<FittingItemRow, "id" | "region" | "side" | "la
   pilotWashed: boolean | null;
   /** O recado do envio inteiro (Prova 3D). */
   requestNote: string | null;
+  /** O envio, com o que é preciso para refazê-lo no molde; null na prova no corpo ou se não der para ler. */
+  request: AdjustmentRequest | null;
 };
 
 /** Lista lida do banco; `failed` = a leitura falhou, o que nunca vira "nenhum ajuste". */
