@@ -36,14 +36,6 @@ export function shutterTimes(count: number, shutter = PROMO_SHUTTER): number[] {
   return Array.from({ length: count }, (_, i) => ((((i * step) % count) + 0.5) / count) * shutter);
 }
 
-/** Os dois quadros guardados do movimento em volta do instante `t` (s) e quanto do segundo; depois do último vem o primeiro. */
-export function motionBetween(t: number, fps: number, count: number): { from: number; to: number; mix: number } {
-  if (count <= 1 || !(fps > 0)) return { from: 0, to: 0, mix: 0 };
-  const at = (Math.max(0, t) * fps) % count;
-  const from = Math.min(count - 1, Math.floor(at));
-  return { from, to: (from + 1) % count, mix: at - from };
-}
-
 /** Grãos de poeira na cena. */
 export const DUST_COUNT = 140;
 

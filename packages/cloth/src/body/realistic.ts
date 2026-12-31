@@ -1,4 +1,4 @@
-import type { Collider, Vec3 } from "../collider";
+import { newContact, type Collider, type Vec3 } from "../collider";
 import type { BodyConditions, BodyOverrides, PoseAngles } from "./mannequin";
 import { HEEL_RANGE, LIMB_WHOLE, cutChain, poseAngles } from "./mannequin";
 import {
@@ -16,7 +16,8 @@ import {
   type RealisticFit,
   type SkinGroup,
 } from "./makehuman";
-import { sdEllipsoid, sdRoundCone } from "./shapes";
+import { HARMONICS, TABLE_STEP, realisticCollider, torsoDistance, type TorsoProfile } from "./realistic-collider";
+import { sdRoundCone } from "./shapes";
 import type { Body, BodyMesh, BodyPose, LegSample, TorsoSection } from "./types";
 
 /**
@@ -36,13 +37,10 @@ const UP: Vec3 = { x: 0, y: 1, z: 0 };
  */
 const LIMB_SKIN_OUT = 4;
 
-/** Harmônicos da série de cossenos do raio do tronco. */
-const HARMONICS = 16;
 /** Ângulos amostrados por seção para ajustar a série. */
 const SAMPLES = 96;
-/** Distância entre as seções ajustadas e entre as linhas da tabela, em mm. */
+/** Distância entre as seções ajustadas, em mm. */
 const SECTION_STEP = 5;
-const TABLE_STEP = 2;
 /** Passadas de suavização (1-2-1) das seções ao longo da altura. */
 const SMOOTH_PASSES = 4;
 
@@ -80,9 +78,6 @@ export type RealisticModel = {
   legRadii: [number, number, number];
   armRadii: [number, number, number];
 };
-
-/** Raio do tronco por altura: coeficientes da série (a0…aK) e o centro em Z, numa tabela a cada TABLE_STEP mm. */
-type TorsoProfile = { bottom: number; top: number; coeffs: Float64Array; centerZ: Float64Array; rows: number };
 
 // ---------------------------------------------------------------------------
 // Modelo em repouso (uma vez por corpo)
@@ -708,64 +703,12 @@ export function buildRealistic(model: RealisticModel, pose: BodyPose | PoseAngle
   };
 
   // --- Colisor ---------------------------------------------------------------
-  type Part = { sdf: (p: Vec3) => number; normal?: (p: Vec3) => Vec3 | null; center: Vec3; radius: number };
-  const torsoSdf = torsoDistance(model.torso, shift);
-  const tp = model.torso;
-  let torsoR = 0;
-  for (let r = 0; r < tp.rows; r++) {
-    let sum = 0;
-    for (let k = 0; k <= HARMONICS; k++) sum += Math.abs(tp.coeffs[r * (HARMONICS + 1) + k]!);
-    torsoR = Math.max(torsoR, sum + Math.abs(tp.centerZ[r]!));
-  }
-  const head = { c: down(model.head.c), r: model.head.r };
-  const limbs = model.solid.map((c) => ({ a: move(c.group, c.a), b: move(c.group, c.b), r1: c.r1, r2: c.r2 }));
-  const parts: Part[] = [
-    {
-      sdf: (p) => torsoSdf(p).d,
-      normal: (p) => torsoSdf(p).n,
-      center: { x: 0, y: (tp.bottom + tp.top) / 2 - shift, z: 0 },
-      radius: Math.hypot(torsoR, (tp.top - tp.bottom) / 2),
-    },
-    { sdf: (p) => sdEllipsoid(p, head.c, head.r), center: head.c, radius: Math.max(head.r.x, head.r.y, head.r.z) },
-    ...limbs.map((l): Part => ({
-      sdf: (p) => sdRoundCone(p, l.a, l.b, l.r1, l.r2),
-      center: scale(add(l.a, l.b), 0.5),
-      radius: Math.hypot(...xyz(sub(l.b, l.a))) / 2 + Math.max(l.r1, l.r2),
-    })),
-  ];
-  const box = { min: { x: Infinity, y: Infinity, z: Infinity }, max: { x: -Infinity, y: -Infinity, z: -Infinity } };
-  for (const { center: c, radius: r } of parts) {
-    box.min = { x: Math.min(box.min.x, c.x - r), y: Math.min(box.min.y, c.y - r), z: Math.min(box.min.z, c.z - r) };
-    box.max = { x: Math.max(box.max.x, c.x + r), y: Math.max(box.max.y, c.y + r), z: Math.max(box.max.z, c.z + r) };
-  }
-  const collider: Collider = {
-    query(x, y, z) {
-      const out = Math.hypot(Math.max(box.min.x - x, 0, x - box.max.x), Math.max(box.min.y - y, 0, y - box.max.y), Math.max(box.min.z - z, 0, z - box.max.z));
-      if (out > 30) return { distance: out, normal: UP };
-      const p = { x, y, z };
-      let d = Infinity;
-      let best = parts[0]!;
-      for (const part of parts) {
-        const bound = Math.hypot(x - part.center.x, y - part.center.y, z - part.center.z) - part.radius;
-        if (bound >= d) continue;
-        const pd = part.sdf(p);
-        if (pd < d) {
-          d = pd;
-          best = part;
-        }
-      }
-      if (d > 30) return { distance: d, normal: UP };
-      const analytic = best.normal?.(p);
-      if (analytic) return { distance: d, normal: analytic };
-      const e = 0.5;
-      const f = best.sdf;
-      const gx = f({ x: x + e, y, z }) - f({ x: x - e, y, z });
-      const gy = f({ x, y: y + e, z }) - f({ x, y: y - e, z });
-      const gz = f({ x, y, z: z + e }) - f({ x, y, z: z - e });
-      const len = Math.hypot(gx, gy, gz);
-      return { distance: d, normal: len > 1e-12 ? { x: gx / len, y: gy / len, z: gz / len } : UP };
-    },
-  };
+  const collider = realisticCollider(
+    model.torso,
+    shift,
+    { c: down(model.head.c), r: model.head.r },
+    model.solid.map((c) => ({ a: move(c.group, c.a), b: move(c.group, c.b), r1: c.r1, r2: c.r2 })),
+  );
 
   const mesh: BodyMesh =
     options.mesh === false
@@ -1076,6 +1019,7 @@ export function armRoom(model: RealisticModel, deg: number): number {
   const stand = poseAngles("em-pe");
   const { transforms } = poseTransforms(model.joints, { ...stand, arms: [openArm(stand.arms[0], deg), openArm(stand.arms[1], deg)] });
   const torso = torsoDistance(model.torso, 0);
+  const at = newContact();
   const cones = model.cones.map((c) => {
     const t = transforms[SKIN_GROUPS.indexOf(c.group)]!;
     return { ...c, a: add(apply(t.r, c.a), t.t), b: add(apply(t.r, c.b), t.t) };
@@ -1087,7 +1031,8 @@ export function armRoom(model: RealisticModel, deg: number): number {
     for (let k = 0; k <= 8; k++) {
       const p = add(c.a, scale(sub(c.b, c.a), k / 8));
       const r = c.r1 + (c.r2 - c.r1) * (k / 8);
-      room = Math.min(room, torso(p).d - r, ...thighs.map((h) => sdRoundCone(p, h.a, h.b, h.r1, h.r2) - r));
+      torso(p.x, p.y, p.z, at);
+      room = Math.min(room, at.distance - r, ...thighs.map((h) => sdRoundCone(p, h.a, h.b, h.r1, h.r2) - r));
     }
   }
   return room;
@@ -1134,78 +1079,6 @@ function skin(model: Pick<RealisticModel, "rest" | "skinGroups" | "skinWeights">
     out[i * 3 + 2] = oz;
   }
   return out;
-}
-
-/**
- * Distância ao tronco pela série f = ρ − R(y, φ) (φ medido de +Z para +X),
- * dividida por |∇f| como no manequim, e a direção para fora pela fórmula.
- */
-function torsoDistance(tp: TorsoProfile, shift: number): (p: Vec3) => { d: number; n: Vec3 | null } {
-  const K = HARMONICS;
-  const row = (y: number) => {
-    const f = Math.min(tp.rows - 1, Math.max(0, (y - tp.bottom) / TABLE_STEP));
-    const i = Math.min(tp.rows - 2, Math.floor(f));
-    return { i, t: f - i };
-  };
-  const coef = (i: number, t: number, k: number) => tp.coeffs[i * (K + 1) + k]! * (1 - t) + tp.coeffs[(i + 1) * (K + 1) + k]! * t;
-  const centerAt = (y: number) => {
-    const { i, t } = row(y);
-    return tp.centerZ[i]! * (1 - t) + tp.centerZ[i + 1]! * t;
-  };
-  /** R e dR/dφ na altura y e no ângulo (c = cos φ, s = sin φ). */
-  const radius = (y: number, c: number, s: number) => {
-    const { i, t } = row(y);
-    let R = coef(i, t, 0);
-    let dR = 0;
-    // Chebyshev: cos(kφ) = T_k(c), sin(kφ) = s · U_{k−1}(c).
-    let tPrev = 1;
-    let tCur = c;
-    let uPrev = 0;
-    let uCur = 1;
-    for (let k = 1; k <= K; k++) {
-      const a = coef(i, t, k);
-      R += a * tCur;
-      dR -= k * a * s * uCur;
-      const tNext = 2 * c * tCur - tPrev;
-      const uNext = 2 * c * uCur - uPrev;
-      tPrev = tCur;
-      tCur = tNext;
-      uPrev = uCur;
-      uCur = uNext;
-    }
-    return { R, dR };
-  };
-  return (p) => {
-    const py = p.y + shift;
-    const y = Math.min(tp.top, Math.max(tp.bottom, py));
-    const cz = centerAt(y);
-    const dx = p.x;
-    const dz = p.z - cz;
-    const rho = Math.hypot(dx, dz);
-    const vertical = Math.max(tp.bottom - py, py - tp.top);
-    if (rho < 1e-6) {
-      const { R } = radius(y, 1, 0);
-      const radial = -R;
-      return { d: vertical > 0 ? vertical : Math.max(radial, vertical), n: null };
-    }
-    const c = dz / rho;
-    const s = dx / rho;
-    const { R, dR } = radius(y, c, s);
-    const f = rho - R;
-    const k = dR / Math.max(rho, 1);
-    const gx = s - k * c;
-    const gz = c + k * s;
-    const dRdy = (radius(y + 1, c, s).R - radius(y - 1, c, s).R) / 2;
-    const czSlope = (centerAt(y + 1) - centerAt(y - 1)) / 2;
-    const gy = -dRdy - gz * czSlope;
-    const len = Math.sqrt(gx * gx + gz * gz + gy * gy);
-    const radial = f / len;
-    let d: number;
-    if (vertical > 0) d = radial > 0 ? Math.hypot(radial, vertical) : vertical;
-    else d = Math.max(radial, vertical);
-    const n = vertical > radial ? null : { x: gx / len, y: gy / len, z: gz / len };
-    return { d, n };
-  };
 }
 
 // --- Vetores e rotações --------------------------------------------------------

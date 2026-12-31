@@ -2,10 +2,10 @@ import * as THREE from "three";
 import type { Decal, GarmentArt, GarmentTrim, Seat } from "@alinhavo/cloth";
 import { artSheetSide } from "@/lib/prova/art-sheet";
 import { frontmostLine, nearestLine } from "@/lib/prova/edges";
-import { frameAt, frameOf } from "@/lib/prova/motion";
+import { blendFrame, MOTION_DRAW_MS, motionBetween, type MotionMoment } from "@/lib/prova/motion";
 import type { ProvaPart } from "@/lib/prova/protocol";
 import type { RenderQuality } from "@/lib/prova/quality";
-import { motionBetween, PROMO_SAMPLES } from "@/lib/prova/promo";
+import { PROMO_SAMPLES } from "@/lib/prova/promo";
 import { turntableAngle, turntablePosition } from "@/lib/prova/video";
 import { HOLD_CLOTH_MM, sameWithin, STILL_CLOTH_MM } from "@/lib/prova/shot";
 import { BODY_FRAME_MARGIN, frameDistance, type StudioSettings } from "@/lib/prova/studio";
@@ -33,14 +33,18 @@ export class ProvaScene {
   private decals: DecalLayer | null = null;
   /** Posições da roupa como a simulação mandou (sem o afastamento visual). */
   private raw: Float32Array | null = null;
-  /** Movimento tocando: os quadros, quando começou e o último mostrado; e o corpo e a roupa parados, para voltar. */
+  /** Movimento tocando: os quadros, quando começou, quando foi desenhado e o último mostrado (na "leve"); e o corpo e a roupa parados, para voltar. */
   private motion: {
     garment: Float32Array;
     body: Float32Array;
     frames: number;
     fps: number;
     start: number;
+    drawn: number;
     last: number;
+    /** O quadro misturado que está na tela (reaproveitado). */
+    blendGarment: Float32Array;
+    blendBody: Float32Array;
     restBody: Float32Array | null;
     restGarment: Float32Array | null;
   } | null = null;
@@ -199,7 +203,10 @@ export class ProvaScene {
     this.motion = {
       ...m,
       start: performance.now(),
+      drawn: -Infinity,
       last: -1,
+      blendGarment: new Float32Array(m.garment.length / m.frames),
+      blendBody: new Float32Array(m.body.length / m.frames),
       restBody: bodyPos ? Float32Array.from(bodyPos.array as Float32Array) : null,
       restGarment: this.raw ? Float32Array.from(this.raw) : null,
     };
@@ -222,7 +229,10 @@ export class ProvaScene {
         frames: 0,
         fps: 0,
         start: 0,
+        drawn: -Infinity,
         last: -1,
+        blendGarment: new Float32Array(0),
+        blendBody: new Float32Array(0),
         restBody: bodyPos ? Float32Array.from(bodyPos.array as Float32Array) : null,
         restGarment: this.raw ? Float32Array.from(this.raw) : null,
       };
@@ -251,11 +261,24 @@ export class ProvaScene {
   private motionTick() {
     const m = this.motion;
     if (!m) return;
-    const index = frameAt(performance.now() - m.start, m.fps, m.frames);
-    if (index === m.last) return;
-    m.last = index;
-    this.updateGarment(frameOf(m.garment, m.frames, index));
-    this.setBodyPositions(frameOf(m.body, m.frames, index));
+    const now = performance.now();
+    const moment = motionBetween((now - m.start) / 1000, m.fps, m.frames);
+    // Na "leve", os quadros como foram guardados: misturar dobra as contas por segundo.
+    if (this.quality === "leve") {
+      if (moment.from === m.last) return;
+      moment.mix = 0;
+    } else if (now - m.drawn < MOTION_DRAW_MS) return;
+    m.drawn = now;
+    m.last = moment.from;
+    this.showMoment(moment);
+  }
+
+  /** A roupa e o corpo do movimento no mesmo momento. */
+  private showMoment(moment: MotionMoment) {
+    const m = this.motion;
+    if (!m) return;
+    this.updateGarment(blendFrame(m.garment, m.frames, moment, m.blendGarment));
+    this.setBodyPositions(blendFrame(m.body, m.frames, moment, m.blendBody));
   }
 
   /** Novas posições do corpo, mesma topologia (o movimento). */
@@ -535,14 +558,7 @@ export class ProvaScene {
   private poseMotion(t: number) {
     const m = this.motion;
     if (!m || m.frames < 2) return;
-    const { from, to, mix } = motionBetween(t, m.fps, m.frames);
-    const blend = (packed: Float32Array) => {
-      const a = frameOf(packed, m.frames, from);
-      const b = frameOf(packed, m.frames, to);
-      return a.map((x, i) => x + (b[i]! - x) * mix);
-    };
-    this.updateGarment(blend(m.garment));
-    this.setBodyPositions(blend(m.body));
+    this.showMoment(motionBetween(t, m.fps, m.frames));
     m.last = -1;
   }
 

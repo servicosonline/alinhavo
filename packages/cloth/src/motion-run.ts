@@ -17,7 +17,7 @@ import {
   type Seat,
 } from "./body/motion";
 import type { BodyMesh } from "./body/types";
-import type { Collider, Vec3 } from "./collider";
+import { queryContact, type Collider, type Vec3 } from "./collider";
 import type { Simulation } from "./simulation";
 
 /**
@@ -102,7 +102,12 @@ export function createMotionRun(sim: Simulation, options: MotionRunOptions): Mot
     const nextBones = bodyBones(now.body);
     const step = boneStep(bones, nextBones, every);
     bones = nextBones;
-    const moving: Collider = { query: (x, y, z) => now.body.collider.query(x, y, z), surfaceStep: step };
+    const { collider } = now.body;
+    const moving: Collider = {
+      query: (x, y, z) => collider.query(x, y, z),
+      queryInto: (x, y, z, near, touch, out) => queryContact(collider, x, y, z, near, touch, out),
+      surfaceStep: step,
+    };
     if (seat) seated = onSeat(now.body, seat);
     sim.setColliders(seated && seatBox ? [moving, ...fixed, seatBox] : [moving, ...fixed], moved);
   };

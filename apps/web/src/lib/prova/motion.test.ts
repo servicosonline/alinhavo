@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MOTION_FPS, MOTION_OPTIONS, frameAt, frameOf, loopFrames, motionName, motionProgressText, packFrames } from "./motion";
+import { MOTION_FPS, MOTION_OPTIONS, blendFrame, frameOf, loopFrames, motionBetween, motionName, motionProgressText, packFrames } from "./motion";
 
 describe("movimento na Prova", () => {
   it("os 7 movimentos com nome", () => {
@@ -15,11 +15,32 @@ describe("movimento na Prova", () => {
     expect(packFrames([]).length).toBe(0);
   });
 
-  it("toca em volta, na velocidade dos quadros", () => {
-    expect(frameAt(0, MOTION_FPS, 100)).toBe(0);
-    expect(frameAt(1000, MOTION_FPS, 100)).toBe(30);
-    expect(frameAt(4000, MOTION_FPS, 100)).toBe(20);
-    expect(frameAt(500, MOTION_FPS, 1)).toBe(0);
+  it("toca em volta, na velocidade dos quadros, entre os dois vizinhos", () => {
+    expect(motionBetween(0, MOTION_FPS, 100)).toEqual({ from: 0, to: 1, mix: 0 });
+    expect(motionBetween(1, MOTION_FPS, 100).from).toBe(30);
+    expect(motionBetween(4, MOTION_FPS, 100).from).toBe(20);
+    expect(motionBetween(-1, MOTION_FPS, 100).from).toBe(0);
+    expect(motionBetween(0.5, MOTION_FPS, 1)).toEqual({ from: 0, to: 0, mix: 0 });
+    const last = motionBetween(9.5 / 30, 30, 10);
+    expect([last.from, last.to]).toEqual([9, 0]);
+    expect(last.mix).toBeCloseTo(0.5);
+    expect(motionBetween(10.25 / 30, 30, 10).from).toBe(0);
+  });
+
+  it("mistura os quadros: em 60 Hz o passo é sempre o mesmo, também na emenda do looping", () => {
+    // Uma passada de 24 quadros: um vértice em círculo, que emenda no primeiro.
+    const count = 24;
+    const packed = packFrames(Array.from({ length: count }, (_, i) => new Float32Array([Math.cos((2 * Math.PI * i) / count), Math.sin((2 * Math.PI * i) / count), 7])));
+    const out = new Float32Array(3);
+    const at = (tick: number) => Array.from(blendFrame(packed, count, motionBetween(tick / 60 + 1e-6, 30, count), out));
+    const steps = Array.from({ length: count * 4 }, (_, i) => {
+      const [a, b] = [at(i), at(i + 1)];
+      expect(b[2]).toBe(7);
+      return Math.hypot(b[0]! - a[0]!, b[1]! - a[1]!);
+    });
+    expect(Math.max(...steps) / Math.min(...steps)).toBeLessThan(1.001);
+    // Bem no quadro guardado, é ele mesmo.
+    expect(Array.from(blendFrame(packed, count, { from: 5, to: 6, mix: 0 }, out))).toEqual(Array.from(frameOf(packed, count, 5)));
   });
 
   it("looping: só o trecho, sem repetir o último quadro, e a roupa emenda sem pulo", () => {

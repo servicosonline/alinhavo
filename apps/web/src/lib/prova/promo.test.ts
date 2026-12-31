@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DUST_COUNT, dustGrain, motionBetween, promoBlock, promoFileName, PROMO_SAMPLES, PROMO_SHUTTER, shutterTimes } from "./promo";
+import { DUST_COUNT, dustGrain, promoBlock, promoFileName, PROMO_SAMPLES, PROMO_SHUTTER, shutterTimes } from "./promo";
 
 describe("obturador", () => {
   it("cobre o tempo aberto por igual, uma vez cada, e qualquer começo já fica espalhado", () => {
@@ -12,17 +12,6 @@ describe("obturador", () => {
     }
     const [a, b] = shutterTimes(PROMO_SAMPLES);
     expect(Math.abs(a! - b!)).toBeGreaterThan(PROMO_SHUTTER / 4);
-  });
-});
-
-describe("movimento entre os quadros guardados", () => {
-  it("mistura os vizinhos e emenda o último no primeiro", () => {
-    expect(motionBetween(0, 30, 10)).toEqual({ from: 0, to: 1, mix: 0 });
-    const last = motionBetween(9.5 / 30, 30, 10);
-    expect([last.from, last.to]).toEqual([9, 0]);
-    expect(last.mix).toBeCloseTo(0.5);
-    expect(motionBetween(10.25 / 30, 30, 10).from).toBe(0);
-    expect(motionBetween(3, 30, 1)).toEqual({ from: 0, to: 0, mix: 0 });
   });
 });
 
