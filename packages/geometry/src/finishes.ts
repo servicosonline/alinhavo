@@ -364,12 +364,13 @@ export function areaCorners(piece: Piece, f: FinishArea): { center: Point; corne
 /**
  * O desenho de cada acabamento da parte (use a parte já no tamanho, por
  * `pieceAtSize`, para a gradação). Acabamento que não dá para desenhar (segmento
- * que sumiu) fica de fora.
+ * que sumiu) fica de fora, e a estampa escondida também.
  */
 export function finishShapes(piece: Piece): FinishShape[] {
   const out: FinishShape[] = [];
   const side = interiorSide(piece);
   for (const f of piece.finishes ?? []) {
+    if (f.kind === "estampa" && f.hidden) continue;
     if (f.kind === "pesponto") {
       const line = segmentPolyline(piece, f.segment);
       if (line.length < 2) continue;

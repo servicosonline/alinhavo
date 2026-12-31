@@ -142,6 +142,11 @@ import { adjustmentNote } from "@/lib/fitting-adjustments";
 import { replayAdjustments, type AdjustmentRequest } from "@/lib/prova/adjustment-request";
 import { openItemsText } from "@/lib/fitting-requests";
 import { useHistory } from "./use-history";
+import { PrintCanvas } from "./print-canvas";
+import { PrintPanel } from "./print-panel";
+import { usePrintMode } from "./use-print-mode";
+import { onlyPrintsDiffer } from "@/lib/prova/live-art";
+import { FABRIC_COLOR } from "@/lib/prova/paint";
 
 /** `itemsChanged`: um ajuste da prova marcado já tinha sido respondido; nada foi salvo. */
 export type SaveResult = { ok: true; version: number } | { ok: false; error: string; itemsChanged?: boolean };
@@ -196,6 +201,9 @@ type Props = {
 /** Na tela dividida, o painel da direita mostra as propriedades do molde ou os controles da Prova. */
 type SideTab = "molde" | "prova";
 
+/** Molde: o desenho. Estampa: as peças abertas, para pôr a arte, com o molde travado (Fase 17.4). */
+type EditorMode = "molde" | "estampa";
+
 export type EditorRailItem = { icon: ModuleIconName; label: string; href?: string; active?: boolean };
 
 /** Setas do teclado: para onde anda o que está escolhido. */
@@ -242,6 +250,9 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
   const [provaControls, setProvaControls] = useState<HTMLDivElement | null>(null);
   const viewSize = viewSizeChoice && doc.sizes.includes(viewSizeChoice) ? viewSizeChoice : doc.baseSize;
   const viewingBase = viewSize === doc.baseSize;
+  const [mode, setModeState] = useState<EditorMode>("molde");
+  const printing = mode === "estampa";
+  const [fabricColor, setFabricColor] = useState<string>(FABRIC_COLOR.planoLeve);
 
   const dirty = doc !== saved;
   const marked = readOnly || !adjustments ? [] : adjustments.items.filter((i) => adjustments.marked.has(i.id));
@@ -270,9 +281,11 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
         : null;
 
   // Seleção some se o item deixou de existir (desfazer, apagar).
-  const sel = liveSelection(doc, selection);
+  const sel = printing ? null : liveSelection(doc, selection);
   const piece = sel && "pieceId" in sel ? doc.pieces.find((p) => p.id === sel.pieceId) : undefined;
   const many = sel?.kind === "points" || sel?.kind === "pieces" ? sel : null;
+  /** Nada escolhido no Molde: o painel mostra o molde inteiro. */
+  const idle = !printing && !piece && !many;
 
   const apply = useCallback(
     (next: PatternDocument) => {
@@ -284,6 +297,48 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
     [history, readOnly],
   );
 
+  const showError = useCallback((text: string | null) => setStatus(text ? { tone: "error", text } : null), []);
+  const printMode = usePrintMode({ active: printing, history, viewSize, readOnly, apply, onError: showError });
+
+  /** Troca entre o Molde e a Estampa, levando a arte escolhida e abrindo a Prova: é nela que a arte aparece vestida. */
+  const setMode = (next: EditorMode) => {
+    if (next === mode) return;
+    setModeState(next);
+    setTool("select");
+    setPointNames(null);
+    setVersionsOpen(false);
+    setCompared(null);
+    setSideTab("molde");
+    if (next === "estampa") {
+      const art = selection?.kind === "piece" ? selection : null;
+      printMode.setSelection(art ? { key: art.pieceId, finishId: art.finishId } : null);
+      setSelection(null);
+      if (sideProva && tryOnBlocked === null) setSplit(true);
+    } else {
+      const { view, print } = printMode;
+      setSelection(view && print ? { kind: "piece", pieceId: view.pieceId, finishId: print.id } : null);
+      // No celular a Prova só cabe com a estampa: no Molde ela ficaria embaixo de tudo.
+      if (window.matchMedia("(max-width: 1023px)").matches) setSplit(false);
+    }
+    // Enquadra depois que o quadro mudou de largura.
+    requestAnimationFrame(() => setFitKey((k) => k + 1));
+  };
+  /** Mudança do molde pedida com a Estampa aberta (ajuste da Prova, pedido): ela volta para o Molde, onde se vê. */
+  const applyToPattern = (next: PatternDocument) => {
+    setMode("molde");
+    apply(next);
+  };
+  /** Desfazer e Refazer. Na Estampa, só os passos da estampa: o molde não muda sem aparecer. */
+  const step = (way: "undo" | "redo") => {
+    const to = way === "undo" ? history.before : history.after;
+    if (printing && to && !onlyPrintsDiffer(doc, to)) {
+      setStatus({ tone: "error", text: `O passo ${way === "undo" ? "anterior" : "seguinte"} é do molde. Volte para o Molde para ${way === "undo" ? "desfazer" : "refazer"}.` });
+      return;
+    }
+    setStatus(null);
+    history[way]();
+  };
+
   /** O último pedido da Prova 3D aplicado: desfeito, os ajustes dele deixam de estar marcados como feitos. */
   const appliedRequest = useRef<{ before: PatternDocument; itemIds: string[] } | null>(null);
   const applyRequest = (request: AdjustmentRequest, itemIds: string[]) => {
@@ -293,7 +348,7 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
       return;
     }
     appliedRequest.current = { before: doc, itemIds };
-    apply(done.doc);
+    applyToPattern(done.doc);
     adjustments?.mark(itemIds, true);
     setStatus({ tone: "ok", text: "Pedido aplicado no molde. Confira e salve; Ctrl+Z desfaz." });
   };
@@ -415,11 +470,12 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
       const mod = e.ctrlKey || e.metaKey;
       if (mod && e.key.toLowerCase() === "z") {
         e.preventDefault();
-        if (e.shiftKey) history.redo();
-        else history.undo();
+        step(e.shiftKey ? "redo" : "undo");
       } else if (mod && e.key.toLowerCase() === "y") {
         e.preventDefault();
-        history.redo();
+        step("redo");
+      } else if (printing) {
+        printMode.onKey(e);
       } else if (mod && e.key.toLowerCase() === "a" && doc.pieces.length > 0) {
         e.preventDefault();
         setSelection({ kind: "pieces", ids: doc.pieces.map((p) => p.id) });
@@ -667,8 +723,8 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
           {sideProva && (
             <button
               type="button"
-              // Tela dividida só a partir do lg; no celular a Prova iria para baixo do molde.
-              className={`${ui.buttonGhost} max-lg:hidden`}
+              // Tela dividida só a partir do lg; no celular a Prova iria para baixo do molde. Na Estampa ela fica em cima.
+              className={`${ui.buttonGhost} ${printing ? "" : "max-lg:hidden"}`}
               aria-pressed={split}
               data-split-toggle
               onClick={() => {
@@ -679,24 +735,41 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
               }}
               title="Editar o molde e ver a Prova 3D lado a lado"
             >
-              {split ? "Fechar a Prova" : "Prova ao lado"}
+              {split ? "Fechar" : "Prova"}
+              <span className="max-sm:sr-only">{split ? " a Prova" : " ao lado"}</span>
             </button>
           )}
         </div>
       </div>
 
       <div className="flex flex-wrap items-center gap-2 border-b border-tinta/10 bg-papel/60 px-4 py-2" role="toolbar" aria-label="Ferramentas do molde">
-        <button type="button" className={ui.buttonGhost} onClick={history.undo} disabled={!history.canUndo || readOnly} title="Ctrl+Z">
+        <div className="inline-flex rounded-[10px] border border-tinta/25 bg-white p-0.5" role="radiogroup" aria-label="O que editar">
+          {(["molde", "estampa"] as const).map((m) => (
+            <button
+              key={m}
+              type="button"
+              role="radio"
+              aria-checked={mode === m}
+              data-editor-mode={m}
+              className={`rounded-lg px-3 py-1 text-sm font-medium transition ${mode === m ? "bg-tinta text-papel" : "text-tinta hover:bg-papel-escuro"}`}
+              onClick={() => setMode(m)}
+              title={m === "molde" ? "Desenhar o molde" : "Pôr a estampa nas peças abertas (o molde não muda)"}
+            >
+              {m === "molde" ? "Molde" : "Estampa"}
+            </button>
+          ))}
+        </div>
+        <button type="button" className={ui.buttonGhost} onClick={() => step("undo")} disabled={!history.canUndo || readOnly} title="Ctrl+Z">
           Desfazer
         </button>
-        <button type="button" className={ui.buttonGhost} onClick={history.redo} disabled={!history.canRedo || readOnly} title="Ctrl+Y">
+        <button type="button" className={ui.buttonGhost} onClick={() => step("redo")} disabled={!history.canRedo || readOnly} title="Ctrl+Y">
           Refazer
         </button>
         <button type="button" className={ui.buttonGhost} onClick={() => setFitKey((k) => k + 1)}>
           Enquadrar
         </button>
-        <span className="mx-1 hidden h-6 w-px bg-tinta/15 sm:block" aria-hidden="true" />
-        <ToolPicker tool={activeTool} onTool={setTool} editable={editTools} />
+        {!printing && <span className="mx-1 hidden h-6 w-px bg-tinta/15 sm:block" aria-hidden="true" />}
+        {!printing && <ToolPicker tool={activeTool} onTool={setTool} editable={editTools} />}
         <span className="mx-1 hidden h-6 w-px bg-tinta/15 sm:block" aria-hidden="true" />
         <label className="flex items-center gap-1.5 text-sm">
           <span className="text-tinta-suave">Tamanho</span>
@@ -709,11 +782,13 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
             ))}
           </select>
         </label>
-        <label className="flex items-center gap-1.5 text-sm">
-          <input type="checkbox" checked={showGrade} onChange={(e) => setShowGrade(e.target.checked)} />
-          Sobrepor grade
-        </label>
-        {versions && versions.current > 0 && (
+        {!printing && (
+          <label className="flex items-center gap-1.5 text-sm">
+            <input type="checkbox" checked={showGrade} onChange={(e) => setShowGrade(e.target.checked)} />
+            Sobrepor grade
+          </label>
+        )}
+        {!printing && versions && versions.current > 0 && (
           <button
             type="button"
             className={ui.buttonGhost}
@@ -831,7 +906,7 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
       )}
       {!viewingBase && (
         <p className="border-b border-tinta/10 bg-papel-escuro px-4 py-2 text-xs text-tinta" role="status">
-          Vendo o tamanho <strong>{viewSize}</strong>, só para consulta. Para editar pontos, volte ao base{" "}
+          Vendo o tamanho <strong>{viewSize}</strong>, só para consulta. Para {printing ? "mexer na arte" : "editar pontos"}, volte ao base{" "}
           <button type="button" className="underline" onClick={() => setViewSize(doc.baseSize)}>
             {doc.baseSize}
           </button>
@@ -873,7 +948,7 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
             </ul>
           </nav>
         )}
-        <div className="relative h-[60vh] min-h-[22rem] overflow-hidden lg:h-[calc(100vh-15rem)]">
+        <div className={`relative overflow-hidden lg:h-[calc(100vh-15rem)] ${printing && split ? "h-[42vh] min-h-[16rem]" : "h-[60vh] min-h-[22rem]"}`}>
           {/* Sobre o quadro: quem usa o teclado (Ctrl+S) não vê o fim do painel. No celular ele fica junto do botão. */}
           {status && (
             <div className="pointer-events-none absolute bottom-3 left-4 z-10 max-w-md rounded-lg bg-white shadow-sm max-lg:hidden" data-aviso-quadro>
@@ -882,6 +957,25 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
               </p>
             </div>
           )}
+          {printing ? (
+          <PrintCanvas
+            doc={doc}
+            views={printMode.views}
+            passive={printMode.passive}
+            selection={printMode.selection}
+            readOnly={!printMode.editable}
+            fabricColor={fabricColor}
+            fitKey={fitKey}
+            onSelect={printMode.setSelection}
+            onDragStart={printMode.onDragStart}
+            onDragMove={printMode.onDragMove}
+            onDragEnd={printMode.onDragEnd}
+            onDropFile={(file, at) => {
+              if (at) void printMode.addFile(file, at);
+              else setStatus({ tone: "error", text: "Solte a arte em cima de uma peça." });
+            }}
+          />
+          ) : (
           <PatternCanvas
             doc={doc}
             viewSize={viewSize}
@@ -912,10 +1006,12 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
             onDragMove={onDragMove}
             onDragEnd={onDragEnd}
           />
+          )}
         </div>
 
         {split && sideProva && (
-          <div className="border-t border-tinta/10 lg:border-t-0 lg:border-l">
+          // Na Estampa, no celular: o 3D em cima e as peças embaixo, com espaço para rolar a página. O lugar na árvore é o mesmo nos dois modos, senão o Acabado se perde.
+          <div className={`border-tinta/10 lg:border-l ${printing ? "max-lg:order-first max-lg:border-b max-lg:[--prova-altura:32vh] max-lg:[--prova-minimo:13rem]" : "max-lg:border-t"}`}>
             <ProvaSide
               doc={doc}
               ready={tryOnBlocked === null}
@@ -923,7 +1019,8 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
               readOnly={readOnly}
               prova={sideProva}
               controlsTarget={provaControls}
-              onApply={apply}
+              onApply={applyToPattern}
+              onFabricColor={setFabricColor}
             />
           </div>
         )}
@@ -941,7 +1038,7 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
                   className={`rounded-md border px-2 py-1.5 text-sm ${sideTab === t ? "border-tinta bg-tinta text-papel" : "border-tinta/20 hover:bg-papel-escuro"}`}
                   onClick={() => setSideTab(t)}
                 >
-                  {t === "molde" ? "Molde" : "Prova"}
+                  {t === "prova" ? "Prova" : printing ? "Estampa" : "Molde"}
                 </button>
               ))}
             </div>
@@ -949,6 +1046,7 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
           {split && <div ref={setProvaControls} className={sideTab === "prova" ? "" : "hidden"} data-prova-controls />}
           <div className={split && sideTab === "prova" ? "hidden" : "space-y-4"}>
           {adjustments && <FittingAdjustmentsPanel {...adjustments} canMark={!readOnly && !!onSave} dirty={dirty} onApply={!readOnly && onSave ? applyRequest : undefined} />}
+          {printing && <PrintPanel doc={doc} mode={printMode} />}
           {versionsOpen && versions && (
             <VersionsPanel
               source={versions}
@@ -986,7 +1084,7 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
               )}
             </div>
           )}
-          {!piece && !many && (
+          {idle && (
             <GradePanel
               doc={doc}
               readOnly={readOnly}
@@ -1022,7 +1120,7 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
             />
           )}
 
-          {!piece && !many && (
+          {idle && (
             <PiecesPanel
               doc={doc}
               readOnly={readOnly}
@@ -1036,7 +1134,7 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
             />
           )}
 
-          {!piece && !many && <ShrinkagePanel key={doc.shrinkage?.appliedAt ?? "sem"} doc={doc} fabric={fabric} readOnly={readOnly} onApply={apply} />}
+          {idle && <ShrinkagePanel key={doc.shrinkage?.appliedAt ?? "sem"} doc={doc} fabric={fabric} readOnly={readOnly} onApply={apply} />}
 
           {piece && sel && (
             <div className={`${ui.card} space-y-4 p-4`}>
@@ -1300,7 +1398,7 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
             </div>
           )}
 
-          {seamAlerts.length > 0 && (
+          {!printing && seamAlerts.length > 0 && (
             <div className="space-y-1.5 rounded-xl bg-linha/10 px-3.5 py-3 text-sm text-linha" role="status" data-costura-aberta>
               {seamAlerts.slice(0, 4).map((a) => (
                 <p key={a}>{a}</p>
@@ -1309,7 +1407,7 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
             </div>
           )}
 
-          {loose.map((a) => (
+          {!printing && loose.map((a) => (
             <div key={a.kind} className="space-y-2 rounded-xl bg-linha/10 px-3.5 py-3 text-sm text-linha" role="status" data-parte-solta={a.kind}>
               <p>{a.text}</p>
               <ul className="space-y-1.5">

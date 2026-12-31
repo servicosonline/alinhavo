@@ -36,6 +36,7 @@ export function describeFinishes(doc: PatternDocument): string[] {
   const out: string[] = [];
   for (const piece of doc.pieces) {
     for (const f of piece.finishes ?? []) {
+      if (f.kind === "estampa" && f.hidden) continue; // fora do desenho, fora do texto
       const where = piece.name || piece.id;
       if (f.kind === "pesponto") {
         out.push(`${FINISH_NAME.pesponto} ${f.rows === 2 ? "duplo" : "simples"} a ${formatCm(f.distance)} cm da costura (${where})`);
