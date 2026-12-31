@@ -1,6 +1,7 @@
 import type { EmailOtpType } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
 import { loginError } from "@/lib/google-login";
+import { importGoogleProfile } from "@/lib/google-profile-server";
 import { safeNext } from "@/lib/safe-next";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
@@ -28,5 +29,6 @@ export async function GET(request: NextRequest) {
       : { error: new Error("sem código") };
 
   if (error) return falhou;
+  if (searchParams.get("via") === "google") await importGoogleProfile(supabase);
   return NextResponse.redirect(new URL(next, origin));
 }
