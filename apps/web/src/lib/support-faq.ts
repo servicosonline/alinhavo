@@ -113,7 +113,7 @@ export const SUPPORT_FAQ: FaqItem[] = [
   },
   {
     q: "Como registro a prova da piloto e lacro a peça para produção?",
-    a: "Na página do produto, aba Provas, registre as provas de caimento no Diário de provas (até 3). Em Adicionar ajuste, escolha onde, o lado, o que fazer e quanto em cm (ou Não sei); foto com o ponto marcado e recado ajudam. Depois clique em Registrar a prova: os ajustes vão para a modelista. Com a última prova aprovada, clique em Lacrar piloto: a ficha técnica sai junto, e sai Definitiva quando já há risco do encaixe e grade de corte. Se ainda houver ajuste em aberto, o app mostra a lista e pede a sua confirmação, porque o lacre encerra esses ajustes. Se alguma medida da piloto estiver fora da tolerância, o app pede o motivo. Sem o acesso Ver valores você lacra do mesmo jeito, e a ficha sai depois, gerada por alguém que tenha esse acesso.",
+    a: "Na página do produto, aba Provas, registre as provas de caimento no Diário de provas (até 3). Em Adicionar ajuste, escolha onde, o lado, o que fazer e quanto em cm (ou Não sei); foto com o ponto marcado e recado ajudam. Depois clique em Registrar 1ª prova (o botão mostra o número da vez): os ajustes vão para a modelista. Com a última prova aprovada, clique em Lacrar piloto: a ficha técnica sai junto, e sai Definitiva quando já há risco do encaixe e grade de corte. Se ainda houver ajuste em aberto, o app mostra a lista e pede a sua confirmação, porque o lacre encerra esses ajustes. Se alguma medida da piloto estiver fora da tolerância, o app pede o motivo. Sem o acesso Ver valores você lacra do mesmo jeito, e a ficha sai depois, gerada por alguém que tenha esse acesso.",
     tags: "diario prova caimento piloto lacre lacrar liberar produção ajuste foto",
   },
   {
