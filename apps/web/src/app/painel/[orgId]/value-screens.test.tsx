@@ -34,12 +34,13 @@ vi.mock("@/lib/supabase/config", () => ({ getSupabaseConfig: () => ({ url: "http
 
 const { default: TecidosPage } = await import("./tecidos/page");
 const { default: TecidoPage } = await import("./tecidos/[fabricId]/page");
+const { default: ColecoesPage } = await import("./colecoes/page");
 const { default: ColecaoPage } = await import("./colecoes/[collectionId]/page");
 const { default: EncaixePage } = await import("./produtos/[productId]/encaixe/page");
 const { default: ResultadosPage } = await import("./resultados/page");
 const { default: ConfiguracoesPage } = await import("./configuracoes/page");
 const { createFabric, updateFabric } = await import("./tecidos/actions");
-const { createProduct, updateCollection } = await import("./colecoes/actions");
+const { createCollection, createProduct, updateCollection } = await import("./colecoes/actions");
 const { saveRoiSettings } = await import("./resultados/actions");
 const { updateOrgMinuteCost } = await import("./configuracoes/actions");
 const { generateTechPack } = await import("./produtos/actions");
@@ -149,6 +150,19 @@ describe("as telas", () => {
     expect(t).not.toContain("foram pelo preço de antes");
   });
 
+  it("lista de coleções: não mostra nem pede valor", async () => {
+    for (const user of [s.owner, s.stylist]) {
+      enter(user);
+      // A coleção do cenário já está em produção: fica em "Entregues".
+      const h = await html(ColecoesPage, { orgId: s.orgId }, { aba: "entregues" });
+      expect(text(h)).toContain("Verão");
+      expect(leaks(h)).toEqual([]);
+      expect(h).not.toMatch(VALUE_FIELDS);
+      for (const f of VALUE_FUNCTIONS) expect(asked()).not.toContain(f);
+      expectNoDirectRead();
+    }
+  });
+
   it("Configurações: só dono e admin leem o custo-minuto, pela função", async () => {
     expect(await configuracoes()).toContain('value="0,83"');
     expect(asked()).toContain("org_values");
@@ -225,6 +239,16 @@ describe("o que se grava", () => {
     expect(await updateCollection(s.orgId, s.collectionId, undefined, form({ name: "Verão", cost_ceiling: "17,33" }))).toMatchObject({ ok: expect.any(String) });
     expect(await createProduct(s.orgId, s.collectionId, undefined, form({ name: "Alvo da dona", target_price: "10,00" }))).toMatchObject({ ok: expect.any(String) });
     expect(await one("select target_price_cents from public.products where name = 'Alvo da dona'", [])).toEqual({ target_price_cents: 1000 });
+  });
+
+  it("coleção nova: sem o acesso cria sem teto e recusa o campo", async () => {
+    const created = () => one("select count(*)::int as n from public.collections where name = 'Inverno'", []);
+    enter(s.stylist);
+    expect(await createCollection(s.orgId, undefined, form({ name: "Inverno", cost_ceiling: "10,00" }))).toEqual({ error: noAccessText("valores") });
+    expect(await created()).toEqual({ n: 0 });
+    // Criada, a ação leva para a coleção nova.
+    await expect(createCollection(s.orgId, undefined, form({ name: "Inverno" }))).rejects.toThrow(/foi para/);
+    expect(await one("select cost_ceiling_cents from public.collections where name = 'Inverno'", [])).toEqual({ cost_ceiling_cents: null });
   });
 
   it("Como era antes: grava pela função, e nunca sem os campos de valor", async () => {

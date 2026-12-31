@@ -79,7 +79,7 @@ export function FabricForm({ orgId, canSeeValues }: { orgId: string; canSeeValue
           </label>
         </>
       ) : (
-        <HiddenField label="Preço por metro e por quilo" className="sm:col-span-2" />
+        <HiddenField label="Preço por metro e por quilo" />
       )}
       <label className="block">
         <span className={ui.label}>Encolhimento urdume (%)</span>
@@ -194,7 +194,7 @@ export function FabricEditForm({
             </label>
           </>
         ) : (
-          <HiddenField label="Preço por metro e por quilo" className="sm:col-span-2" />
+          <HiddenField label="Preço por metro e por quilo" />
         )}
         <label className="block">
           <span className={ui.label}>Encolhimento urdume (%)</span>
