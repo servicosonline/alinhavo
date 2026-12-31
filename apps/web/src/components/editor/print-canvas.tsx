@@ -1,6 +1,6 @@
 "use client";
 
-import { imageData, printSpot, spotCorners, viewPrints, type FinishShape, type PatternDocument, type Point, type PrintView } from "@alinhavo/geometry";
+import { imageData, printSpot, spotCorners, viewPrints, type FinishShape, type PatternDocument, type Point, type PrintBox, type PrintView } from "@alinhavo/geometry";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { printSheet } from "@/lib/editor/print-sheet";
 import { formatCm } from "@/lib/units";
@@ -34,13 +34,20 @@ type Props = {
 
 const CORNERS = [0, 1, 2, 3] as const;
 const FIT_MARGIN_PX = 24;
+const ZOOM_FOOT_PX = 32;
 
 /** O quadro do modo Estampa: as peças abertas, na cor do tecido, com as artes para mexer. O molde aqui não muda. */
+/** Enquadra acima dos botões de zoom, que no celular cobriam a última peça. */
+function fitSheet(box: PrintBox, size: { w: number; h: number }): Viewport {
+  const v = fitBox(box, { w: size.w, h: size.h - ZOOM_FOOT_PX }, FIT_MARGIN_PX);
+  return { ...v, cy: v.cy + ZOOM_FOOT_PX / 2 / v.scale };
+}
+
 export function PrintCanvas({ doc, views, passive, selection, readOnly, fabricColor, fitKey, onSelect, onDragStart, onDragMove, onDragEnd, onDropFile }: Props) {
   const clip = useId();
   const [aspect, setAspect] = useState(1);
   const sheet = useMemo(() => printSheet(views, aspect), [views, aspect]);
-  const { wrapRef, svgRef, size, vp, setVp, vb, toMm, zoomBy } = useViewport(fitKey, (s) => fitBox(printSheet(views, s.w / s.h).box, s, FIT_MARGIN_PX));
+  const { wrapRef, svgRef, size, vp, setVp, vb, toMm, zoomBy } = useViewport(fitKey, (s) => fitSheet(printSheet(views, s.w / s.h).box, s));
   // O quadro mudou de tamanho (a Prova abriu ao lado, o celular virou): as peças se arrumam de novo e cabem nele.
   const box = sheet.box;
   if (size.w > 0 && Math.abs(size.w / size.h - aspect) > 1e-3) setAspect(size.w / size.h);
@@ -48,7 +55,7 @@ export function PrintCanvas({ doc, views, passive, selection, readOnly, fabricCo
   useEffect(() => {
     if (size.w === 0 || fitted.current === aspect) return;
     fitted.current = aspect;
-    setVp(fitBox(box, size, FIT_MARGIN_PX));
+    setVp(fitSheet(box, size));
   }, [aspect, box, size, setVp]);
 
   const [over, setOver] = useState<string | null>(null);

@@ -1,6 +1,6 @@
 # 20 · Plano: estampa no nível do BlankBuilder (Fase 17, proposta em 22/12/2026)
 
-**Situação:** aprovado pelo Paulo em 22/12/2026, com as cinco decisões como propostas. A 17.1 está feita (branch `fase-17-1-estampa-no-tecido`), conferida na tela do `/experimentar`. A 17.2 está feita (branch `fase-17-2-estampa-ao-vivo`), junto com o arrastar, redimensionar e girar da 17.4, adiantados a pedido do Paulo no mesmo dia. A 17.3 está feita (branch `fase-17-3-molde-schema-9`). A próxima etapa é a 17.4.
+**Situação:** aprovado pelo Paulo em 22/12/2026, com as cinco decisões como propostas. A 17.1 está feita (branch `fase-17-1-estampa-no-tecido`), conferida na tela do `/experimentar`. A 17.2 está feita (branch `fase-17-2-estampa-ao-vivo`), junto com o arrastar, redimensionar e girar da 17.4, adiantados a pedido do Paulo no mesmo dia. A 17.3 está feita (branch `fase-17-3-molde-schema-9`). A 17.4 está feita (30/12/2026): fecha a primeira entrega. A próxima etapa é a 17.5.
 
 Origem: os dois vídeos do BlankBuilder que o Paulo mandou em 22/12/2026 ([camiseta das serpentes](https://www.facebook.com/reel/2409485816122141) e [Urban Nature](https://www.facebook.com/reel/3917070945107056)). A parte do 3D (estúdio, tecido, bordas e costuras) já foi feita. A estampa tinha ficado para depois.
 
@@ -145,6 +145,17 @@ Branch: `fase-17-4-modo-estampa`. É a tela do vídeo.
 **Testes:** posição na peça aberta vira ponto + deslocamento e volta igual, nas duas metades da dobra e na cópia do par; cada lugar pronto nos exemplos; peça que não aceita um lugar não o oferece; logo em cada metade da dobra em P, M e G.
 
 **Pronto quando:** a camiseta do vídeo é refeita no `/experimentar`, com arte própria: arte na frente, outra nas costas, artes diferentes nas mangas e faixa na barra da frente e das costas. Nenhum número digitado, e o 3D acompanha o arrasto (meta: até 100 ms por atualização, medida na tela). A camiseta de exemplo não tem gola em peça separada, então a faixa da gola fica fora deste teste.
+
+**Feito (30/12/2026).** O que vale saber:
+
+- Foi num PR só: a conta e a tela dependem uma da outra, e a etapa não mexe no banco nem no formato do molde.
+- **O 3D acompanha o arrasto:** 51 ms na mediana e 98 ms no pior de 60 movimentos, do ponteiro até a folha da arte chegar à placa de vídeo (Iris Xe, versão de produção, seis artes na camiseta). O Acabado continua na tela depois de arrastar, desfazer, esconder, reordenar, copiar, apagar e trocar de modo.
+- **As medidas dos lugares prontos são comuns, não norma, e ainda faltam ser revistas com uma modelista.** Estão em `PRINT_PLACE_MM` (`packages/geometry/src/print-places.ts`): peito até 28 × 36 cm, a 7 cm do decote; costas até 30 × 40, a 10 cm; nuca 7 × 7, a 3 cm; logo 9 × 9, com o centro 19 cm abaixo do ombro e 10 cm para o lado; faixa de até 12 cm de altura, a 3 cm da barra; manga 9 × 9, com o centro 14 cm abaixo do alto da cabeça.
+- **A arte tem a mesma medida em todos os tamanhos.** A faixa da barra, por isso, já nasce na largura do maior tamanho, e a peça corta o que sobra nos menores.
+- A arte já salva só troca de ponto quando alguém mexe nela. Abrir um molde antigo não muda nada.
+- Só a estampa se mexe ali. Bordado e etiqueta aparecem de leve: mexer neles recostura a Prova, então continuam no Molde.
+- Com a Estampa aberta, o Desfazer não passa por cima de uma mudança do molde (a tela avisa), e um ajuste vindo da Prova ou de um pedido volta para o Molde antes de entrar.
+- Não conferido: aparelho de verdade (o toque foi testado num celular simulado) e o salvamento no painel com login.
 
 ## Onda 2 · Para produzir
 

@@ -52,6 +52,11 @@ export const SUPPORT_FAQ: FaqItem[] = [
     tags: "prova 3d manequim vestir simular",
   },
   {
+    q: "Como ponho uma estampa na roupa?",
+    a: "No editor do molde, clique em Estampa, ao lado de Molde. As peças aparecem abertas e a Prova 3D ao lado. Clique em Arte nova, solte o arquivo em cima da peça ou cole com Ctrl+V. Arraste a arte para mover, puxe um canto para mudar o tamanho e use a bolinha de cima para girar: a roupa em 3D acompanha. Os botões Peito, Costas, Manga direita e os outros já põem a arte num lugar comum, numa medida inicial que você ajusta. Na faixa da barra, use Copiar para as costas. Em Camadas você esconde, copia, apaga e muda a ordem das artes. O molde não muda enquanto a Estampa está aberta.",
+    tags: "estampa estampar arte logo imagem desenho silk serigrafia sublimacao dtf peito costas manga nuca faixa barra camada posicionar",
+  },
+  {
     q: "Como provo em plus size, petite ou 60+?",
     a: "Para tamanhos maiores, abra a tabela em Tabelas de medidas e use Estender a tabela: os tamanhos novos seguem o passo dos dois últimos e ficam marcados como estimados até você digitar a medida certa ou confirmar. Inclua os mesmos tamanhos na grade do molde. Para petite e 60+, na Prova abra o painel do corpo (Manequim ou Corpo realista, pelo corpo escolhido) e escolha o Tipo de corpo. Tudo isso é estimativa: a Prova avisa Corpo estimado, e o que vale é a medida tirada numa pessoa.",
     tags: "plus size petite idosa 60 tamanho grande estender tabela corpo estimado medidas",

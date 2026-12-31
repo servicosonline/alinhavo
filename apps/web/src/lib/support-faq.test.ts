@@ -18,6 +18,7 @@ describe("perguntas frequentes", () => {
     expect(searchFaq("piques pences encolhimento")[0]!.q).toMatch(/piques, pences/);
     expect(searchFaq("economia resultados")[0]!.q).toMatch(/economia do encaixe/);
     expect(searchFaq("custo peca consumo")[0]!.q).toMatch(/custo da peça/);
+    expect(searchFaq("logo peito")[0]!.q).toMatch(/estampa/);
     expect(searchFaq("custo minuto sequencia operacional")[0]!.q).toMatch(/custo-minuto/);
   });
 

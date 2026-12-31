@@ -735,7 +735,8 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
               }}
               title="Editar o molde e ver a Prova 3D lado a lado"
             >
-              {split ? "Fechar a Prova" : "Prova ao lado"}
+              {split ? "Fechar" : "Prova"}
+              <span className="max-sm:sr-only">{split ? " a Prova" : " ao lado"}</span>
             </button>
           )}
         </div>
