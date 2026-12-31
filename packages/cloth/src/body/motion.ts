@@ -1,4 +1,5 @@
-import type { Collider, Vec3 } from "../collider";
+import { queryContact, type Collider, type Vec3 } from "../collider";
+import { hypot3 } from "../hypot";
 import { CAPTURE_HZ, CAPTURED } from "./motion-data";
 import { buildMannequin, poseAngles, type ArmPose, type BodyConditions, type BodyOverrides, type LegPose, type PoseAngles } from "./mannequin";
 import type { Body } from "./types";
@@ -291,6 +292,18 @@ function transformBody(body: Body, m: Mat3, offset: Vec3): Body {
       const q = inner.query(local.x, local.y, local.z);
       return { distance: q.distance, normal: apply(m, q.normal) };
     },
+    queryInto(x, y, z, near, touch, out) {
+      // As contas de applyT e apply, sem criar os pontos.
+      const dx = x - offset.x;
+      const dy = y - offset.y;
+      const dz = z - offset.z;
+      queryContact(inner, m[0] * dx + m[3] * dy + m[6] * dz, m[1] * dx + m[4] * dy + m[7] * dz, m[2] * dx + m[5] * dy + m[8] * dz, near, touch, out);
+      if (!(out.distance < touch)) return;
+      const { nx, ny, nz } = out;
+      out.nx = m[0] * nx + m[1] * ny + m[2] * nz;
+      out.ny = m[3] * nx + m[4] * ny + m[5] * nz;
+      out.nz = m[6] * nx + m[7] * ny + m[8] * nz;
+    },
   };
   const src = body.mesh.positions;
   const positions = new Float32Array(src.length);
@@ -536,34 +549,45 @@ export function bodyBones(body: Body): Bone[] {
  * ponto mais perto no osso mais perto (a pele acompanha o osso). `steps`
  * divide o andar (por subpasso). Ossos em número diferente: parado.
  */
-export function boneStep(before: readonly Bone[], after: readonly Bone[], steps: number): (x: number, y: number, z: number) => Vec3 {
+export function boneStep(before: readonly Bone[], after: readonly Bone[], steps: number): (x: number, y: number, z: number, out?: Vec3) => Vec3 {
   const zero = { x: 0, y: 0, z: 0 };
   if (before.length !== after.length || before.length === 0) return () => zero;
   const k = 1 / Math.max(1, steps);
-  return (x, y, z) => {
+  // Por osso: a ponta de cima, o vetor até a de baixo e o comprimento ao quadrado.
+  const spans = new Float64Array(after.length * 7);
+  after.forEach(({ a, b }, i) => {
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const dz = b.z - a.z;
+    spans.set([a.x, a.y, a.z, dx, dy, dz, dx * dx + dy * dy + dz * dz], i * 7);
+  });
+  return (x, y, z, out = { x: 0, y: 0, z: 0 }) => {
     let best = Infinity;
     let at = 0;
     let s = 0;
-    after.forEach((bone, i) => {
-      const dx = bone.b.x - bone.a.x;
-      const dy = bone.b.y - bone.a.y;
-      const dz = bone.b.z - bone.a.z;
-      const len2 = dx * dx + dy * dy + dz * dz;
-      const t = len2 > 0 ? Math.min(1, Math.max(0, ((x - bone.a.x) * dx + (y - bone.a.y) * dy + (z - bone.a.z) * dz) / len2)) : 0;
-      const d = Math.hypot(x - bone.a.x - dx * t, y - bone.a.y - dy * t, z - bone.a.z - dz * t);
+    for (let i = 0; i < after.length; i++) {
+      const o = i * 7;
+      const px = x - spans[o]!;
+      const py = y - spans[o + 1]!;
+      const pz = z - spans[o + 2]!;
+      const dx = spans[o + 3]!;
+      const dy = spans[o + 4]!;
+      const dz = spans[o + 5]!;
+      const len2 = spans[o + 6]!;
+      const t = len2 > 0 ? Math.min(1, Math.max(0, (px * dx + py * dy + pz * dz) / len2)) : 0;
+      const d = hypot3(px - dx * t, py - dy * t, pz - dz * t);
       if (d < best) {
         best = d;
         at = i;
         s = t;
       }
-    });
+    }
     const p = before[at]!;
     const q = after[at]!;
     // Ponto do osso na mesma fração, antes e depois.
-    return {
-      x: (q.a.x + (q.b.x - q.a.x) * s - (p.a.x + (p.b.x - p.a.x) * s)) * k,
-      y: (q.a.y + (q.b.y - q.a.y) * s - (p.a.y + (p.b.y - p.a.y) * s)) * k,
-      z: (q.a.z + (q.b.z - q.a.z) * s - (p.a.z + (p.b.z - p.a.z) * s)) * k,
-    };
+    out.x = (q.a.x + (q.b.x - q.a.x) * s - (p.a.x + (p.b.x - p.a.x) * s)) * k;
+    out.y = (q.a.y + (q.b.y - q.a.y) * s - (p.a.y + (p.b.y - p.a.y) * s)) * k;
+    out.z = (q.a.z + (q.b.z - q.a.z) * s - (p.a.z + (p.b.z - p.a.z) * s)) * k;
+    return out;
   };
 }

@@ -32,11 +32,42 @@ export function frameOf(packed: Float32Array, count: number, index: number): Flo
   return packed.subarray(i * size, (i + 1) * size);
 }
 
-/** Quadro a mostrar depois de `elapsedMs` tocando, em volta (o movimento começa e termina em pé). */
-export function frameAt(elapsedMs: number, fps: number, count: number): number {
-  if (count <= 1 || !(elapsedMs > 0)) return 0;
-  return Math.floor((elapsedMs / 1000) * fps) % count;
+/** Lugar entre dois quadros guardados: `mix` é quanto do segundo (0 a menos de 1). */
+export type MotionMoment = { from: number; to: number; mix: number };
+
+/**
+ * Os dois quadros guardados do movimento em volta do instante `t` (s), em
+ * volta: depois do último vem o primeiro (no looping, a pose seguinte da
+ * passada; nos outros, em pé com em pé).
+ */
+export function motionBetween(t: number, fps: number, count: number): MotionMoment {
+  if (count <= 1 || !(fps > 0)) return { from: 0, to: 0, mix: 0 };
+  const at = (Math.max(0, t) * fps) % count;
+  const from = Math.min(count - 1, Math.floor(at));
+  return { from, to: (from + 1) % count, mix: at - from };
 }
+
+/**
+ * O quadro misturado de um bloco de `count` quadros, em `out` (do tamanho de
+ * um quadro). A roupa e o corpo usam o mesmo momento.
+ */
+export function blendFrame(packed: Float32Array, count: number, { from, to, mix }: MotionMoment, out: Float32Array): Float32Array {
+  const a = frameOf(packed, count, from);
+  if (mix === 0) {
+    out.set(a);
+    return out;
+  }
+  const b = frameOf(packed, count, to);
+  for (let i = 0; i < out.length; i++) out[i] = a[i]! + (b[i]! - a[i]!) * mix;
+  return out;
+}
+
+/**
+ * Tempo mínimo (ms) entre dois desenhos do movimento: em 60, 75 e 90 Hz, todo
+ * quadro da tela; em 120 e 144 Hz, um sim e um não (mais que isso não se vê e
+ * custa refazer a roupa inteira).
+ */
+export const MOTION_DRAW_MS = 10;
 
 /**
  * Os quadros que tocam em volta, de um movimento com trecho de looping

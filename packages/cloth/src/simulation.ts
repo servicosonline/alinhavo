@@ -1,7 +1,8 @@
 import type { Seam } from "@alinhavo/geometry";
-import { MAX_OVERESTIMATE, TRUSTED_CLEARANCE_MM, type Collider, type Vec3 } from "./collider";
+import { MAX_OVERESTIMATE, TRUSTED_CLEARANCE_MM, newContact, queryContact, type Collider, type Vec3 } from "./collider";
 import { bendingRigidity, stretchCompliance, type Fabric } from "./fabrics";
 import { FIRM_STRETCH, firmBendFactor, firmEdgeKey, firmStretchLimits, type FirmEdge } from "./firm-edges";
+import { hypot3 } from "./hypot";
 import { createLayerSolver, outwardSigns } from "./layers";
 import type { PieceMesh } from "./mesh";
 import { createSolver, type ConstraintPasses, type SolverId } from "./solver";
@@ -149,17 +150,17 @@ export function createSimulation(pieces: SimPiece[], options: SimulationOptions)
   const thickness = new Float64Array(n);
   const friction = new Float64Array(n);
   const vertexLayer = new Int32Array(n);
-  const stretchMax: number[] = []; // (1 + maxStretch) por aresta
+  const stretchMaxList: number[] = []; // (1 + maxStretch) por aresta
 
   const triangles: number[] = [];
-  const stretchEdges: number[] = []; // pares (i, j)
-  const stretchRest: number[] = [];
-  const stretchAlpha: number[] = [];
+  const stretchEdgesList: number[] = []; // pares (i, j)
+  const stretchRestList: number[] = [];
+  const stretchAlphaList: number[] = [];
   // Flexão de curvatura: 4 vértices e 4 pesos por aresta interna, e a
   // complacência de cada uma.
-  const curveIdx: number[] = [];
-  const curveK: number[] = [];
-  const curveAlpha: number[] = [];
+  const curveIdxList: number[] = [];
+  const curveKList: number[] = [];
+  const curveAlphaList: number[] = [];
 
   const restLength: number[] = []; // por lado de triângulo, no molde (2D)
   for (const { mesh, placement = DEFAULT_PLACEMENT, initial, fabric: own, layer = 0 } of pieces) {
@@ -204,35 +205,43 @@ export function createSimulation(pieces: SimPiece[], options: SimulationOptions)
     for (let k = 0; k < mesh.edges.length; k += 2) {
       const a = mesh.edges[k]!;
       const b = mesh.edges[k + 1]!;
-      stretchEdges.push(off + a, off + b);
-      stretchRest.push(Math.hypot(mesh.positions[a * 2]! - mesh.positions[b * 2]!, mesh.positions[a * 2 + 1]! - mesh.positions[b * 2 + 1]!));
+      stretchEdgesList.push(off + a, off + b);
+      stretchRestList.push(Math.hypot(mesh.positions[a * 2]! - mesh.positions[b * 2]!, mesh.positions[a * 2 + 1]! - mesh.positions[b * 2 + 1]!));
       const firm = firmLimit.get(firmEdgeKey(a, b));
-      stretchMax.push(1 + Math.min(Math.max(0, pf.maxStretch), firm ?? Infinity));
+      stretchMaxList.push(1 + Math.min(Math.max(0, pf.maxStretch), firm ?? Infinity));
       const compliance = stretchCompliance(
         pf,
         mesh.grainCoords[b * 2]! - mesh.grainCoords[a * 2]!,
         mesh.grainCoords[b * 2 + 1]! - mesh.grainCoords[a * 2 + 1]!,
       );
-      stretchAlpha.push(firm === undefined ? compliance : Math.min(FIRM_STRETCH, compliance));
+      stretchAlphaList.push(firm === undefined ? compliance : Math.min(FIRM_STRETCH, compliance));
     }
     // Energia ½·(B ÷ (A1 + A2))·|Σ Kᵢxᵢ|² (ver collectCurvatureStencils);
     // tecido sem rigidez (comprimento 0) fica sem flexão.
     const rigidity = bendingRigidity(pf);
     const areas: number[] = [];
-    const before = curveIdx.length;
-    collectCurvatureStencils(mesh, off, curveIdx, curveK, areas);
+    const before = curveIdxList.length;
+    collectCurvatureStencils(mesh, off, curveIdxList, curveKList, areas);
     const firmBend = firmBendFactor(mesh, options.firmEdges ?? []);
     if (rigidity > 0) {
       areas.forEach((a, m) => {
         const o = before + m * 4;
-        const bend = firmBend ? firmBend(curveIdx[o]! - off, curveIdx[o + 1]! - off, curveIdx[o + 2]! - off, curveIdx[o + 3]! - off) : 1;
-        curveAlpha.push(a / (rigidity * bend));
+        const bend = firmBend ? firmBend(curveIdxList[o]! - off, curveIdxList[o + 1]! - off, curveIdxList[o + 2]! - off, curveIdxList[o + 3]! - off) : 1;
+        curveAlphaList.push(a / (rigidity * bend));
       });
     } else {
-      curveIdx.length = before;
-      curveK.length = before;
+      curveIdxList.length = before;
+      curveKList.length = before;
     }
   }
+  // O laço da simulação lê estas listas milhões de vezes: em listas de números corridos.
+  const stretchEdges = Uint32Array.from(stretchEdgesList); // pares (i, j)
+  const stretchRest = Float64Array.from(stretchRestList);
+  const stretchMax = Float64Array.from(stretchMaxList);
+  const stretchAlpha = Float64Array.from(stretchAlphaList);
+  const curveIdx = Uint32Array.from(curveIdxList);
+  const curveK = Float64Array.from(curveKList);
+  const curveAlpha = Float64Array.from(curveAlphaList);
   for (let i = 0; i < n; i++) invMass[i] = mass[i]! > 0 ? 1 / mass[i]! : 0;
   prev.set(x);
 
@@ -277,7 +286,7 @@ export function createSimulation(pieces: SimPiece[], options: SimulationOptions)
     const dx = x[i * 3]! - x[j * 3]!;
     const dy = x[i * 3 + 1]! - x[j * 3 + 1]!;
     const dz = x[i * 3 + 2]! - x[j * 3 + 2]!;
-    const len = Math.hypot(dx, dy, dz);
+    const len = hypot3(dx, dy, dz);
     if (len < 1e-12) return;
     const lambda = -(len - rest) / (w + alphaTilde);
     const s = lambda / len;
@@ -307,7 +316,7 @@ export function createSimulation(pieces: SimPiece[], options: SimulationOptions)
       sz += km * x[i * 3 + 2]!;
       w += invMass[i]! * km * km;
     }
-    const c = Math.hypot(sx, sy, sz);
+    const c = hypot3(sx, sy, sz);
     if (c < 1e-12 || w === 0) return;
     const s = -c / (w + alphaTilde) / c;
     for (let m = 0; m < 4; m++) {
@@ -316,6 +325,117 @@ export function createSimulation(pieces: SimPiece[], options: SimulationOptions)
       x[i * 3] = x[i * 3]! + sx * f;
       x[i * 3 + 1] = x[i * 3 + 1]! + sy * f;
       x[i * 3 + 2] = x[i * 3 + 2]! + sz * f;
+    }
+  }
+
+  /**
+   * `solveDistance` em todas as arestas e `solveCurvature` em todas as dobras,
+   * na ordem delas: as mesmas contas num laço só, com o que não muda entre os
+   * subpassos já pronto (é aqui que a simulação passa quase todo o tempo).
+   */
+  const edgeCount = stretchRest.length;
+  const curveCount = curveAlpha.length;
+  /** Peso de cada aresta (soma das massas inversas), e os de cada dobra; refeitos quando um vértice é preso. */
+  const edgeW = new Float64Array(edgeCount);
+  const curveW = new Float64Array(curveCount);
+  const curvePull = new Float64Array(curveCount * 4); // massa inversa × K
+  /** Complacência ÷ h², guardada enquanto o subpasso tem o mesmo tamanho. */
+  const stretchTilde = new Float64Array(edgeCount);
+  const curveTilde = new Float64Array(curveCount);
+  let weighed = false;
+  let tildeH2 = NaN;
+
+  function prepare(h2: number) {
+    if (!weighed) {
+      weighed = true;
+      for (let k = 0; k < edgeCount; k++) edgeW[k] = invMass[stretchEdges[k * 2]!]! + invMass[stretchEdges[k * 2 + 1]!]!;
+      for (let k = 0; k < curveCount; k++) {
+        let w = 0;
+        for (let m = k * 4; m < k * 4 + 4; m++) {
+          const wi = invMass[curveIdx[m]!]!;
+          w += wi * curveK[m]! * curveK[m]!;
+          curvePull[m] = wi * curveK[m]!;
+        }
+        curveW[k] = w;
+      }
+    }
+    if (h2 === tildeH2) return;
+    tildeH2 = h2;
+    for (let k = 0; k < edgeCount; k++) stretchTilde[k] = stretchAlpha[k]! / h2;
+    for (let k = 0; k < curveCount; k++) curveTilde[k] = curveAlpha[k]! / h2;
+  }
+
+  function stretchAll(h2: number) {
+    prepare(h2);
+    for (let k = 0; k < edgeCount; k++) {
+      const w = edgeW[k]!;
+      if (w === 0) continue;
+      const vi = stretchEdges[k * 2]!;
+      const vj = stretchEdges[k * 2 + 1]!;
+      const i = vi * 3;
+      const j = vj * 3;
+      const xi = x[i]!;
+      const yi = x[i + 1]!;
+      const zi = x[i + 2]!;
+      const xj = x[j]!;
+      const yj = x[j + 1]!;
+      const zj = x[j + 2]!;
+      const dx = xi - xj;
+      const dy = yi - yj;
+      const dz = zi - zj;
+      const len = hypot3(dx, dy, dz);
+      if (len < 1e-12) continue;
+      const s = -(len - stretchRest[k]!) / (w + stretchTilde[k]!) / len;
+      const sx = dx * s;
+      const sy = dy * s;
+      const sz = dz * s;
+      const wi = invMass[vi]!;
+      const wj = invMass[vj]!;
+      x[i] = xi + sx * wi;
+      x[i + 1] = yi + sy * wi;
+      x[i + 2] = zi + sz * wi;
+      x[j] = xj - sx * wj;
+      x[j + 1] = yj - sy * wj;
+      x[j + 2] = zj - sz * wj;
+    }
+  }
+
+  function curveAll(h2: number) {
+    prepare(h2);
+    for (let k = 0; k < curveCount; k++) {
+      const w = curveW[k]!;
+      if (w === 0) continue;
+      const o = k * 4;
+      const a = curveIdx[o]! * 3;
+      const b = curveIdx[o + 1]! * 3;
+      const c = curveIdx[o + 2]! * 3;
+      const d = curveIdx[o + 3]! * 3;
+      const ka = curveK[o]!;
+      const kb = curveK[o + 1]!;
+      const kc = curveK[o + 2]!;
+      const kd = curveK[o + 3]!;
+      const sx = ka * x[a]! + kb * x[b]! + kc * x[c]! + kd * x[d]!;
+      const sy = ka * x[a + 1]! + kb * x[b + 1]! + kc * x[c + 1]! + kd * x[d + 1]!;
+      const sz = ka * x[a + 2]! + kb * x[b + 2]! + kc * x[c + 2]! + kd * x[d + 2]!;
+      const bend = hypot3(sx, sy, sz);
+      if (bend < 1e-12) continue;
+      const s = -bend / (w + curveTilde[k]!) / bend;
+      const fa = curvePull[o]! * s;
+      const fb = curvePull[o + 1]! * s;
+      const fc = curvePull[o + 2]! * s;
+      const fd = curvePull[o + 3]! * s;
+      x[a] = x[a]! + sx * fa;
+      x[a + 1] = x[a + 1]! + sy * fa;
+      x[a + 2] = x[a + 2]! + sz * fa;
+      x[b] = x[b]! + sx * fb;
+      x[b + 1] = x[b + 1]! + sy * fb;
+      x[b + 2] = x[b + 2]! + sz * fb;
+      x[c] = x[c]! + sx * fc;
+      x[c + 1] = x[c + 1]! + sy * fc;
+      x[c + 2] = x[c + 2]! + sz * fc;
+      x[d] = x[d]! + sx * fd;
+      x[d + 1] = x[d + 1]! + sy * fd;
+      x[d + 2] = x[d + 2]! + sz * fd;
     }
   }
 
@@ -335,7 +455,7 @@ export function createSimulation(pieces: SimPiece[], options: SimulationOptions)
     const dx = x[i * 3]! - x[j * 3]!;
     const dy = x[i * 3 + 1]! - x[j * 3 + 1]!;
     const dz = x[i * 3 + 2]! - x[j * 3 + 2]!;
-    const len = Math.hypot(dx, dy, dz);
+    const len = hypot3(dx, dy, dz);
     if (len < 1e-12) return;
     const dLambda = (-(len - stretchRest[k]!) - alphaTilde * stretchLambda[k]!) / (w + alphaTilde);
     stretchLambda[k] = stretchLambda[k]! + dLambda;
@@ -362,7 +482,7 @@ export function createSimulation(pieces: SimPiece[], options: SimulationOptions)
       sz += km * x[i * 3 + 2]!;
       w += invMass[i]! * km * km;
     }
-    const c = Math.hypot(sx, sy, sz);
+    const c = hypot3(sx, sy, sz);
     if (c < 1e-12 || w === 0) return;
     const dLambda = (-c - alphaTilde * curveLambda[k]!) / (w + alphaTilde);
     curveLambda[k] = curveLambda[k]! + dLambda;
@@ -387,7 +507,7 @@ export function createSimulation(pieces: SimPiece[], options: SimulationOptions)
     const dx = x[a * 3]! - (w0 * x[b0 * 3]! + w1 * x[b1 * 3]!);
     const dy = x[a * 3 + 1]! - (w0 * x[b0 * 3 + 1]! + w1 * x[b1 * 3 + 1]!);
     const dz = x[a * 3 + 2]! - (w0 * x[b0 * 3 + 2]! + w1 * x[b1 * 3 + 2]!);
-    const len = Math.hypot(dx, dy, dz);
+    const len = hypot3(dx, dy, dz);
     if (len <= rest || len < 1e-12) return; // costura só puxa, nunca empurra
     const lambda = -(len - rest) / (w + alphaTilde);
     const s = lambda / len;
@@ -418,6 +538,9 @@ export function createSimulation(pieces: SimPiece[], options: SimulationOptions)
   /** Rodadas por subpasso: um empurrão para fora de uma parte pode cair dentro de outra (axila, gancho). */
   const COLLISION_PASSES = 3;
 
+  const contact = newContact();
+  const surface: Vec3 = { x: 0, y: 0, z: 0 };
+
   const forgetClearance = (i: number) => {
     clearance[i] = -1;
   };
@@ -427,22 +550,34 @@ export function createSimulation(pieces: SimPiece[], options: SimulationOptions)
     for (let i = 0; i < n; i++) {
       if (invMass[i] === 0) continue;
       const gap = thickness[i]!;
-      const moved = Math.hypot(x[i * 3]! - seenAt[i * 3]!, x[i * 3 + 1]! - seenAt[i * 3 + 1]!, x[i * 3 + 2]! - seenAt[i * 3 + 2]!);
-      if (clearance[i]! - moved > 0) continue;
+      const room = clearance[i]!;
+      if (room > 0) {
+        // Andou menos que a folga? Pelos quadrados, e a raiz só quando a diferença é pequena demais para eles.
+        const dx = x[i * 3]! - seenAt[i * 3]!;
+        const dy = x[i * 3 + 1]! - seenAt[i * 3 + 1]!;
+        const dz = x[i * 3 + 2]! - seenAt[i * 3 + 2]!;
+        const sq = dx * dx + dy * dy + dz * dz;
+        const room2 = room * room;
+        if (sq < room2 * (1 - 1e-9)) continue;
+        if (!(sq > room2 * (1 + 1e-9)) && room - hypot3(dx, dy, dz) > 0) continue;
+      }
+      // Daqui para cima a folga guardada é a mesma (safeClearance): a distância não precisa sair exata.
+      const near = gap + TRUSTED_CLEARANCE_MM;
       let nearest = Infinity;
       for (let pass = 0; pass < COLLISION_PASSES; pass++) {
         nearest = Infinity;
         let pushed = false;
         for (const collider of colliders) {
-          const { distance, normal } = collider.query(x[i * 3]!, x[i * 3 + 1]!, x[i * 3 + 2]!);
+          queryContact(collider, x[i * 3]!, x[i * 3 + 1]!, x[i * 3 + 2]!, near, gap, contact);
+          const { distance, nx, ny, nz } = contact;
           nearest = Math.min(nearest, distance);
           if (distance >= gap) continue;
           pushed = true;
           nearest = Math.min(nearest, gap);
           const push = gap - distance;
-          x[i * 3] = x[i * 3]! + normal.x * push;
-          x[i * 3 + 1] = x[i * 3 + 1]! + normal.y * push;
-          x[i * 3 + 2] = x[i * 3 + 2]! + normal.z * push;
+          x[i * 3] = x[i * 3]! + nx * push;
+          x[i * 3 + 1] = x[i * 3 + 1]! + ny * push;
+          x[i * 3 + 2] = x[i * 3 + 2]! + nz * push;
           if (pass > 0) continue; // atrito uma vez por subpasso
           // Atrito de Coulomb, posicional: o deslize sobre a superfície neste
           // subpasso para inteiro se for menor que μ × o empurrão (atrito
@@ -452,15 +587,15 @@ export function createSimulation(pieces: SimPiece[], options: SimulationOptions)
           // Até as costuras fecharem as partes precisam escorregar até se
           // encontrar: ali o atrito só freia (tira a fração μ do deslize), como antes.
           // Deslize em relação à superfície: num obstáculo que anda, desconta o quanto ela andou.
-          const surface = collider.surfaceStep?.(x[i * 3]!, x[i * 3 + 1]!, x[i * 3 + 2]!);
-          const mx = x[i * 3]! - prev[i * 3]! - (surface?.x ?? 0);
-          const my = x[i * 3 + 1]! - prev[i * 3 + 1]! - (surface?.y ?? 0);
-          const mz = x[i * 3 + 2]! - prev[i * 3 + 2]! - (surface?.z ?? 0);
-          const along = mx * normal.x + my * normal.y + mz * normal.z;
-          const tx = mx - along * normal.x;
-          const ty = my - along * normal.y;
-          const tz = mz - along * normal.z;
-          const slip = Math.hypot(tx, ty, tz);
+          const skin = collider.surfaceStep?.(x[i * 3]!, x[i * 3 + 1]!, x[i * 3 + 2]!, surface);
+          const mx = x[i * 3]! - prev[i * 3]! - (skin?.x ?? 0);
+          const my = x[i * 3 + 1]! - prev[i * 3 + 1]! - (skin?.y ?? 0);
+          const mz = x[i * 3 + 2]! - prev[i * 3 + 2]! - (skin?.z ?? 0);
+          const along = mx * nx + my * ny + mz * nz;
+          const tx = mx - along * nx;
+          const ty = my - along * ny;
+          const tz = mz - along * nz;
+          const slip = hypot3(tx, ty, tz);
           const hold = friction[i]! * push;
           const k = !closed ? friction[i]! : slip <= hold ? 1 : hold / slip;
           x[i * 3] = x[i * 3]! - tx * k;
@@ -485,6 +620,11 @@ export function createSimulation(pieces: SimPiece[], options: SimulationOptions)
     const i = stretchEdges[k * 2]!;
     const j = stretchEdges[k * 2 + 1]!;
     const limit = stretchRest[k]! * stretchMax[k]!;
+    // Quase toda aresta está abaixo do limite: pelos quadrados, com sobra para o arredondamento.
+    const dx = x[i * 3]! - x[j * 3]!;
+    const dy = x[i * 3 + 1]! - x[j * 3 + 1]!;
+    const dz = x[i * 3 + 2]! - x[j * 3 + 2]!;
+    if (dx * dx + dy * dy + dz * dz < limit * limit * (1 - 1e-9)) return;
     if (distanceBetween(x, i, j) > limit) solveDistance(i, j, limit, 0);
   }
 
@@ -510,6 +650,11 @@ export function createSimulation(pieces: SimPiece[], options: SimulationOptions)
       curveLambda.fill(0);
     },
     limit: limitStrain,
+    stretchAll,
+    curveAll,
+    limitAll: () => {
+      for (let k = 0; k < edgeCount; k++) limitStrain(k);
+    },
     seams: () => solveSeams(seamAlpha),
   };
   const solver = createSolver(options.solver ?? "xpbd", { stretchEdges, x, rho: options.solverRho });
@@ -590,6 +735,7 @@ export function createSimulation(pieces: SimPiece[], options: SimulationOptions)
     pin(vertex) {
       if (vertex < 0 || vertex >= n) throw new Error(`Vértice ${vertex} não existe.`);
       invMass[vertex] = 0;
+      weighed = false;
       v[vertex * 3] = 0;
       v[vertex * 3 + 1] = 0;
       v[vertex * 3 + 2] = 0;
@@ -613,12 +759,12 @@ export function createSimulation(pieces: SimPiece[], options: SimulationOptions)
 // ---------------------------------------------------------------------------
 
 function distanceBetween(x: Float64Array, i: number, j: number): number {
-  return Math.hypot(x[i * 3]! - x[j * 3]!, x[i * 3 + 1]! - x[j * 3 + 1]!, x[i * 3 + 2]! - x[j * 3 + 2]!);
+  return hypot3(x[i * 3]! - x[j * 3]!, x[i * 3 + 1]! - x[j * 3 + 1]!, x[i * 3 + 2]! - x[j * 3 + 2]!);
 }
 
 function distanceToBlend(x: Float64Array, a: number, b0: number, b1: number, w1: number): number {
   const w0 = 1 - w1;
-  return Math.hypot(
+  return hypot3(
     x[a * 3]! - (w0 * x[b0 * 3]! + w1 * x[b1 * 3]!),
     x[a * 3 + 1]! - (w0 * x[b0 * 3 + 1]! + w1 * x[b1 * 3 + 1]!),
     x[a * 3 + 2]! - (w0 * x[b0 * 3 + 2]! + w1 * x[b1 * 3 + 2]!),

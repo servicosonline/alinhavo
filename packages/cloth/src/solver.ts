@@ -32,6 +32,10 @@ export type ConstraintPasses = {
   resetMultipliers(): void;
   /** Limite de esticamento da aresta k (as mesmas arestas do esticamento). */
   limit(k: number): void;
+  /** Todas as arestas, todas as dobras e todos os limites, na ordem de k: o mesmo que chamar um a um, mais rápido. */
+  stretchAll(h2: number): void;
+  curveAll(h2: number): void;
+  limitAll(): void;
   /** Todas as costuras. */
   seams(): void;
 };
@@ -43,7 +47,7 @@ export type Solver = {
 };
 
 /** O que o resolvedor pode olhar uma vez, ao montar: as arestas de esticamento e a posição inicial. */
-export type SolverSetup = { stretchEdges: readonly number[]; x: Float64Array; rho?: number };
+export type SolverSetup = { stretchEdges: ArrayLike<number>; x: Float64Array; rho?: number };
 
 /**
  * Raio espectral estimado da iteração, para o Chebyshev (Wang, 2015). Mais
@@ -65,11 +69,11 @@ function projectReference(c: ConstraintPasses, h2: number, iterations: number) {
 }
 
 function sweep(c: ConstraintPasses, h2: number) {
-  for (let k = 0; k < c.stretchCount; k++) c.stretch(k, h2);
-  for (let k = 0; k < c.curveCount; k++) c.curve(k, h2);
+  c.stretchAll(h2);
+  c.curveAll(h2);
   // O limite de esticamento vem antes das costuras: elas têm a palavra
   // final, e a costura não abre (o esticamento a mais fica local, junto dela).
-  for (let k = 0; k < c.stretchCount; k++) c.limit(k);
+  c.limitAll();
   c.seams();
 }
 
