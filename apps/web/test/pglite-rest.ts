@@ -141,7 +141,8 @@ export async function answerRest(db: PGlite, user: User, call: { method: string;
       rows = await read(`public.${ident(path)}`);
     } else {
       const table = `public.${ident(path)}`;
-      const back = `returning *`;
+      // Como a API: devolve só as colunas do `select`, então a permissão de ler as outras não entra.
+      const back = `returning ${columns(p.get("select") ?? "*", "t")}`;
       let sql: string;
       if (call.method === "DELETE") sql = `delete from ${table} t ${filters(p, values)} ${back}`;
       else {
@@ -150,7 +151,7 @@ export async function answerRest(db: PGlite, user: User, call: { method: string;
         values.push(JSON.stringify(body));
         sql =
           call.method === "POST"
-            ? `insert into ${table} (${cols.join(", ")}) select ${cols.join(", ")} from ${Array.isArray(body) ? "jsonb_populate_recordset" : "jsonb_populate_record"}(null::${table}, $1::jsonb) ${back}`
+            ? `insert into ${table} as t (${cols.join(", ")}) select ${cols.join(", ")} from ${Array.isArray(body) ? "jsonb_populate_recordset" : "jsonb_populate_record"}(null::${table}, $1::jsonb) ${back}`
             : `update ${table} t set ${cols.map((c) => `${c} = (jsonb_populate_record(null::${table}, $1::jsonb)).${c}`).join(", ")} ${filters(p, values)} ${back}`;
       }
       if (!call.prefer.includes("return=representation")) {

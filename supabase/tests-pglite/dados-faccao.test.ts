@@ -9,7 +9,7 @@ import { entrarComo, novaOrg } from "./helpers";
 const RECUSA = /permission denied/;
 const PELA_FUNCAO: Record<string, string[]> = {
   contractors: ["contact", "document", "notes"],
-  product_subcontract_lots: ["contractor_contact"],
+  product_subcontract_lots: ["contractor_contact", "rate_cents"],
 };
 
 let db: PGlite;
