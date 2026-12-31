@@ -149,7 +149,7 @@ Branch: `fase-17-4-modo-estampa`. É a tela do vídeo.
 **Feito (30/12/2026).** O que vale saber:
 
 - Foi num PR só: a conta e a tela dependem uma da outra, e a etapa não mexe no banco nem no formato do molde.
-- **O 3D acompanha o arrasto:** 51 ms na mediana e 98 ms no pior de 60 movimentos, do ponteiro até a folha da arte chegar à placa de vídeo (Iris Xe, versão de produção, seis artes na camiseta). O Acabado continua na tela depois de arrastar, desfazer, esconder, reordenar, copiar, apagar e trocar de modo.
+- **O 3D acompanha o arrasto:** 51 ms na mediana e 98 ms no pior de 60 movimentos, do ponteiro até a folha da arte chegar à placa de vídeo (Iris Xe, versão de produção, seis artes na camiseta, na Prévia). Com o Acabado na tela, 51 ms na mediana e 68 em 9 de cada 10, com um pico isolado de 668 ms logo depois do cálculo, com o computador ainda cheio. O Acabado continua na tela depois de arrastar, desfazer, esconder, reordenar, copiar, apagar e trocar de modo.
 - **As medidas dos lugares prontos são comuns, não norma, e ainda faltam ser revistas com uma modelista.** Estão em `PRINT_PLACE_MM` (`packages/geometry/src/print-places.ts`): peito até 28 × 36 cm, a 7 cm do decote; costas até 30 × 40, a 10 cm; nuca 7 × 7, a 3 cm; logo 9 × 9, com o centro 19 cm abaixo do ombro e 10 cm para o lado; faixa de até 12 cm de altura, a 3 cm da barra; manga 9 × 9, com o centro 14 cm abaixo do alto da cabeça.
 - **A arte tem a mesma medida em todos os tamanhos.** A faixa da barra, por isso, já nasce na largura do maior tamanho, e a peça corta o que sobra nos menores.
 - A arte já salva só troca de ponto quando alguém mexe nela. Abrir um molde antigo não muda nada.
