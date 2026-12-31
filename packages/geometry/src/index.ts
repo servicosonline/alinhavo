@@ -17,6 +17,8 @@ export * from "./internal";
 export * from "./construct";
 export * from "./internal-edit";
 export * from "./unfold";
+export * from "./print-view";
+export * from "./print-places";
 export * from "./grading";
 export * from "./cut";
 export * from "./piece-label";
