@@ -9,7 +9,8 @@ import type { TechPackData } from "@alinhavo/export/tech-pack";
 import { Suspense } from "react";
 import { prerender } from "react-dom/static";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { as, createDb, type User } from "../../../../../../../supabase/tests-pglite/db";
+import { as, createDb, createUser, type User } from "../../../../../../../supabase/tests-pglite/db";
+import { entrarComo } from "../../../../../../../supabase/tests-pglite/helpers";
 import { restClient, type RestCall } from "../../../../../test/pglite-rest";
 import { CENTS, leaks, productScenario } from "../../../../../test/product-scenario";
 
@@ -273,5 +274,22 @@ describe("o lacre da piloto", () => {
     expect(await actions.generateTechPack(s.orgId, s.productId)).toHaveProperty("ok");
     const seals = await as(db, s.stylist, async (q) => (await q.query<{ tech_pack_id: string | null }>("select tech_pack_id from public.product_seals where product_id = $1", [s.productId])).rows);
     expect(seals.at(-1)!.tech_pack_id).not.toBeNull();
+  });
+
+  it("Materiais só de leitura (papel Leitura, piloto lacrada): os textos próprios, com e sem o acesso", async () => {
+    const viewer = await createUser(db, "leitura@valores.test");
+    await entrarComo(db, s.owner, s.orgId, viewer, "leitura");
+    enter(viewer);
+    const hidden = await product("materiais");
+    expect(leaks(hidden)).toEqual([]);
+    for (const v of ["Costura e lavanderia", "Preço-alvo e teto de custo", "Custo pelo minuto costurado"]) expect(text(hidden)).toContain(`${v}: ${HIDDEN_VALUE.toLowerCase()}`);
+    expect(text(hidden)).not.toContain("Nenhum custo operacional informado");
+    expectNoDirectRead();
+
+    await as(db, s.owner, (q) => q.query("select public.set_member_access($1, $2, 'leitura', '{\"valores\": true}')", [s.orgId, viewer.id]));
+    enter(viewer);
+    const seen = text(await product("materiais"));
+    for (const v of ["Costura: R$ 16,13", "Lavanderia: R$ 4,19", "Preço-alvo: R$ 299,91", "Teto de custo: R$ 15,11"]) expect(seen).toContain(v);
+    expect(seen).not.toContain(HIDDEN_VALUE);
   });
 });

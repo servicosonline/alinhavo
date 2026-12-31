@@ -58,7 +58,7 @@ function filters(params: URLSearchParams, values: unknown[]): string {
   for (const [key, raw] of params) {
     if (RESERVED.has(key)) continue;
     const not = raw.startsWith("not.");
-    const [, op, value] = /^(\w+)\.(.*)$/s.exec(not ? raw.slice(4) : raw) as unknown as [string, string, string];
+    const [, op, value] = /^(\w+)\.([\s\S]*)$/.exec(not ? raw.slice(4) : raw) as unknown as [string, string, string];
     let sql: string;
     if (op === "is") sql = `t.${ident(key)} is ${value === "null" ? "null" : value === "true" ? "true" : "false"}`;
     else if (op === "in") {
