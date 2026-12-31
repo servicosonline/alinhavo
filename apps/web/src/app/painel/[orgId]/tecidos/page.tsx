@@ -7,6 +7,8 @@ import { SubmitButton } from "@/components/submit-button";
 import { ui } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { isUuid } from "@/lib/ids";
+import { canSeeValues, HIDDEN_VALUE } from "@/lib/member-access";
+import { readFabricPrices } from "@/lib/product-values";
 import { formatMoney } from "@/lib/money";
 import { fabricYieldMetersPerKg } from "@/lib/fabric-form";
 import { canEditProducts, getMember, getOrgPlan } from "@/lib/org-access";
@@ -19,6 +21,11 @@ import { deleteFabric } from "./actions";
 import { FabricForm } from "./fabric-form";
 
 const PRESET_LABEL: Record<string, string> = Object.fromEntries(FABRIC_PRESETS.map((id) => [id, FABRICS[id].name]));
+
+const priceTexts = (p: { price_cents: number | null; price_per_kg_cents: number | null }) => [
+  p.price_cents != null && `${formatMoney(p.price_cents)}/m`,
+  p.price_per_kg_cents != null && `${formatMoney(p.price_per_kg_cents)}/kg`,
+];
 
 export default function TecidosPage({ params }: PageProps<"/painel/[orgId]/tecidos">) {
   if (!getSupabaseConfig()) return <NotConfigured />;
@@ -41,13 +48,17 @@ async function Tecidos({ params }: { params: PageProps<"/painel/[orgId]/tecidos"
     // Sem a foto (pesada): a lista só diz se tem.
     supabase
       .from("fabrics")
-      .select("id, name, composition, width_mm, weight_gsm, price_cents, price_per_kg_cents, shrinkage_warp_pct, shrinkage_weft_pct, preset, stretch_pct, drape, texture_cm, rapport_warp_mm, rapport_weft_mm, tubular, bending_length_mm")
+      .select("id, name, composition, width_mm, weight_gsm, shrinkage_warp_pct, shrinkage_weft_pct, preset, stretch_pct, drape, texture_cm, rapport_warp_mm, rapport_weft_mm, tubular, bending_length_mm")
       .eq("org_id", orgId)
       .order("name"),
   ]);
   if (!orgRes.data) notFound();
   const fabrics = fabRes.data ?? [];
   const canEdit = canEditProducts(member, plan);
+  // Os preços vêm à parte, só para quem tem "Ver valores"; sem o acesso, nem são lidos.
+  const seeValues = canSeeValues(member);
+  const prices = seeValues ? await readFabricPrices(supabase, orgId, fabrics.map((f) => f.id)) : null;
+  if (prices === "falhou") throw new Error("Tecidos: a leitura dos preços falhou.");
 
   return (
     <div className="space-y-8">
@@ -59,7 +70,7 @@ async function Tecidos({ params }: { params: PageProps<"/painel/[orgId]/tecidos"
       {canEdit && (
         <section className={ui.card} aria-label="Novo tecido">
           <h2 className={`${ui.eyebrow} mb-4`}>Novo tecido</h2>
-          <FabricForm orgId={orgId} />
+          <FabricForm orgId={orgId} canSeeValues={seeValues} />
         </section>
       )}
       {fabrics.length === 0 ? (
@@ -81,8 +92,7 @@ async function Tecidos({ params }: { params: PageProps<"/painel/[orgId]/tecidos"
                       const yld = fabricYieldMetersPerKg(f.width_mm, f.weight_gsm ? Number(f.weight_gsm) : null);
                       return yld ? `rend. ${String(yld).replace(".", ",")} m/kg` : null;
                     })(),
-                    f.price_cents != null && `${formatMoney(f.price_cents)}/m`,
-                    f.price_per_kg_cents != null && `${formatMoney(f.price_per_kg_cents)}/kg`,
+                    ...(prices ? priceTexts(prices.get(f.id)!) : [HIDDEN_VALUE]),
                     (f.shrinkage_warp_pct != null || f.shrinkage_weft_pct != null) &&
                       `encolh. ${String(f.shrinkage_warp_pct ?? 0).replace(".", ",")}% × ${String(f.shrinkage_weft_pct ?? 0).replace(".", ",")}%`,
                     f.preset && `Prova: ${PRESET_LABEL[f.preset] ?? f.preset}`,

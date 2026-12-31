@@ -177,6 +177,11 @@ export const SUPPORT_FAQ: FaqItem[] = [
     tags: "resultados economia zero roi encaixe op cortada prevista aproveitamento",
   },
   {
+    q: "Por que aparece \"Valor oculto para o seu acesso\"?",
+    a: "Preços, custos, tetos e a economia em reais são de quem tem o acesso Ver valores; o dono e os admins sempre têm. Sem ele, Tecidos, Coleções, Encaixe e Resultados continuam com o restante (medidas, metros, aproveitamento, andamento) e os formulários não mostram os campos de valor: salvar não apaga o que já está gravado.",
+    tags: "valor oculto acesso ver valores preco sumiu",
+  },
+  {
     q: "Esqueci a senha.",
     a: "Na tela de entrar, clique em Esqueci minha senha. Chega um link no e-mail para criar a nova.",
     tags: "senha esqueci entrar login",

@@ -15,8 +15,8 @@ type Read<T> = { error: string } | { values: T };
 
 const UNITS: TrimUnit[] = ["un", "par", "m", "cm"];
 
-/** Os campos de valor do formulário: só os que vieram. */
-function moneyFields<K extends string>(form: FormData, seeValues: boolean, fields: { field: string; column: K; invalid: string }[]): Read<Partial<Record<K, number | null>>> {
+/** Os campos de valor de um formulário: só os que vieram. */
+export function moneyFields<K extends string>(form: FormData, seeValues: boolean, fields: { field: string; column: K; invalid: string }[]): Read<Partial<Record<K, number | null>>> {
   const sent = fields.filter((f) => form.has(f.field));
   if (sent.length > 0 && !seeValues) return { error: noAccessText("valores") };
   const values: Partial<Record<K, number | null>> = {};

@@ -52,7 +52,7 @@ async function Configuracoes({ params, searchParams }: Pick<Props, "params" | "s
   const user = await requireUser(`/painel/${orgId}/configuracoes`);
   const supabase = await createClient();
   const [orgRes, teamRes, planRes, creationRes] = await Promise.all([
-    supabase.from("orgs").select("id, name, thumbnail_path, minute_cost_cents, ai_connector_enabled").eq("id", orgId).maybeSingle(),
+    supabase.from("orgs").select("id, name, thumbnail_path, ai_connector_enabled").eq("id", orgId).maybeSingle(),
     supabase.rpc("org_team", { p_org_id: orgId }),
     supabase.rpc("org_plan_status", { p_org_id: orgId }),
     supabase.from("org_members").select("user_id, can_create_orgs, access").eq("org_id", orgId),
@@ -63,6 +63,10 @@ async function Configuracoes({ params, searchParams }: Pick<Props, "params" | "s
   const team = teamRes.data ?? [];
   const myRole = team.find((m) => m.user_id === user.id)?.role;
   const canManage = myRole === "owner" || myRole === "admin";
+  // O custo-minuto vem da função do banco, só onde o formulário aparece (dono e admin sempre veem valores).
+  const valuesRes = canManage && tab === "geral" ? await supabase.rpc("org_values", { p_org_id: orgId }) : null;
+  const orgValues = valuesRes?.data?.[0];
+  if (valuesRes && (valuesRes.error || !orgValues)) throw new Error("Configurações: a leitura do custo-minuto falhou.");
   const plan = planRes.data?.[0];
   const planNow = effectivePlan(plan ?? null);
   // Só os acessos que o plano tem: os outros não fazem diferença agora.
@@ -111,7 +115,7 @@ async function Configuracoes({ params, searchParams }: Pick<Props, "params" | "s
                 <h2 id="custo-minuto" className={ui.eyebrow}>
                   Custo-minuto industrial
                 </h2>
-                <MinuteCostForm orgId={orgId} minuteCostCents={org.minute_cost_cents} />
+                <MinuteCostForm orgId={orgId} minuteCostCents={orgValues?.minute_cost_cents ?? null} />
               </section>
               {aiCard}
               {plan && (

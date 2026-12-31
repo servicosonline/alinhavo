@@ -1,5 +1,6 @@
+import { noAccessText } from "./member-access";
 import { describe, expect, it } from "vitest";
-import { readFabricForm } from "./fabric-form";
+import { readFabricForm as read } from "./fabric-form";
 
 const form = (entries: Record<string, string>) => {
   const f = new FormData();
@@ -7,6 +8,9 @@ const form = (entries: Record<string, string>) => {
   return f;
 };
 const FOTO = "data:image/jpeg;base64,/9j/4AAQ";
+
+/** O formulário de quem vê valores; o de quem não vê tem o teste dele no fim. */
+const readFabricForm = (f: FormData) => read(f, true);
 
 describe("formulário de tecido", () => {
   it("cadastro simples: só o nome; o resto fica vazio", () => {
@@ -17,8 +21,6 @@ describe("formulário de tecido", () => {
         composition: null,
         width_mm: null,
         weight_gsm: null,
-        price_cents: null,
-        price_per_kg_cents: null,
         shrinkage_warp_pct: null,
         shrinkage_weft_pct: null,
         preset: null,
@@ -118,5 +120,25 @@ describe("formulário de tecido", () => {
       shrinkage_warp_pct: 5,
       shrinkage_weft_pct: 3.5,
     });
+  });
+});
+
+describe("preço só com \"Ver valores\" (Fase 18.5)", () => {
+  it("sem os campos, as duas colunas ficam de fora, com ou sem o acesso", () => {
+    for (const sees of [true, false]) {
+      const r = read(form({ name: "X" }), sees);
+      expect("fields" in r && Object.keys(r.fields).filter((k) => k.startsWith("price"))).toEqual([]);
+    }
+  });
+
+  it("recusa o preço enviado por quem não vê valores, mesmo em branco", () => {
+    const enviados: Record<string, string>[] = [{ price: "39,90" }, { pricePerKg: "" }];
+    for (const sent of enviados) {
+      expect(read(form({ name: "X", ...sent }), false)).toEqual({ error: noAccessText("valores") });
+    }
+  });
+
+  it("para quem vê, o campo em branco apaga o preço", () => {
+    expect(read(form({ name: "X", price: "", pricePerKg: "" }), true)).toMatchObject({ fields: { price_cents: null, price_per_kg_cents: null } });
   });
 });

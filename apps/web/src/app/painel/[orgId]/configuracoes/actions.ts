@@ -5,8 +5,9 @@ import type { FormState } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
 import { dbErrorMessage } from "@/lib/db-error";
 import { isUuid } from "@/lib/ids";
-import { parseAccessField } from "@/lib/member-access";
+import { canSeeValues, noAccessText, parseAccessField } from "@/lib/member-access";
 import { parseMoneyToCents } from "@/lib/money";
+import { getMember } from "@/lib/org-access";
 import { createClient } from "@/lib/supabase/server";
 
 // A permissão de verdade é a RLS (só dono e admin mexem na organização e na equipe; a organização nunca
@@ -45,13 +46,16 @@ export async function setAiConnector(orgId: string, _prev: FormState, formData: 
 }
 
 export async function updateOrgMinuteCost(orgId: string, _prev: FormState, formData: FormData): Promise<FormState> {
-  if (!(await getCurrentUser())) return { error: "Entre de novo para continuar." };
+  const user = await getCurrentUser();
+  if (!user) return { error: "Entre de novo para continuar." };
   if (!isUuid(orgId)) return { error: "Organização inválida." };
   const minuteCostCents = parseMoneyToCents(formData.get("minuteCost"));
   if (minuteCostCents === undefined || (minuteCostCents !== null && (minuteCostCents < 0 || minuteCostCents > 100000))) {
     return { error: "Custo-minuto inválido. Use, por exemplo, 0,85 (para R$ 0,85/min)." };
   }
   const supabase = await createClient();
+  // Sem o campo, nada é gravado: um formulário que não o mostrou não pode apagar o valor salvo (Fase 18.5).
+  if (!formData.has("minuteCost") || !canSeeValues(await getMember(supabase, orgId, user.id))) return { error: noAccessText("valores") };
   const { data, error } = await supabase
     .from("orgs")
     .update({ minute_cost_cents: minuteCostCents })

@@ -2,6 +2,7 @@ import { FABRIC_TUNING_RANGE } from "@alinhavo/cloth";
 import { todayInBrazil } from "./collection";
 import { isBendingLength, readRuler } from "./fabric-ruler";
 import { RAPPORT_MAX, RAPPORT_MIN, SELVAGE_MAX } from "./fabric-limits";
+import { noAccessText } from "./member-access";
 import { parseMoneyToCents } from "./money";
 import { isFabricPhoto, isFabricPreset } from "./prova/fabric-options";
 import type { FabricPreset } from "./supabase/database.types";
@@ -17,8 +18,9 @@ export type FabricFields = {
   composition: string | null;
   width_mm: number | null;
   weight_gsm: number | null;
-  price_cents: number | null;
-  price_per_kg_cents: number | null;
+  /** Os dois preços só vêm quando o formulário os enviou (Fase 18.5). */
+  price_cents?: number | null;
+  price_per_kg_cents?: number | null;
   shrinkage_warp_pct: number | null;
   shrinkage_weft_pct: number | null;
   preset: FabricPreset | null;
@@ -67,7 +69,13 @@ const decimal = (form: FormData, key: string): number | null => {
 const isDay = (t: string) => /^\d{4}-\d{2}-\d{2}$/.test(t) && !Number.isNaN(Date.parse(`${t}T12:00:00Z`)) && new Date(`${t}T12:00:00Z`).toISOString().startsWith(t);
 const inRange = (v: number | null, lo: number, hi: number) => v === null || (Number.isFinite(v) && v >= lo && v <= hi);
 
-export function readFabricForm(form: FormData): { fields: FabricFields } | { error: string } {
+/**
+ * `seeValues`: quem não tem "Ver valores" não tem os campos de preço, e enviá-los é recusado. Sem os campos, as duas
+ * colunas ficam de fora, para nunca apagar o preço gravado.
+ */
+export function readFabricForm(form: FormData, seeValues: boolean): { fields: FabricFields } | { error: string } {
+  const priced = form.has("price") || form.has("pricePerKg");
+  if (priced && !seeValues) return { error: noAccessText("valores") };
   const name = text(form, "name");
   const composition = text(form, "composition");
   const widthText = text(form, "width");
@@ -127,8 +135,7 @@ export function readFabricForm(form: FormData): { fields: FabricFields } | { err
       composition: composition || null,
       width_mm: roundedWidthMm,
       weight_gsm: weight,
-      price_cents: effectivePriceCents,
-      price_per_kg_cents: pricePerKg,
+      ...(priced ? { price_cents: effectivePriceCents, price_per_kg_cents: pricePerKg } : {}),
       shrinkage_warp_pct: shrinkageWarp === null ? null : Math.round(shrinkageWarp * 10) / 10,
       shrinkage_weft_pct: shrinkageWeft === null ? null : Math.round(shrinkageWeft * 10) / 10,
       preset: isFabricPreset(presetRaw) ? presetRaw : null,

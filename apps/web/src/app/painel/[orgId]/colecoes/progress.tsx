@@ -8,6 +8,7 @@ import {
   type ProductStatus,
   summarizeCollectionMix,
 } from "@/lib/collection";
+import { HIDDEN_VALUE } from "@/lib/member-access";
 import { formatMoney } from "@/lib/money";
 
 /** Cores do andamento por estágio, da ideia (clara) à produção (tinta). */
@@ -49,15 +50,17 @@ export function CollectionMixBar({
   target,
   costCeilingCents,
   overCeilingCount,
+  valuesHidden,
 }: {
   tiers: readonly (ProductMixTier | null)[];
   target: CollectionMixTarget;
   costCeilingCents: number | null;
   overCeilingCount: number;
+  valuesHidden: boolean;
 }) {
   const summary = summarizeCollectionMix(tiers, target);
   const hasTarget = target.basicPct != null && target.elaboratePct != null && target.fashionPct != null;
-  if (!hasTarget && summary.totalClassified === 0 && costCeilingCents == null) return null;
+  if (!hasTarget && summary.totalClassified === 0 && costCeilingCents == null && !valuesHidden) return null;
   return (
     <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 rounded-lg border border-tinta/10 bg-papel px-3.5 py-2.5 text-xs" data-collection-mix>
       <span className="font-medium text-tinta">Mix da coleção:</span>
@@ -71,6 +74,11 @@ export function CollectionMixBar({
       })}
       {summary.unclassified > 0 && (
         <span className="text-tinta-suave">{summary.unclassified} sem categoria</span>
+      )}
+      {valuesHidden && (
+        <span className="text-tinta-suave" data-value-hidden>
+          Teto e preço-alvo: {HIDDEN_VALUE.toLowerCase()}
+        </span>
       )}
       {costCeilingCents != null && (
         <span className="font-mono text-tinta-suave" data-collection-ceiling>

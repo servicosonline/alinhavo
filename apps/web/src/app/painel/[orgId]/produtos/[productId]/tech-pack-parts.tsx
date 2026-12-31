@@ -1,5 +1,6 @@
 "use client";
 
+import { HiddenField } from "@/components/hidden-field";
 import { SEWING_MACHINES, summarizeOperationalCost, type OperationalStep, type PilotMeasurements, type TechPackData } from "@alinhavo/export/tech-pack";
 import { createContext, use, useActionState, useState, type ReactNode } from "react";
 import { ActionForm } from "@/components/action-form";
@@ -25,18 +26,6 @@ function Feedback({ state }: { state: { error?: string; ok?: string } | undefine
       </p>
     );
   return null;
-}
-
-/** No lugar dos campos de valor, que saem do formulário (e do pedido) de quem não vê valores (Fase 18.5). */
-function HiddenField({ label, note, className }: { label: string; note?: string; className?: string }) {
-  return (
-    <p className={`text-sm ${className ?? ""}`} data-value-hidden>
-      <span className={ui.label}>{label}</span>
-      <span className="block text-tinta-suave">
-        {HIDDEN_VALUE}.{note && ` ${note}`}
-      </span>
-    </p>
-  );
 }
 
 export function TrimForm({ orgId, productId, canSeeValues }: { orgId: string; productId: string; canSeeValues: boolean }) {

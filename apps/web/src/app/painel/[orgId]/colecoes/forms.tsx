@@ -2,6 +2,7 @@
 
 import { useActionState } from "react";
 import { ActionForm } from "@/components/action-form";
+import { HiddenField } from "@/components/hidden-field";
 import { SubmitButton } from "@/components/submit-button";
 import { ui } from "@/components/ui";
 import { PRODUCT_MIX_LABEL, PRODUCT_MIX_TIERS } from "@/lib/collection";
@@ -54,7 +55,7 @@ export function CreateCollectionForm({ orgId }: { orgId: string }) {
   );
 }
 
-export function CreateProductForm({ orgId, collectionId }: { orgId: string; collectionId: string }) {
+export function CreateProductForm({ orgId, collectionId, canSeeValues }: { orgId: string; collectionId: string; canSeeValues: boolean }) {
   const [state, action, pending] = useActionState(createProduct.bind(null, orgId, collectionId), undefined);
   return (
     <ActionForm action={action} state={state} pending={pending} className="grid gap-3 sm:grid-cols-2 sm:items-end" data-form="produto">
@@ -81,10 +82,14 @@ export function CreateProductForm({ orgId, collectionId }: { orgId: string; coll
           ))}
         </select>
       </label>
-      <label className="block">
-        <span className={ui.label}>Preço-alvo (R$, opcional)</span>
-        <input name="target_price" inputMode="decimal" placeholder="Ex.: 199,90" className={ui.input} />
-      </label>
+      {canSeeValues ? (
+        <label className="block">
+          <span className={ui.label}>Preço-alvo (R$, opcional)</span>
+          <input name="target_price" inputMode="decimal" placeholder="Ex.: 199,90" className={ui.input} />
+        </label>
+      ) : (
+        <HiddenField label="Preço-alvo" />
+      )}
       <div className="sm:col-span-2">
         <SubmitButton pendingText="Criando…">Adicionar produto</SubmitButton>
       </div>
@@ -140,8 +145,10 @@ export function CreateMilestoneForm({
 export function EditCollectionForm({
   orgId,
   collection,
+  canSeeValues,
 }: {
   orgId: string;
+  canSeeValues: boolean;
   collection: {
     id: string;
     name: string;
@@ -188,16 +195,20 @@ export function EditCollectionForm({
           <input name="mix_fashion_pct" inputMode="numeric" defaultValue={collection.mix_fashion_pct ?? ""} placeholder="15" className={ui.input} />
         </label>
       </fieldset>
-      <label className="block sm:col-span-2">
-        <span className={ui.label}>Teto de custo industrial (R$/peça, opcional)</span>
-        <input
-          name="cost_ceiling"
-          inputMode="decimal"
-          defaultValue={collection.cost_ceiling_cents == null ? "" : formatMoney(collection.cost_ceiling_cents).replace(/^R\$\s*/, "")}
-          placeholder="Ex.: 45,00"
-          className={ui.input}
-        />
-      </label>
+      {canSeeValues ? (
+        <label className="block sm:col-span-2">
+          <span className={ui.label}>Teto de custo industrial (R$/peça, opcional)</span>
+          <input
+            name="cost_ceiling"
+            inputMode="decimal"
+            defaultValue={collection.cost_ceiling_cents == null ? "" : formatMoney(collection.cost_ceiling_cents).replace(/^R\$\s*/, "")}
+            placeholder="Ex.: 45,00"
+            className={ui.input}
+          />
+        </label>
+      ) : (
+        <HiddenField label="Teto de custo industrial" className="sm:col-span-2" />
+      )}
       <div className="sm:col-span-2">
         <SubmitButton pendingText="Salvando…">Salvar coleção</SubmitButton>
       </div>
