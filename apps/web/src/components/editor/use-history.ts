@@ -54,5 +54,8 @@ export function useHistory<T>(initial: T) {
     reset,
     canUndo: h.past.length > 0,
     canRedo: h.future.length > 0,
+    /** Para onde o Desfazer e o Refazer levam (undefined: não há passo). */
+    before: h.past.at(-1),
+    after: h.future[0],
   };
 }

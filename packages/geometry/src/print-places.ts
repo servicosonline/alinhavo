@@ -1,7 +1,8 @@
 import { AREA_SIDE_MAX, AREA_SIDE_MIN } from "./area-edit";
 import { edgeNames, type EdgeName } from "./edge-names";
 import type { BodyArm, PairMode, PatternDocument, Piece } from "./pattern";
-import { copyPrintTo, printSpot, printsOf, printViews, toSource, type PrintSpot, type PrintView } from "./print-view";
+import { removeFinish, updateFinish, type NewFinish } from "./finishes";
+import { copyPrintTo, printSpot, printsOf, printViews, setPrintSpot, toSource, type PrintSpot, type PrintView } from "./print-view";
 import { pairSide } from "./unfold";
 
 /**
@@ -179,4 +180,18 @@ export function copyToOpposite(doc: PatternDocument, view: PrintView, finishId: 
   const print = printsOf(view.source).find((f) => f.id === finishId);
   if (!to || !print) return { doc, finishId: null, view: null };
   return { ...copyPrintTo(doc, print, to.view, to.spot), view: to.view };
+}
+
+/** Leva a estampa para um lugar pronto, na medida dele e na proporção de agora. Em outra parte, ela sai da de antes. */
+export function sendPrintTo(doc: PatternDocument, pieceId: string, finishId: string, id: PrintPlaceId): { doc: PatternDocument; finishId: string; view: PrintView | null } {
+  const print = printsOf(doc.pieces.find((p) => p.id === pieceId)).find((f) => f.id === finishId);
+  const place = print && printPlaces(doc, print.width / print.height).find((p) => p.id === id);
+  if (!print || !place) return { doc, finishId, view: null };
+  const { view, spot, pairMode } = place;
+  if (view.pieceId === pieceId) {
+    const moved = setPrintSpot(doc, view, finishId, spot);
+    return { doc: print.pairMode === pairMode ? moved : updateFinish(moved, pieceId, finishId, { pairMode } as Partial<NewFinish>), finishId, view };
+  }
+  const r = copyPrintTo(doc, { ...print, pairMode }, view, spot);
+  return r.finishId ? { doc: removeFinish(r.doc, pieceId, finishId), finishId: r.finishId, view } : { doc, finishId, view: null };
 }

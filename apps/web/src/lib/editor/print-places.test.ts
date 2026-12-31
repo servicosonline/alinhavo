@@ -1,4 +1,4 @@
-import { addPrint, copyToOpposite, flattenOutline, garmentAtSize, printPlaces, printSpot, printViews, spotCorners, validatePattern, type PatternDocument, type Point, type PrintPlaceId } from "@alinhavo/geometry";
+import { addPrint, copyToOpposite, flattenOutline, garmentAtSize, printPlaces, printSpot, printsOf, printViews, sendPrintTo, spotCorners, validatePattern, type PatternDocument, type Point, type PrintPlaceId } from "@alinhavo/geometry";
 import { describe, expect, it } from "vitest";
 import { exampleDocument, EXAMPLES, exampleTee, type ExampleId } from "../examples";
 
@@ -80,5 +80,17 @@ describe("a camiseta do vídeo", () => {
       expect(gap[0]).toBeCloseTo(gap[1]!, 6);
     }
     expect(printSpot(view, front.finishId!)!.height).toBeGreaterThanOrEqual(100);
+  });
+
+  it("mandar a arte para outro lugar guarda a proporção e a tira de onde estava", () => {
+    const chest = put(exampleTee(), "peito", 2);
+    const arm = sendPrintTo(chest.doc, "camiseta-frente", chest.finishId!, "manga-direita");
+    expect(arm.view!.key).toBe("camiseta-manga~par");
+    expect(printsOf(arm.doc.pieces.find((p) => p.id === "camiseta-frente"))).toEqual([]);
+    expect(garmentAtSize(arm.doc, "M").finishes.map((f) => f.piece)).toEqual(["camiseta-manga~par"]);
+    const other = sendPrintTo(arm.doc, "camiseta-manga", arm.finishId, "manga-esquerda");
+    expect(garmentAtSize(other.doc, "M").finishes.map((f) => f.piece)).toEqual(["camiseta-manga"]);
+    const [print] = printsOf(other.doc.pieces.find((p) => p.id === "camiseta-manga"));
+    expect(print!.width / print!.height).toBe(2);
   });
 });
