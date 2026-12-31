@@ -5,7 +5,7 @@
 import type { PatternDocument } from "@alinhavo/geometry";
 import { mainFabricArea, readOperationalSequence, summarizeOperationalCost, type TechPackData } from "@alinhavo/export/tech-pack";
 import { techPackMarker, type MarkerRoleRow, type OrderMarkerLink } from "./encaixe/marker-role";
-import { pieceCost, type PieceCost } from "./piece-cost";
+import { pieceConsumption, pieceCost, type PieceCost } from "./piece-cost";
 
 type CostMarkerRow = MarkerRoleRow & {
   id: string;
@@ -31,28 +31,22 @@ export function productPackMarker<T extends CostMarkerRow>(
 /** O que se usa da ficha guardada. */
 export type CostPackData = Partial<Pick<TechPackData, "pattern" | "consumption" | "operations" | "materialCentsBySize">>;
 
-export function productPieceCost(i: {
-  product: {
-    pilot_consumption_m: number | string | null;
-    sewing_cents: number | null;
-    laundry_cents: number | null;
-    waste_pct: number | string | null;
-    operational_sequence: unknown;
-  };
-  fabric: { width_mm: number | null; price_cents: number | null } | null;
+type ConsumptionSource = {
+  product: { pilot_consumption_m: number | string | null };
+  fabric: { width_mm: number | null } | null;
   /** A versão atual do molde (null sem ela). */
   doc: PatternDocument | null;
   packMarker: { marker: CostMarkerRow; orderNumber?: number } | null;
   /** A última ficha. */
   lastPack: { number: number; data: CostPackData | null } | null;
-  trims: readonly { quantity: number | string; unit_price_cents: number | null }[];
-  minuteCostCents: number | null;
-}): PieceCost {
-  const { product: p, fabric, doc, packMarker } = i;
+};
+
+/** O que a conta usa e não é valor em reais (o custo da última ficha fica com quem o vê). */
+function consumptionInput(i: ConsumptionSource) {
+  const { doc, packMarker } = i;
   const pack = i.lastPack?.data;
   const size = pack?.pattern?.baseSize;
-  return pieceCost({
-    fabric: fabric ? { widthMm: fabric.width_mm, priceCents: fabric.price_cents } : null,
+  return {
     base: doc ? { size: doc.baseSize, areaMm2: mainFabricArea(doc, doc.baseSize) } : null,
     marker: packMarker
       ? {
@@ -63,15 +57,37 @@ export function productPieceCost(i: {
           orderNumber: packMarker.orderNumber,
         }
       : null,
-    pilotMeters: p.pilot_consumption_m != null ? Number(p.pilot_consumption_m) : null,
-    techPack: size
-      ? {
-          number: i.lastPack!.number,
-          size,
-          meters: pack.consumption?.bySize?.[size]?.meters ?? null,
-          totalCents: pack.operations?.totalCentsBySize?.[size] ?? pack.materialCentsBySize?.[size] ?? null,
-        }
-      : null,
+    pilotMeters: i.product.pilot_consumption_m != null ? Number(i.product.pilot_consumption_m) : null,
+    techPack: size ? { number: i.lastPack!.number, size, meters: pack.consumption?.bySize?.[size]?.meters ?? null, totalCents: null } : null,
+  };
+}
+
+/** Os metros da peça para quem não vê valores: a mesma escolha do custo (risco, piloto, estimativa ou ficha). */
+export const productConsumption = (i: ConsumptionSource) => pieceConsumption({ ...consumptionInput(i), fabricWidthMm: i.fabric?.width_mm ?? null });
+
+export function productPieceCost(
+  i: ConsumptionSource & {
+    product: {
+      sewing_cents: number | null;
+      laundry_cents: number | null;
+      waste_pct: number | string | null;
+      operational_sequence: unknown;
+    };
+    fabric: { price_cents: number | null } | null;
+    trims: readonly { quantity: number | string; unit_price_cents: number | null }[];
+    minuteCostCents: number | null;
+  },
+): PieceCost {
+  const { product: p, fabric } = i;
+  const { techPack, ...consumption } = consumptionInput(i);
+  const pack = i.lastPack?.data;
+  return pieceCost({
+    ...consumption,
+    fabric: fabric ? { widthMm: fabric.width_mm, priceCents: fabric.price_cents } : null,
+    techPack: techPack && {
+      ...techPack,
+      totalCents: pack?.operations?.totalCentsBySize?.[techPack.size] ?? pack?.materialCentsBySize?.[techPack.size] ?? null,
+    },
     trims: i.trims.map((t) => ({ quantity: Number(t.quantity), unitPriceCents: t.unit_price_cents })),
     sewingCents: p.sewing_cents,
     sequenceSewingCents: summarizeOperationalCost(readOperationalSequence(p.operational_sequence), i.minuteCostCents, p.sewing_cents).calculatedSewingCents,

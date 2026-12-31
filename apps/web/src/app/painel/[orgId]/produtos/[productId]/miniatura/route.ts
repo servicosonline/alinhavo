@@ -89,14 +89,8 @@ export async function GET(_request: Request, ctx: RouteContext<"/painel/[orgId]/
   }
 
   // 4. Desenho técnico da última ficha (só a parte do desenho, não a ficha inteira).
-  const { data: packs } = await supabase
-    .from("tech_packs")
-    .select("sketch:data->sketch")
-    .eq("product_id", productId)
-    .eq("org_id", orgId)
-    .order("number", { ascending: false })
-    .limit(1);
-  const sketch = readFlatSketch(packs?.[0]?.sketch);
+  const { data: lastSketch } = await supabase.rpc("tech_pack_sketch", { p_org_id: orgId, p_product_id: productId });
+  const sketch = readFlatSketch(lastSketch);
   const svg = sketch ? sketchThumbnailSvg(sketch) : null;
   if (svg) return image(svg, "image/svg+xml; charset=utf-8", "desenho");
 

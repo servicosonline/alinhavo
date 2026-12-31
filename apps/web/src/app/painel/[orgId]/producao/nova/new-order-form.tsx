@@ -22,7 +22,7 @@ export type NewOrderProduct = {
   option: OrderProductOption;
   markers: OrderMarker[];
   rolls: OrderRolls;
-  fabric: { id: string; name: string; priceCents: number | null } | null;
+  fabric: { id: string; name: string; priceCents: number | null | "falhou" } | null;
   /** O mesmo custo da aba Materiais; null quando a leitura falhou. */
   cost: PieceCost | null;
   /** Sem "Ver valores": nenhum preço vem do servidor. */
@@ -424,6 +424,8 @@ function Preview({
           Tecido do enfesto:{" "}
           {product.valuesHidden ? (
             <span className="text-tinta-suave">{HIDDEN_VALUE.toLowerCase()}.</span>
+          ) : price === "falhou" ? (
+            <span className="text-linha">não foi possível ler o preço do metro. Atualize a página para tentar de novo.</span>
           ) : price === null ? (
             <span className="text-tinta-suave">falta o preço do metro de {product.fabric.name}.</span>
           ) : (
