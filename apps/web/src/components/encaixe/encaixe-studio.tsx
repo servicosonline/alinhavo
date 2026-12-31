@@ -87,6 +87,7 @@ export function EncaixeStudio({
   fabricWidthMm = null,
   fabricCloth = null,
   fabricPriceCents = null,
+  valuesHidden = false,
   fabricWeightGsm = null,
   reference = { efficiency: 0.8, source: "default" },
   rolls = [],
@@ -101,6 +102,8 @@ export function EncaixeStudio({
   fabricWidthMm?: number | null;
   fabricCloth?: FabricCloth | null;
   fabricPriceCents?: number | null;
+  /** Sem "Ver valores": o preço não vem, e o enfesto fica só em metros (Fase 18.5). */
+  valuesHidden?: boolean;
   fabricWeightGsm?: number | null;
   /** Aproveitamento de referência da comparação (`markerReference`, pelo de antes da confecção). */
   reference?: MarkerReference;
@@ -642,6 +645,7 @@ export function EncaixeStudio({
               layout={shown}
               sizes={sizes}
               priceCentsPerMeter={fabricPriceCents}
+              valuesHidden={valuesHidden}
               weightGsm={fabricWeightGsm}
               reference={reference}
             />

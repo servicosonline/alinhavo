@@ -64,6 +64,48 @@ export function withPrices<T extends { id: string }>(
   return trims.map((t) => ({ ...t, unit_price_cents: prices.get(t.id)! }));
 }
 
+/**
+ * Os preços de cada tecido pedido (Fase 18.5). Um tecido sem resposta é falha, nunca "sem preço". Só para quem tem
+ * "Ver valores".
+ */
+export async function readFabricPrices(
+  db: Db,
+  orgId: string,
+  ids: string[],
+): Promise<ReadonlyMap<string, { price_cents: number | null; price_per_kg_cents: number | null }> | "falhou"> {
+  if (ids.length === 0) return new Map();
+  const { data, error } = await readAll(() => db.rpc("fabric_values", { p_org_id: orgId, p_ids: ids }, EXACT));
+  if (error) return "falhou";
+  const prices = new Map(data.map((f) => [f.id, { price_cents: f.price_cents, price_per_kg_cents: f.price_per_kg_cents }]));
+  return ids.every((id) => prices.has(id)) ? prices : "falhou";
+}
+
+export type CollectionValues = {
+  ceilingCents: number | null;
+  /** Um por produto pedido. */
+  products: ReadonlyMap<string, { target_price_cents: number | null; cost_ceiling_cents: number | null }>;
+  /** O resumo da última ficha de cada produto; sem ficha, não aparece. */
+  packs: ReadonlyMap<string, PackSummary["data"]>;
+};
+
+/** O teto da coleção, os preços e tetos dos produtos e as últimas fichas. Só para quem tem "Ver valores". */
+export async function readCollectionValues(db: Db, orgId: string, collectionId: string, productIds: string[]): Promise<CollectionValues | "falhou"> {
+  const [collectionRes, productRes, packRes] = await Promise.all([
+    db.rpc("collection_values", { p_org_id: orgId, p_ids: [collectionId] }),
+    readAll(() => db.rpc("product_values", { p_org_id: orgId, p_ids: productIds }, EXACT)),
+    readAll(() => db.rpc("tech_pack_summaries", { p_org_id: orgId, p_product_ids: productIds }, EXACT)),
+  ]);
+  const collection = collectionRes.data?.[0];
+  if (!collection || productRes.error || packRes.error) return "falhou";
+  const products = new Map(productRes.data.map((p) => [p.id, { target_price_cents: p.target_price_cents, cost_ceiling_cents: p.cost_ceiling_cents }]));
+  if (!productIds.every((id) => products.has(id))) return "falhou";
+  return {
+    ceilingCents: collection.cost_ceiling_cents,
+    products,
+    packs: new Map(packRes.data.map((t) => [t.product_id, t.data as unknown as PackSummary["data"]])),
+  };
+}
+
 export type PackData = { data: TechPackData; valuesHidden: boolean };
 
 /** As fichas pedidas, por id. */

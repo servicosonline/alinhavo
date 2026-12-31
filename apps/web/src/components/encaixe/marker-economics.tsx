@@ -12,6 +12,7 @@ import {
   spreadSummary,
   worseMarkerTips,
 } from "@/lib/encaixe/marker";
+import { HIDDEN_VALUE } from "@/lib/member-access";
 import { formatMoney } from "@/lib/money";
 
 const m2 = (v: number) => v.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -27,6 +28,7 @@ export function MarkerEconomics({
   layout,
   sizes,
   priceCentsPerMeter,
+  valuesHidden,
   weightGsm,
   reference,
 }: {
@@ -34,6 +36,8 @@ export function MarkerEconomics({
   layout: MarkerLayout;
   sizes: readonly string[];
   priceCentsPerMeter: number | null;
+  /** Sem "Ver valores": sem reais, e nada de pedir o cadastro do preço. */
+  valuesHidden: boolean;
   weightGsm: number | null;
   reference: MarkerReference;
 }) {
@@ -141,7 +145,7 @@ export function MarkerEconomics({
             <div className="space-y-1.5 rounded border border-erro/40 bg-erro/10 px-3 py-2 text-erro" role="status" data-marker-worse>
               <p>
                 <strong>Este risco gasta mais que a referência:</strong> {m2(Math.abs(spread.savedMeters))} m a mais neste enfesto
-                {spread.savedCents !== null ? ` (${formatMoney(Math.abs(spread.savedCents))})` : ""}.
+                {spread.savedCents !== null ? ` (${formatMoney(Math.abs(spread.savedCents))})` : valuesHidden ? ` (${HIDDEN_VALUE.toLowerCase()})` : ""}.
               </p>
               <ul className="list-disc space-y-0.5 pl-5 text-xs">
                 {tips.map((t) => (
@@ -158,6 +162,8 @@ export function MarkerEconomics({
                   = <strong>{formatMoney(spread.savedCents)}</strong>
                   {perPly.savedPerGarmentCents !== null ? ` (${formatMoney(perPly.savedPerGarmentCents)} por peça)` : ""}
                 </>
+              ) : valuesHidden ? (
+                ` (${HIDDEN_VALUE.toLowerCase()})`
               ) : (
                 " (cadastre o preço do tecido para ver em reais)"
               )}
