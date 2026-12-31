@@ -1,7 +1,24 @@
 import { ui } from "@/components/ui";
 import { costCeilingExcessCents } from "@/lib/collection";
+import { HIDDEN_VALUE } from "@/lib/member-access";
 import { formatMoney } from "@/lib/money";
 import { marginOnTarget, type PieceCost } from "@/lib/piece-cost";
+
+/** O cartão para quem não tem "Ver valores": só os metros (Fase 18.5). */
+export function HiddenPieceCostCard({ consumption }: { consumption: { note: string | null; check: string | null } }) {
+  return (
+    <section className={`${ui.card} space-y-3`} aria-labelledby="custo-da-peca" data-section="custo-da-peca">
+      <h2 id="custo-da-peca" className={ui.h2}>
+        Custo da peça
+      </h2>
+      <p className="text-sm text-tinta-suave" data-value-hidden>
+        {HIDDEN_VALUE}.
+      </p>
+      {consumption.note && <p className="text-sm">Tecido: {consumption.note}.</p>}
+      {consumption.check && <p className="text-xs text-tinta-suave">Para conferir: {consumption.check}.</p>}
+    </section>
+  );
+}
 
 /** Custo da peça no topo da aba Materiais (Fase 11.10). */
 export function PieceCostCard({

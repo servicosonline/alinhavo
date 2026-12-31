@@ -1,0 +1,177 @@
+/**
+ * O mínimo da API do Supabase sobre o banco dos testes (PGlite com as migrações): responde aos endereços que o
+ * supabase-js monta, como a pessoa logada, então RLS, funções e gatilhos valem de verdade. Só para testes.
+ *
+ * Entende: `select` com colunas, um nível de tabela ligada (pela coluna `<singular>_id`) e `campo->chave`; filtros
+ * eq, neq, in, is, not.is, gt, gte, lt, lte; `order`, `limit`, `offset`, contagem exata, insert, update, delete e rpc.
+ */
+import type { PGlite } from "@electric-sql/pglite";
+import { createClient } from "@supabase/supabase-js";
+import { as, type User } from "../../../supabase/tests-pglite/db";
+import type { Database } from "../src/lib/supabase/database.types";
+
+export type RestCall = { method: string; target: string; select: string; body: unknown };
+
+const RESERVED = new Set(["select", "order", "limit", "offset", "on_conflict", "columns"]);
+const FIXED: Record<string, string> = { collections: "collection_id", products: "product_id", fabrics: "fabric_id", patterns: "pattern_id", contractors: "contractor_id", orgs: "org_id" };
+const ident = (s: string) => {
+  if (!/^[a-z_][a-z0-9_]*$/.test(s)) throw new Error(`nome inesperado: ${s}`);
+  return `"${s}"`;
+};
+
+/** Separa por vírgula, sem entrar nos parênteses. */
+function split(list: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let cur = "";
+  for (const ch of list) {
+    if (ch === "(") depth++;
+    if (ch === ")") depth--;
+    if (ch === "," && depth === 0) {
+      out.push(cur);
+      cur = "";
+    } else cur += ch;
+  }
+  return cur ? [...out, cur] : out;
+}
+
+function columns(select: string, from: string): string {
+  return split(select || "*")
+    .map((c) => {
+      if (c === "*") return `${from}.*`;
+      const rel = /^([a-z_]+)(?:!\w+)?\((.*)\)$/.exec(c);
+      if (rel) {
+        const [, table, inner] = rel as unknown as [string, string, string];
+        return `(select to_jsonb(x) from (select ${columns(inner, "r")} from public.${ident(table)} r where r.id = ${from}.${ident(FIXED[table]!)}) x) as ${ident(table)}`;
+      }
+      const [alias, path] = c.includes(":") ? (c.split(":") as [string, string]) : [null, c];
+      const [col, ...keys] = path.split("->");
+      const expr = `${from}.${ident(col!)}${keys.map((k) => `->'${k.replace(/'/g, "")}'`).join("")}`;
+      return `${expr} as ${ident(alias ?? keys.at(-1) ?? col!)}`;
+    })
+    .join(", ");
+}
+
+function filters(params: URLSearchParams, values: unknown[]): string {
+  const ops: Record<string, string> = { eq: "=", neq: "<>", gt: ">", gte: ">=", lt: "<", lte: "<=" };
+  const parts: string[] = [];
+  for (const [key, raw] of params) {
+    if (RESERVED.has(key)) continue;
+    const not = raw.startsWith("not.");
+    const [, op, value] = /^(\w+)\.([\s\S]*)$/.exec(not ? raw.slice(4) : raw) as unknown as [string, string, string];
+    let sql: string;
+    if (op === "is") sql = `t.${ident(key)} is ${value === "null" ? "null" : value === "true" ? "true" : "false"}`;
+    else if (op === "in") {
+      values.push(split(value.slice(1, -1)).map((v) => v.replace(/^"|"$/g, "")));
+      sql = `t.${ident(key)}::text = any($${values.length}::text[])`;
+    } else if (op === "eq" || op === "neq") {
+      values.push(value);
+      sql = `t.${ident(key)}::text ${ops[op]} $${values.length}::text`;
+    } else if (ops[op]) {
+      sql = `t.${ident(key)} ${ops[op]} '${value.replace(/'/g, "''")}'`;
+    } else throw new Error(`filtro fora do que o teste entende: ${key}=${raw}`);
+    parts.push(not ? `not (${sql})` : sql);
+  }
+  return parts.length ? `where ${parts.join(" and ")}` : "";
+}
+
+const tail = (p: URLSearchParams) => {
+  const order = p.get("order");
+  const by = order ? `order by ${order.split(",").map((o) => `t.${ident(o.split(".")[0]!)} ${o.includes(".desc") ? "desc" : "asc"}`).join(", ")}` : "";
+  return `${by} ${p.get("limit") ? `limit ${Number(p.get("limit"))}` : ""} ${p.get("offset") ? `offset ${Number(p.get("offset"))}` : ""}`;
+};
+
+type Answer = { status: number; body: unknown; headers?: Record<string, string> };
+
+/** Um pedido por vez: o papel e a pessoa valem para a conexão inteira. */
+let queue: Promise<unknown> = Promise.resolve();
+const inLine = <T>(fn: () => Promise<T>): Promise<T> => {
+  const next = queue.then(fn, fn);
+  queue = next.catch(() => undefined);
+  return next;
+};
+
+export async function answerRest(db: PGlite, user: User, call: { method: string; url: string; body: unknown; accept: string; prefer: string }): Promise<Answer> {
+  const url = new URL(call.url);
+  const path = url.pathname.replace(/^\/rest\/v1\//, "");
+  const p = url.searchParams;
+  const one = call.accept.includes("pgrst.object");
+  const values: unknown[] = [];
+  const run = (sql: string) => inLine(() => as(db, user, async (q) => (await q.query<Record<string, unknown>>(sql, values)).rows));
+  const read = async (source: string) => {
+    const list = await run(`select to_jsonb(x) as row from (select ${columns(p.get("select") ?? "*", "t")} from ${source} t ${filters(p, values)} ${tail(p)}) x`);
+    return list.map((r) => r.row);
+  };
+  try {
+    let rows: unknown[];
+    if (path.startsWith("rpc/")) {
+      const name = path.slice(4);
+      const args = (call.body ?? {}) as Record<string, unknown>;
+      const list = Object.keys(args).map((k) => {
+        values.push(args[k]);
+        return `${ident(k)} => $${values.length}`;
+      });
+      const shape = (await db.query<{ set: boolean; composite: boolean }>(
+        "select proretset as set, (select typtype = 'c' from pg_type where oid = prorettype) as composite from pg_proc where pronamespace = 'public'::regnamespace and proname = $1",
+        [name],
+      )).rows[0];
+      if (!shape) return { status: 404, body: { code: "PGRST202", message: `sem a função ${name}` } };
+      if (!shape.set) {
+        const [r] = await run(`select ${shape.composite ? "to_jsonb(v)" : "v"} as row from ${shape.composite ? "" : "(select "}public.${ident(name)}(${list.join(", ")})${shape.composite ? " v" : " as v) s"}`);
+        return { status: 200, body: r?.row ?? null };
+      }
+      rows = await read(`public.${ident(name)}(${list.join(", ")})`);
+    } else if (call.method === "GET" || call.method === "HEAD") {
+      rows = await read(`public.${ident(path)}`);
+    } else {
+      const table = `public.${ident(path)}`;
+      const back = `returning *`;
+      let sql: string;
+      if (call.method === "DELETE") sql = `delete from ${table} t ${filters(p, values)} ${back}`;
+      else {
+        const body = call.body as Record<string, unknown> | Record<string, unknown>[];
+        const cols = Object.keys(Array.isArray(body) ? body[0]! : body).map(ident);
+        values.push(JSON.stringify(body));
+        sql =
+          call.method === "POST"
+            ? `insert into ${table} (${cols.join(", ")}) select ${cols.join(", ")} from ${Array.isArray(body) ? "jsonb_populate_recordset" : "jsonb_populate_record"}(null::${table}, $1::jsonb) ${back}`
+            : `update ${table} t set ${cols.map((c) => `${c} = (jsonb_populate_record(null::${table}, $1::jsonb)).${c}`).join(", ")} ${filters(p, values)} ${back}`;
+      }
+      if (!call.prefer.includes("return=representation")) {
+        await run(sql.replace(` ${back}`, ""));
+        return { status: 204, body: null };
+      }
+      rows = await run(sql);
+    }
+    if (one) return rows[0] ? { status: 200, body: rows[0] } : { status: 406, body: { code: "PGRST116", message: "The result contains 0 rows" } };
+    return { status: 200, body: rows, headers: { "content-range": `${rows.length ? `0-${rows.length - 1}` : "*"}/${rows.length}` } };
+  } catch (e) {
+    const err = e as { code?: string; message?: string };
+    return { status: 400, body: { code: err.code ?? "XX000", message: err.message ?? String(e), details: null, hint: null } };
+  }
+}
+
+/** O cliente do Supabase da pessoa, com os pedidos em `calls`. `fail` responde com erro a esses alvos (tabela ou rpc). */
+export function restClient(db: PGlite, user: User, calls: RestCall[] = [], fail: ReadonlySet<string> = new Set()) {
+  const client = createClient<Database>("http://banco.test", "sb_publishable_teste", {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: {
+      fetch: async (input, init) => {
+        const url = new URL(String(input));
+        const headers = new Headers(init?.headers);
+        const body = typeof init?.body === "string" ? (JSON.parse(init.body) as unknown) : null;
+        const target = url.pathname.replace(/^\/rest\/v1\/(rpc\/)?/, "");
+        calls.push({ method: init?.method ?? "GET", target, select: url.searchParams.get("select") ?? "", body });
+        const res: Answer = fail.has(target)
+          ? { status: 400, body: { code: "XX000", message: "falha de teste" } }
+          : url.pathname.startsWith("/rest/")
+            ? await answerRest(db, user, { method: init?.method ?? "GET", url: url.href, body, accept: headers.get("accept") ?? "", prefer: headers.get("prefer") ?? "" })
+            : { status: 404, body: {} };
+        const empty = res.status === 204 || init?.method === "HEAD";
+        return new Response(empty ? null : JSON.stringify(res.body), { status: res.status, headers: { "content-type": "application/json", ...res.headers } });
+      },
+    },
+  });
+  client.auth.getClaims = (async () => ({ data: { claims: { sub: user.id, email: user.email } }, error: null })) as never;
+  return client;
+}

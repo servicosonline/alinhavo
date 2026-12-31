@@ -108,7 +108,7 @@ export const SUPPORT_FAQ: FaqItem[] = [
   },
   {
     q: "Como registro a prova da piloto e lacro a peça para produção?",
-    a: "Na página do produto, aba Provas, registre as provas de caimento no Diário de provas. Com a última prova aprovada, clique em Lacrar piloto: a ficha técnica sai junto, e sai Definitiva quando já há risco do encaixe e grade de corte. Se alguma medida da piloto estiver fora da tolerância, o app pede o motivo.",
+    a: "Na página do produto, aba Provas, registre as provas de caimento no Diário de provas. Com a última prova aprovada, clique em Lacrar piloto: a ficha técnica sai junto, e sai Definitiva quando já há risco do encaixe e grade de corte. Se alguma medida da piloto estiver fora da tolerância, o app pede o motivo. Sem o acesso Ver valores você lacra do mesmo jeito, e a ficha sai depois, gerada por alguém que tenha esse acesso.",
     tags: "diario prova caimento piloto lacre lacrar liberar produção",
   },
   {
@@ -158,12 +158,12 @@ export const SUPPORT_FAQ: FaqItem[] = [
   },
   {
     q: "Como calculo o custo-minuto de costura e monto a sequência operacional?",
-    a: "Em Configurações › Geral, informe o Custo-minuto da fábrica (R$/min). Depois, na aba Materiais do produto, em Sequência operacional, adicione as etapas de costura com máquina e tempo padrão em minutos para calcular o custo pelo minuto costurado e receber um aviso se o valor pago na facção ficar abaixo.",
+    a: "Em Configurações › Geral, informe o Custo-minuto da fábrica (R$/min). Depois, na aba Materiais do produto, em Sequência operacional, adicione as etapas de costura com máquina e tempo padrão em minutos para calcular o custo pelo minuto costurado e receber um aviso se o valor pago na facção ficar abaixo. Sem o acesso Ver valores, dá para montar as etapas e os tempos, mas os custos não aparecem.",
     tags: "custo minuto costurado sequencia operacional costura maquina overloque galoneira faccao poka yoke",
   },
   {
     q: "De onde sai o custo da peça?",
-    a: "Na aba Materiais, o custo usa o consumo do risco do encaixe, na largura do tecido ou de uma OP. Sem risco, vale o medido na piloto; sem piloto, uma estimativa pela área das peças. A ficha técnica faz a mesma conta. Se algo mudou depois da última ficha, a tela avisa: gere outra para os dois ficarem iguais.",
+    a: "Na aba Materiais, o custo usa o consumo do risco do encaixe, na largura do tecido ou de uma OP. Sem risco, vale o medido na piloto; sem piloto, uma estimativa pela área das peças. A ficha técnica faz a mesma conta. Se algo mudou depois da última ficha, a tela avisa: gere outra para os dois ficarem iguais. Para ver o custo e gerar a ficha é preciso o acesso Ver valores; sem ele, a tela, o PDF e a planilha mostram os metros e os materiais, sem os valores em reais.",
     tags: "custo peça preço consumo tecido risco encaixe piloto ficha diferente",
   },
   {

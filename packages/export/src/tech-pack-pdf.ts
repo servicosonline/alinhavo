@@ -1,7 +1,7 @@
 import { PDFDocument, type PDFFont, type PDFPage, rgb, StandardFonts } from "pdf-lib";
 import { brDay, brDayOf } from "./dates";
 import { readFlatSketch, sketchPath, type SketchView } from "./flat-sketch";
-import { cm, consumptionNote, consumptionSource, defaultMeasurementToleranceMm, grams, meters, money, patternShrinkageText, pilotComparison, pilotTitle, PRODUCT_STATUS_PT, SOURCING_MODE_PT, techPackBlocksText, sizeChartEstimateNote, squareMeters, stageMissingText, techPackStageLabel, toleranceCm, type GarmentChart, type TechPackData, washedNote, wasteAlertText } from "./tech-pack";
+import { cm, consumptionNote, consumptionSource, defaultMeasurementToleranceMm, grams, meters, money, patternShrinkageText, pilotComparison, pilotTitle, PRODUCT_STATUS_PT, SOURCING_MODE_PT, techPackBlocksText, sizeChartEstimateNote, squareMeters, stageMissingText, techPackStageLabel, toleranceCm, VALUES_HIDDEN_NOTE, type GarmentChart, type TechPackData, washedNote, wasteAlertText } from "./tech-pack";
 
 /**
  * PDF da ficha técnica (A4 retrato). Fontes padrão do PDF (WinAnsi): o que
@@ -192,7 +192,9 @@ function table(ctx: Ctx, cols: { title: string; width: number; align?: "right" }
   for (const r of rows) draw(r, false);
 }
 
-export async function exportTechPackPdf(data: TechPackData, opts: { number?: number } = {}): Promise<Uint8Array> {
+/** `valuesHidden`: a ficha de quem não vê valores em reais. As colunas e linhas de dinheiro saem, e uma linha diz por quê. */
+export async function exportTechPackPdf(data: TechPackData, opts: { number?: number; valuesHidden?: boolean } = {}): Promise<Uint8Array> {
+  const hidden = opts.valuesHidden === true;
   const doc = await PDFDocument.create();
   doc.setTitle(winAnsiSafe(`Ficha técnica - ${data.product.name}`));
   doc.setCreator("Sartelia");
@@ -224,6 +226,7 @@ export async function exportTechPackPdf(data: TechPackData, opts: { number?: num
   text(ctx, `Grade: ${data.pattern.sizes.join(", ")} (base ${data.pattern.baseSize})   ·   Gerada em ${brDayOf(data.generatedAt)}`, {
     color: SOFT,
   });
+  if (hidden) text(ctx, VALUES_HIDDEN_NOTE, { size: 9, color: SOFT });
   const blocksText = techPackBlocksText(data.pattern.blocks);
   if (blocksText) text(ctx, blocksText, { size: 9, color: SOFT });
   const stageMissing = data.stage === "piloto" ? stageMissingText(data.stageMissing ?? []) : null;
@@ -276,13 +279,13 @@ export async function exportTechPackPdf(data: TechPackData, opts: { number?: num
         f.widthMm && `Largura útil ${cm(f.widthMm)}`,
         f.weightGsm && `${f.weightGsm} g/m²`,
         yieldMPerKg && `Rendimento ${String(yieldMPerKg).replace(".", ",")} m/kg`,
-        f.priceCents != null && `${money(f.priceCents)} por metro`,
-        f.pricePerKgCents != null && `${money(f.pricePerKgCents)} por kg`,
+        !hidden && f.priceCents != null && `${money(f.priceCents)} por metro`,
+        !hidden && f.pricePerKgCents != null && `${money(f.pricePerKgCents)} por kg`,
         (f.shrinkageWarpPct != null || f.shrinkageWeftPct != null) &&
           `Encolhimento: urdume ${String(f.shrinkageWarpPct ?? 0).replace(".", ",")}% · trama ${String(f.shrinkageWeftPct ?? 0).replace(".", ",")}%`,
       ]
         .filter(Boolean)
-        .join("   ·   ") || "Sem largura, gramatura ou preço cadastrados.",
+        .join("   ·   ") || (hidden ? "Sem largura ou gramatura cadastradas." : "Sem largura, gramatura ou preço cadastrados."),
       { color: SOFT },
     );
   }
@@ -295,12 +298,16 @@ export async function exportTechPackPdf(data: TechPackData, opts: { number?: num
       { title: "Área das peças", width: 0.2, align: "right" },
       { title: "Tecido", width: 0.18, align: "right" },
       { title: "Peso", width: 0.14, align: "right" },
-      { title: "Custo tecido", width: 0.16, align: "right" },
-      { title: "Material total", width: 0.16, align: "right" },
+      ...(hidden
+        ? []
+        : [
+            { title: "Custo tecido", width: 0.16, align: "right" as const },
+            { title: "Material total", width: 0.16, align: "right" as const },
+          ]),
     ],
     data.pattern.sizes.map((s) => {
       const c = data.consumption.bySize[s]!;
-      return [s, squareMeters(c.areaMm2), meters(c.meters), grams(c.weightG), money(c.fabricCents), money(data.materialCentsBySize[s] ?? null)];
+      return [s, squareMeters(c.areaMm2), meters(c.meters), grams(c.weightG), ...(hidden ? [] : [money(c.fabricCents), money(data.materialCentsBySize[s] ?? null)])];
     }),
   );
   text(
@@ -325,23 +332,27 @@ export async function exportTechPackPdf(data: TechPackData, opts: { number?: num
       [
         { title: "Item", width: 0.46 },
         { title: "Quantidade", width: 0.18, align: "right" },
-        { title: "Preço unitário", width: 0.18, align: "right" },
-        { title: "Total", width: 0.18, align: "right" },
+        ...(hidden
+          ? []
+          : [
+              { title: "Preço unitário", width: 0.18, align: "right" as const },
+              { title: "Total", width: 0.18, align: "right" as const },
+            ]),
       ],
-      data.trims.map((t) => [t.name, `${String(t.quantity).replace(".", ",")} ${t.unit}`, money(t.unitPriceCents), money(t.totalCents)]),
+      data.trims.map((t) => [t.name, `${String(t.quantity).replace(".", ",")} ${t.unit}`, ...(hidden ? [] : [money(t.unitPriceCents), money(t.totalCents)])]),
     );
-    text(ctx, `Total de aviamentos: ${money(data.trimsCents)}`, { bold: true, x: PAGE.w - MARGIN - 160 });
+    if (!hidden) text(ctx, `Total de aviamentos: ${money(data.trimsCents)}`, { bold: true, x: PAGE.w - MARGIN - 160 });
   }
 
-  if (data.product.mixTier || data.product.targetPriceCents != null || data.product.costCeilingCents != null) {
-    heading(ctx, "Mix, preço-alvo e teto de custo");
+  if (data.product.mixTier || (!hidden && (data.product.targetPriceCents != null || data.product.costCeilingCents != null))) {
+    heading(ctx, hidden ? "Categoria no mix" : "Mix, preço-alvo e teto de custo");
     const tierLabel = data.product.mixTier === "basico" ? "Básico" : data.product.mixTier === "elaborado" ? "Elaborado" : data.product.mixTier === "fashion" ? "Fashion" : null;
     text(
       ctx,
       [
         tierLabel && `Categoria: ${tierLabel}`,
-        data.product.targetPriceCents != null && `Preço-alvo de venda: ${money(data.product.targetPriceCents)}`,
-        data.product.costCeilingCents != null && `Teto de custo industrial: ${money(data.product.costCeilingCents)}`,
+        !hidden && data.product.targetPriceCents != null && `Preço-alvo de venda: ${money(data.product.targetPriceCents)}`,
+        !hidden && data.product.costCeilingCents != null && `Teto de custo industrial: ${money(data.product.costCeilingCents)}`,
       ]
         .filter(Boolean)
         .join("   ·   "),
@@ -349,7 +360,12 @@ export async function exportTechPackPdf(data: TechPackData, opts: { number?: num
     );
   }
 
-  if (data.operations) {
+  if (hidden && data.operations?.wastePct != null) {
+    heading(ctx, "Perda de corte");
+    text(ctx, `${String(data.operations.wastePct).replace(".", ",")}%`, { color: SOFT });
+  }
+
+  if (!hidden && data.operations) {
     heading(ctx, "Custos operacionais e custo industrial");
     const op = data.operations;
     text(
@@ -393,14 +409,14 @@ export async function exportTechPackPdf(data: TechPackData, opts: { number?: num
         ctx,
         [
           `Tempo padrão total: ${String(ms.totalMinutes).replace(".", ",")} min`,
-          ms.minuteCostCents != null && `Custo-minuto da fábrica: ${money(ms.minuteCostCents)}/min`,
-          ms.calculatedSewingCents != null && `Custo pelo minuto costurado: ${money(ms.calculatedSewingCents)}/peça`,
+          !hidden && ms.minuteCostCents != null && `Custo-minuto da fábrica: ${money(ms.minuteCostCents)}/min`,
+          !hidden && ms.calculatedSewingCents != null && `Custo pelo minuto costurado: ${money(ms.calculatedSewingCents)}/peça`,
         ]
           .filter(Boolean)
           .join("   ·   "),
         { color: SOFT },
       );
-      if (ms.belowMinuteCostAlert) {
+      if (!hidden && ms.belowMinuteCostAlert) {
         text(
           ctx,
           `Atenção: o valor de costura informado (${money(data.operations?.sewingCents ?? 0)}/peça) está ${money(ms.deficitPerPieceCents)} abaixo do custo-minuto para ${String(ms.totalMinutes).replace(".", ",")} min de costura (${money(ms.calculatedSewingCents)}/peça).`,
