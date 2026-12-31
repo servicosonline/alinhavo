@@ -17,14 +17,14 @@ export function LegalLinks({ className = "hover:text-tinta" }: { className?: str
 }
 
 /** Os dois links no meio de uma frase. Abrem em outra aba para não perder o que já foi digitado. */
-export function LegalNames() {
+export function LegalNames({ joiner = "e a" }: { joiner?: string }) {
   const cls = "underline underline-offset-2 hover:text-tinta";
   return (
     <>
       <a href="/termos" target="_blank" rel="noopener" className={cls}>
         Termos de Uso
       </a>{" "}
-      e a{" "}
+      {joiner}{" "}
       <a href="/privacidade" target="_blank" rel="noopener" className={cls}>
         Política de Privacidade
       </a>

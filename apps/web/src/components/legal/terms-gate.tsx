@@ -27,7 +27,7 @@ export async function TermsGate({ children }: { children: React.ReactNode }) {
     <Container size="form" className="lg:py-16">
       <h1 className={ui.h1}>{before ? "Os termos mudaram" : "Antes de continuar"}</h1>
       <p className={`mt-3 ${ui.muted}`}>
-        {before ? "Publicamos uma versão nova. Leia e aceite para continuar usando a Sartelia." : "Leia e aceite as regras de uso da Sartelia. É só desta vez."} Seus moldes e dados continuam guardados.
+        {before ? "Publicamos uma versão nova. Leia e aceite para continuar usando a Sartelia. Seus moldes e dados continuam guardados." : "Leia e aceite as regras de uso da Sartelia."}
       </p>
       <div className={`mt-6 ${ui.card}`}>
         <TermsForm version={LEGAL_VERSION} email={user.email} />

@@ -17,7 +17,7 @@ export function TermsForm({ version, email }: { version: string; email: string }
         <label className="flex items-start gap-3 text-sm">
           <input type="checkbox" name="accept" value="1" required className="mt-0.5 size-4 shrink-0 accent-tinta" />
           <span>
-            Li e aceito os <LegalNames />.
+            Aceito os <LegalNames joiner="e confirmo que li a" />.
           </span>
         </label>
         {state?.error && (
