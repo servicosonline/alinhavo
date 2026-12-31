@@ -41,6 +41,17 @@ O botão "Continuar com o Google" só aparece com `GOOGLE_LOGIN=1` na Vercel. **
 
 Sem a **verificação da marca** no Google, a tela dele mostra o endereço `….supabase.co` no lugar do nome Sartelia. Ela pede página inicial e política de privacidade publicadas em sartelia.com.
 
+### Termos de uso e política de privacidade
+
+As páginas `/termos` e `/privacidade`, os links do rodapé e o aceite no painel já existem, **desligados** até os textos revisados entrarem. Para ligar:
+
+1. Em `apps/web/src/content/legal-text.ts`, ponha os dois textos em Markdown simples (títulos `##`, listas `- `, tabelas, **negrito** e links), sem o título da página. O teste `legal.test.ts` recusa marca de rascunho e lacuna entre colchetes.
+2. Em `legal-version.ts`, ponha o dia em que passam a valer (`"AAAA-MM-DD"`).
+3. Confira no computador e abra um PR. O repositório é público: o texto fica à vista desde o envio, então rascunho nunca entra.
+4. Com o PR na `main`, todo mundo, também quem já tem conta, aceita no próximo acesso ao painel. O registro fica em `legal_acceptances`.
+
+Mudou algo importante no texto, troque também a versão: o aceite é pedido de novo.
+
 ## 2. Ligar o projeto local ao Supabase
 
 No terminal, na pasta do projeto:

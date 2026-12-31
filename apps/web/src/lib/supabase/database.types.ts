@@ -1255,6 +1255,12 @@ export type Database = {
         Update: never;
         Relationships: [];
       };
+      legal_acceptances: {
+        Row: { user_id: string; email: string; version: string; accepted_at: string };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       referral_codes: {
         Row: { user_id: string; code: string; created_at: string };
         Insert: never;
@@ -1757,6 +1763,7 @@ export type Database = {
       };
       revoke_tracking_link: { Args: { p_id: string }; Returns: undefined };
       public_tracking: { Args: { p_token: string }; Returns: unknown };
+      accept_legal: { Args: { p_version: string }; Returns: undefined };
       touch_tracking: { Args: { p_token: string }; Returns: undefined };
       create_contractor_link: { Args: { p_contractor_id: string; p_days?: number | null }; Returns: { id: string; token: string }[] };
       revoke_contractor_link: { Args: { p_id: string }; Returns: undefined };

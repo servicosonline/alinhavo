@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
+import { LegalNotice } from "@/components/legal/legal-links";
 import { SubmitButton } from "@/components/submit-button";
 import { ui } from "@/components/ui";
 import { MIN_PASSWORD } from "@/lib/password-auth";
@@ -54,6 +55,8 @@ export function LoginForm({ next, mode, onMode: setMode, google }: { next: strin
           </button>
         )}
       </p>
+      {/* O Google e o link por e-mail também criam conta, em qualquer aba. */}
+      {mode !== "esqueci" && <LegalNotice />}
     </div>
   );
 }
