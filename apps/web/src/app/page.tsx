@@ -7,6 +7,8 @@ import { siteUrl } from "@/lib/site-url";
 import { homeStructuredData } from "@/lib/structured-data";
 import { Carretel, FichaPronta, FitaMetrica, Manequim, ManequimGiro, RiscoEncaixe, RoloDesenrolando, RoloTecido, SimboloEmPartes, Tesoura } from "@/components/landing/art";
 import { InstallApp } from "@/components/install-app";
+import { CompanyLine } from "@/components/company-line";
+import { LegalLinks } from "@/components/legal/legal-links";
 import { BrandLogo, BrandSymbol } from "@/components/brand-mark";
 import { SavingsCalculator } from "@/components/landing/calculator";
 import { PlanCards } from "@/components/landing/plan-cards";
@@ -832,7 +834,8 @@ export default function Home() {
           <InstallApp className="text-papel/80 hover:text-papel" />
           <Link href="/estilistas" className="text-papel/80 hover:text-papel">Para estilistas</Link>
           <Link href="/confeccoes" className="text-papel/80 hover:text-papel">Para donos de confecção</Link>
-          <span className="ml-auto">Paulo Tecnologia em Vendas LTDA · Blumenau/SC</span>
+          <LegalLinks className="text-papel/80 hover:text-papel" />
+          <CompanyLine />
         </div>
       </footer>
     </main>

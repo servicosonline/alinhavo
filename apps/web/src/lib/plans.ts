@@ -64,7 +64,7 @@ export const PLANS: readonly Plan[] = [
     id: "gratis",
     nome: "Grátis",
     publico: "Para conhecer com um molde de verdade.",
-    recursos: ["1 molde salvo, para sempre", "Molde e Prova 3D"],
+    recursos: ["1 molde salvo, para sempre", "Molde e Prova 3D", "Baixa os seus moldes em DXF-AAMA e PDF 1:1"],
     precoPorUsuarioCents: 0,
     minUsuarios: 1,
     maxUsuarios: 1,
@@ -185,14 +185,15 @@ export type PlanFeature =
   | "aprovacao" // aprovação por link
   | "scan" // Scan de molde de papel
   | "importar" // importar DXF-AAMA (versão com origem `importacao`)
-  | "exportar" // DXF-AAMA e PDF 1:1 (só na tela: o arquivo sai do navegador)
+  | "exportar" // DXF-AAMA e PDF 1:1, em todos os planos (só na tela: o arquivo sai do navegador)
   | "colecao" // coleção, produtos, ficha técnica, tecidos, comentários, IA, acompanhamento
   | "encaixe" // encaixe e fila de riscos
   | "api" // chaves de API e webhooks
   | "producao"; // facções, pagamentos e (nas próximas etapas da Fase 11) OP e estoque de rolos
 
 const FEATURES: Record<PlanId, readonly PlanFeature[]> = {
-  gratis: [],
+  // O molde é da pessoa: baixar o que já criou não depende de pagar (30/12/2026).
+  gratis: ["exportar"],
   modelista: ["moldes", "equipe", "aprovacao", "scan", "importar", "exportar"],
   estilista: ["moldes", "equipe", "aprovacao", "colecao"],
   confeccao: ["moldes", "equipe", "aprovacao", "scan", "importar", "exportar", "colecao", "encaixe", "api", "producao"],
