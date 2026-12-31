@@ -201,15 +201,20 @@ export async function setProductDue(formData: FormData) {
   revalidatePath(ctx.back);
 }
 
-export async function linkProductPattern(formData: FormData) {
-  const ctx = await simple(formData);
-  const productId = formData.get("productId");
+export async function linkProductPattern(orgId: string, productId: string, back: string, _prev: FormState, formData: FormData): Promise<FormState> {
   const raw = formData.get("patternId");
-  const patternId = raw === "" || raw === null ? null : isUuid(raw) ? raw : undefined;
-  if (!ctx || !isUuid(productId) || patternId === undefined) return;
+  const patternId = raw === "" ? null : isUuid(raw) ? raw : undefined;
+  if (!isUuid(orgId) || !isUuid(productId) || patternId === undefined || !back.startsWith(`/painel/${orgId}/`)) return { error: "Pedido inválido." };
+  const supabase = await ready(back);
+  if (!supabase) return { error: NO_CONFIG };
   // FK composta impede molde de outra organização; índice único, molde em dois produtos.
-  await ctx.supabase.from("products").update({ pattern_id: patternId }).eq("id", productId).eq("org_id", ctx.orgId);
-  revalidatePath(ctx.back);
+  const { data, error } = await supabase.from("products").update({ pattern_id: patternId }).eq("id", productId).eq("org_id", orgId).select("id");
+  if (error?.code === "23505") return { error: "Este molde já está ligado a outro produto. Recarregue a página para ver os moldes livres." };
+  if (error) return { error: dbErrorMessage(error, { noPermission: NO_PERMISSION, fallback: "Não foi possível ligar o molde. Tente de novo." }) };
+  // Sem permissão, a RLS não acha a linha e não dá erro.
+  if (data.length === 0) return { error: NO_PERMISSION };
+  revalidatePath(back);
+  return { ok: patternId ? "Molde ligado." : "Produto sem molde." };
 }
 
 export async function toggleMilestone(formData: FormData) {

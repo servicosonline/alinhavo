@@ -5,7 +5,7 @@
  */
 import { validatePattern, type PatternDocument } from "@alinhavo/geometry";
 import type { FittingAdjustment } from "../supabase/database.types";
-import { applyProvaAdjustment, edgeTitle, type AppliedAdjustment, type ProvaAdjustment } from "./adjustment";
+import { adjustmentAction, applyProvaAdjustment, edgeTitle, type AppliedAdjustment, type ProvaAdjustment } from "./adjustment";
 
 // Os mesmos limites do banco (private.valid_fitting_adjustments e request_pattern_adjustment).
 export const REQUEST_ADJUSTMENTS_MAX = 30;
@@ -84,12 +84,12 @@ function adjustmentLabel(doc: PatternDocument, a: FittingAdjustment): string {
   return titles[0]!.slice(0, LABEL_MAX - tail.length) + tail;
 }
 
-export type LabeledAdjustment = FittingAdjustment & { label: string };
+export type LabeledAdjustment = FittingAdjustment & { label: string; action?: ReturnType<typeof adjustmentAction> };
 
 /**
  * Refaz os ajustes, na ordem, a partir do molde da versão pedida. Inteiro ou nada: null se alguma borda não se
  * mover ou se o molde do fim tiver erro. O encolhimento é sempre o do próprio molde, nunca o que veio no pedido.
- * O texto de cada ajuste usa os nomes das bordas do momento dele.
+ * O texto e a ação de cada ajuste usam os nomes das bordas do momento dele.
  */
 export function replayAdjustments(doc: PatternDocument, list: readonly FittingAdjustment[]): { doc: PatternDocument; adjustments: LabeledAdjustment[] } | null {
   let next = doc;
@@ -106,7 +106,7 @@ export function replayAdjustments(doc: PatternDocument, list: readonly FittingAd
       washed,
     });
     if (r.skipped.length > 0 || r.applied.length !== a.edges.length) return null;
-    adjustments.push({ ...a, ...(washed ? { washed } : {}), label: adjustmentLabel(next, a) });
+    adjustments.push({ ...a, ...(washed ? { washed } : {}), label: adjustmentLabel(next, a), action: adjustmentAction(next, a) });
     next = r.doc;
   }
   return adjustments.length > 0 && validatePattern(next).length === 0 ? { doc: next, adjustments } : null;

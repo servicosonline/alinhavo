@@ -43,10 +43,9 @@ import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import {
   acceptSuggestedStatus,
-  linkProductPattern,
   setProductDue,
 } from "../../colecoes/actions";
-import { ProductStatusForm } from "../../colecoes/product-forms";
+import { ProductPatternForm, ProductStatusForm } from "../../colecoes/product-forms";
 import { NarrowRollOverrides, PilotOverrides } from "../../producao/pilot-overrides";
 import { DueChip } from "../../colecoes/[collectionId]/products-view";
 import { deleteTrim, setProductFabric } from "../actions";
@@ -285,6 +284,7 @@ async function Produto({
     supabase.rpc("ai_limit_for", { p_org_id: orgId, p_kind: "foto_catalogo" }),
     supabase
       .from("product_fittings")
+      // A versão provada vem à parte, em loadDiaryAdjustments.
       .select("id, org_id, product_id, number, fitted_on, fitted_by, size, grain_note, hang_note, line_note, balance_note, ease_note, donning_note, note, result, photos, created_at, updated_at")
       .eq("product_id", p.id)
       .eq("org_id", orgId)
@@ -740,38 +740,15 @@ async function Produto({
                 )}
               </p>
               {canEdit && !sealed && (
-                <form
+                <ProductPatternForm
                   key={`molde-${p.pattern_id ?? ""}`}
-                  action={linkProductPattern}
-                  className="flex flex-wrap items-end gap-2"
-                >
-                  <input type="hidden" name="orgId" value={orgId} />
-                  <input type="hidden" name="back" value={back} />
-                  <input type="hidden" name="productId" value={p.id} />
-                  <label className="block">
-                    <span className={ui.label}>Ligar a um molde</span>
-                    <select
-                      name="patternId"
-                      defaultValue={p.pattern_id ?? ""}
-                      className={ui.input}
-                    >
-                      <option value="">Sem molde</option>
-                      {patterns
-                        .filter(
-                          (m) =>
-                            !takenBy.has(m.id) || takenBy.get(m.id) === p.id,
-                        )
-                        .map((m) => (
-                          <option key={m.id} value={m.id}>
-                            {m.name}
-                          </option>
-                        ))}
-                    </select>
-                  </label>
-                  <SubmitButton variant="ghost" pendingText="…">
-                    Ligar
-                  </SubmitButton>
-                </form>
+                  orgId={orgId}
+                  productId={p.id}
+                  back={back}
+                  patternId={p.pattern_id}
+                  patterns={patterns.filter((m) => !takenBy.has(m.id) || takenBy.get(m.id) === p.id).map(({ id, name }) => ({ id, name }))}
+                  label="Ligar a um molde"
+                />
               )}
               {!pattern && canEditPatterns(member) && (
                 <p className="text-xs text-tinta-suave">
