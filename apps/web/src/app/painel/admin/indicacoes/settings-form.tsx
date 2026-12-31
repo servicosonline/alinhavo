@@ -76,7 +76,8 @@ export function ReferralSettingsForm({ settings, canEdit }: { settings: Referral
         disabled={!canEdit}
       />
       <p className="text-xs text-tinta-suave">
-        O desconto nasce no primeiro pagamento da pessoa indicada, com as regras daquele momento. Percentual de 0 a 100; valor fixo até R$ 1.000,00;
+        O desconto nasce no primeiro pagamento da pessoa indicada, com as regras daquele momento, e entra na renovação seguinte: um por
+        mensalidade, sem passar do valor dela. No anual, cada mensalidade é 1/12 do ano. Percentual de 0 a 100; valor fixo até R$ 1.000,00;
         0 = sem desconto daquele lado.
       </p>
       {canEdit ? <SubmitButton pendingText="Salvando…">Salvar regras</SubmitButton> : <p className={ui.muted}>Só o superadmin dono muda as regras.</p>}

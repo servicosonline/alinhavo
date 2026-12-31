@@ -1,20 +1,70 @@
 import { ui } from "@/components/ui";
 import { getOrigin } from "@/lib/origin";
-import { REFERRAL_DAYS, REFERRAL_STATUS_LABEL, referralRules, whatsappShareUrl } from "@/lib/referral";
+import { REFERRAL_DAYS, REFERRAL_STATUS_LABEL, creditView, referralRules, whatsappShareUrl } from "@/lib/referral";
 import { createClient } from "@/lib/supabase/server";
+import type { ReferralCreditRow } from "@/lib/supabase/database.types";
 import { CopyLink } from "../[orgId]/copy-link";
 
 const dia = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "short", year: "numeric" });
 
+const ORIGIN = { quem_indicou: "Por uma indicação sua", indicado: "Por ter vindo indicado" } as const;
+
+/** Os descontos que a pessoa ganhou e em que pé está cada um. */
+export function CreditList({ credits }: { credits: ReferralCreditRow[] }) {
+  return (
+    <div className="space-y-1" data-referral-credits>
+      <h3 className="text-sm font-medium">Seus descontos</h3>
+      <ul className="divide-y divide-tinta/10">
+        {credits.map((c) => {
+          const v = creditView(c);
+          return (
+            <li key={c.id} className="space-y-1 py-2 text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span>{v.title}</span>
+                <span className="flex items-center gap-2">
+                  {!c.livemode && <span className={ui.tag}>Teste</span>}
+                  <span className={ui.tag}>{v.label}</span>
+                </span>
+              </div>
+              <p className="text-xs text-tinta-suave">
+                {ORIGIN[c.side]}, em {dia.format(new Date(c.created_at))}.{v.detail && ` ${v.detail}`}
+              </p>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
 /**
- * "Indique e ganhe" em Minha conta: o link da pessoa, as regras do momento (configuradas pelo superadmin) e quem ela
- * indicou, com o e-mail mascarado. Com o programa desligado, não aparece.
+ * "Indique e ganhe" em Minha conta: o link da pessoa, as regras do momento (configuradas pelo superadmin), os descontos
+ * que ela ganhou e quem ela indicou, com o e-mail mascarado. Com o programa desligado, só aparecem os descontos já ganhos.
  */
 export async function ReferralSection({ cardClass }: { cardClass: string }) {
   const supabase = await createClient();
-  const { data: settings } = await supabase.from("referral_settings").select("*").maybeSingle();
+  const [{ data: settings }, { data: credits, error: creditsError }] = await Promise.all([
+    supabase.from("referral_settings").select("*").maybeSingle(),
+    supabase.rpc("my_referral_credits"),
+  ]);
   const rules = referralRules(settings);
-  if (!rules) return null;
+  const mine = creditsError ? (
+    <p className={ui.error}>Não conseguimos carregar os seus descontos agora. Atualize a página.</p>
+  ) : (
+    credits.length > 0 && <CreditList credits={credits} />
+  );
+  if (!rules) {
+    // Desligado e sem nada ganho: não aparece. A falha de leitura também não, para não anunciar um programa fechado.
+    if (!credits?.length) return null;
+    return (
+      <section className={cardClass} aria-labelledby="conta-indicacao" data-referral="desligado">
+        <h2 id="conta-indicacao" className={ui.eyebrow}>
+          Indicação
+        </h2>
+        {mine}
+      </section>
+    );
+  }
   const [{ data: code }, { data: referrals }, origin] = await Promise.all([supabase.rpc("my_referral_code"), supabase.rpc("my_referrals"), getOrigin()]);
   if (!code) return null;
   const link = `${origin}/i/${code}`;
@@ -28,10 +78,12 @@ export async function ReferralSection({ cardClass }: { cardClass: string }) {
         {rules.referrer && <p>{rules.referrer}</p>}
         {rules.referred && <p>{rules.referred}</p>}
         <p className="text-xs text-tinta-suave">
-          Vale para conta nova, criada pelo seu link em até {REFERRAL_DAYS} dias. O desconto entra quando a pessoa fizer o primeiro pagamento.
+          Vale para conta nova, criada pelo seu link em até {REFERRAL_DAYS} dias. O desconto é garantido quando a pessoa fizer o primeiro
+          pagamento e entra na renovação, um por mensalidade. No plano anual, cada mensalidade é 1/12 do valor do ano.
           Regras provisórias, sujeitas ao regulamento do programa.
         </p>
       </div>
+      {mine}
       <CopyLink link={link} label="Seu link de indicação" />
       <a href={whatsappShareUrl(link)} target="_blank" rel="noreferrer" className={`${ui.buttonGhost} inline-flex`}>
         Mandar pelo WhatsApp

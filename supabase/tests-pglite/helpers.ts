@@ -1,4 +1,5 @@
 import type { PGlite } from "@electric-sql/pglite";
+import type { CreditDeps } from "../functions/stripe-webhook/credit";
 import { as, type User } from "./db";
 
 export type Org = { id: string; name: string };
@@ -38,3 +39,11 @@ export async function contar(db: PGlite, user: User | null, sql: string, params:
 export async function lacrarPiloto(db: PGlite, productId: string) {
   await db.query("update public.products set sealed_at = now() where id = $1", [productId]);
 }
+
+/** A stripe-webhook sem crédito de indicação: qualquer chamada ao Stripe por causa dele é erro. */
+export const semCredito = (): CreditDeps => {
+  const nunca = async () => {
+    throw new Error("sem crédito, não deveria mexer na fatura");
+  };
+  return { creditOpen: async () => false, invoiceOpen: async () => false, settle: async () => "nada", reserve: nunca, invoice: nunca, lines: nunca, items: nunca, addItem: nunca, yearly: nunca };
+};

@@ -13,13 +13,17 @@
  * mais velha que a já aplicada.
  *
  * Fatura paga (invoice.paid) é diferente: ela não muda mais, então vale a que vem no próprio aviso
- * assinado, sem busca. Vai para a lista de notas a emitir (record_billing_invoice).
+ * assinado, sem busca. Vai para a lista de notas a emitir (record_billing_invoice), e a primeira de verdade
+ * faz nascer o crédito de indicação (gatilho no banco). O desconto da indicação entra na fatura de renovação
+ * pelo invoice.created e tem baixa aqui: ver credit.ts.
  *
  * Falhou a busca ou a gravação: 500, e o Stripe tenta de novo por até 3 dias.
  *
  * Lógica pura (sem Deno nem Supabase): `index.ts` liga às dependências reais;
  * os testes passam dependências falsas.
  */
+
+import { applyCredit, CREATED_EVENT, DEAD_EVENTS, settleCredit, type CreditDeps, type InvoiceNotice } from "./credit.ts";
 
 export const SIGNATURE_TOLERANCE_S = 300;
 
@@ -112,6 +116,7 @@ export type Deps = {
   subscription(id: string): Promise<StripeSubscription>;
   apply(args: Applied): Promise<string>;
   recordInvoice(args: PaidInvoice): Promise<string>;
+  credit: CreditDeps;
   /** Agora, em ms. */
   now(): number;
   log(message: string): void;
@@ -239,11 +244,24 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
   if (typeof id !== "string" || typeof type !== "string") return json(400, { error: "Aviso ilegível." });
   if (type === INVOICE_EVENT) {
     try {
-      const paid = toPaidInvoice(event.data?.object as StripeInvoice);
-      return json(200, { resultado: paid ? await deps.recordInvoice(paid) : "sem-valor" });
+      const invoice = event.data?.object as StripeInvoice;
+      const paid = toPaidInvoice(invoice);
+      const resultado = paid ? await deps.recordInvoice(paid) : "sem-valor";
+      // Também na fatura zerada (o desconto pode ter coberto tudo) e na repetida (a baixa pode ter falhado antes).
+      const credito = await settleCredit(invoice.id, deps.credit);
+      return json(200, credito ? { resultado, credito } : { resultado });
     } catch (e) {
       deps.log(`[stripe] ${type} ${String(subscriptionId)} falhou: ${e instanceof Error ? e.message : "erro"}`);
       return json(500, { error: "Não foi possível registrar a cobrança." });
+    }
+  }
+  if (type === CREATED_EVENT || DEAD_EVENTS.includes(type)) {
+    try {
+      const notice = event.data?.object as InvoiceNotice;
+      return json(200, { resultado: type === CREATED_EVENT ? await applyCredit(notice, deps.credit) : await deps.credit.settle(String(notice.id), false) });
+    } catch (e) {
+      deps.log(`[stripe] ${type} ${String(subscriptionId)} falhou: ${e instanceof Error ? e.message : "erro"}`);
+      return json(500, { error: "Não foi possível tratar o desconto da indicação." });
     }
   }
   if (!HANDLED_EVENTS.includes(type)) return json(200, { resultado: "ignorado" });
