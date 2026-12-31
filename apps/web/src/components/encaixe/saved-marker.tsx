@@ -28,6 +28,7 @@ export function SavedMarker({
   canEdit,
   lockedReason,
   priceCentsPerMeter,
+  valuesHidden,
   weightGsm,
   reference,
 }: {
@@ -43,6 +44,7 @@ export function SavedMarker({
   /** Por que este risco não pode mais ser mexido (o molde mudou); null = pode. */
   lockedReason: string | null;
   priceCentsPerMeter: number | null;
+  valuesHidden: boolean;
   weightGsm: number | null;
   reference: MarkerReference;
 }) {
@@ -64,7 +66,7 @@ export function SavedMarker({
   return (
     <div className="space-y-3" data-saved-marker>
       {edit.current && <MarkerNumbers layout={shown} />}
-      <MarkerEconomics orgId={orgId} layout={shown} sizes={sizes} priceCentsPerMeter={priceCentsPerMeter} weightGsm={weightGsm} reference={reference} />
+      <MarkerEconomics orgId={orgId} layout={shown} sizes={sizes} priceCentsPerMeter={priceCentsPerMeter} valuesHidden={valuesHidden} weightGsm={weightGsm} reference={reference} />
       {edit.current ? <MarkerEditor edit={edit} sizes={sizes} disabled={saving} /> : <MarkerView layout={layout} sizes={sizes} conflicts={savedConflicts} />}
       <MatchReport layout={shown} />
       {savedConflicts.length > 0 && (

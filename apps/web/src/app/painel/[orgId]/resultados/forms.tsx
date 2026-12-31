@@ -2,6 +2,7 @@
 
 import { useActionState, useId } from "react";
 import { ActionForm } from "@/components/action-form";
+import { HiddenField } from "@/components/hidden-field";
 import { SubmitButton } from "@/components/submit-button";
 import { ui, type FormState } from "@/components/ui";
 import { savePilotsCut, saveRoiSettings, type PilotsCutState } from "./actions";
@@ -49,20 +50,27 @@ export interface BaselineValues {
   goal: string;
 }
 
-/** "Como era antes": os mesmos campos do simulador da página inicial, e a meta. */
-export function BaselineForm({ orgId, v, readOnly }: { orgId: string; v: BaselineValues; readOnly: boolean }) {
+/**
+ * "Como era antes": os mesmos campos do simulador da página inicial, e a meta. Sem "Ver valores", os três campos em
+ * reais não vêm, e não há o que salvar: só dono e admin salvam, e eles sempre veem (Fase 18.5).
+ */
+export function BaselineForm({ orgId, v, readOnly, canSeeValues }: { orgId: string; v: BaselineValues; readOnly: boolean; canSeeValues: boolean }) {
   const [state, action, pending] = useActionState(saveRoiSettings.bind(null, orgId), undefined);
   return (
     <ActionForm action={action} state={state} pending={pending} resetOnOk={false} className="space-y-5">
       <fieldset disabled={readOnly} className="grid gap-4 sm:grid-cols-2">
         <Field name="pilots_per_month" label="Pilotos cortados por mês" value={v.pilots} />
         <Field name="fabric_per_pilot_m" label="Tecido por piloto" unit="m" value={v.fabric} />
-        <Field name="price_per_meter" label="Preço do metro" prefix="R$" value={v.price} />
+        {canSeeValues ? <Field name="price_per_meter" label="Preço do metro" prefix="R$" value={v.price} /> : <HiddenField label="Preço do metro" />}
         <Field name="hours_per_pilot" label="Horas por piloto" unit="h" value={v.hours} />
-        <Field name="hour_rate" label="Valor da hora" prefix="R$" value={v.rate} />
+        {canSeeValues ? <Field name="hour_rate" label="Valor da hora" prefix="R$" value={v.rate} /> : <HiddenField label="Valor da hora" />}
         <Field name="monthly_fabric_m" label="Tecido da produção por mês" unit="m" value={v.monthly} />
         <Field name="efficiency_pct" label="Aproveitamento do risco" unit="%" value={v.efficiency} />
-        <Field name="goal" label="Meta de economia por mês" prefix="R$" value={v.goal} />
+        {canSeeValues ? (
+          <Field name="goal" label="Meta de economia por mês" prefix="R$" value={v.goal} />
+        ) : (
+          <HiddenField label="Meta de economia por mês" />
+        )}
       </fieldset>
       {!readOnly && <SubmitButton pendingText="Salvando…">Salvar números</SubmitButton>}
       <Message state={state} />
