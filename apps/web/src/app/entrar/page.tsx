@@ -5,6 +5,7 @@ import { Pique } from "@/components/icons";
 import { Container, Loading, NotConfigured, PageShell } from "@/components/page-shell";
 import { ui } from "@/components/ui";
 import { TRIAL_DAYS } from "@/lib/plans";
+import { googleLoginOn } from "@/lib/google-login";
 import { safeNext } from "@/lib/safe-next";
 import { homeFor, readOrigin, signupPitch, type SignupPitch } from "@/lib/signup-origin";
 import { siteUrl } from "@/lib/site-url";
@@ -19,6 +20,7 @@ export async function generateMetadata({ searchParams }: PageProps<"/entrar">): 
 
 const ERROS: Record<string, string> = {
   link: "Esse link de acesso não vale mais. Entre com a senha ou peça um novo link.",
+  google: "Não conseguimos entrar com o Google. Tente de novo ou use o seu e-mail.",
 };
 
 /*
@@ -75,9 +77,15 @@ function Apresentacao({ pitch }: { pitch: SignupPitch }) {
       <span className="alinhavo mt-6 w-36" aria-hidden="true" />
       <ul className="mt-7 space-y-3 text-[15px]">
         {pitch.points.map((p) => (
-          <li key={p} className="flex items-center gap-3">
+          <li key={typeof p === "string" ? p : p.area} className="flex items-center gap-3">
             <Pique />
-            {p}
+            {typeof p === "string" ? (
+              p
+            ) : (
+              <span>
+                <strong className="font-semibold">{p.area}:</strong> {p.text}
+              </span>
+            )}
           </li>
         ))}
       </ul>
@@ -102,6 +110,7 @@ async function Formulario({ searchParams }: Props) {
       next={safeNext(params.next, homeFor(readOrigin(params.de)))}
       initialMode={params.modo === "criar" ? "criar" : "entrar"}
       trialDays={TRIAL_DAYS}
+      google={googleLoginOn()}
       error={typeof params.erro === "string" ? ERROS[params.erro] : undefined}
     />
   );

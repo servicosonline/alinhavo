@@ -13,8 +13,12 @@ describe("de onde a pessoa veio até criar a conta", () => {
   it("sem origem, o endereço, o destino e o texto são os de sempre", () => {
     expect(signupHref()).toBe("/entrar?modo=criar");
     expect(homeFor(null)).toBe("/painel");
-    expect(signupPitch(null, 15).eyebrow).toBe("Molde · Prova 3D · Encaixe");
     expect(signupPitch(null, 15).demo.href).toBe("/experimentar");
+  });
+
+  it("sem origem, o texto fala com a confecção inteira, uma linha por área", () => {
+    const { points } = signupPitch(null, 15);
+    expect(points.flatMap((p) => (typeof p === "string" ? [] : [p.area]))).toEqual(["Criação", "Modelagem", "Corte", "Facção"]);
   });
 
   it("de /estilistas: fala do trabalho dela e chega ao painel com os passos dela, passando pelo safeNext", () => {

@@ -16,7 +16,7 @@ export function SubmitButton({
 }: {
   children: React.ReactNode;
   pendingText?: string;
-  variant?: "primary" | "accent" | "ghost";
+  variant?: "primary" | "accent" | "secondary" | "ghost";
   /** Ocupa a largura toda (formulário de um campo só, como o de entrar). */
   block?: boolean;
   /** Ainda não dá para enviar (falta preencher algo). */
@@ -39,7 +39,7 @@ export function SubmitButton({
       value={value}
       disabled={!ready || pending || disabled}
       aria-busy={!ready || pending}
-      className={`${variant === "primary" ? ui.buttonPrimary : variant === "accent" ? ui.buttonAccent : ui.buttonGhost}${block ? " w-full" : ""}`}
+      className={`${variant === "primary" ? ui.buttonPrimary : variant === "accent" ? ui.buttonAccent : variant === "secondary" ? ui.buttonSecondary : ui.buttonGhost}${block ? " w-full" : ""}`}
     >
       {!ready ? "Carregando…" : pending ? pendingText : children}
     </button>
