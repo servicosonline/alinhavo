@@ -29,6 +29,18 @@ O app entra com e-mail e senha (o link mágico fica como opção). Para criar co
 
 > **E-mails do login (desde 30/12/2026):** saem pelo SMTP da Hostinger (`smtp.hostinger.com`, porta 465, usuário `contato@sartelia.com`, remetente `Sartelia <nao-responda@sartelia.com>`, que é um apelido da mesma caixa), em *Authentication → Emails → SMTP Settings*. Trocou a senha da caixa, troque lá também. Os 6 modelos em português ficam em `supabase/templates/` (o assunto é a primeira linha) e são colados à mão em *Emails → Templates*: mudou o arquivo, cole de novo. Os personagens dos e-mails são PNG em `apps/web/public/emails` (gerados por `node marca/emails/gerar.mjs`) e abrem de `https://sartelia.com/emails/…`: imagem nova vai ao ar antes de colar o modelo, senão o e-mail sai com ela quebrada. O limite começa em 30 e-mails por hora (*Rate Limits*).
 
+### Entrar com o Google (opcional)
+
+O botão "Continuar com o Google" só aparece com `GOOGLE_LOGIN=1` na Vercel. **Ligue a variável por último**: com o provedor desligado no Supabase, a pessoa cai numa página de erro fora do app. **Confirm email** precisa estar ligado antes: o Supabase junta na mesma conta o Google e a senha que têm o mesmo e-mail.
+
+1. No [Google Cloud](https://console.cloud.google.com), crie um projeto `Sartelia` e abra **Google Auth Platform**. Em *Branding*, o nome do app e o e-mail de suporte; em *Audience*, **External**; em *Data Access*, só `openid`, `userinfo.email` e `userinfo.profile` (com outros, o Google pode exigir verificação).
+2. Em *Clients → Create client*, tipo **Web application**. Em *Authorized JavaScript origins*, `https://sartelia.com`. Em *Authorized redirect URIs*, o **Callback URL que o Supabase mostra** na tela do passo 3 (é o endereço do Supabase, não o do app).
+3. No Supabase, *Authentication → Sign In / Providers → Google*: ligue e cole o Client ID e o Client Secret. O segredo fica só ali: nunca no git nem na Vercel.
+4. No Google, em *Audience*, clique em **Publish app**. Em teste, só entram os e-mails cadastrados à mão.
+5. Na Vercel, `GOOGLE_LOGIN` = `1` em Production, e publique de novo. Teste com uma conta que já existe (entra na mesma conta) e com um e-mail novo.
+
+Sem a **verificação da marca** no Google, a tela dele mostra o endereço `….supabase.co` no lugar do nome Sartelia. Ela pede página inicial e política de privacidade publicadas em sartelia.com.
+
 ## 2. Ligar o projeto local ao Supabase
 
 No terminal, na pasta do projeto:
@@ -99,6 +111,7 @@ A partir daí:
 | `ANTHROPIC_AUTH_TOKEN` | Token do gateway (vai como `Authorization: Bearer`), quando o gateway pede token em vez de chave | Production |
 | `OPENAI_TEXT_MODEL` | Modelo da OpenAI que escreve os textos do produto quando o Claude ou o gateway falha (usa a `OPENAI_API_KEY`; sem ele, não há reserva). O moodboard não precisa dele (usa `gpt-6.1-terra`; este valor, se existir, troca o modelo). Recusa do Claude não vai para a reserva | Production |
 | `OPENAI_API_KEY` | Chave da API da OpenAI (fotos de catálogo e moodboard da coleção por IA; opcional). A OpenAI pode exigir a **verificação da organização** (em platform.openai.com → Settings → Organization) antes de liberar os modelos de imagem. Cada foto custa uns US$ 0,05 (rascunho) a US$ 0,20 (final), estimativa; limite de 30 por organização por mês | Production (e Preview, se quiser testar) |
+| `GOOGLE_LOGIN` | `1` mostra "Continuar com o Google" em `/entrar` (opcional). Só depois de ligar o Google no Supabase: ver "Entrar com o Google" | Production |
 | `STRIPE_SECRET_KEY` | Chave do Stripe (assinatura; opcional, sem ela o botão Assinar não aparece). Ver "Assinatura pelo Stripe" | **Chave de testes só em Preview; em Production, só a chave real** |
 
 4. **Deploy**. Cada PR ganha uma URL de prévia; a `main` vai para produção.
