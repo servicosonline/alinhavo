@@ -535,7 +535,6 @@ export type ProductSubcontractLotRow = {
   product_id: string;
   number: number;
   contractor_name: string;
-  contractor_contact: string | null;
   colorway_name: string | null;
   sent_on: string;
   due_on: string | null;
@@ -658,17 +657,13 @@ export type FabricRollReservationRow = {
   created_at: string;
 };
 
-/** Facção cadastrada (Fase 11.7). */
+/** Facção cadastrada (Fase 11.7). Contato, documento e observações: `contractor_details`. */
 export type ContractorRow = {
   id: string;
   org_id: string;
   name: string;
-  contact: string | null;
-  /** Só dígitos (CPF ou CNPJ válido). */
-  document: string | null;
   second_quality_pct: number;
   active: boolean;
-  notes: string | null;
   created_at: string;
   updated_at: string;
 };

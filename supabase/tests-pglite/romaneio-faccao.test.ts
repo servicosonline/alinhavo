@@ -115,16 +115,15 @@ describe("Frente 5 · Romaneio de remessa e retorno de facção (product_subcont
       ),
     ).rejects.toThrow();
 
-    // Outra organização e visitante anônimo não enxergam o romaneio
+    // Outra organização não enxerga o romaneio, e o visitante é recusado
     const out = await as(db, c.estranho, async (q) =>
       (await q.query("select id from public.product_subcontract_lots where product_id = $1", [c.productId])).rows,
     );
     expect(out).toHaveLength(0);
 
-    const anon = await as(db, null, async (q) =>
-      (await q.query("select id from public.product_subcontract_lots where product_id = $1", [c.productId])).rows,
-    );
-    expect(anon).toHaveLength(0);
+    await expect(
+      as(db, null, (q) => q.query("select id from public.product_subcontract_lots where product_id = $1", [c.productId])),
+    ).rejects.toThrow(/permission denied/);
   });
 
   it("persiste custo-minuto na organização (minute_cost_cents) e sequência operacional no produto (operational_sequence)", async () => {
