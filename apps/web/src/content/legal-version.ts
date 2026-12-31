@@ -4,4 +4,4 @@
  * Mude à mão junto com legal-text.ts, só com texto revisado: o repositório é público. Versão nova pede o
  * aceite de novo a todo mundo.
  */
-export const LEGAL_VERSION: string | null = null;
+export const LEGAL_VERSION: string | null = "2026-12-31";
