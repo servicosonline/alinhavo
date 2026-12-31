@@ -824,24 +824,24 @@ async function Produto({
 
       {tab === "provas" && (
         <TechPackAccess canSeeValues={seeValues}>
-        <FittingsView
-          orgId={orgId}
-          productId={p.id}
-          sealedAt={p.sealed_at}
-          fittings={fittings}
-          virtualFittings={virtualFittings}
-          patternHref={p.pattern_id ? `/painel/${orgId}/moldes/${p.pattern_id}/prova` : null}
-          seals={seals}
-          names={names}
-          userId={user.id}
-          blocks={fittingBlocks}
-          adjustments={fittingAdjustments}
-          canEdit={canEdit}
-          patternChangedAfterSeal={patternChangedAfterSeal}
-          check={sealCheck(garmentChart, pilot)}
-          outcome={sealOutcome}
-          overrides={overrides.filter((o) => o.kind === "lacre_fora_tolerancia")}
-        />
+          <FittingsView
+            orgId={orgId}
+            productId={p.id}
+            sealedAt={p.sealed_at}
+            fittings={fittings}
+            virtualFittings={virtualFittings}
+            patternHref={p.pattern_id ? `/painel/${orgId}/moldes/${p.pattern_id}/prova` : null}
+            seals={seals}
+            names={names}
+            userId={user.id}
+            blocks={fittingBlocks}
+            adjustments={fittingAdjustments}
+            canEdit={canEdit}
+            patternChangedAfterSeal={patternChangedAfterSeal}
+            check={sealCheck(garmentChart, pilot)}
+            outcome={sealOutcome}
+            overrides={overrides.filter((o) => o.kind === "lacre_fora_tolerancia")}
+          />
         </TechPackAccess>
       )}
 
@@ -941,30 +941,30 @@ async function Produto({
                 {trims.map((t) => {
                   const price = values?.trimPrices.get(t.id);
                   return (
-                  <li
-                    key={t.id}
-                    className="flex flex-wrap items-center justify-between gap-2 py-2"
-                  >
-                    <span>
-                      {t.name} · {String(t.quantity).replace(".", ",")} {t.unit}
-                      {price != null && (
-                        <span className="text-tinta-suave">
-                          {" "}
-                          · {formatMoney(price)} cada
-                        </span>
+                    <li
+                      key={t.id}
+                      className="flex flex-wrap items-center justify-between gap-2 py-2"
+                    >
+                      <span>
+                        {t.name} · {String(t.quantity).replace(".", ",")} {t.unit}
+                        {price != null && (
+                          <span className="text-tinta-suave">
+                            {" "}
+                            · {formatMoney(price)} cada
+                          </span>
+                        )}
+                      </span>
+                      {canEdit && !sealed && (
+                        <form action={deleteTrim}>
+                          <input type="hidden" name="orgId" value={orgId} />
+                          <input type="hidden" name="productId" value={p.id} />
+                          <input type="hidden" name="trimId" value={t.id} />
+                          <SubmitButton variant="ghost" pendingText="…">
+                            Tirar
+                          </SubmitButton>
+                        </form>
                       )}
-                    </span>
-                    {canEdit && !sealed && (
-                      <form action={deleteTrim}>
-                        <input type="hidden" name="orgId" value={orgId} />
-                        <input type="hidden" name="productId" value={p.id} />
-                        <input type="hidden" name="trimId" value={t.id} />
-                        <SubmitButton variant="ghost" pendingText="…">
-                          Tirar
-                        </SubmitButton>
-                      </form>
-                    )}
-                  </li>
+                    </li>
                   );
                 })}
               </ul>
@@ -1366,17 +1366,17 @@ async function Produto({
             )}
             {canEdit && (
               <TechPackAccess canSeeValues={seeValues}>
-              <GenerateTechPack
-                orgId={orgId}
-                productId={p.id}
-                disabledReason={
-                  !pattern
-                    ? "Ligue um molde para gerar a ficha."
-                    : pattern.current_version === 0
-                      ? "Salve uma versão do molde para gerar a ficha."
-                      : null
-                }
-              />
+                <GenerateTechPack
+                  orgId={orgId}
+                  productId={p.id}
+                  disabledReason={
+                    !pattern
+                      ? "Ligue um molde para gerar a ficha."
+                      : pattern.current_version === 0
+                        ? "Salve uma versão do molde para gerar a ficha."
+                        : null
+                  }
+                />
               </TechPackAccess>
             )}
             {(() => {
