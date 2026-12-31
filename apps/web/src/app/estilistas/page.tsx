@@ -4,6 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { canonical } from "@/lib/canonical";
 import { SHOWCASE_HREF, signupHref } from "@/lib/signup-origin";
+import { CompanyLine } from "@/components/company-line";
 import { LegalLinks } from "@/components/legal/legal-links";
 import { BrandLogo } from "@/components/brand-mark";
 import { Jaqueta } from "@/components/estilistas/jaqueta";
@@ -505,7 +506,7 @@ export default function Estilistas() {
         <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-6 px-5 py-8 sm:px-10">
           <BrandLogo light />
           <LegalLinks className="text-papel/80 hover:text-papel" />
-          <span className="sm:ml-auto">Paulo Tecnologia em Vendas LTDA, Blumenau/SC</span>
+          <CompanyLine />
         </div>
       </footer>
     </main>

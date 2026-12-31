@@ -1256,7 +1256,7 @@ export type Database = {
         Relationships: [];
       };
       legal_acceptances: {
-        Row: { user_id: string; version: string; accepted_at: string };
+        Row: { user_id: string; email: string; version: string; accepted_at: string };
         Insert: never;
         Update: never;
         Relationships: [];

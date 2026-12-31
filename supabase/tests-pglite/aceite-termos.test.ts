@@ -34,7 +34,7 @@ describe("aceite dos termos", () => {
   it("cada um lê só os seus; ninguém grava direto, sem conta ou com versão fora do formato", async () => {
     expect(await aceites(bia)).toEqual([]);
     for (const sql of [
-      `insert into public.legal_acceptances (user_id, version) values ('${ana.id}', '2027-05-01')`,
+      `insert into public.legal_acceptances (user_id, email, version) values ('${ana.id}', 'x', '2027-05-01')`,
       "update public.legal_acceptances set accepted_at = now()",
       "delete from public.legal_acceptances",
     ]) {

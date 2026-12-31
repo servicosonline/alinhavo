@@ -2,7 +2,9 @@
 -- A versão no ar mora no app (apps/web/src/content/legal-version.ts); aqui só fica o registro, que ninguém muda.
 
 create table public.legal_acceptances (
-  user_id uuid not null references auth.users (id) on delete cascade,
+  -- Sem ligação com auth.users, de propósito: a prova do aceite continua depois que a conta é excluída.
+  user_id uuid not null,
+  email text not null,
   -- O dia em que os textos passaram a valer.
   version text not null check (version ~ '^\d{4}-\d{2}-\d{2}$'),
   accepted_at timestamptz not null default now(),
@@ -26,7 +28,8 @@ begin
   if auth.uid() is null then
     raise exception 'Entre na sua conta para aceitar.' using errcode = 'insufficient_privilege';
   end if;
-  insert into public.legal_acceptances (user_id, version) values (auth.uid(), p_version)
+  insert into public.legal_acceptances (user_id, email, version)
+  select u.id, coalesce(u.email, ''), p_version from auth.users u where u.id = auth.uid()
   on conflict (user_id, version) do nothing;
 end;
 $$;
