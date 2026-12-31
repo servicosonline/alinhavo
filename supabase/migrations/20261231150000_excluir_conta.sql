@@ -300,6 +300,8 @@ begin
   on conflict do nothing;
 
   -- As organizações primeiro: a última pessoa dona não sai de uma organização que ainda existe.
+  -- Os produtos antes dos moldes: riscos, fichas e a piloto lacrada recusam perder o molde e só saem com o produto.
+  delete from public.products where org_id = any (v_orgs);
   delete from public.orgs where id = any (v_orgs);
   -- O que guarda a pessoa sem chave estrangeira.
   delete from public.invites where lower(email) = v_email;
