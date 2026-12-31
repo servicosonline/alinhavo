@@ -143,6 +143,8 @@ type Props = {
    * `null` = o elemento ainda está montando.
    */
   controlsTarget?: HTMLElement | null;
+  /** Avisa a cor do tecido escolhido (o modo Estampa do editor pinta as peças com ela). */
+  onFabricColor?: (hex: string) => void;
   /** Tecidos cadastrados pela confecção (com propriedades e foto); sem eles, só a biblioteca. */
   fabricOptions?: ProvaFabricOption[];
   /** Tecido cadastrado que já começa escolhido (o do produto ligado ao molde). */
@@ -190,7 +192,7 @@ function writeStoredTargets(key: string, targets: EaseTargets): boolean {
   }
 }
 
-export function ProvaStudio({ doc: sourceDoc, measurementsBySize: measurementsProp, estimatedBySize, saveMode, approval, catalogPhoto, virtualFitting, lookOptions = NO_LOOK, controlsTarget, fabricOptions = NO_FABRICS, defaultFabricId = null, productFabric, loadFabricPhoto, bodyLibrary, easeKey, start }: Props) {
+export function ProvaStudio({ doc: sourceDoc, measurementsBySize: measurementsProp, estimatedBySize, saveMode, approval, catalogPhoto, virtualFitting, lookOptions = NO_LOOK, controlsTarget, onFabricColor, fabricOptions = NO_FABRICS, defaultFabricId = null, productFabric, loadFabricPhoto, bodyLibrary, easeKey, start }: Props) {
   const split = controlsTarget !== undefined;
   // Ação do painel que revalida a rota (gerar o link, por exemplo) atualiza a página, e os mesmos dados
   // voltam em objetos novos. O que entra na montagem da Prova é comparado pelo conteúdo (`useKept`: as
@@ -363,6 +365,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize: measurementsPr
   // Com a foto do tecido, a cor vem dela (o material fica branco para não tingir).
   const color = photo ? "#ffffff" : FABRIC_COLOR[fabric];
   const colorRef = useRef(color);
+  useEffect(() => onFabricColor?.(FABRIC_COLOR[fabric]), [onFabricColor, fabric]);
   /** Lavagem escolhida; vale só com jeans e sem a foto do tecido (a foto já traz a cor). */
   const [washChosen, setWashChosen] = useState<WashId>("crua");
   const wash: WashId = washable(fabric) && !photo ? washChosen : "crua";
@@ -991,7 +994,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize: measurementsPr
       {mode === "grade" && <GradeView doc={sewn} worn={worn} cloth={doc.shrinkage ? cloth : undefined} measurementsBySize={measurementsBySize} estimatedBySize={estimatedBySize} fabric={fabric} pose={pose} bodyKind={bodyKind} sex={sex} color={color} view={view === "fio" ? "tecido" : view} layer={layer} extras={extras} quality={quality} />}
       <div
         ref={viewRef}
-        className={`${mode === "grade" ? "hidden" : "relative"} h-[50vh] min-h-[18rem] overflow-hidden rounded-lg border border-tinta/15 bg-papel ${split ? "lg:h-[calc(100vh-15rem)]" : "lg:h-[calc(100vh-10rem)]"}`}
+        className={`${mode === "grade" ? "hidden" : "relative"} h-[var(--prova-altura,50vh)] min-h-[var(--prova-minimo,18rem)] overflow-hidden rounded-lg border border-tinta/15 bg-papel ${split ? "lg:h-[calc(100vh-15rem)]" : "lg:h-[calc(100vh-10rem)]"}`}
       >
         {status.kind === "loading" && (
           <p className="absolute inset-x-0 top-3 text-center text-xs text-tinta-suave" role="status">

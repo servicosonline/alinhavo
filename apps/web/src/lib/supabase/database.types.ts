@@ -1763,6 +1763,9 @@ export type Database = {
       };
       revoke_tracking_link: { Args: { p_id: string }; Returns: undefined };
       public_tracking: { Args: { p_token: string }; Returns: unknown };
+      my_account_deletion: { Args: never; Returns: unknown };
+      request_account_deletion: { Args: { p_email: string }; Returns: string };
+      cancel_account_deletion: { Args: never; Returns: undefined };
       accept_legal: { Args: { p_version: string }; Returns: undefined };
       touch_tracking: { Args: { p_token: string }; Returns: undefined };
       create_contractor_link: { Args: { p_contractor_id: string; p_days?: number | null }; Returns: { id: string; token: string }[] };

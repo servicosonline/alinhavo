@@ -12,7 +12,7 @@ import {
   type PatternDocument,
   type Point,
 } from "@alinhavo/geometry";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { canvasTextObstacles, foldText, labelStep, notchSpots, seamRadius, segmentMid } from "@/lib/editor/canvas-labels";
 import { selectedPieces, selectedPoints, type Selection } from "@/lib/editor/selection";
 import type { Guide } from "@/lib/editor/snap";
@@ -22,6 +22,7 @@ import { FinishesLayer } from "./finishes-layer";
 import { InternalsLayer } from "./internals-layer";
 import { LabelLayer } from "./label-layer";
 import { NotchesAndDartsLayer } from "./notches-darts-layer";
+import { fitBox, useViewport, ZoomButtons, type Viewport } from "./use-viewport";
 
 export type { Selection };
 
@@ -33,8 +34,6 @@ export type DragTarget =
 
 /** A arte pelo corpo (mover), por um canto (redimensionar) ou pela alça de cima (girar); `from`: onde o arrasto começou, em mm. */
 export type FinishTarget = { kind: "finish"; pieceId: string; finishId: string; grip: "body" | "rotate" | 0 | 1 | 2 | 3; from: Point };
-
-type Viewport = { cx: number; cy: number; scale: number }; // centro em mm, px por mm
 
 /**
  * Ferramenta do editor. "multi" escolhe vários itens (o mesmo que segurar
@@ -49,9 +48,6 @@ export type DragKeys = { lock: boolean; free: boolean };
 
 /** Alvo de um clique no quadro. */
 export type CanvasHit = Exclude<DragTarget, FinishTarget> | { kind: "segment"; pieceId: string; index: number };
-
-const MIN_SCALE = 0.05;
-const MAX_SCALE = 40;
 
 type Props = {
   doc: PatternDocument;
@@ -127,11 +123,8 @@ export function PatternCanvas({
         : [],
     [source, showGrade, viewSize],
   );
-  const wrapRef = useRef<HTMLDivElement>(null);
-  const svgRef = useRef<SVGSVGElement>(null);
-  const [size, setSize] = useState({ w: 0, h: 0 });
-  const measured = size.w > 0 && size.h > 0;
-  const [vp, setVp] = useState<Viewport>({ cx: 150, cy: 300, scale: 1 });
+  // Enquadrar tudo: só quando pedem (fitKey) ou quando o quadro ganha tamanho; editar não reenquadra a tela.
+  const { wrapRef, svgRef, vp, setVp, vb, toMm, zoomBy } = useViewport(fitKey, (size) => fitBox(cutBox(doc), size));
   const drag = useRef<
     | { mode: "pan"; startClient: Point; startVp: Viewport }
     /** `toggle`: com Shift, soltar sem arrastar põe ou tira da escolha. */
@@ -144,69 +137,8 @@ export function PatternCanvas({
   const pointsSel = useMemo(() => new Set(selectedPoints(selection).map((r) => `${r.pieceId}:${r.pointId}`)), [selection]);
   const piecesSel = useMemo(() => new Set(selectedPieces(selection)), [selection]);
 
-  // Tamanho do quadro em px.
-  useEffect(() => {
-    const el = wrapRef.current;
-    if (!el) return;
-    const ro = new ResizeObserver(([entry]) => {
-      if (entry) setSize({ w: Math.max(1, entry.contentRect.width), h: Math.max(1, entry.contentRect.height) });
-    });
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-
-  const vb = useMemo(() => {
-    const w = size.w / vp.scale;
-    const h = size.h / vp.scale;
-    return { x: vp.cx - w / 2, y: vp.cy - h / 2, w, h };
-  }, [size, vp]);
-
-  const toMm = useCallback(
-    (clientX: number, clientY: number): Point => {
-      const rect = svgRef.current!.getBoundingClientRect();
-      return { x: vb.x + (clientX - rect.left) / vp.scale, y: vb.y + (clientY - rect.top) / vp.scale };
-    },
-    [vb, vp.scale],
-  );
-
   // Contornos de corte (com margem), calculados uma vez por mudança do documento.
   const cutLines = useMemo(() => doc.pieces.map((p) => ({ id: p.id, d: polygonPath(seamAllowanceOutline(p)) })), [doc]);
-
-  // Enquadrar tudo: só quando pedem (fitKey) ou quando o quadro ganha tamanho.
-  // Documento e tamanho vêm por ref para que editar não reenquadre a tela.
-  const latest = useRef({ doc, size });
-  useEffect(() => {
-    latest.current = { doc, size };
-  });
-  useEffect(() => {
-    if (!measured) return;
-    setVp(fitViewport(latest.current.doc, latest.current.size));
-  }, [fitKey, measured]);
-
-  // Zoom com a roda, em volta do cursor (listener não passivo para bloquear a rolagem da página).
-  useEffect(() => {
-    const svg = svgRef.current;
-    if (!svg) return;
-    const onWheel = (e: WheelEvent) => {
-      e.preventDefault();
-      const rect = svg.getBoundingClientRect();
-      setVp((v) => {
-        const factor = Math.exp(-e.deltaY * 0.0015);
-        const scale = clamp(v.scale * factor, MIN_SCALE, MAX_SCALE);
-        const w = rect.width / v.scale;
-        const h = rect.height / v.scale;
-        const mx = v.cx - w / 2 + (e.clientX - rect.left) / v.scale;
-        const my = v.cy - h / 2 + (e.clientY - rect.top) / v.scale;
-        // mantém o ponto sob o cursor parado
-        const k = v.scale / scale;
-        return { scale, cx: mx + (v.cx - mx) * k, cy: my + (v.cy - my) * k };
-      });
-    };
-    svg.addEventListener("wheel", onWheel, { passive: false });
-    return () => svg.removeEventListener("wheel", onWheel);
-  }, []);
-
-  const zoomBy = (factor: number) => setVp((v) => ({ ...v, scale: clamp(v.scale * factor, MIN_SCALE, MAX_SCALE) }));
 
   // Um só tratador para o SVG inteiro: os elementos clicáveis levam data-hit e
   // os dados do alvo. Assim nenhum callback com refs desce como propriedade.
@@ -495,17 +427,7 @@ export function PatternCanvas({
         {overlay && <g className="pointer-events-none">{overlay(px)}</g>}
       </svg>
 
-      <div className="absolute right-3 bottom-3 flex items-center gap-1 rounded-md border border-tinta/15 bg-white/90 p-1 text-sm shadow-sm">
-        <button type="button" className="h-7 w-7 rounded hover:bg-papel-escuro" onClick={() => zoomBy(1 / 1.25)} aria-label="Afastar">
-          −
-        </button>
-        <span className="w-14 text-center font-mono text-xs text-tinta-suave" aria-live="polite">
-          {Math.round(vp.scale * 100)}%
-        </span>
-        <button type="button" className="h-7 w-7 rounded hover:bg-papel-escuro" onClick={() => zoomBy(1.25)} aria-label="Aproximar">
-          +
-        </button>
-      </div>
+      <ZoomButtons scale={vp.scale} onZoom={zoomBy} />
     </div>
   );
 }
@@ -659,23 +581,11 @@ function parseHit(el: Element | null, at: Point): Hit | null {
   }
 }
 
-function fitViewport(doc: PatternDocument, size: { w: number; h: number }): Viewport {
+/** A caixa do que é cortado, com a margem. Null sem partes. */
+function cutBox(doc: PatternDocument) {
   const pts = doc.pieces.flatMap((p) => seamAllowanceOutline(p));
-  if (pts.length === 0) return { cx: 0, cy: 0, scale: 1 };
+  if (pts.length === 0) return null;
   const xs = pts.map((p) => p.x);
   const ys = pts.map((p) => p.y);
-  const minX = Math.min(...xs);
-  const maxX = Math.max(...xs);
-  const minY = Math.min(...ys);
-  const maxY = Math.max(...ys);
-  const margin = 40; // px
-  const scale = Math.min(
-    (size.w - margin * 2) / Math.max(maxX - minX, 1),
-    (size.h - margin * 2) / Math.max(maxY - minY, 1),
-  );
-  return { cx: (minX + maxX) / 2, cy: (minY + maxY) / 2, scale: clamp(scale, MIN_SCALE, MAX_SCALE) };
-}
-
-function clamp(v: number, min: number, max: number) {
-  return Math.min(max, Math.max(min, v));
+  return { minX: Math.min(...xs), minY: Math.min(...ys), maxX: Math.max(...xs), maxY: Math.max(...ys) };
 }

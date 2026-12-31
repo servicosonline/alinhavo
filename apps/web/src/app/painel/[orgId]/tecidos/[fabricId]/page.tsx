@@ -4,6 +4,8 @@ import { Suspense } from "react";
 import { Loading, NotConfigured, PageHeader } from "@/components/page-shell";
 import { requireUser } from "@/lib/auth";
 import { isUuid } from "@/lib/ids";
+import { canSeeValues } from "@/lib/member-access";
+import { readFabricPrices } from "@/lib/product-values";
 import { canEditProducts, canManageProduction, getMember, getOrgPlan } from "@/lib/org-access";
 import { planAllows } from "@/lib/plans";
 import { ui } from "@/components/ui";
@@ -34,7 +36,7 @@ async function Tecido({ params }: { params: Params }) {
   const [fabricRes, member, plan, rollRes] = await Promise.all([
     supabase
       .from("fabrics")
-      .select("id, name, composition, width_mm, weight_gsm, price_cents, price_per_kg_cents, shrinkage_warp_pct, shrinkage_weft_pct, preset, stretch_pct, drape, thickness_mm, texture, texture_cm, rapport_warp_mm, rapport_weft_mm, selvage_mm, tubular, ruler_overhang_mm, ruler_drop_warp_mm, ruler_drop_weft_mm, ruler_measured_on, bending_length_mm")
+      .select("id, name, composition, width_mm, weight_gsm, shrinkage_warp_pct, shrinkage_weft_pct, preset, stretch_pct, drape, thickness_mm, texture, texture_cm, rapport_warp_mm, rapport_weft_mm, selvage_mm, tubular, ruler_overhang_mm, ruler_drop_warp_mm, ruler_drop_weft_mm, ruler_measured_on, bending_length_mm")
       .eq("id", fabricId)
       .eq("org_id", orgId)
       .maybeSingle(),
@@ -42,8 +44,13 @@ async function Tecido({ params }: { params: Params }) {
     getOrgPlan(supabase, orgId),
     supabase.from("fabric_rolls").select(ROLL_COLUMNS).eq("org_id", orgId).eq("fabric_id", fabricId).order("created_at"),
   ]);
-  const fabric = fabricRes.data;
-  if (!fabric) notFound();
+  const row = fabricRes.data;
+  if (!row) notFound();
+  // Os preços vêm à parte; sem "Ver valores" não são lidos e o tecido vai para a tela sem eles.
+  const seeValues = canSeeValues(member);
+  const prices = seeValues ? await readFabricPrices(supabase, orgId, [row.id]) : null;
+  if (prices === "falhou") throw new Error("Tecido: a leitura dos preços falhou.");
+  const fabric = { ...row, ...prices?.get(row.id) };
   const rolls = rollRes.data ?? [];
   const { data: reservationRows } = rolls.length
     ? await supabase
@@ -72,7 +79,7 @@ async function Tecido({ params }: { params: Params }) {
         description="Os dados técnicos entram no consumo e no custo da ficha; o comportamento e a foto, na Prova 3D."
       />
       <section className={`rounded-2xl border border-tinta/10 bg-white p-6`}>
-        <FabricEditForm orgId={orgId} fabric={fabric} canEdit={canEditProducts(member, plan)} />
+        <FabricEditForm orgId={orgId} fabric={fabric} canEdit={canEditProducts(member, plan)} canSeeValues={seeValues} />
       </section>
 
       <section className={`${ui.card} space-y-4`} aria-labelledby="rolos" data-section="rolos">

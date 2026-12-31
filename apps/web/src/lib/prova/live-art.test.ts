@@ -1,5 +1,8 @@
 import { garmentArt, garmentDecals, meshPiece } from "@alinhavo/cloth";
-import { addImageFinish, applyShrinkage, emptyDocument, garmentAtSize, moveArea, movePoint, removeFinish, setFinishImage, type PatternDocument, type Piece } from "@alinhavo/geometry";
+import {
+  addImageFinish, addPrint, alignPrint, applyShrinkage, duplicatePrint, emptyDocument, garmentAtSize, moveArea, movePoint, movePrint, movePrintLayer, printsOf, printSpot, printViews, removeFinish, renamePrint, resizePrint,
+  rotatePrint, scalePrint, setFinishImage, setPrintHidden, turnPrint, type PatternDocument, type Piece,
+} from "@alinhavo/geometry";
 import { describe, expect, it } from "vitest";
 import { keepSame } from "../same-value";
 import { applyProvaAdjustment } from "./adjustment";
@@ -65,6 +68,31 @@ describe("o molde que o Worker costura", () => {
     const first = addImageFinish(bare(), "par", { kind: "estampa", ...area }, { data: PNG });
     expect(onlyPrintsDiffer(bare(), first.doc)).toBe(true);
     expect(onlyPrintsDiffer(first.doc, removeFinish(first.doc, "par", first.finishId!))).toBe(true);
+  });
+
+  it("nada do modo Estampa faz a Prova recosturar", () => {
+    const doc = printed();
+    const view = printViews(doc, "M").find((v) => v.key === "a")!;
+    const id = printsOf(view.source)[0]!.id;
+    const spot = printSpot(view, id)!;
+    const two = duplicatePrint(doc, view, id);
+    const edits: PatternDocument[] = [
+      addPrint(doc, view, spot, { data: "data:image/png;base64,AAAA" }, { name: "Nova" }).doc,
+      movePrint(doc, view, id, { x: 9, y: 4 }),
+      resizePrint(doc, view, id, 2, { x: 9, y: 4 }),
+      rotatePrint(doc, view, id, { x: spot.center.x, y: 0 }, { x: 900, y: 80 }),
+      turnPrint(doc, view, id),
+      scalePrint(doc, view, id, "width", 60),
+      alignPrint(doc, view, id, "meio"),
+      two.doc,
+      movePrintLayer(two.doc, "a", id, "cima"),
+      setPrintHidden(doc, "a", id, true),
+      renamePrint(doc, "a", id, "Peito"),
+    ];
+    for (const next of edits) {
+      expect(next).not.toBe(doc);
+      expect(onlyPrintsDiffer(doc, next)).toBe(true);
+    }
   });
 
   it("pôr, trocar ou apagar uma arte de imagem nova também não troca: a imagem dela não vai ao Worker", () => {

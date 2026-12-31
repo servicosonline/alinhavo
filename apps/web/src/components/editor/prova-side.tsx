@@ -35,11 +35,12 @@ type Props = {
   controlsTarget: HTMLElement | null;
   /** Ajuste feito na Prova, levado ao editor como uma edição. */
   onApply: (doc: PatternDocument) => void;
+  onFabricColor?: (hex: string) => void;
 };
 
 function SideMessage({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex h-[60vh] min-h-[22rem] items-center justify-center rounded-lg border border-dashed border-tinta/20 bg-papel p-6 text-center text-sm text-tinta-suave lg:h-[calc(100vh-15rem)]">
+    <div className="flex h-[var(--prova-altura,60vh)] min-h-[var(--prova-minimo,22rem)] items-center justify-center rounded-lg border border-dashed border-tinta/20 bg-papel p-6 text-center text-sm text-tinta-suave lg:h-[calc(100vh-15rem)]">
       <p>{children}</p>
     </div>
   );
@@ -50,7 +51,7 @@ function SideMessage({ children }: { children: React.ReactNode }) {
  * remonta depois de uma pausa nas edições; a estampa anda na hora, sem remontar. Enquanto o molde tem erro, fica a
  * última versão que deu para provar, com o aviso.
  */
-export function ProvaSide({ doc, ready, notReady, readOnly, prova, controlsTarget, onApply }: Props) {
+export function ProvaSide({ doc, ready, notReady, readOnly, prova, controlsTarget, onApply, onFabricColor }: Props) {
   const [shown, setShown] = useState<PatternDocument | null>(ready ? doc : null);
   useEffect(() => {
     if (!ready || doc === shown) return;
@@ -82,7 +83,7 @@ export function ProvaSide({ doc, ready, notReady, readOnly, prova, controlsTarge
           {ready ? "Costurando a alteração…" : `Mostrando a última versão que deu para provar. ${notReady}`}
         </p>
       )}
-      <ProvaStudio doc={live} measurementsBySize={measurements} estimatedBySize={estimated} saveMode={saveMode} controlsTarget={controlsTarget} />
+      <ProvaStudio doc={live} measurementsBySize={measurements} estimatedBySize={estimated} saveMode={saveMode} controlsTarget={controlsTarget} onFabricColor={onFabricColor} />
     </div>
   );
 }

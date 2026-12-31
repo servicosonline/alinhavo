@@ -43,7 +43,7 @@ Sem a **verificação da marca** no Google, a tela dele mostra o endereço `….
 
 ### Termos de uso e política de privacidade
 
-As páginas `/termos` e `/privacidade`, os links do rodapé e o aceite no painel já existem, **desligados** até os textos revisados entrarem. Para ligar:
+As páginas `/termos` e `/privacidade`, os links do rodapé e o aceite no painel estão no ar desde 31/12/2026 (versão `2026-12-31`). Para publicar uma versão nova:
 
 1. Em `apps/web/src/content/legal-text.ts`, ponha os dois textos em Markdown simples (títulos `##`, listas `- `, tabelas, **negrito** e links), sem o título da página. O teste `legal.test.ts` recusa marca de rascunho e lacuna entre colchetes.
 2. Em `legal-version.ts`, ponha o dia em que passam a valer (`"AAAA-MM-DD"`).
@@ -162,6 +162,28 @@ select cron.schedule(
 5. Teste: cadastre um webhook no painel (para uma URL de teste, como um endereço do webhook.site) e clique em "Mandar teste"; em até um minuto ele aparece como "Entregue" em "Últimos envios".
 
 Para trocar o segredo: atualize os dois (`WEBHOOK_DISPATCH_SECRET` e `vault.update_secret`). Para parar os envios: `select cron.unschedule('webhooks-dispatch');` (os avisos esperam na fila).
+
+### Exclusão de conta
+
+A pessoa pede em *Minha conta*, tem 7 dias para desistir, e a Edge Function `excluir-contas` (publicada pelo workflow) apaga a conta e depois os arquivos. Ela usa o segredo que a `webhooks-dispatch` já tem; falta só agendar, uma vez, no *SQL Editor* (troque `SEU-REF`). **Sem o agendamento, os pedidos vencem e nada é apagado.**
+
+```sql
+select cron.schedule(
+  'excluir-contas',
+  '17 * * * *',
+  $$
+  select net.http_post(
+    url := 'https://SEU-REF.supabase.co/functions/v1/excluir-contas',
+    headers := jsonb_build_object(
+      'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'webhook_dispatch_secret')
+    ),
+    timeout_milliseconds := 60000
+  );
+  $$
+);
+```
+
+Pedido que falha tenta de novo a cada hora, e os donos da plataforma são avisados pelo sino na primeira vez. Para ver os pedidos: `select status, reason, run_at from public.account_deletions order by run_at;`. **Pedido que chegou por e-mail:** confira que veio do e-mail da conta e peça à pessoa para usar o botão; se ela não conseguir entrar, `insert into public.account_deletions (user_id, run_at, orgs) select id, now(), array(select private.account_solo_orgs(id)) from auth.users where email = '…';` põe na fila para a próxima hora, com as mesmas travas. Antes, diga à pessoa quais organizações saem junto (`select name from public.orgs where id in (select private.account_solo_orgs('…'));`).
 
 ### Assinatura pelo Stripe
 
