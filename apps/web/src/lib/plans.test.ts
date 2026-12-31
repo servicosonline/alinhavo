@@ -122,7 +122,7 @@ describe("bloqueio por plano", () => {
   it("libera o que a página de preço promete", async () => {
     const { planAllows, PLAN_LOCK_TEXT } = await import("./plans");
     const all = Object.keys(PLAN_LOCK_TEXT) as (keyof typeof PLAN_LOCK_TEXT)[];
-    expect(all.filter((f) => planAllows("gratis", f))).toEqual([]);
+    expect(all.filter((f) => planAllows("gratis", f))).toEqual(["exportar"]);
     expect(all.filter((f) => planAllows("modelista", f))).toEqual(["moldes", "equipe", "aprovacao", "scan", "importar", "exportar"]);
     expect(all.every((f) => planAllows("confeccao", f))).toBe(true);
     expect(planAllows("estilista", "encaixe")).toBe(false);

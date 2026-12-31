@@ -23,19 +23,27 @@ export function homeFor(origin: SignupOrigin | null): string {
 export interface SignupPitch {
   eyebrow: string;
   title: [string, string];
-  points: string[];
+  /** Só o texto, ou a área da confecção e o que ela ganha. */
+  points: (string | { area: string; text: string })[];
   /** "Quer ver antes?" */
   demo: { href: string; label: string };
 }
 
+/**
+ * O texto de sempre fala com a confecção inteira, uma linha por área: nunca só com quem modela. A facção e a cliente
+ * não criam conta (respondem pelo link), então entram como o que a confecção ganha. As áreas são do teste e dos
+ * planos pagos; do Grátis, só se promete o molde e a Prova.
+ */
 const PITCH: SignupPitch = {
-  eyebrow: "Molde · Prova 3D · Encaixe",
+  eyebrow: "Criação · Modelagem · Corte · Facção",
   title: ["Prove antes", "de cortar."],
   points: [
+    { area: "Criação", text: "coleção, cores, provas e prazos" },
+    { area: "Modelagem", text: "molde, gradação e prova 3D no mesmo arquivo" },
+    { area: "Corte", text: "encaixe, consumo de tecido e ordem de corte" },
+    { area: "Facção", text: "o que saiu, o que voltou e quanto pagar" },
+    "Cliente e facção respondem por link, sem criar conta",
     "1 molde grátis para sempre, sem cartão",
-    "Molde, Prova 3D e encaixe no mesmo arquivo",
-    "O cliente aprova por link, sem criar conta",
-    "Nada para instalar: roda no navegador",
   ],
   demo: { href: "/experimentar", label: "Experimente sem cadastro" },
 };

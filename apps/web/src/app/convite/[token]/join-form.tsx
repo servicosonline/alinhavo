@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useActionState, useState } from "react";
 import { ActionForm } from "@/components/action-form";
+import { LegalNotice } from "@/components/legal/legal-links";
 import { SubmitButton } from "@/components/submit-button";
 import { ui } from "@/components/ui";
 import { MIN_PASSWORD } from "@/lib/password-auth";
@@ -71,6 +72,7 @@ export function JoinForm({ token, email, hasAccount }: { token: string; email: s
       <SubmitButton block variant="accent" pendingText="Entrando na equipe…">
         {hasAccount ? "Entrar e aceitar o convite" : "Criar senha e entrar na equipe"}
       </SubmitButton>
+      {!hasAccount && <LegalNotice />}
       {hasAccount && (
         <p className="text-center text-xs text-tinta-suave">
           <Link href={`/entrar?next=${encodeURIComponent(`/convite/${token}`)}`} className="underline hover:text-tinta">

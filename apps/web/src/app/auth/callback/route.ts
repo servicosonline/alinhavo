@@ -1,17 +1,18 @@
 import type { EmailOtpType } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
+import { loginError } from "@/lib/google-login";
 import { safeNext } from "@/lib/safe-next";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 
 /**
- * Destino do link de acesso enviado por e-mail.
+ * Destino do link de acesso enviado por e-mail e da volta do Google (`via=google`, para o aviso de erro certo).
  * Aceita os dois formatos do Supabase: ?code= (PKCE, padrão) e ?token_hash=&type=.
  */
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = request.nextUrl;
   const next = safeNext(searchParams.get("next"));
-  const falhou = NextResponse.redirect(new URL(`/entrar?erro=link&next=${encodeURIComponent(next)}`, origin));
+  const falhou = NextResponse.redirect(new URL(`/entrar?erro=${loginError(searchParams.get("via"))}&next=${encodeURIComponent(next)}`, origin));
 
   if (!getSupabaseConfig()) return falhou;
   const supabase = await createClient();

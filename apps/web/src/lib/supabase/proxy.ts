@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { recordAccess } from "../access-log";
 import { getSupabaseConfig } from "./config";
 
 /** Rotas que exigem login. A checagem de verdade acontece de novo em cada página e ação. */
@@ -41,6 +42,11 @@ export async function updateSession(request: NextRequest) {
     const redirect = NextResponse.redirect(url);
     for (const cookie of response.cookies.getAll()) redirect.cookies.set(cookie);
     return redirect;
+  }
+
+  // Só o login da pessoa no painel: o de aplicativo de IA (client_id) não passa por aqui.
+  if (loggedIn && !data?.claims?.client_id && request.method === "GET" && pathname.startsWith("/painel")) {
+    await recordAccess(request, response, (ip) => supabase.rpc("log_access", { p_ip: ip }).abortSignal(AbortSignal.timeout(1500)));
   }
 
   return response;
