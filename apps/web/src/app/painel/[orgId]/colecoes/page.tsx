@@ -106,7 +106,7 @@ async function Colecoes({ params, searchParams }: Pick<Props, "params" | "search
       />
 
       {collections.length === 0 ? (
-        <EmptyState icon="colecoes" title={EMPTY[phase]!.title}>
+        <EmptyState icon="colecoes" character={all.length === 0 && phase === "andamento" ? "tesourinha" : undefined} title={EMPTY[phase]!.title}>
           {EMPTY[phase]!.text}
         </EmptyState>
       ) : (

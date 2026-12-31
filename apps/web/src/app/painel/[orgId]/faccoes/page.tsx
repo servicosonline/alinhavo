@@ -212,7 +212,7 @@ async function Faccoes({ params }: { params: PageProps<"/painel/[orgId]/faccoes"
       )}
 
       {contractors.length === 0 ? (
-        <EmptyState icon="faccoes" title="Nenhuma facção cadastrada ainda">
+        <EmptyState character="alfaiate" title="Nenhuma facção cadastrada ainda">
           Cadastre as facções aqui ou mande a primeira remessa pela aba Produção do produto: o nome que você escrever vira uma facção
           cadastrada.
         </EmptyState>
