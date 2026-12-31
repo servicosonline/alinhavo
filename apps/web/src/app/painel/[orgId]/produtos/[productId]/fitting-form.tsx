@@ -25,7 +25,7 @@ import {
 import type { PendingAdjustment, ProofAdjustments } from "@/lib/fitting-diary";
 import { discardFittingFiles, removeFittingFiles, type FittingFilesClient } from "@/lib/fitting-files";
 import { FITTING_ITEMS_MAX, readFittingRequest } from "@/lib/fitting-requests";
-import { FITTING_CRITERIA, FITTING_MAX_PHOTOS, FITTING_MAX_ROUNDS, FITTING_PHOTO_MAX_BYTES } from "@/lib/fittings";
+import { fittingLimitReached, FITTING_CRITERIA, FITTING_MAX_PHOTOS, FITTING_MAX_ROUNDS, FITTING_PHOTO_MAX_BYTES } from "@/lib/fittings";
 import type { FittingCheckResult, FittingResult } from "@/lib/supabase/database.types";
 import { getBrowserClient } from "@/lib/supabase/client";
 import { registerFitting } from "../provas-actions";
@@ -75,6 +75,8 @@ type Props = {
   round: number;
   /** As provas que já existem. */
   fittingIds: string[];
+  /** O resultado da última delas. */
+  lastResult: FittingResult | null;
   sealed: boolean;
   blocks: FittingPatternBlock[];
   /** Os ajustes a conferir e os que a modelista ainda não fez. */
@@ -88,7 +90,7 @@ export function FittingForm(props: Props) {
   return useHydrated() ? <Form {...props} /> : <p className={ui.muted}>Carregando o formulário da prova…</p>;
 }
 
-function Form({ orgId, productId, userId, round, fittingIds, sealed, blocks, adjustments, rounds }: Props) {
+function Form({ orgId, productId, userId, round, fittingIds, lastResult, sealed, blocks, adjustments, rounds }: Props) {
   const [restored] = useState(() => readFittingDraft(userId, productId, fittingIds));
   const [draft, setDraft] = useState<FittingDraft>(() => restored?.draft ?? blankDraft(crypto.randomUUID()));
   const [notice, setNotice] = useState(restored);
@@ -278,9 +280,11 @@ function Form({ orgId, productId, userId, round, fittingIds, sealed, blocks, adj
     return (
       <div className="space-y-2">
         {feedback}
-        <p className={`${ui.error} text-xs`} data-fittings-limit>
-          Limite de 3 provas atingido. Se a 3ª prova ainda não aprovou o caimento, a recomendação é descartar ou repensar o modelo.
-        </p>
+        {fittingLimitReached(round - 1, lastResult, sealed) && (
+          <p className={`${ui.error} text-xs`} data-fittings-limit>
+            Limite de 3 provas atingido, e a última ainda pediu ajustes. A recomendação é descartar ou repensar o modelo.
+          </p>
+        )}
       </div>
     );
   }

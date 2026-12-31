@@ -142,6 +142,40 @@ describe("pedir pela Prova 3D", () => {
     expect((await rows(s))[1].map((i) => [i.status, i.resolved_version])).toEqual([["feito", 2], ["feito", 2]]);
   });
 
+  /** Sobe a barra 2 cm nas duas partes. */
+  const shorter = async (s: Scenario) => {
+    const doc = await version(s, 1);
+    const hem = { edges: named(doc, "· barra"), mm: -20 };
+    return [recordAdjustment(hem, applyProvaAdjustment(doc, hem))];
+  };
+
+  it("a barra que sobe chega como encurtar, e o desenho aplicado é o mesmo", async () => {
+    const s = await scenario();
+    const adjustments = await shorter(s);
+    expect(await ask(s, s.stylist, adjustments)).toEqual({ ok: true, count: 1 });
+    const [requests, items] = await rows(s);
+    expect(pendingAdjustments(requests, items).open.map((i) => i.text)).toEqual(["Calça frente · barra e Calça costas · barra: encurtar 2 cm em cada borda"]);
+    expect(diaryAdjustments(requests, items).loose[0]!.items[0]!.text).toContain("encurtar 2 cm");
+    expect(requests[0]!.adjustments).toEqual(adjustments);
+  });
+
+  it("com o banco de antes da migração, que recusa o campo novo, o pedido vai do jeito antigo", async () => {
+    const s = await scenario();
+    const real = client(s.stylist) as unknown as { rpc: (name: string, args: { p_adjustments: object[] }) => Promise<unknown> };
+    let calls = 0;
+    const old = {
+      ...real,
+      rpc: async (name: string, args: { p_adjustments: object[] }) => {
+        calls++;
+        if (JSON.stringify(args.p_adjustments).includes(`"action"`)) return { data: null, error: { code: "22023", message: "Os ajustes vieram num formato inválido. Recarregue a página e tente de novo." } };
+        return real.rpc(name, args);
+      },
+    };
+    const input = { id: randomUUID(), adjustments: await shorter(s), size: "M", note: "" };
+    expect(await requestAdjustmentWith(old as never, s.orgId, s.patternId, 1, input)).toEqual({ ok: true, count: 1 });
+    expect([calls, (await rows(s))[1].map((i) => i.action)]).toEqual([2, ["apertar"]]);
+  });
+
   it("sequência que não se aplica à versão é recusada, e nada é gravado", async () => {
     const s = await scenario();
     const { adjustments } = await preview(s);
@@ -199,6 +233,10 @@ describe("conferir o pedido da Prova 3D no diário", () => {
     const after = diaryAdjustments(...(await rows(s)));
     expect(after.loose[0]!.items[0]!.status).toBe("Feito na versão 2, ainda não resolveu");
     expect(Object.values(after.byFitting).flatMap((r) => r.items.map((i) => [i.status, i.repeats]))).toEqual([["Em aberto", { fittingId: null, number: 1 }]]);
+    // O ajuste cita a versão que tinha resolvido (2); a da prova é a que foi provada (1).
+    const [proof] = Object.values(after.byFitting);
+    expect([proof!.version, proof!.items[0]!.version]).toEqual([null, 2]);
+    expect((await db.query("select distinct pattern_version as v from public.product_fittings where product_id = $1", [s.productId])).rows).toEqual([{ v: 1 }]);
     expect(await count()).toBe(3);
   });
 

@@ -10,6 +10,7 @@ export default function NotFound() {
   return (
     <StatusPage
       code="Erro 404"
+      character="gato"
       title="Essa parte não está no molde."
       actions={
         <>

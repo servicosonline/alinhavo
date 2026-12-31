@@ -22,13 +22,13 @@ import { deleteVirtualFitting, sealProduct, unsealProduct } from "../provas-acti
 import { openItemsText } from "@/lib/fitting-requests";
 import { DiaryCheck, proofName } from "./fitting-check";
 import { FittingForm } from "./fitting-form";
-import type { DiaryLooseRequest, DiaryRequest, PendingAdjustment, ProofAdjustments } from "@/lib/fitting-diary";
+import { provenText, type DiaryLooseRequest, type DiaryRequest, type PendingAdjustment, type ProofAdjustments } from "@/lib/fitting-diary";
 import type { FittingPatternBlock } from "@/lib/fitting-draft";
 import { PhotoDialog } from "@/components/photo-dialog";
 import { GenerateTechPack } from "./tech-pack-parts";
 
 type PhotoUrls = { photoUrls: { path: string; url: string | null }[] };
-type FittingWithUrls = ProductFittingRow & PhotoUrls;
+type FittingWithUrls = Omit<ProductFittingRow, "pattern_id" | "pattern_version" | "pilot_washed"> & PhotoUrls;
 type VirtualWithUrls = ProductVirtualFittingRow & PhotoUrls & { videoUrl?: string | null };
 
 function Feedback({ state }: { state: { error?: string; ok?: string } | undefined }) {
@@ -327,11 +327,14 @@ function RequestEntry({ r, names, rounds, check }: { r: DiaryLooseRequest; names
 function PhysicalEntry({
   f,
   names,
+  proven,
   request,
   rounds,
   check,
 }: {
   f: FittingWithUrls;
+  /** A versão do molde e se a piloto estava lavada, por extenso. */
+  proven: string;
   names: Record<string, string>;
   request?: DiaryRequest;
   rounds: Record<string, number>;
@@ -358,11 +361,9 @@ function PhysicalEntry({
           {(f.fitted_by && names[f.fitted_by]) || "Equipe"} · {formatDay(f.fitted_on)}
         </span>
       </div>
-      {request && (
-        <p className="text-xs text-tinta-suave">
-          {[request.version ? `Molde na versão ${request.version}` : null, request.washed === null ? null : request.washed ? "piloto lavada" : "piloto sem lavar"]
-            .filter(Boolean)
-            .join(" · ")}
+      {proven && (
+        <p className="text-xs text-tinta-suave" data-fitting-proven>
+          {proven}
         </p>
       )}
       {items.length > 0 && (
@@ -585,7 +586,7 @@ export function FittingsView({
               ) : entry.kind === "virtual" ? (
                 <VirtualEntry key={entry.f.id} f={entry.f} names={names} orgId={orgId} productId={productId} canEdit={canEdit} />
               ) : (
-                <PhysicalEntry key={entry.f.id} f={entry.f} names={names} request={adjustments.byFitting[entry.f.id]} rounds={rounds} check={conference} />
+                <PhysicalEntry key={entry.f.id} f={entry.f} names={names} proven={provenText(adjustments.proven[entry.f.id], adjustments.byFitting[entry.f.id])} request={adjustments.byFitting[entry.f.id]} rounds={rounds} check={conference} />
               ),
             )}
           </ol>
@@ -599,6 +600,7 @@ export function FittingsView({
             userId={userId}
             round={nextRound}
             fittingIds={fittings.map((f) => f.id)}
+            lastResult={lastResult}
             sealed={Boolean(sealedAt)}
             blocks={blocks}
             adjustments={adjustments}

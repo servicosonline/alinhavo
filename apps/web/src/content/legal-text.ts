@@ -177,7 +177,7 @@ Valem as leis do Brasil. Para empresas e profissionais que não sejam consumidor
 Antes de um processo, escreva para contato@sartelia.com: tentaremos resolver.
 `;
 
-export const PRIVACIDADE: string = `**Vale a partir de:** 31/12/2026 · **Versão:** 1
+export const PRIVACIDADE: string = `**Vale a partir de:** 01/01/2027 · **Versão:** 2
 
 A Sartelia é um software para confecções: molde, prova virtual em 3D, encaixe, coleção e produção. Esta política explica quais dados pessoais usamos, para quê, com quem dividimos e como você pede acesso, correção ou exclusão.
 
@@ -201,7 +201,7 @@ Se uma confecção cadastrou os seus dados, fale primeiro com ela. Se escrever p
 | Dados | Para quê | Base legal (LGPD, art. 7º) |
 |---|---|---|
 | E-mail e senha (a senha é guardada de forma cifrada, sem que possamos lê-la) | Criar a conta e entrar | Contrato (V) |
-| Nome, e-mail e endereço da foto vindos do Google, se você escolher entrar com ele | Criar a conta e entrar | Contrato (V) |
+| Nome, e-mail e endereço da foto vindos do Google, se você escolher entrar com ele | Criar a conta, entrar e preencher o perfil | Contrato (V) |
 | Nome, sobrenome e foto de perfil (opcionais) | Mostrar quem você é na equipe | Contrato (V) |
 | CPF ou CNPJ do perfil (opcional) | Identificar a conta e evitar repetição do teste grátis e da indicação | Legítimo interesse (IX) |
 | Nome ou razão social, CPF ou CNPJ e endereço de cobrança, quando você assina um plano pago | Cobrar a assinatura e emitir a nota fiscal | Contrato (V) e obrigação legal (II) |
@@ -229,9 +229,9 @@ Se uma confecção cadastrou os seus dados, fale primeiro com ela. Se escrever p
 
 Esta seção vale quando o botão **Continuar com o Google** estiver na tela de entrada e você escolher usá-lo. O Google nos envia seu nome, seu e-mail, o endereço da sua foto e um código que identifica a sua conta Google.
 
-- **Para que usamos:** o e-mail e o código servem para criar a sua conta e deixar você entrar. O e-mail também é o endereço da sua conta: usamos para avisos, convites, suporte e, se você assinar, cobrança. O nome e a foto chegam junto e ficam guardados no serviço de login; hoje não aparecem no aplicativo.
+- **Para que usamos:** o e-mail e o código servem para criar a sua conta e deixar você entrar. O e-mail também é o endereço da sua conta: usamos para avisos, convites, suporte e, se você assinar, cobrança. O nome e a foto preenchem o seu perfil uma única vez, se ele estiver vazio, e mostram quem você é na equipe. Você troca ou tira os dois em **Minha conta**, e isso não muda a sua conta Google.
 - **Onde guardamos:** no nosso serviço de login e banco de dados, do Supabase, em São Paulo, enquanto a conta existir. O e-mail fica também na prova do aceite dos Termos e, se você assinar, nos registros de cobrança, pelos prazos da seção 9.
-- **Com quem dividimos:** com o Supabase, que guarda os dados; com a Vercel, que hospeda o aplicativo; com a Hostinger, quando trocamos e-mails com você; e com o Stripe, que recebe o e-mail do dono da organização que assina. A sua organização também pode ver o seu e-mail.
+- **Com quem dividimos:** com o Supabase, que guarda os dados; com a Vercel, que hospeda o aplicativo; com a Hostinger, quando trocamos e-mails com você; e com o Stripe, que recebe o e-mail do dono da organização que assina. A sua organização também pode ver o seu nome e o seu e-mail. A foto de perfil fica em endereço público, como diz a seção sobre segurança.
 - **Como apagar:** peça a exclusão em **Minha conta** ou por contato@sartelia.com, como explica a seção 10. Fica guardado só o que a seção 9 diz.
 - **Não** pedimos acesso ao seu Gmail, Drive, agenda ou contatos.
 - **Não** vendemos esses dados e não os usamos para publicidade nem para treinar inteligência artificial.

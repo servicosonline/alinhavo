@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { KanbanBoard } from "@/components/kanban/board";
 import { ViewToggle, useView } from "@/components/kanban/view-toggle";
+import { EmptyState } from "@/components/page-shell";
 import { SubmitButton } from "@/components/submit-button";
 import { ui } from "@/components/ui";
 import {
@@ -181,7 +182,9 @@ export function NestQueue({ orgId, jobs, canProcess }: { orgId: string; jobs: Qu
           {jobs.length > 0 && <ViewToggle view={view} onChange={setView} />}
         </div>
         {jobs.length === 0 ? (
-          <p className={ui.muted}>Nenhum pedido ainda.</p>
+          <EmptyState character="garca" title="Nenhum pedido ainda">
+            Ponha um encaixe na fila pela página de encaixe do produto.
+          </EmptyState>
         ) : view === "quadro" ? (
           // Só para ver: o status muda pelo processador, não arrastando.
           <KanbanBoard
