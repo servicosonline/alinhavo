@@ -43,7 +43,7 @@ Sem a **verificação da marca** no Google, a tela dele mostra o endereço `….
 
 ### Termos de uso e política de privacidade
 
-As páginas `/termos` e `/privacidade`, os links do rodapé e o aceite no painel já existem, **desligados** até os textos revisados entrarem. Para ligar:
+As páginas `/termos` e `/privacidade`, os links do rodapé e o aceite no painel estão no ar desde 31/12/2026 (versão `2026-12-31`). Para publicar uma versão nova:
 
 1. Em `apps/web/src/content/legal-text.ts`, ponha os dois textos em Markdown simples (títulos `##`, listas `- `, tabelas, **negrito** e links), sem o título da página. O teste `legal.test.ts` recusa marca de rascunho e lacuna entre colchetes.
 2. Em `legal-version.ts`, ponha o dia em que passam a valer (`"AAAA-MM-DD"`).
