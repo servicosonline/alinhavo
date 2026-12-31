@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { adjustmentVersionText, type OpenAdjustment } from "@/lib/fitting-adjustments";
 import { fittingItemText, openItemsText } from "@/lib/fitting-requests";
+import { canApplyRequest, type AdjustmentRequest } from "@/lib/prova/adjustment-request";
 import { PhotoDialog } from "../photo-dialog";
 import { ui } from "../ui";
 import type { FittingAdjustmentsState } from "./use-fitting-adjustments";
@@ -23,7 +24,13 @@ function origin(i: OpenAdjustment): string {
 }
 
 /** A lista "Ajustes da prova" ao lado do desenho: marcar o que a versão resolve ou recusar, com o motivo. */
-export function FittingAdjustmentsPanel({ items, failed, patternId, version, marked, toggle, reload, decline, canMark }: FittingAdjustmentsState & { canMark: boolean }) {
+export function FittingAdjustmentsPanel({ items, failed, patternId, version, marked, toggle, reload, decline, canMark, dirty, onApply }: FittingAdjustmentsState & {
+  canMark: boolean;
+  /** Há alterações por salvar no editor. */
+  dirty: boolean;
+  /** "Aplicar no molde": refaz o pedido da Prova 3D como uma edição e marca os ajustes dele. */
+  onApply?: (request: AdjustmentRequest, itemIds: string[]) => void;
+}) {
   const [declining, setDeclining] = useState<string | null>(null);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -69,11 +76,34 @@ export function FittingAdjustmentsPanel({ items, failed, patternId, version, mar
         </p>
       )}
       <ul className="divide-y divide-tinta/10">
-        {items.map((i) => {
+        {items.map((i, n) => {
           const text = fittingItemText(i);
+          // O pedido da Prova 3D se aplica inteiro: um botão por envio, no primeiro ajuste dele.
+          const own = i.request && items[n - 1]?.request?.id !== i.request.id ? items.filter((o) => o.request?.id === i.request!.id).map((o) => o.id) : [];
+          const can = (withEdits: boolean) => canApplyRequest(i.request, own.length, { patternId, version, dirty: withEdits });
           const old = adjustmentVersionText(i, patternId, version);
           return (
             <li key={i.id} className="space-y-1.5 py-3 first:pt-0 last:pb-0 text-xs" data-adjustment={i.id}>
+              {onApply && own.length > 0 && can(false) && (
+                <div className="space-y-1 pb-1.5" data-adjustment-request={i.request!.id}>
+                  <button
+                    type="button"
+                    className={`${ui.buttonPrimary} min-h-11 w-full`}
+                    disabled={!can(dirty)}
+                    onClick={() => onApply(i.request!, own)}
+                    data-adjustment-apply
+                  >
+                    {own.length === 1 ? "Aplicar no molde" : `Aplicar os ${own.length} ajustes no molde`}
+                  </button>
+                  <p className="text-tinta-suave">
+                    {dirty && own.every((id) => marked.has(id))
+                      ? "Marcado como feito: salve a nova versão para responder ao pedido."
+                      : dirty
+                      ? "Salve ou desfaça as suas alterações para aplicar este pedido com um clique."
+                      : "Refaz o que foi visto na Prova 3D. Ctrl+Z desfaz; só vira versão quando você salvar."}
+                  </p>
+                </div>
+              )}
               <p className="text-sm font-medium wrap-anywhere">{text}</p>
               {i.note && <p className="wrap-anywhere">“{i.note}”</p>}
               {i.requestNote && <p className="wrap-anywhere text-tinta-suave">Recado do pedido: {i.requestNote}</p>}

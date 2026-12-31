@@ -53,6 +53,9 @@ export type TechPackConsumptionStages = {
 
 export type TechPackSourcingMode = "propria" | "private_label";
 
+/** No PDF e na planilha de quem não vê valores em reais (Fase 18.5). */
+export const VALUES_HIDDEN_NOTE = "Valores em reais ocultos para o acesso de quem baixou esta ficha.";
+
 export const SOURCING_MODE_PT: Record<TechPackSourcingMode, string> = {
   propria: "Produção própria",
   private_label: "Compra pronta (private label)",

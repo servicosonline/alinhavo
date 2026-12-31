@@ -30,8 +30,9 @@ describe("ajustes no diário", () => {
       photo_x: null,
       photo_y: null,
     });
-    const out = diaryAdjustments([request] as never, [item(2, "aberto"), item(1, "cancelado")] as never);
+    const { byFitting: out, loose } = diaryAdjustments([request] as never, [item(2, "aberto"), item(1, "cancelado")] as never);
     expect(Object.keys(out)).toEqual(["f1"]);
+    expect(loose).toEqual([]);
     expect(out.f1!.version).toBe(6);
     expect(out.f1!.items.map((i) => [i.id, i.status])).toEqual([
       ["i1", "Cancelado"],

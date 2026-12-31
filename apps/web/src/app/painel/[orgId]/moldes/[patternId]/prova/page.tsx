@@ -17,7 +17,7 @@ import { readSavedBodies } from "@/lib/prova/saved-bodies";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import { ProvaPainel } from "./prova-painel";
-import { loadOpenAdjustments } from "@/lib/fitting-adjustments-read";
+import { loadOpenAdjustments, loadRequestProduct } from "@/lib/fitting-adjustments-read";
 import { noAccessText } from "@/lib/member-access";
 
 type Params = PageProps<"/painel/[orgId]/moldes/[patternId]/prova">["params"];
@@ -111,7 +111,12 @@ async function Prova({ params }: { params: Params }) {
     ? await supabase.from("measurements").select("size_id, name, value_mm, estimated").in("size_id", sizeIds).eq("org_id", orgId)
     : { data: [] as { size_id: string; name: string; value_mm: number; estimated: boolean }[] };
   const measurements = measurementsBySize(doc.sizes, chartSizes ?? [], rows ?? []);
-  const openAdjustments = await loadOpenAdjustments(supabase, orgId, pattern.id);
+  // Pedir à modelista (Fase 21.5): quem tem Coleções; o produto é o do molde ou o do outro bloco.
+  const canRequest = canEditProducts(member, plan);
+  const [openAdjustments, requestProduct] = await Promise.all([
+    loadOpenAdjustments(supabase, orgId, pattern.id),
+    canRequest ? loadRequestProduct(supabase, orgId, pattern.id) : null,
+  ]);
 
   // Look da coleção (Fase 10.4): os moldes dos outros produtos da mesma coleção vêm primeiro, mesmo
   // que não estejam entre os mais recentes da organização.
@@ -240,6 +245,7 @@ async function Prova({ params }: { params: Params }) {
         defaultFabricId={productRes.data?.fabric_id ?? null}
         savedBodies={readSavedBodies(bodiesRes.data ?? [])}
         openAdjustments={openAdjustments}
+        requestTo={canRequest ? { product: requestProduct } : null}
       />
     </div>
   );

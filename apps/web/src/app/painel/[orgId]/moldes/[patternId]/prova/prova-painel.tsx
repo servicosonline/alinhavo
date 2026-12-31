@@ -22,7 +22,9 @@ import { useFittingAdjustments } from "@/components/editor/use-fitting-adjustmen
 import { AdjustmentsChecklist } from "@/components/prova/adjustments-checklist";
 import { noteWithAdjustments, type OpenAdjustments } from "@/lib/fitting-adjustments";
 import type { SavedBody, SavedBodyLibrary } from "@/lib/prova/saved-bodies";
-import { attachVirtualFittingVideo, deleteBodyPreset, fabricPhoto, registerVirtualFitting, requestApproval, saveBodyPreset } from "./actions";
+import type { AdjustmentRequester } from "@/components/prova/request-form";
+import { requestBlocked } from "@/lib/prova/adjustment-request";
+import { attachVirtualFittingVideo, deleteBodyPreset, fabricPhoto, registerVirtualFitting, requestApproval, requestPatternAdjustment, saveBodyPreset } from "./actions";
 import { VersionNote } from "@/components/version-note";
 import { savedVersionNote } from "@/lib/version-note";
 import { clearDraftIfSame } from "@/lib/editor/draft";
@@ -54,7 +56,10 @@ export function ProvaPainel({
   productFabric,
   savedBodies,
   openAdjustments,
+  requestTo,
 }: {
+  /** Quem pode pedir o ajuste à modelista (acesso Coleções) e o produto que recebe; null = não pode pedir. */
+  requestTo: { product: { sealed: boolean } | null | "falhou" } | null;
   /** Ajustes da prova em aberto do produto ligado ao molde. */
   openAdjustments: OpenAdjustments;
   /** Manequins salvos da organização (lidos pela RLS). */
@@ -105,12 +110,27 @@ export function ProvaPainel({
   const loadFabricPhoto = useCallback((fabricId: string) => fabricPhoto(orgId, fabricId), [orgId]);
 
   // Sem `useMemo`: os ajustes marcados mudam a cada clique, e o modo de salvar não remonta a Prova.
+  const request: AdjustmentRequester | undefined = requestTo
+    ? {
+        version: saved.version,
+        blocked:
+          requestTo.product === "falhou"
+            ? "Não deu para conferir o produto deste molde. Recarregue a página para pedir ajustes."
+            : requestBlocked({ product: requestTo.product, unsaved: !!unsaved }),
+        send: async (input) => {
+          const result = await requestPatternAdjustment(orgId, patternId, saved.version, input);
+          if (result.ok) await adjustments.reload();
+          return result;
+        },
+      }
+    : undefined;
   const saveMode: ProvaSaveMode = canEdit
         ? {
             kind: "save",
             nextVersion: saved.version + 1,
             unsaved: !!unsaved,
             extra: <AdjustmentsChecklist {...adjustments} />,
+            request,
             onSave: async (next, text) => {
               const marked = adjustments.items.filter((i) => adjustments.marked.has(i.id));
               const resolved = marked.map((i) => i.id);
@@ -126,7 +146,9 @@ export function ProvaPainel({
               return result;
             },
           }
-        : { kind: "readonly" };
+        : request
+          ? { kind: "request", request }
+          : { kind: "readonly" };
 
   // A aprovação aponta para uma versão salva: com alterações do editor por salvar, não dá.
   const approval = useMemo<ApprovalRequester | undefined>(

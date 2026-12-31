@@ -139,6 +139,7 @@ import { CmField, TextField } from "../fields";
 import { FittingAdjustmentsPanel } from "./fitting-adjustments-panel";
 import type { FittingAdjustmentsState } from "./use-fitting-adjustments";
 import { adjustmentNote } from "@/lib/fitting-adjustments";
+import { replayAdjustments, type AdjustmentRequest } from "@/lib/prova/adjustment-request";
 import { openItemsText } from "@/lib/fitting-requests";
 import { useHistory } from "./use-history";
 
@@ -282,6 +283,26 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
     },
     [history, readOnly],
   );
+
+  /** O último pedido da Prova 3D aplicado: desfeito, os ajustes dele deixam de estar marcados como feitos. */
+  const appliedRequest = useRef<{ before: PatternDocument; itemIds: string[] } | null>(null);
+  const applyRequest = (request: AdjustmentRequest, itemIds: string[]) => {
+    const done = replayAdjustments(doc, request.adjustments);
+    if (!done) {
+      setStatus({ tone: "error", text: "Não deu para aplicar o pedido neste molde. Nada mudou: faça à mão, pelo texto de cada ajuste." });
+      return;
+    }
+    appliedRequest.current = { before: doc, itemIds };
+    apply(done.doc);
+    adjustments?.mark(itemIds, true);
+    setStatus({ tone: "ok", text: "Pedido aplicado no molde. Confira e salve; Ctrl+Z desfaz." });
+  };
+  const unmark = adjustments?.mark;
+  useEffect(() => {
+    if (!appliedRequest.current || doc !== appliedRequest.current.before) return;
+    unmark?.(appliedRequest.current.itemIds, false);
+    appliedRequest.current = null;
+  }, [doc, unmark]);
 
   const setTool = useCallback((t: EditorTool) => {
     setToolState(t);
@@ -927,7 +948,7 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
           )}
           {split && <div ref={setProvaControls} className={sideTab === "prova" ? "" : "hidden"} data-prova-controls />}
           <div className={split && sideTab === "prova" ? "hidden" : "space-y-4"}>
-          {adjustments && <FittingAdjustmentsPanel {...adjustments} canMark={!readOnly && !!onSave} />}
+          {adjustments && <FittingAdjustmentsPanel {...adjustments} canMark={!readOnly && !!onSave} dirty={dirty} onApply={!readOnly && onSave ? applyRequest : undefined} />}
           {versionsOpen && versions && (
             <VersionsPanel
               source={versions}

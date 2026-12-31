@@ -14,12 +14,24 @@ export type DiaryAdjustment = {
   photo: string | null;
   x: number | null;
   y: number | null;
-  /** O ajuste que este repete, pelo "Ainda não": a prova e o número dele nela. */
-  repeats: { fittingId: string; number: number } | null;
+  /** O ajuste que este repete, pelo "Ainda não": a prova (vazia no pedido da Prova 3D) e o número dele nela. */
+  repeats: { fittingId: string | null; number: number } | null;
   /** A versão citada, quando não é a do alto da prova (o "Ainda não" dado fora dela). */
   version: number | null;
 };
 export type DiaryRequest = { version: number | null; washed: boolean | null; items: DiaryAdjustment[] };
+/**
+ * Um envio sem prova no corpo (Fase 21.5): o pedido da Prova 3D ou o "Ainda não" dele num produto que ainda não
+ * tem prova. Fica no diário como pedido, fora do limite de 3 provas e do lacre.
+ */
+export type DiaryLooseRequest = DiaryRequest & {
+  id: string;
+  origin: FittingRequestRow["origin"];
+  createdAt: string;
+  createdBy: string | null;
+  size: string | null;
+  note: string | null;
+};
 
 /** Um ajuste que ainda espera alguém: a modelista (em aberto) ou a conferência (feito). */
 export type PendingAdjustment = Pick<FittingItemRow, "id" | "region" | "side" | "action" | "mm" | "note"> & {
@@ -32,13 +44,15 @@ export type PendingAdjustment = Pick<FittingItemRow, "id" | "region" | "side" | 
 
 export type ProofAdjustments = {
   byFitting: Record<string, DiaryRequest>;
+  /** Os envios sem prova no corpo, do mais antigo ao mais novo. */
+  loose: DiaryLooseRequest[];
   toCheck: PendingAdjustment[];
   open: PendingAdjustment[];
   /** A leitura falhou, o que nunca vira "nenhum ajuste". */
   failed: boolean;
 };
 
-export const NO_ADJUSTMENTS: ProofAdjustments = { byFitting: {}, toCheck: [], open: [], failed: false };
+export const NO_ADJUSTMENTS: ProofAdjustments = { byFitting: {}, loose: [], toCheck: [], open: [], failed: false };
 
 /** Na ordem em que foram pedidos. */
 export function pendingAdjustments(
@@ -86,24 +100,44 @@ export function fittingStatusText(
   }
 }
 
-/** Prova → ajustes dela, na ordem em que foram anotados (um "Ainda não" acrescenta um envio à mesma prova). */
+/**
+ * Prova → ajustes dela, na ordem em que foram anotados (um "Ainda não" acrescenta um envio à mesma prova), e os
+ * envios sem prova à parte.
+ */
 export function diaryAdjustments(
   requests: readonly FittingRequestRow[],
   items: readonly FittingItemRow[],
-): Record<string, DiaryRequest> {
+): Pick<ProofAdjustments, "byFitting" | "loose"> {
   const grouped = groupFittingItems(requests, items);
   const byRequest = new Map<string, FittingItemRow[]>();
   for (const { request, items: own } of [...grouped.open, ...grouped.toCheck, ...grouped.closed]) {
     byRequest.set(request.id, [...(byRequest.get(request.id) ?? []), ...own]);
   }
-  const out: Record<string, DiaryRequest> = {};
-  const places = new Map<string, { fittingId: string; number: number }>();
+  const byFitting: ProofAdjustments["byFitting"] = {};
+  const loose: DiaryLooseRequest[] = [];
+  const places = new Map<string, { fittingId: string | null; number: number }>();
   for (const r of [...requests].sort((a, b) => a.created_at.localeCompare(b.created_at))) {
     const own = byRequest.get(r.id);
-    if (!r.fitting_id || !own) continue;
-    const entry = (out[r.fitting_id] ??= { version: r.pattern_version, washed: r.pilot_washed, items: [] });
+    if (!own) continue;
+    let entry: DiaryRequest;
+    if (r.fitting_id) entry = byFitting[r.fitting_id] ??= { version: r.pattern_version, washed: r.pilot_washed, items: [] };
+    else {
+      const request: DiaryLooseRequest = {
+        id: r.id,
+        origin: r.origin,
+        createdAt: r.created_at,
+        createdBy: r.created_by,
+        size: r.size,
+        note: r.note,
+        version: r.pattern_version,
+        washed: r.pilot_washed,
+        items: [],
+      };
+      loose.push(request);
+      entry = request;
+    }
     const before = entry.items.length;
-    own.sort((a, b) => a.position - b.position).forEach((i, n) => places.set(i.id, { fittingId: r.fitting_id!, number: before + n + 1 }));
+    own.sort((a, b) => a.position - b.position).forEach((i, n) => places.set(i.id, { fittingId: r.fitting_id, number: before + n + 1 }));
     entry.items.push(
       ...own.map((i) => ({
           id: i.id,
@@ -119,5 +153,5 @@ export function diaryAdjustments(
         })),
     );
   }
-  return out;
+  return { byFitting, loose };
 }

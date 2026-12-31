@@ -1,5 +1,5 @@
 import { brDay, brDayOf } from "./dates";
-import { consumptionSource, crossGrainNote, defaultMeasurementToleranceMm, otherRolesNote, patternShrinkageText, pilotComparison, pilotTitle, sizeChartEstimateNote, SOURCING_MODE_PT, stageMissingText, techPackBlocksText, techPackStageLabel, type TechPackData, washedNote, wasteAlertText } from "./tech-pack";
+import { consumptionSource, crossGrainNote, defaultMeasurementToleranceMm, otherRolesNote, patternShrinkageText, pilotComparison, pilotTitle, sizeChartEstimateNote, SOURCING_MODE_PT, stageMissingText, techPackBlocksText, techPackStageLabel, type TechPackData, VALUES_HIDDEN_NOTE, washedNote, wasteAlertText } from "./tech-pack";
 
 // ---------------------------------------------------------------------------
 // Exportação da Ficha Técnica em planilha Excel (.xlsx — OOXML SpreadsheetML)
@@ -169,8 +169,13 @@ export function packZipStore(files: { path: string; data: Uint8Array }[]): Uint8
 
 const centsToReais = (c: number | null | undefined): number | null => (c == null ? null : Math.round(c) / 100);
 
-/** Monta as abas estruturadas da Ficha Técnica para exportação em planilha. */
-export function techPackSheets(data: TechPackData, opts: { number?: number } = {}): SheetSpec[] {
+/**
+ * Monta as abas estruturadas da Ficha Técnica para exportação em planilha. `valuesHidden`: a ficha de quem não vê valores
+ * em reais; as linhas e colunas de dinheiro saem, e uma linha diz por quê.
+ */
+export function techPackSheets(data: TechPackData, opts: { number?: number; valuesHidden?: boolean } = {}): SheetSpec[] {
+  const hidden = opts.valuesHidden === true;
+  const ifShown = <T,>(cells: T[]): T[] => (hidden ? [] : cells);
   const p = data.product;
   const f = data.fabric;
   const op = data.operations;
@@ -181,6 +186,7 @@ export function techPackSheets(data: TechPackData, opts: { number?: number } = {
     ["Campo", "Valor"],
     ["Ficha técnica nº", opts.number ?? null],
     ["Gerada em", brDayOf(data.generatedAt)],
+    ...(hidden ? [["Valores", VALUES_HIDDEN_NOTE]] : []),
     ["Estágio da ficha", data.stage ? techPackStageLabel(data.stage, data.stageUnfitted) : "—"],
     ["Falta para a definitiva", (data.stage === "piloto" && stageMissingText(data.stageMissing ?? [])) || "—"],
     ["Referência", p.reference ?? "—"],
@@ -191,7 +197,7 @@ export function techPackSheets(data: TechPackData, opts: { number?: number } = {
     ["Briefing de lavanderia", p.laundryBriefing?.trim() || "—"],
     ["Reedição de", p.reissuedFrom ? `${p.reissuedFrom.reference ? `${p.reissuedFrom.reference} · ` : ""}${p.reissuedFrom.name}` : "—"],
     ["Troca de tecido na reedição", p.reissuedFrom ? (p.reissuedFrom.fabricChanged ? "Sim" : "Não") : "—"],
-    ["Consumo que vale no custo", consumptionSource(data.consumption)],
+    [hidden ? "Consumo que vale" : "Consumo que vale no custo", consumptionSource(data.consumption)],
     ["Peças no contrafio", data.consumption.method === "nesting" ? (crossGrainNote(data.consumption.marker) ?? "Não") : "—"],
     ["Consumo estimado base (m)", data.consumptionStages?.estimatedBaseMeters ?? null],
     ["Consumo medido na piloto (m)", data.consumptionStages?.pilotMeters ?? p.pilotConsumptionM ?? null],
@@ -200,8 +206,10 @@ export function techPackSheets(data: TechPackData, opts: { number?: number } = {
     ["Alerta de desperdício", data.consumptionStages ? (wasteAlertText(data.consumptionStages) ?? "Não") : "—"],
     ["Coleção", p.collection ?? "—"],
     ["Categoria no mix", tierLabel ?? "—"],
-    ["Preço-alvo de venda (R$)", centsToReais(p.targetPriceCents)],
-    ["Teto de custo industrial (R$)", centsToReais(p.costCeilingCents)],
+    ...ifShown<CellValue[]>([
+      ["Preço-alvo de venda (R$)", centsToReais(p.targetPriceCents)],
+      ["Teto de custo industrial (R$)", centsToReais(p.costCeilingCents)],
+    ]),
     ["Molde", data.pattern.name],
     ["Versão do molde", data.pattern.version],
     ["Tamanho-base", data.pattern.baseSize],
@@ -211,19 +219,25 @@ export function techPackSheets(data: TechPackData, opts: { number?: number } = {
     ["Composição", f?.composition ?? "—"],
     ["Largura útil (cm)", f?.widthMm != null ? Math.round((f.widthMm / 10) * 10) / 10 : null],
     ["Gramatura (g/m²)", f?.weightGsm ?? null],
-    ["Preço do tecido por metro (R$)", centsToReais(f?.priceCents)],
-    ["Preço do tecido por kg (R$)", centsToReais(f?.pricePerKgCents)],
+    ...ifShown<CellValue[]>([
+      ["Preço do tecido por metro (R$)", centsToReais(f?.priceCents)],
+      ["Preço do tecido por kg (R$)", centsToReais(f?.pricePerKgCents)],
+    ]),
     ["Encolhimento urdume (%)", f?.shrinkageWarpPct ?? null],
     ["Encolhimento trama (%)", f?.shrinkageWeftPct ?? null],
     ["Encolhimento do molde", patternShrinkageText(data) ?? "—"],
-    [op?.sewingFromMinutes ? "Costura / facção, pelo minuto costurado (R$/peça)" : "Costura / facção (R$/peça)", centsToReais(op?.sewingCents)],
+    ...ifShown<CellValue[]>([
+      [op?.sewingFromMinutes ? "Costura / facção, pelo minuto costurado (R$/peça)" : "Costura / facção (R$/peça)", centsToReais(op?.sewingCents)],
+    ]),
     ["Tempo padrão de costura (min)", data.minuteCostSummary?.totalMinutes ?? null],
-    ["Custo-minuto da fábrica (R$/min)", centsToReais(data.minuteCostSummary?.minuteCostCents)],
-    ["Custo calculado pelo minuto costurado (R$/peça)", centsToReais(data.minuteCostSummary?.calculatedSewingCents)],
-    ["Alerta abaixo do custo-minuto", data.minuteCostSummary ? (data.minuteCostSummary.belowMinuteCostAlert ? "Sim" : "Não") : "—"],
-    ["Lavanderia / beneficiamento (R$/peça)", centsToReais(op?.laundryCents)],
+    ...ifShown<CellValue[]>([
+      ["Custo-minuto da fábrica (R$/min)", centsToReais(data.minuteCostSummary?.minuteCostCents)],
+      ["Custo calculado pelo minuto costurado (R$/peça)", centsToReais(data.minuteCostSummary?.calculatedSewingCents)],
+      ["Alerta abaixo do custo-minuto", data.minuteCostSummary ? (data.minuteCostSummary.belowMinuteCostAlert ? "Sim" : "Não") : "—"],
+      ["Lavanderia / beneficiamento (R$/peça)", centsToReais(op?.laundryCents)],
+    ]),
     ["Perda operacional de corte (%)", op?.wastePct ?? null],
-    ["Total de aviamentos (R$/peça)", centsToReais(data.trimsCents)],
+    ...ifShown<CellValue[]>([["Total de aviamentos (R$/peça)", centsToReais(data.trimsCents)]]),
     ["Descrição técnica", data.technicalDescription ?? "—"],
   ];
 
@@ -243,12 +257,7 @@ export function techPackSheets(data: TechPackData, opts: { number?: number } = {
       "Tamanho",
       "Consumo tecido (m)",
       "Peso tecido (g)",
-      "Custo tecido (R$)",
-      "Aviamentos (R$)",
-      "Material total (R$)",
-      "Costura (R$)",
-      "Lavanderia (R$)",
-      "Custo industrial total (R$)",
+      ...ifShown(["Custo tecido (R$)", "Aviamentos (R$)", "Material total (R$)", "Costura (R$)", "Lavanderia (R$)", "Custo industrial total (R$)"]),
     ],
     ...data.pattern.sizes.map((s) => {
       const c = data.consumption.bySize[s];
@@ -256,26 +265,28 @@ export function techPackSheets(data: TechPackData, opts: { number?: number } = {
         s,
         c?.meters != null ? Math.round(c.meters * 1000) / 1000 : null,
         c?.weightG != null ? Math.round(c.weightG) : null,
-        centsToReais(c?.fabricCents),
-        centsToReais(data.trimsCents),
-        centsToReais(data.materialCentsBySize[s]),
-        centsToReais(op?.sewingCents),
-        centsToReais(op?.laundryCents),
-        centsToReais(op?.totalCentsBySize[s] ?? data.materialCentsBySize[s]),
+        ...ifShown([
+          centsToReais(c?.fabricCents),
+          centsToReais(data.trimsCents),
+          centsToReais(data.materialCentsBySize[s]),
+          centsToReais(op?.sewingCents),
+          centsToReais(op?.laundryCents),
+          centsToReais(op?.totalCentsBySize[s] ?? data.materialCentsBySize[s]),
+        ]),
       ];
     }),
     ...(otherRolesNote(data.consumption) ? [[otherRolesNote(data.consumption)]] : []),
   ];
 
   const aviamentosRows: CellValue[][] = [
-    ["Item", "Quantidade", "Unidade", "Preço unitário (R$)", "Total (R$)"],
-    ...data.trims.map((t) => [t.name, t.quantity, t.unit, centsToReais(t.unitPriceCents), centsToReais(t.totalCents)]),
-    ["Total de aviamentos", null, null, null, centsToReais(data.trimsCents)],
+    ["Item", "Quantidade", "Unidade", ...ifShown(["Preço unitário (R$)", "Total (R$)"])],
+    ...data.trims.map((t) => [t.name, t.quantity, t.unit, ...ifShown([centsToReais(t.unitPriceCents), centsToReais(t.totalCents)])]),
+    ...ifShown<CellValue[]>([["Total de aviamentos", null, null, null, centsToReais(data.trimsCents)]]),
   ];
 
   const sheets: SheetSpec[] = [
     { name: "Resumo e Tecido", rows: resumoRows },
-    { name: "Consumo e Custos", rows: consumoRows },
+    { name: hidden ? "Consumo" : "Consumo e Custos", rows: consumoRows },
     { name: "Aviamentos", rows: aviamentosRows },
     { name: "Peças do Molde", rows: pecasRows },
   ];
@@ -381,7 +392,7 @@ export function techPackSheets(data: TechPackData, opts: { number?: number } = {
           null,
           null,
           data.minuteCostSummary?.totalMinutes ?? data.operationalSequence.reduce((s, st) => s + st.timeMinutes, 0),
-          data.minuteCostSummary?.calculatedSewingCents != null
+          !hidden && data.minuteCostSummary?.calculatedSewingCents != null
             ? `Custo pelo minuto costurado: R$ ${(data.minuteCostSummary.calculatedSewingCents / 100).toFixed(2).replace(".", ",")}`
             : null,
         ],
@@ -405,7 +416,7 @@ export function techPackSheets(data: TechPackData, opts: { number?: number } = {
 }
 
 /** Gera o arquivo `.xlsx` (OOXML) completo em memória. */
-export function exportTechPackXlsx(data: TechPackData, opts: { number?: number } = {}): Uint8Array {
+export function exportTechPackXlsx(data: TechPackData, opts: { number?: number; valuesHidden?: boolean } = {}): Uint8Array {
   const sheets = techPackSheets(data, opts);
 
   const contentTypes = [
