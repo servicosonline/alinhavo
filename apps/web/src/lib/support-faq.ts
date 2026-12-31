@@ -113,8 +113,23 @@ export const SUPPORT_FAQ: FaqItem[] = [
   },
   {
     q: "Como registro a prova da piloto e lacro a peça para produção?",
-    a: "Na página do produto, aba Provas, registre as provas de caimento no Diário de provas. Com a última prova aprovada, clique em Lacrar piloto: a ficha técnica sai junto, e sai Definitiva quando já há risco do encaixe e grade de corte. Se alguma medida da piloto estiver fora da tolerância, o app pede o motivo. Sem o acesso Ver valores você lacra do mesmo jeito, e a ficha sai depois, gerada por alguém que tenha esse acesso.",
-    tags: "diario prova caimento piloto lacre lacrar liberar produção",
+    a: "Na página do produto, aba Provas, registre as provas de caimento no Diário de provas (até 3). Em Adicionar ajuste, escolha onde, o lado, o que fazer e quanto em cm (ou Não sei); foto com o ponto marcado e recado ajudam. Depois clique em Registrar a prova: os ajustes vão para a modelista. Com a última prova aprovada, clique em Lacrar piloto: a ficha técnica sai junto, e sai Definitiva quando já há risco do encaixe e grade de corte. Se ainda houver ajuste em aberto, o app mostra a lista e pede a sua confirmação, porque o lacre encerra esses ajustes. Se alguma medida da piloto estiver fora da tolerância, o app pede o motivo. Sem o acesso Ver valores você lacra do mesmo jeito, e a ficha sai depois, gerada por alguém que tenha esse acesso.",
+    tags: "diario prova caimento piloto lacre lacrar liberar produção ajuste foto",
+  },
+  {
+    q: "Como a modelista recebe e responde os ajustes da prova?",
+    a: "Chega um aviso no sino para quem tem o papel Modelista (sem ninguém nesse papel, para o dono e os admins). No editor do molde, o painel Ajustes da prova mostra o que foi pedido. Mude o molde, marque Feito nesta versão no que resolveu e salve: quem pediu é avisado. O que não for marcado continua em aberto. Se não for fazer, use Não vou fazer e escreva o motivo. No pedido feito pela Prova 3D aparece também Aplicar no molde, enquanto o molde está na mesma versão do pedido e sem alterações por salvar.",
+    tags: "ajuste ajustes modelista aviso sino molde feito recusar aplicar versao",
+  },
+  {
+    q: "Como confiro se o ajuste resolveu?",
+    a: "Depois que a modelista salva o ajuste como feito, ele aparece no começo da próxima prova e no Diário de provas com os botões Resolveu e Ainda não. O Ainda não abre um ajuste novo, já preenchido, para a modelista. No diário dá para conferir sem registrar outra prova, inclusive depois da 3ª.",
+    tags: "conferir conferencia ajuste resolveu ainda nao prova seguinte diario",
+  },
+  {
+    q: "Como peço um ajuste no molde pela Prova 3D?",
+    a: "Abra a Prova 3D do molde ligado ao produto (no Diário de provas há o link), clique numa borda da roupa e, em Ajustar o molde, digite quantos cm deslocar (positivo alonga ou alarga, negativo encurta). Clique em Ver na Prova e depois em Pedir à modelista, com um recado se quiser. O molde só muda quando a modelista salvar. O pedido fica no Diário de provas e não conta no limite de 3 provas. É preciso o acesso Coleções e produtos; alterações do editor por salvar ou piloto lacrada bloqueiam o pedido.",
+    tags: "pedir pedido estilista modelista prova 3d ajuste borda manequim",
   },
   {
     q: "Como crio uma ordem de produção (OP)?",
