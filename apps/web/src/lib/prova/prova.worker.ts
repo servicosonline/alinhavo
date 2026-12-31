@@ -48,6 +48,7 @@ import {
   type MakeHumanAsset,
   type Collider,
   type MotionId,
+  type MotionFrame,
   type MotionRun,
   type PieceMesh,
   type RefinedGarment,
@@ -77,6 +78,7 @@ import {
 import { garmentFirmEdges } from "./firm-edges";
 import { buildProvaEdges } from "./edges";
 import { lookSize, prefixPieces } from "./look";
+import { headIsFree, type HeadLook } from "./look-around";
 import { MOTION_FPS, loopFrames, packFrames } from "./motion";
 import { workerFailure } from "./worker-watch";
 
@@ -463,7 +465,7 @@ function tick() {
 }
 
 /** Preparo do movimento em andamento (um quadro por vez, para "parar" chegar no meio). */
-let motionJob: { run: MotionRun; motion: MotionId; garment: Float32Array[]; body: Float32Array[] } | null = null;
+let motionJob: { run: MotionRun; motion: MotionId; garment: Float32Array[]; body: Float32Array[]; heads: MotionFrame["head"][] } | null = null;
 
 function stopMotion() {
   if (!motionJob) return;
@@ -484,6 +486,7 @@ function motionTick() {
     const garment = drawnPositions(current, frame.collider);
     job.garment.push(garment);
     job.body.push(body);
+    job.heads.push(frame.head);
     // O quadro vai copiado (sem transferir): o bloco final ainda é montado com ele.
     post({
       type: "motion-progress",
@@ -501,10 +504,23 @@ function motionTick() {
   const garment = packFrames(played.garment);
   const body = packFrames(played.body);
   const ready: MotionReadyMessage = { type: "motion-ready", motion: job.motion, fps: MOTION_FPS, frames: played.garment.length, garment, body, seat: job.run.seat };
+  const look = headLook(job, played.garment);
+  if (look) ready.look = look;
   motionJob = null;
   // O movimento termina em pé: a roupa continua no corpo parado.
   current.sim.setColliders(current.colliders, Infinity);
   post(ready, [garment.buffer, body.buffer]);
+}
+
+/** O que a cena precisa para a cabeça olhar em volta no trecho que toca; sem isso (outro clipe, manequim, capuz), nada. */
+function headLook(job: NonNullable<typeof motionJob>, garment: readonly Float32Array[]): HeadLook | undefined {
+  const { loop, look } = job.run.clip;
+  if (!look || !loop) return undefined;
+  const start = Math.round(loop.from * MOTION_FPS);
+  const heads = garment.map((_, i) => job.heads[start + i]);
+  const first = heads[0];
+  if (!first || heads.some((h) => !h) || !headIsFree(garment[0]!, first.head.y)) return undefined;
+  return { ...first.follow(), joints: Float32Array.from(heads.flatMap((h) => [h!.neck, h!.head].flatMap((p) => [p.x, p.y, p.z]))) };
 }
 
 function startMotion(motion: MotionId) {
@@ -521,7 +537,7 @@ function startMotion(motion: MotionId) {
     fixed: [floorCollider(0)],
     fps: MOTION_FPS,
   });
-  motionJob = { run, motion, garment: [], body: [] };
+  motionJob = { run, motion, garment: [], body: [], heads: [] };
   motionTick();
 }
 

@@ -72,7 +72,7 @@ describe("corpo realista vestido", () => {
     expect(createMannequin(TABELA_M, "em-pe").mesh.cover).toBeUndefined();
   }, 60_000);
 
-  it("o body fica para dentro da pele (alisado e recolhido), e a pele de fora não muda", () => {
+  it("o body fica para dentro da pele (alisado e recolhido), e a pele de fora não muda (menos os dedos, das mãos relaxadas)", () => {
     const model = realisticModel(asset, TABELA_M);
     const cover = realisticCover(model);
     const drawn = dressedRest(model);
@@ -85,8 +85,9 @@ describe("corpo realista vestido", () => {
     }
     expect(front).toBeGreaterThanOrEqual(0);
     expect(drawn[front * 3 + 2]!).toBeLessThan(model.rest[front * 3 + 2]! - BODY_INSET / 2);
+    const fingers = new Set(model.fingers.vertices);
     for (let v = 0; v < cover.length; v++) {
-      if (cover[v]) continue;
+      if (cover[v] || fingers.has(v)) continue;
       for (let c = 0; c < 3; c++) expect(drawn[v * 3 + c]).toBe(model.rest[v * 3 + c]);
     }
   }, 60_000);

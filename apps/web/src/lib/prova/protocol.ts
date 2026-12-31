@@ -1,3 +1,4 @@
+import type { HeadLook } from "./look-around";
 import type { BodyConditions, BodyKind, BodyMiss, BodyOverrides, BodyPose, BodySex, CrotchReading, Decal, EaseReading, FabricPreset, FabricTuning, GarmentArt, GarmentTrim, MapSummary, MotionId, Seat, SitReading, SolverId } from "@alinhavo/cloth";
 import type { PatternDocument } from "@alinhavo/geometry";
 import type { ProvaEdges } from "./edges";
@@ -113,6 +114,8 @@ export type MotionReadyMessage = {
   garment: Float32Array;
   body: Float32Array;
   seat: Seat | null;
+  /** O corpo olha em volta enquanto o movimento toca (`turnHead`): só no andar, no corpo realista e sem capuz. */
+  look?: HeadLook;
 };
 
 export type ReadyMessage = {

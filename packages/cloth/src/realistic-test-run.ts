@@ -90,11 +90,19 @@ export function movingRealistic(doc: PatternDocument, fabric: Fabric, id: Motion
   const options = clipBodyOptionsWith(clip, builder);
   const worst: Worst = { inside: 0, insideShare: 0, gap: 0, drop: 0, frames: 0, seatedFrames: 0 };
   let top0: number | null = null;
+  // Com a coluna dobrada, a gola baixa junto com o ombro sem a roupa sair do lugar: aí o que conta é quanto o alto da
+  // roupa (os pontos a até 20 mm dele no começo) desce no corpo reto. Sem dobra, a conta é a de sempre, na altura.
+  let edge: { at: number[]; y: number } | null = null;
   for (let fr = run.next(); fr && fr.t <= until; fr = run.next()) {
     const b = posedWith(builder, motionPose(clip, fr.t), { ...options, mesh: false }).body;
     const m = depth(b, fr.positions, sim.vertexCount);
     top0 ??= m.top;
-    worst.drop = Math.max(worst.drop, top0 - m.top);
+    const restY = (i: number) => b.trunk!.toRest({ x: fr.positions[i * 3]!, y: fr.positions[i * 3 + 1]!, z: fr.positions[i * 3 + 2]! }).y;
+    if (!edge) {
+      const at = Array.from({ length: sim.vertexCount }, (_, i) => i).filter((i) => fr.positions[i * 3 + 1]! - b.landmarks.legs.left[0]!.y > m.top - 20);
+      edge = { at, y: Math.max(...at.map(restY)) };
+    }
+    worst.drop = Math.max(worst.drop, b.trunk!.bent ? edge.y - Math.max(...edge.at.map(restY)) : top0 - m.top);
     worst.inside = Math.max(worst.inside, m.inside);
     worst.insideShare = Math.max(worst.insideShare, m.share);
     worst.gap = Math.max(worst.gap, sim.seamGap());
