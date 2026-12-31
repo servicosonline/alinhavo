@@ -2,7 +2,7 @@
 
 > **Prove antes de cortar.**
 
-As imagens estão em `imagens/` (13 pranchas, 1600 × 1000), os logos em `logo/` e o manual visual em `manual.html` (abre com dois cliques). Para gerar as imagens de novo depois de mexer no HTML: `bash gerar-imagens.sh`.
+As imagens estão em `imagens/` (15 pranchas, 1600 × 1000), os logos em `logo/` e o manual visual em `manual.html` (abre com dois cliques). Para gerar as imagens de novo depois de mexer no HTML: `bash gerar-imagens.sh`.
 
 **O que mudou na v2:** o nome, de Alinhavo para Sartelia (motivo e etapas em `../docs/23-plano-troca-de-nome.md`). Símbolo, cores, fontes e voz são os mesmos da v1 (14/11/2026).
 
@@ -127,7 +127,31 @@ Escala: H1 56 · H2 36 · H3 26 · texto 18/1,5 · apoio 14 · rótulo 13 mono e
 - **Compartilhamento:** os cartões de link (1200 × 630) do site e do link de aprovação ficam em `compartilhar/cartoes.html`; `bash compartilhar/gerar.sh` grava as imagens no app.
 - **Ícone do app, avatar, cartão e etiqueta de brinde (hang tag)** com o alinhavo contornando a borda.
 
-## 10. Antes de usar em público
+## 10. Personagens (pranchas 14 e 15)
+
+Seis personagens em line art, incluídos em 30/12/2026. Complementam "A peça", que continua sendo a "fotografia" da marca.
+
+| Personagem | Papel | Onde usar |
+|---|---|---|
+| A modelista | o público principal; coque e fita métrica | Moldes, posts |
+| O mestre alfaiate | o *sarto* do nome e o dono da confecção | Produção, Resultados, preço |
+| A estilista | homenagem a Camila Ogliari, estilista | link de aprovação, Coleções |
+| A tesourinha | ave brasileira de cauda em tesoura; pousa no alinhavo | boas-vindas, listas vazias, carregamento |
+| A garça | precisão; o bico é a agulha | encaixe concluído, Ajuda |
+| O gato do ateliê | companhia quieta; a cauda é a ponta da linha | página não encontrada, posts |
+
+**Regras**
+- Traço em Tinta (ou Papel, sobre fundo escuro), com pontas finas. Só o alinhavo vai em Linha.
+- Sem caricatura, sem balão de fala, sem bicho vestido de gente.
+- Não entram no editor, na Prova nem no Encaixe.
+- Abaixo de 160 px de altura, usar a versão `-pequeno`; sobre Tinta, a `-negativo`.
+- **A estilista** homenageia a Camila Ogliari, com a autorização dela.
+
+**No app (30/12/2026):** tesourinha nas boas-vindas (a tela fala com a confecção inteira) e na primeira coleção; modelista em "Nenhum molde ainda"; alfaiate em "Nenhuma OP ainda" e "Nenhuma facção cadastrada ainda"; garça no Suporte e na fila de encaixes; gato na página não encontrada. A estilista fica no link de aprovação, só no "aprovado".
+
+**Arquivos:** `personagens/*.svg`. Os traços ficam em `personagens/tracos.py`; `bash personagens/gerar.sh` desenha de novo.
+
+## 11. Antes de usar em público
 
 1. **Registro do nome:** em 22/12/2026 a busca básica do INPI não achou nenhum processo com "sartelia", e `sartelia.com` e `sartelia.com.br` estavam sem registro. Faltam a busca completa e o depósito (classes 9 e 42) com um advogado, a compra dos domínios e a reserva do @. O `sartelia.com` e o `@sartelia` das pranchas ainda não são nossos.
 2. **Vetorizar o nome** (converter o texto em curvas) quando o logo for para gráfica ou bordado; hoje o SVG horizontal usa a fonte Fraunces.

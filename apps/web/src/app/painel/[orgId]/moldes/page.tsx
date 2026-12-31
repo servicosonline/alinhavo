@@ -93,7 +93,7 @@ async function Moldes({ params }: { params: PageProps<"/painel/[orgId]/moldes">[
       )}
 
       {patterns.length === 0 ? (
-        <EmptyState icon="moldes" title="Nenhum molde ainda">
+        <EmptyState character="modelista" title="Nenhum molde ainda">
           Comece de um exemplo (saia, calça ou conjunto) ou do zero. Tem o molde em papel? Escaneie por foto.
         </EmptyState>
       ) : (

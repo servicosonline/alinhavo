@@ -20,6 +20,9 @@ describe("perguntas frequentes", () => {
     expect(searchFaq("custo peca consumo")[0]!.q).toMatch(/custo da peça/);
     expect(searchFaq("logo peito")[0]!.q).toMatch(/estampa/);
     expect(searchFaq("custo minuto sequencia operacional")[0]!.q).toMatch(/custo-minuto/);
+    expect(searchFaq("ajuste modelista aviso")[0]!.q).toMatch(/responde os ajustes/);
+    expect(searchFaq("conferir resolveu")[0]!.q).toMatch(/ajuste resolveu/);
+    expect(searchFaq("pedir prova 3d")[0]!.q).toMatch(/pela Prova 3D/);
   });
 
   it("todas as palavras precisam combinar", () => {

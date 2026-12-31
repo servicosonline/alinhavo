@@ -12,14 +12,13 @@ import type { AccessDiff } from "../member-access";
 
 export type OrgRole = "owner" | "admin" | "modelista" | "estilista" | "leitura";
 
+/** O custo-minuto: `org_values`. */
 type OrgRow = {
   id: string;
   name: string;
   plan: string;
   /** Capa (bucket público org-capas, caminho <org_id>/...). */
   thumbnail_path: string | null;
-  /** Custo-minuto da fábrica/facção em centavos por minuto costurado. */
-  minute_cost_cents: number | null;
   /** O dono ligou o conector de IA (só por set_ai_connector). */
   ai_connector_enabled: boolean;
   created_by: string | null;
@@ -99,21 +98,23 @@ type TrackingLinkRow = {
   created_at: string;
 };
 
+/** O preço por metro, a hora e a meta: `roi_values`; gravar, `save_roi_settings`. */
 type RoiSettingsRow = {
   org_id: string;
   pilots_per_month: number;
   fabric_per_pilot_mm: number;
-  price_per_meter_cents: number;
   hours_per_pilot: number;
-  hour_rate_cents: number;
   monthly_fabric_mm: number;
   efficiency_pct: number | null;
-  goal_monthly_cents: number | null;
   created_at: string;
   updated_at: string;
 };
 
-type RoiSettingsWrite = Partial<Omit<RoiSettingsRow, "org_id" | "created_at" | "updated_at">>;
+type RoiSettingsWrite = Partial<Omit<RoiSettingsRow, "org_id" | "created_at" | "updated_at">> & {
+  price_per_meter_cents?: number;
+  hour_rate_cents?: number;
+  goal_monthly_cents?: number | null;
+};
 
 type RoiMonthRow = { org_id: string; month: string; pilots_cut: number; updated_at: string };
 
@@ -292,6 +293,7 @@ export type StageTimeRow = {
   current_count: number;
   current_avg_seconds: number | null;
 };
+/** O teto de custo: `collection_values`. */
 type CollectionRow = {
   id: string;
   org_id: string;
@@ -303,11 +305,11 @@ type CollectionRow = {
   mix_basic_pct: number | null;
   mix_elaborate_pct: number | null;
   mix_fashion_pct: number | null;
-  cost_ceiling_cents: number | null;
   moodboard_notes: string | null;
   color_palette: Json;
   fabric_palette_ids: string[];
 } & Timestamps;
+/** Costura, lavanderia, preço-alvo e teto: `product_values`. */
 type ProductRow = {
   id: string;
   org_id: string;
@@ -326,20 +328,12 @@ type ProductRow = {
   due_on: string | null;
   /** Foto enviada pela equipe, bucket privado `produtos` (`<org>/<produto>/<nome>`). */
   photo_path: string | null;
-  /** Custo de costura/facção por peça, em centavos. */
-  sewing_cents: number | null;
-  /** Custo de lavanderia/beneficiamento por peça, em centavos. */
-  laundry_cents: number | null;
   /** Perda operacional/corte sobre o tecido (0 a 50%). */
   waste_pct: number | null;
   /** Piloto lacrada em (só seal_product preenche e unseal_product limpa); com valor, a ficha fica travada. */
   sealed_at: string | null;
   /** Categoria na pirâmide de mix da coleção (basico | elaborado | fashion). */
   mix_tier: ProductMixTier | null;
-  /** Preço-alvo de venda em centavos. */
-  target_price_cents: number | null;
-  /** Teto de custo industrial do produto em centavos (opcional; quando nulo, vale o teto da coleção). */
-  cost_ceiling_cents: number | null;
   /** Produto original do qual este modelo é uma reedição (carryover). */
   reissued_from_product_id: string | null;
   /** Consumo linear de tecido medido no corte da peça-piloto (metros por peça). */
@@ -476,6 +470,7 @@ type FabricEncaixeColumns = {
   /** Malha em tubo; width_mm continua a do tecido aberto. */
   tubular: boolean;
 };
+/** Os preços: `fabric_values`. */
 type FabricRow = {
   id: string;
   org_id: string;
@@ -483,10 +478,6 @@ type FabricRow = {
   composition: string | null;
   width_mm: number | null;
   weight_gsm: number | null;
-  /** centavos por metro linear */
-  price_cents: number | null;
-  /** centavos por quilo (malharia) */
-  price_per_kg_cents: number | null;
   /** encolhimento no urdume/comprimento (%) */
   shrinkage_warp_pct: number | null;
   /** encolhimento na trama/largura (%) */
@@ -496,6 +487,7 @@ type FabricRow = {
   FabricEncaixeColumns &
   Timestamps;
 export type TrimUnit = "un" | "par" | "m" | "cm";
+/** O preço: `trim_values`. */
 type ProductTrimRow = {
   id: string;
   org_id: string;
@@ -503,7 +495,6 @@ type ProductTrimRow = {
   name: string;
   quantity: number;
   unit: TrimUnit;
-  unit_price_cents: number | null;
   position: number;
 } & Timestamps;
 export type HomologationStatus = "pendente" | "aprovado" | "reprovado" | "dispensado";
@@ -529,20 +520,18 @@ export type ProductColorwayRow = {
 
 export type SubcontractLotStatus = "enviado" | "parcial" | "concluido" | "cancelado";
 
+/** Romaneio. O valor por peça: `subcontract_lot_values`; o contato: `subcontract_lot_contacts`. */
 export type ProductSubcontractLotRow = {
   id: string;
   org_id: string;
   product_id: string;
   number: number;
   contractor_name: string;
-  contractor_contact: string | null;
   colorway_name: string | null;
   sent_on: string;
   due_on: string | null;
   returned_on: string | null;
   status: SubcontractLotStatus;
-  /** null = valor a combinar (Fase 18.5); quem lê o valor usa `subcontract_lot_values`. */
-  rate_cents: number | null;
   /** Objeto JSON `{ "P": 20, "M": 40 }` com peças enviadas por tamanho. */
   sent_quantities: Json;
   returned_first_qty: number;
@@ -658,17 +647,13 @@ export type FabricRollReservationRow = {
   created_at: string;
 };
 
-/** Facção cadastrada (Fase 11.7). */
+/** Facção cadastrada (Fase 11.7). Contato, documento e observações: `contractor_details`. */
 export type ContractorRow = {
   id: string;
   org_id: string;
   name: string;
-  contact: string | null;
-  /** Só dígitos (CPF ou CNPJ válido). */
-  document: string | null;
   second_quality_pct: number;
   active: boolean;
-  notes: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -685,6 +670,7 @@ export type ContractorPaymentRow = {
   created_by: string | null;
   created_at: string;
 };
+/** Os dados da ficha (TechPackData de @alinhavo/export/tech-pack, formato 1): `tech_pack_data`. */
 type TechPackRow = {
   id: string;
   org_id: string;
@@ -692,8 +678,6 @@ type TechPackRow = {
   number: number;
   pattern_id: string | null;
   pattern_version: number | null;
-  /** TechPackData de @alinhavo/export/tech-pack (formato 1). */
-  data: Json;
   created_by: string | null;
   created_at: string;
 };
@@ -718,6 +702,11 @@ export type ProductFittingRow = {
   result: FittingResult;
   /** Caminhos no bucket privado `provas` (`<org>/<produto>/<rodada>/<nome>`), até 6. */
   photos: string[];
+  /** O molde e a versão provados; null no produto sem molde e nas provas anteriores à migração `prova_guarda_versao`. */
+  pattern_id: string | null;
+  pattern_version: number | null;
+  /** A piloto já tinha sido lavada? null = não se aplica ou não informado. */
+  pilot_washed: boolean | null;
 } & Timestamps;
 /** Ajustes da prova (Fase 21.1): as listas estão em `lib/fitting-requests.ts`. */
 export type FittingItemRegion =
@@ -1595,7 +1584,10 @@ export type Database = {
           note?: string | null;
           photos?: string[];
         };
-        Relationships: [OrgFk<"product_fittings_product_id_org_id_fkey", "product_id", "products">];
+        Relationships: [
+          OrgFk<"product_fittings_product_id_org_id_fkey", "product_id", "products">,
+          OrgFk<"product_fittings_pattern_id_org_id_fkey", "pattern_id", "patterns">,
+        ];
       };
       product_virtual_fittings: {
         Row: ProductVirtualFittingRow;
@@ -1713,7 +1705,7 @@ export type Database = {
     Functions: {
       /** A API chama antes de cada pedido (trava dos logins de IA); o app não chama. */
       check_api_request: { Args: Record<string, never>; Returns: undefined };
-      create_org: { Args: { p_name: string }; Returns: OrgRow };
+      create_org: { Args: { p_name: string }; Returns: OrgRow & { minute_cost_cents: number | null } };
       accept_invite: { Args: { p_token: string }; Returns: OrgMemberRow };
       public_invite: {
         Args: { p_token: string };
@@ -1834,7 +1826,7 @@ export type Database = {
           p_id: string;
           p_pattern_id: string;
           p_pattern_version: number;
-          p_adjustments: (FittingAdjustment & { label: string })[];
+          p_adjustments: (FittingAdjustment & { label: string; action?: FittingItemAction })[];
           p_size?: string | null;
           p_note?: string | null;
         };
@@ -1916,7 +1908,7 @@ export type Database = {
         Returns: undefined;
       };
       /** Gera a ficha; pede também o acesso Ver valores (Fase 18.5). */
-      create_tech_pack: { Args: { p_product_id: string; p_pattern_version: number; p_data: Json }; Returns: TechPackRow };
+      create_tech_pack: { Args: { p_product_id: string; p_pattern_version: number; p_data: Json }; Returns: TechPackRow & { data: Json } };
       /** Lacra a piloto (exige a última prova aprovada e, com medida fora da tolerância, o motivo); devolve a revisão. */
       seal_product: { Args: { p_product_id: string; p_deviations?: Json | null; p_reason?: string | null }; Returns: number };
       /** Muda o status; entrar em produção sem a piloto lacrada exige `p_reason` (Fase 13.4). */

@@ -251,6 +251,38 @@ describe("registrar a prova com ajustes", () => {
     expect(await salvar(c.modelista, c.patternId, 1, [item!.id])).toBe(2);
   });
 
+  it("a prova guarda a versão, o tamanho e a lavagem, também aprovada e sem ajustes", async () => {
+    const c = await cenario();
+    await salvar(c.modelista, c.patternId, 1);
+    const guardado = async () =>
+      (
+        await db.query(
+          "select number, size, pattern_id, pattern_version, pilot_washed from public.product_fittings where product_id = $1 order by number",
+          [c.productId],
+        )
+      ).rows;
+    // A de antes: gravada direto, sem dizer a versão. Continua sem.
+    await as(db, c.estilista, (q) =>
+      q.query("insert into public.product_fittings (org_id, product_id, number, result) values ($1, $2, 1, 'ajustar')", [c.orgId, c.productId]),
+    );
+    await registrar(c.estilista, c, { result: "aprovada", size: "G", version: 1, washed: false });
+    await registrar(c.estilista, c, { items: [QUADRIL], size: "M", washed: true });
+    expect(await envios(c.productId)).toHaveLength(1);
+    const provado = [
+      { number: 1, size: null, pattern_id: null, pattern_version: null, pilot_washed: null },
+      { number: 2, size: "G", pattern_id: c.patternId, pattern_version: 1, pilot_washed: false },
+      { number: 3, size: "M", pattern_id: c.patternId, pattern_version: 2, pilot_washed: true },
+    ];
+    expect(await guardado()).toEqual(provado);
+    // Ninguém muda depois, e o molde apagado deixa só a versão.
+    await expect(
+      as(db, c.dono, (q) => q.query("update public.product_fittings set pattern_version = 2 where product_id = $1", [c.productId])),
+    ).rejects.toThrow(/permission denied/);
+    await db.query("update public.products set pattern_id = null where id = $1", [c.productId]);
+    await db.query("delete from public.patterns where id = $1", [c.patternId]);
+    expect(await guardado()).toEqual(provado.map((p) => ({ ...p, pattern_id: null })));
+  });
+
   it("cita uma versão anterior, mas não uma que não existe nem outro molde", async () => {
     const c = await cenario();
     await salvar(c.modelista, c.patternId, 1);
@@ -292,6 +324,19 @@ describe("pedido pela Prova 3D", () => {
     expect([(await itens(c.productId)).length, (await avisos(c.modelista)).length, await provas(c.productId)]).toEqual([2, 1, 0]);
     await expect(lacrar(c.estilista, c.productId)).rejects.toThrow(/última prova aprovada/);
     expect((await registrar(c.estilista, c)).number).toBe(1);
+  });
+
+  it("o que o ajuste é vem do app, combinando com o sentido do valor; sem ele, soltar ou apertar", async () => {
+    const c = await cenario();
+    const barra = { edges: [{ piece: "frente", segment: 4 }], mm: -20, label: "Frente · barra" };
+    const r = await pedir3d(c.estilista, c.patternId, {
+      adjustments: [{ ...barra, action: "encurtar" }, { ...barra, mm: 20, action: "alongar" }, barra],
+    });
+    expect((await itens(c.productId)).map((i) => [i.action, i.mm])).toEqual([["encurtar", "20.0"], ["alongar", "20.0"], ["apertar", "20.0"]]);
+    expect(JSON.stringify(r.adjustments)).not.toMatch(/action|label/);
+    for (const action of ["alongar", "soltar", "descer", "", null, 1]) {
+      await expect(pedir3d(c.estilista, c.patternId, { adjustments: [{ ...barra, action }] }), String(action)).rejects.toThrow(/formato inválido/);
+    }
   });
 
   it("quem edita produtos pede; leitura e quem é de fora, não; e o molde precisa de produto", async () => {

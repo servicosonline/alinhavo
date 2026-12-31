@@ -3,6 +3,7 @@ import { RecordedVideo } from "@/components/prova/recorded-video";
 import Link from "next/link";
 import { Suspense } from "react";
 import { BrandSymbol } from "@/components/brand-mark";
+import { Character } from "@/components/character";
 import { Container, Loading, NotConfigured, PageShell } from "@/components/page-shell";
 import { ui } from "@/components/ui";
 import { isUuid } from "@/lib/ids";
@@ -176,6 +177,8 @@ function Decidido({
   const approved = status === "aprovado";
   return (
     <div className="space-y-3">
+      {/* Só no "aprovado": no pedido de ajuste, o sorriso soaria errado. */}
+      {approved && <Character name="estilista" />}
       <span className={approved ? "inline-flex rounded-full bg-tinta px-3 py-1 font-mono text-[11px] tracking-wide text-papel uppercase" : ui.tagAlert}>
         {STATUS_LABEL[status]}
       </span>

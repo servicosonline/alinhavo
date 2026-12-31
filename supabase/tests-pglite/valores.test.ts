@@ -353,8 +353,8 @@ describe("escrever valores", () => {
       const op = await um<{ id: string }>(u, "select id from public.create_production_order(p_org_id => $1, p_product_id => $2, p_quantities => '{\"M\": 10}')", [c.orgId, p.id]);
       // Remessa como o app grava: sem valor informado, 0.
       for (const [n, valor] of [[1, 0], [2, 850]] as const) {
-        const lote = await um(u, "insert into public.product_subcontract_lots (org_id, product_id, number, order_id, contractor_name, rate_cents, sent_quantities) values ($1, $2, $3, $4, 'Facção Ana', $5, '{\"M\": 5}') returning rate_cents", [c.orgId, p.id, n, op.id, valor]);
-        expect(lote).toEqual({ rate_cents: valor });
+        const lote = await um<{ id: string }>(u, "insert into public.product_subcontract_lots (org_id, product_id, number, order_id, contractor_name, rate_cents, sent_quantities) values ($1, $2, $3, $4, 'Facção Ana', $5, '{\"M\": 5}') returning id", [c.orgId, p.id, n, op.id, valor]);
+        expect(await direto("select rate_cents from public.product_subcontract_lots where id = $1", [lote.id])).toEqual([{ rate_cents: valor }]);
       }
     }
     await expect(rows(c.equipe.leitura, "insert into public.products (org_id, name) values ($1, 'x')", [c.orgId])).rejects.toThrow(/row-level security/);

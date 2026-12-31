@@ -130,6 +130,20 @@ export function edgeTitle(doc: PatternDocument, e: SeamEdge): string {
   return `${piece?.name ?? e.piece} · ${name ?? `segmento ${e.segment + 1}`}`;
 }
 
+/** Bordas deitadas em que andar para fora deixa a peça mais comprida, sem outra leitura possível. */
+const LENGTH_EDGES = new Set(["barra", "barra da manga", "cintura"]);
+
+/**
+ * O que o ajuste é, para o pedido à modelista: a barra (ou a cintura) que anda para fora alonga, e para dentro
+ * encurta. Só quando todas as bordas são assim; nas outras, sem nome, em mistura ou num trecho, soltar ou apertar.
+ */
+export function adjustmentAction(doc: PatternDocument, { edges, mm, at }: { edges: readonly SeamEdge[]; mm: number; at?: unknown }): "soltar" | "apertar" | "alongar" | "encurtar" {
+  const length =
+    !at && edges.length > 0 && edges.every((e) => LENGTH_EDGES.has((namesOf(doc)[e.piece]?.[e.segment] ?? "").replace(/, trecho \d+ de \d+$/, "")));
+  if (length) return mm > 0 ? "alongar" : "encurtar";
+  return mm > 0 ? "soltar" : "apertar";
+}
+
 /** Descrição em português, com cm e vírgula. Vazia se nada foi aplicado. `place`: só naquele lugar ("do joelho"). `washed`: o valor é o da peça lavada. */
 export function describeAdjustment(doc: PatternDocument, edges: SeamEdge[], mm: number, place?: string, washed = false): string {
   if (edges.length === 0) return "";

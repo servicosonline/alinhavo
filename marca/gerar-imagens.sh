@@ -12,7 +12,7 @@ foto() { # destino largura altura endereço
     --screenshot="$(cygpath -w "$PWD/$1")" "$4" >/dev/null 2>&1
   echo "$1"
 }
-NOMES=(capa plataforma icp tendencias logo logo-usos cores tipografia grafismos voz social produto papelaria)
+NOMES=(capa plataforma icp tendencias logo logo-usos cores tipografia grafismos voz social produto papelaria personagens-pessoas personagens-animais)
 BASE="file:///$(cygpath -m "$PWD")"
 for i in "${!NOMES[@]}"; do
   n=$((i+1))

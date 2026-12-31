@@ -81,12 +81,11 @@ describe("Frente 5 · Romaneio de remessa e retorno de facção (product_subcont
           number: number;
           contractor_name: string;
           status: string;
-          rate_cents: number;
           returned_first_qty: number;
           returned_second_qty: number;
           lost_qty: number;
         }>(
-          `select number, contractor_name, status, rate_cents, returned_first_qty, returned_second_qty, lost_qty
+          `select number, contractor_name, status, returned_first_qty, returned_second_qty, lost_qty
              from public.product_subcontract_lots
             where product_id = $1`,
           [c.productId],
@@ -98,11 +97,13 @@ describe("Frente 5 · Romaneio de remessa e retorno de facção (product_subcont
         number: 1,
         contractor_name: "Facção Costura Certa",
         status: "concluido",
-        rate_cents: 850,
         returned_first_qty: 76,
         returned_second_qty: 3,
         lost_qty: 1,
       },
+    ]);
+    expect(await as(db, c.modelista, async (q) => (await q.query("select * from public.subcontract_lot_values($1)", [c.orgId])).rows)).toEqual([
+      { id: lotId, product_id: c.productId, rate_cents: 850 },
     ]);
 
     // Leitura não pode criar nem alterar romaneio
@@ -115,16 +116,15 @@ describe("Frente 5 · Romaneio de remessa e retorno de facção (product_subcont
       ),
     ).rejects.toThrow();
 
-    // Outra organização e visitante anônimo não enxergam o romaneio
+    // Outra organização não enxerga o romaneio, e o visitante é recusado
     const out = await as(db, c.estranho, async (q) =>
       (await q.query("select id from public.product_subcontract_lots where product_id = $1", [c.productId])).rows,
     );
     expect(out).toHaveLength(0);
 
-    const anon = await as(db, null, async (q) =>
-      (await q.query("select id from public.product_subcontract_lots where product_id = $1", [c.productId])).rows,
-    );
-    expect(anon).toHaveLength(0);
+    await expect(
+      as(db, null, (q) => q.query("select id from public.product_subcontract_lots where product_id = $1", [c.productId])),
+    ).rejects.toThrow(/permission denied/);
   });
 
   it("persiste custo-minuto na organização (minute_cost_cents) e sequência operacional no produto (operational_sequence)", async () => {
@@ -147,13 +147,15 @@ describe("Frente 5 · Romaneio de remessa e retorno de facção (product_subcont
       );
     });
 
-    const res = await as(db, c.leitura, async (q) => {
-      const orgRow = (await q.query<{ minute_cost_cents: number }>("select minute_cost_cents from public.orgs where id = $1", [c.orgId])).rows[0]!;
-      const prodRow = (await q.query<{ operational_sequence: unknown }>("select operational_sequence from public.products where id = $1", [c.productId])).rows[0]!;
-      return { minuteCostCents: orgRow.minute_cost_cents, operationalSequence: prodRow.operational_sequence };
-    });
-    expect(res.minuteCostCents).toBe(85);
-    expect(res.operationalSequence).toEqual(steps);
+    expect(await as(db, c.modelista, async (q) => (await q.query("select * from public.org_values($1)", [c.orgId])).rows)).toEqual([
+      { id: c.orgId, minute_cost_cents: 85 },
+    ]);
+    const prodRow = await as(
+      db,
+      c.leitura,
+      async (q) => (await q.query<{ operational_sequence: unknown }>("select operational_sequence from public.products where id = $1", [c.productId])).rows[0]!,
+    );
+    expect(prodRow.operational_sequence).toEqual(steps);
 
     // Constraint de objeto JSON inválido na sequência operacional
     await expect(
