@@ -5,7 +5,7 @@
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import { challenge, CONNECTOR_PRODUCT } from "./info";
-import { DbFailure, late, memberships, order, type ConnectorDb } from "./read";
+import { assessRequest, DbFailure, late, memberships, order, type ConnectorDb } from "./read";
 import { ToolError, type Membership } from "./tools";
 
 export const INSTRUCTIONS = `Consultas à ${CONNECTOR_PRODUCT}, o sistema da confecção, com o acesso da pessoa que entrou. Só leitura: nada aqui muda o sistema.
@@ -48,6 +48,28 @@ export function connectorServer(db: ConnectorDb, list: Membership[], origin: str
       annotations: READ_ONLY,
     },
     (args) => answer("situacao_da_op", () => order(db, list, args, origin)),
+  );
+  server.registerTool(
+    "avaliar_pedido",
+    {
+      title: "Dá para aceitar esse pedido?",
+      description:
+        "Antes de aceitar um pedido: o que falta para produzir, quanto tecido pede e quanto há em rolos livres, e quanto tempo as OPs anteriores levaram contra a data pedida. Não cria a OP nem promete a data. Precisa do produto e da quantidade; a data, a cor e os tamanhos melhoram a resposta.",
+      inputSchema: z.object({
+        produto: z.string().min(1).max(160).describe("Nome ou referência do produto, no singular e sem a cor. Em \"200 calças pretas\", é \"calça\", e a cor vai em `cor`"),
+        pecas: z.number().int().min(1).max(1_000_000).optional().describe("Total de peças, quando a pessoa não disse os tamanhos"),
+        grade: z
+          .array(z.object({ tamanho: z.string().min(1).max(20), pecas: z.number().int().min(0).max(100_000) }))
+          .max(40)
+          .optional()
+          .describe("Peças por tamanho, só se a pessoa disse. Nunca invente a divisão"),
+        cor: z.string().max(80).optional().describe("A cor pedida"),
+        entrega: z.string().max(10).optional().describe("Data de entrega, AAAA-MM-DD"),
+        organizacao,
+      }),
+      annotations: READ_ONLY,
+    },
+    (args) => answer("avaliar_pedido", () => assessRequest(db, list, args, origin)),
   );
   return server;
 }
