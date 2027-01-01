@@ -20,8 +20,8 @@ export const SKIN_LOOKS: { id: SkinToneId; name: string; melanin: number | null 
 ];
 
 /**
- * Se a pele nova vai também para as capturas, o kit, os vídeos e o link de aprovação. Decisão do Paulo, ainda não
- * tomada: até lá, o que pode chegar à cliente sai com o corpo neutro de sempre.
+ * Se a pele nova vai também para as capturas, o kit, os vídeos e o link de aprovação. Não vai: o que pode chegar à
+ * cliente sai com o corpo neutro de sempre (decisão do Paulo, 31/12/2026).
  */
 export const REAL_SKIN_IN_SHOTS: boolean = false;
 

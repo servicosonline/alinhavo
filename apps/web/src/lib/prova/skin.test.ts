@@ -3,7 +3,7 @@ import { NOISE_SIZE, REAL_SKIN_IN_SHOTS, shownSkin, SKIN_LOOKS, skinColor, skinN
 import { STUDIO_DEFAULT } from "./studio";
 
 describe("pele do corpo realista", () => {
-  it("só aparece no estúdio em Alta, e nunca no que vai para a cliente enquanto o Paulo não decidir", () => {
+  it("só aparece no estúdio em Alta, e nunca no que vai para a cliente", () => {
     expect(shownSkin(STUDIO_DEFAULT, "alta", false)).toBe("media");
     expect(shownSkin(null, "alta", false)).toBeNull();
     expect(shownSkin(STUDIO_DEFAULT, "leve", false)).toBeNull();
