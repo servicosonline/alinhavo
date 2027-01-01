@@ -5,6 +5,7 @@
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import { pieceHistory } from "./history-read";
+import { shoppingList } from "./purchase-read";
 import { challenge, CONNECTOR_PRODUCT } from "./info";
 import { assessRequest, DbFailure, late, memberships, order, type ConnectorDb } from "./read";
 import { ToolError, type Membership } from "./tools";
@@ -85,6 +86,17 @@ export function connectorServer(db: ConnectorDb, list: Membership[], origin: str
       annotations: READ_ONLY,
     },
     (args) => answer("historia_da_peca", () => pieceHistory(db, list, args, origin)),
+  );
+  server.registerTool(
+    "o_que_comprar",
+    {
+      title: "O que comprar para as OPs abertas",
+      description:
+        "Quanto tecido falta para cortar as OPs abertas, por tecido e cor, já descontados os rolos reservados e livres, e quanto de cada aviamento elas pedem. O sistema não tem estoque de aviamentos, não conta preço, forro nem entretela, e não faz a compra.",
+      inputSchema: z.object({ organizacao }),
+      annotations: READ_ONLY,
+    },
+    (args) => answer("o_que_comprar", () => shoppingList(db, list, args, origin)),
   );
   return server;
 }

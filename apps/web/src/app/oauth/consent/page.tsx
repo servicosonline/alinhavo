@@ -68,7 +68,7 @@ async function Consent({ searchParams }: Pick<Props, "searchParams">) {
       <div className="space-y-2">
         <h2 className={ui.eyebrow}>O que ele pode ver</h2>
         <ul className="list-disc space-y-1 pl-5 text-sm">
-          <li>Ordens de produção, produtos, moldes, riscos, provas das peças, lacre e exceções, tecidos em estoque, coleções e prazos, só o que você já vê na {CONNECTOR_PRODUCT}</li>
+          <li>Ordens de produção, produtos, moldes, riscos, provas das peças, lacre e exceções, variantes de cor, tecidos em estoque, aviamentos, coleções e prazos, só o que você já vê na {CONNECTOR_PRODUCT}</li>
           <li>Os dados do seu login: nome, e-mail e telefone, se houver</li>
         </ul>
       </div>
