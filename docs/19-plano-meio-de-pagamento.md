@@ -135,8 +135,9 @@ Ainda não testado no Stripe: cartão recusado já na primeira compra, a queda p
 
 **16.4 · Anual no Pix.** Pagamento avulso que vale 12 meses. Não é assinatura no Stripe: o app guarda o vencimento e avisa 30, 7 e 1 dia antes. Pessoa nova no meio do ano paga a diferença até o vencimento.
 *Pronto quando:* o Pix pago libera 12 meses e o vencimento sem renovação leva ao Grátis.
+*Pix de teste feito em 01/01/2027* no modo de teste do Stripe, do código à devolução (resultado em `docs/07-deploy.md`). Em produção, `STRIPE_PIX` liga junto com a conta real do Stripe.
 
-Publicada e escondida em 01/01/2027; falta o teste no Stripe (passo a passo em `docs/07-deploy.md`). Como ficou (decisões fechadas em 01/01/2027, a pedido do Paulo):
+Publicada e escondida em 01/01/2027. Como ficou (decisões fechadas em 01/01/2027, a pedido do Paulo):
 - O ano conta do dia do pagamento, pelo dia de Brasília. A renovação abre 60 dias antes, no mesmo plano, e soma ao que falta. Pagamento em dobro vira 24 meses.
 - Cartão e Pix nunca juntos: um só abre depois que o outro termina. Trocar de plano no meio do ano é pelo suporte (o Stripe só devolve Pix até 90 dias; depois, o acerto é à mão).
 - Gente nova só entra com assento pago: a diferença é o preço do ano, proporcional aos dias até o vencimento. Quem sai deixa o lugar livre, sem devolução.
