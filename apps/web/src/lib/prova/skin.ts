@@ -10,7 +10,7 @@ export type SkinToneId = "neutra" | "clara" | "media" | "escura";
 
 /**
  * Os tons oferecidos, com os nomes das fotos de catálogo (`SKIN_TONES` em `lib/ai/catalog-photo.ts`). `melanin`:
- * quanto de luz a melanina tira no verde (0 = nada). Conjunto provisório: quais tons oferecer é decisão do Paulo.
+ * quanto de luz a melanina tira no verde (0 = nada). Estes três tons são decisão do Paulo (31/12/2026).
  */
 export const SKIN_LOOKS: { id: SkinToneId; name: string; melanin: number | null }[] = [
   { id: "clara", name: "Pele clara", melanin: 0.25 },
