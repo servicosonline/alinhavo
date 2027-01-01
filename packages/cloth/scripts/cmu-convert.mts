@@ -14,6 +14,7 @@
  * Uso (na raiz do monorepo), com os arquivos de `CLIPS` numa pasta:
  *   curl -O http://mocap.cs.cmu.edu/subjects/141/141.asf   (e os .amc da lista)
  *   node packages/cloth/scripts/cmu-convert.mts <pasta>                 grava motion-data.ts e walk-data.ts
+ *   node packages/cloth/scripts/cmu-convert.mts <pasta> --only correr   refaz só esse clipe em motion-data.ts; o resto do arquivo fica como está
  *   node packages/cloth/scripts/cmu-convert.mts <pasta> --inspect 141_19  mostra o trial a cada 0,25 s
  *
  * Como: cinemática direta do esqueleto da captura (as posições das
@@ -30,23 +31,26 @@ type Vec3 = { x: number; y: number; z: number };
 type M3 = number[]; // 3×3 por linhas
 
 /**
- * Trechos usados de cada trial (s; a captura é a 120 Hz) e para qual movimento.
+ * Trechos usados de cada trial (s) e para qual movimento.
+ * `hz`: quadros por segundo da captura (padrão 120). As do sujeito 141 são a 60: lida a 120, a
+ * corrida dava 343 passos por minuto e a bacia caía no ar a 29–59 m/s²; a 60, 171 passos por
+ * minuto e 7–15 m/s² (a gravidade é 9,8). Dançar e acenar ainda são lidas a 120, no dobro da velocidade.
  * `loop`: um ciclo começando em `from`, com o fim achado entre `min` e `max` s
  * depois (a pose mais parecida com a do começo), repetido `times` vezes.
  * `inPlace`: o rumo lento sai (a pessoa anda em curva na captura); fica só o balanço.
  * Deitar e sentar não vêm daqui (ficam os clipes escritos à mão em
  * motion.ts). Correr vem da 141_03, não da 141_01: aquela é um arranque de
- * 0,6 s com a passada inteira em ~0,37 s (mais rápida que a de um velocista),
+ * poucos passos,
  * e a barra da calça entrava ~9 mm na canela em todo o clipe.
  * na captura de deitar a pessoa ajoelha e dobra a cintura, e o nosso tronco é
  * uma peça só; o sentar da 141 (141_17, "Sit on Stool") é num banquinho alto,
  * com os pés embaixo do assento, e a prova de calça pede a cadeira (90°).
  */
-type ClipSpec = { id: string; trial: string; note: string; from: number; to?: number; loop?: { min: number; max: number; times: number }; inPlace?: boolean; smooth?: number; legNeutral?: "mean" };
+type ClipSpec = { id: string; trial: string; note: string; hz?: number; from: number; to?: number; loop?: { min: number; max: number; times: number }; inPlace?: boolean; smooth?: number; legNeutral?: "mean" };
 const CLIPS: ClipSpec[] = [
   // O andar não é um trecho: é uma passada periódica (`WALK`, no fim do arquivo).
-  // Corrida firme de 1,1 a 1,9 s (passada de ~0,7 s), suavizada como o andar: sem isso, 6,7% da calça ficava mais de 3 mm dentro do corpo realista.
-  { id: "correr", trial: "141_03", note: "Run", from: 1.05, loop: { min: 0.55, max: 0.85, times: 4 }, inPlace: true, legNeutral: "mean", smooth: 12 },
+  // Corrida firme de 2,1 a 3,5 s: duas passadas de 0,7 s por ciclo. Suavizada em ±12 quadros (±0,2 s): sem isso, lida a 120 Hz, 6,7% da calça ficava mais de 3 mm dentro do corpo realista.
+  { id: "correr", trial: "141_03", note: "Run", hz: 60, from: 2.1, loop: { min: 1.1, max: 1.7, times: 2 }, inPlace: true, legNeutral: "mean", smooth: 12 },
   // Na dança o cotovelo vai de esticado a todo dobrado (mãos nos ombros) em meio segundo: suavizado ±100 ms.
   { id: "dancar", trial: "141_12", note: "Dance, Twist", from: 1.0, to: 4.5, inPlace: true, smooth: 12 },
   { id: "acenar", trial: "141_16", note: "Wave Hello", from: 0.2, to: 2.2, inPlace: true },
@@ -64,8 +68,8 @@ const CLIPS: ClipSpec[] = [
  * encostadas; fechar mais prendia a calça entre as pernas.
  */
 const LEG_NEUTRAL: Record<string, number> = { "141": -3, "13": 1.5 };
-/** Tempo (s) do fim do ciclo misturado no começo dele, para a emenda não pular. */
-const LOOP_BLEND = 0.15;
+/** Quadros do fim do ciclo misturados no começo dele, para a emenda não pular. */
+const LOOP_BLEND = 18;
 const REST_LEG_ABDUCTION = 2;
 
 /** Limites do nosso corpo: o braço fora do tronco (como o em pé, 14°), cotovelo e joelho de 0 a 150°. */
@@ -74,8 +78,8 @@ const LIMITS = { armAbduction: [10, 200], elbow: [0, 150], legAbduction: [-10, 4
 const FPS = 120;
 const KEY_HZ = 20;
 const SMOOTH = 6; // quadros para cada lado na média móvel (±50 ms)
-/** Janela (s, para cada lado) da média do rumo que sai nos clipes no lugar. */
-const HEADING_WINDOW = 0.75;
+/** Janela (quadros, para cada lado) da média do rumo que sai nos clipes no lugar. */
+const HEADING_WINDOW = 90;
 
 // ---------------------------------------------------------------------------
 // ASF / AMC
@@ -270,12 +274,17 @@ const r1 = (n: number) => Math.round(n * 10) / 10;
 const clamp = (v: number, [lo, hi]: readonly [number, number]) => Math.min(hi, Math.max(lo, v));
 const dist = (p: number[], q: number[]) => p.slice(0, 13).reduce((acc, v, i) => acc + (v - q[i]!) ** 2, 0);
 const body: string[] = [];
+const at = process.argv.indexOf("--only");
+const only = at > 0 ? process.argv[at + 1] : null;
+if (only !== null && !CLIPS.some((c) => c.id === only)) throw new Error(`clipe desconhecido: ${only}`);
 for (const c of CLIPS) {
+  if (only !== null && c.id !== only) continue;
+  const hz = c.hz ?? FPS;
   const skeleton = c.trial.split("_")[0]!;
   const rows = smooth(load(c.trial, skeleton).map(flat), c.smooth ?? SMOOTH);
   if (c.inPlace) {
     // Tira o rumo lento (a média em volta), fica o balanço do corpo.
-    const w = Math.round(HEADING_WINDOW * FPS);
+    const w = HEADING_WINDOW;
     const yaw = rows.map((r) => r[12]!);
     rows.forEach((r, i) => {
       const lo = Math.max(0, i - w), hi = Math.min(yaw.length - 1, i + w);
@@ -284,15 +293,15 @@ for (const c of CLIPS) {
       r[12] = yaw[i]! - sum / (hi - lo + 1);
     });
   }
-  const a = Math.round(c.from * FPS);
+  const a = Math.round(c.from * hz);
   let frames: number[][];
   let span: string;
   if (c.loop) {
-    let b = a + Math.round(c.loop.min * FPS);
-    for (let i = b; i <= Math.min(rows.length - 1, a + Math.round(c.loop.max * FPS)); i++) if (dist(rows[i]!, rows[a]!) < dist(rows[b]!, rows[a]!)) b = i;
+    let b = a + Math.round(c.loop.min * hz);
+    for (let i = b; i <= Math.min(rows.length - 1, a + Math.round(c.loop.max * hz)); i++) if (dist(rows[i]!, rows[a]!) < dist(rows[b]!, rows[a]!)) b = i;
     const cycle = rows.slice(a, b).map((r) => r.slice());
     // Emenda: o fim do ciclo vai chegando à pose do começo (o que sobra da diferença some até a última pose).
-    const n = Math.round(LOOP_BLEND * FPS);
+    const n = LOOP_BLEND;
     const gap = rows[b]!.map((v, k) => v - cycle[0]![k]!);
     for (let i = 0; i < n; i++) {
       const w = (i + 1) / (n + 1);
@@ -304,15 +313,15 @@ for (const c of CLIPS) {
     cycle.forEach((r, i) => { if (fromRest(r) < fromRest(cycle[start]!)) start = i; });
     const turned = [...cycle.slice(start), ...cycle.slice(0, start)];
     frames = Array.from({ length: c.loop.times }, () => turned).flat();
-    span = `ciclo de ${c.from} a ${(b / FPS).toFixed(2)} s, começando em ${((a + start) / FPS).toFixed(2)} s, ${c.loop.times} vezes`;
+    span = `ciclo de ${c.from} a ${(b / hz).toFixed(2)} s, começando em ${((a + start) / hz).toFixed(2)} s, ${c.loop.times} vezes`;
   } else {
-    frames = rows.slice(a, Math.min(rows.length, Math.round(c.to! * FPS) + 1));
+    frames = rows.slice(a, Math.min(rows.length, Math.round(c.to! * hz) + 1));
     span = `${c.from} a ${c.to} s`;
   }
   const yaw0 = frames[0]![12]!;
   const legNeutral = c.legNeutral === "mean" ? frames.reduce((acc, r) => acc + r[6]! + r[9]!, 0) / (2 * frames.length) : LEG_NEUTRAL[skeleton]!;
   const keys: number[][] = [];
-  for (let i = 0; i < frames.length; i += FPS / KEY_HZ) {
+  for (let i = 0; i < frames.length; i += hz / KEY_HZ) {
     const v = frames[i]!.slice();
     for (const k of [0, 3]) {
       v[k] = clamp(v[k]!, LIMITS.armAbduction);
@@ -344,7 +353,17 @@ export const CAPTURED: Readonly<Record<string, readonly (readonly number[])[]>> 
 ${body.join("\n")}
 };
 `;
-writeFileSync(join(here, "../src/body/motion-data.ts"), file);
+const target = join(here, "../src/body/motion-data.ts");
+if (only !== null) {
+  // Só as duas linhas do clipe (a origem e os quadros).
+  const before = readFileSync(target, "utf8");
+  const lines = new RegExp(`  // [^\\n]*\\n  ${only}: [^\\n]*`);
+  if (!lines.test(before)) throw new Error(`${only} não está em motion-data.ts`);
+  writeFileSync(target, before.replace(lines, () => body[0]!));
+  console.log(`gravado ${only} em src/body/motion-data.ts`);
+  process.exit(0);
+}
+writeFileSync(target, file);
 console.log("gravado src/body/motion-data.ts");
 
 // ---------------------------------------------------------------------------

@@ -144,10 +144,9 @@ function walking(): { keys: { t: number; pose: MotionPose }[]; loop: { from: num
 
 /**
  * A passada do correr, medida no próprio clipe (mediana do pé perto do chão, nos
- * dois corpos; conferida em `air.test.ts`). O clipe toca em cerca do dobro
- * da velocidade da pessoa gravada, e o ar acompanha o que se vê.
+ * dois corpos: 1,8 no manequim e 2,1 no realista; conferida em `air.test.ts`).
  */
-const RUN_PACE = 3.9;
+const RUN_PACE = 1.88;
 
 /**
  * O ar de frente do clipe no instante `t`, em comprimentos de perna por segundo:
