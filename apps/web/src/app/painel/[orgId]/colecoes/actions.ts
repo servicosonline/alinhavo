@@ -135,7 +135,7 @@ export async function createMilestone(orgId: string, collectionId: string, _prev
   return { ok: `Etapa "${title}" criada.` };
 }
 
-/** Formulários simples (sem estado): status, molde, concluir e apagar etapa. Erros caem na RLS e a tela recarrega. */
+/** Confere o pedido dos formulários de uma linha: estágio sugerido, prazo, concluir e apagar etapa, arquivar. */
 async function simple(formData: FormData) {
   const orgId = formData.get("orgId");
   const back = String(formData.get("back") ?? "");
@@ -145,12 +145,15 @@ async function simple(formData: FormData) {
 }
 
 /** O estágio sugerido depois da aprovação no 3D (prova ou aprovado). Para Produção, só `changeProductStatus` e `moveProduct`. */
-export async function acceptSuggestedStatus(formData: FormData) {
+export async function acceptSuggestedStatus(_prev: FormState, formData: FormData): Promise<FormState> {
   const ctx = await simple(formData);
   const productId = formData.get("productId");
   const status = formData.get("status");
-  if (!ctx || !isUuid(productId) || (status !== "prova" && status !== "aprovado")) return;
-  await ctx.supabase.from("products").update({ status }).eq("id", productId).eq("org_id", ctx.orgId);
+  if (!ctx || !isUuid(productId) || (status !== "prova" && status !== "aprovado")) return { error: "Pedido inválido." };
+  const { data, error } = await ctx.supabase.from("products").update({ status }).eq("id", productId).eq("org_id", ctx.orgId).select("id");
+  if (error) return { error: dbErrorMessage(error, { noPermission: NO_PERMISSION, fallback: "Não foi possível mudar o status. Tente de novo." }) };
+  // Sem permissão, a RLS não acha a linha e não dá erro.
+  if (data.length === 0) return { error: NO_PERMISSION };
   revalidatePath(ctx.back);
 }
 
@@ -192,12 +195,15 @@ export async function moveProduct(orgId: string, collectionId: string, productId
 }
 
 /** Data de entrega do produto (vazio tira o prazo). */
-export async function setProductDue(formData: FormData) {
+export async function setProductDue(_prev: FormState, formData: FormData): Promise<FormState> {
   const ctx = await simple(formData);
   const productId = formData.get("productId");
   const dueOn = readDay(formData.get("due_on"));
-  if (!ctx || !isUuid(productId) || dueOn === undefined) return;
-  await ctx.supabase.from("products").update({ due_on: dueOn }).eq("id", productId).eq("org_id", ctx.orgId);
+  if (!ctx || !isUuid(productId)) return { error: "Pedido inválido." };
+  if (dueOn === undefined) return { error: "Data inválida." };
+  const { data, error } = await ctx.supabase.from("products").update({ due_on: dueOn }).eq("id", productId).eq("org_id", ctx.orgId).select("id");
+  if (error) return { error: dbErrorMessage(error, { noPermission: NO_PERMISSION, fallback: "Não foi possível salvar o prazo. Tente de novo." }) };
+  if (data.length === 0) return { error: NO_PERMISSION };
   revalidatePath(ctx.back);
 }
 
@@ -217,24 +223,29 @@ export async function linkProductPattern(orgId: string, productId: string, back:
   return { ok: patternId ? "Molde ligado." : "Produto sem molde." };
 }
 
-export async function toggleMilestone(formData: FormData) {
+export async function toggleMilestone(_prev: FormState, formData: FormData): Promise<FormState> {
   const ctx = await simple(formData);
   const id = formData.get("milestoneId");
   const done = formData.get("done") === "1";
-  if (!ctx || !isUuid(id)) return;
-  await ctx.supabase
+  if (!ctx || !isUuid(id)) return { error: "Pedido inválido." };
+  const { data, error } = await ctx.supabase
     .from("milestones")
     .update({ done_at: done ? new Date().toISOString() : null })
     .eq("id", id)
-    .eq("org_id", ctx.orgId);
+    .eq("org_id", ctx.orgId)
+    .select("id");
+  if (error) return { error: dbErrorMessage(error, { noPermission: NO_PERMISSION, fallback: "Não foi possível mudar a etapa. Tente de novo." }) };
+  if (data.length === 0) return { error: NO_PERMISSION };
   revalidatePath(ctx.back);
 }
 
-export async function deleteMilestone(formData: FormData) {
+export async function deleteMilestone(_prev: FormState, formData: FormData): Promise<FormState> {
   const ctx = await simple(formData);
   const id = formData.get("milestoneId");
-  if (!ctx || !isUuid(id)) return;
-  await ctx.supabase.from("milestones").delete().eq("id", id).eq("org_id", ctx.orgId);
+  if (!ctx || !isUuid(id)) return { error: "Pedido inválido." };
+  const { data, error } = await ctx.supabase.from("milestones").delete().eq("id", id).eq("org_id", ctx.orgId).select("id");
+  if (error) return { error: dbErrorMessage(error, { noPermission: NO_PERMISSION, fallback: "Não foi possível apagar a etapa. Tente de novo." }) };
+  if (data.length === 0) return { error: NO_PERMISSION };
   revalidatePath(ctx.back);
 }
 

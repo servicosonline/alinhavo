@@ -332,3 +332,84 @@ describe("o lacre da piloto", () => {
     expect(seen).not.toContain(HIDDEN_VALUE);
   });
 });
+
+describe("o preço do aviamento já criado", () => {
+  let trimId = "";
+  const add = async (productId: string) =>
+    (await db.query<{ id: string }>("insert into public.product_trims (org_id, product_id, name, quantity, unit, position) values ($1, $2, 'Elástico', 1, 'm', 9) returning id", [s.orgId, productId])).rows[0]!.id;
+  const priceOf = async () => (await stored("product_trims", trimId)).unit_price_cents;
+
+  it("quem vê valores põe, muda e tira; a linha oferece o botão", async () => {
+    trimId = await add(s.otherId);
+    const id = [s.orgId, s.otherId, trimId] as const;
+    const page = () => html(ProdutoPage, { orgId: s.orgId, productId: s.otherId }, { aba: "materiais" });
+    expect(text(await page())).toContain("Pôr preço");
+    expect(await actions.updateTrimPrice(...id, {}, form({ price: "1.234,50" }))).toEqual({ ok: "Preço salvo." });
+    expect(await priceOf()).toBe(123450);
+    const filled = await page();
+    expect(text(filled)).toContain("Mudar preço");
+    expect(filled).toContain('value="1.234,50"');
+    expectNoDirectRead();
+    expect(await actions.updateTrimPrice(...id, {}, form({ price: "abc" }))).toEqual({ error: expect.stringContaining("Preço inválido") });
+    expect(await actions.updateTrimPrice(...id, {}, form({}))).toEqual({ error: "Pedido inválido." });
+    expect(await priceOf()).toBe(123450);
+    expect(await actions.updateTrimPrice(...id, {}, form({ price: "" }))).toEqual({ ok: "Aviamento sem preço." });
+    expect(await priceOf()).toBeNull();
+  });
+
+  it("quem não vê valores não tem o botão, e o preço mandado é recusado", async () => {
+    enter(s.stylist);
+    const id = [s.orgId, s.otherId, trimId] as const;
+    expect(await html(ProdutoPage, { orgId: s.orgId, productId: s.otherId }, { aba: "materiais" })).not.toContain("data-trim-price");
+    expect(await actions.updateTrimPrice(...id, {}, form({ price: "2,50" }))).toEqual({ error: expect.stringContaining("Ver valores") });
+    expect(await priceOf()).toBeNull();
+  });
+
+  it("o aviamento de outro produto não muda por este endereço", async () => {
+    expect(await actions.updateTrimPrice(s.orgId, s.productId, trimId, {}, form({ price: "2,50" }))).toEqual({ error: expect.stringContaining("não foi salvo") });
+    expect(await priceOf()).toBeNull();
+  });
+
+  it("com a piloto lacrada o banco recusa, e a linha fica sem o botão", async () => {
+    await db.query("update public.products set sealed_at = now() where id = $1", [s.otherId]);
+    const r = await actions.updateTrimPrice(s.orgId, s.otherId, trimId, {}, form({ price: "2,50" }));
+    expect(r).toEqual({ error: expect.stringContaining("Piloto lacrada") });
+    expect(await priceOf()).toBeNull();
+    expect(await html(ProdutoPage, { orgId: s.orgId, productId: s.otherId }, { aba: "materiais" })).not.toContain("data-trim-price");
+    await db.query("update public.products set sealed_at = null where id = $1", [s.otherId]);
+  });
+});
+
+describe("prazo, cronograma e estágio sugerido", () => {
+  it("gravam e, quando o banco não muda nada, devolvem o motivo em vez de calar", async () => {
+    const colecoes = await import("../colecoes/actions");
+    const back = `/painel/${s.orgId}/colecoes/${s.collectionId}`;
+    const fields = (more: Record<string, string>) => form({ orgId: s.orgId, back, ...more });
+    const due = (value: string) => colecoes.setProductDue(undefined, fields({ productId: s.otherId, due_on: value }));
+    expect(await due("2027-03-15")).toBeUndefined();
+    const saved = async () => (await db.query<{ d: string }>("select due_on::text as d from public.products where id = $1", [s.otherId])).rows[0]!.d;
+    expect(await saved()).toBe("2027-03-15");
+    expect(await due("ontem")).toEqual({ error: "Data inválida." });
+
+    const milestone = (await db.query<{ id: string }>("insert into public.milestones (org_id, collection_id, title, due_on) values ($1, $2, 'Pilotagem', '2027-02-01') returning id", [s.orgId, s.collectionId])).rows[0]!.id;
+    expect(await colecoes.toggleMilestone(undefined, fields({ milestoneId: milestone, done: "1" }))).toBeUndefined();
+    expect((await stored("milestones", milestone)).done_at).not.toBeNull();
+
+    const reader = await createUser(db, "leitura-prazo@valores.test");
+    await entrarComo(db, s.owner, s.orgId, reader, "leitura");
+    enter(reader);
+    const refused = { error: expect.stringContaining("Coleções") };
+    expect(await due("2027-04-01")).toEqual(refused);
+    expect(await colecoes.toggleMilestone(undefined, fields({ milestoneId: milestone, done: "0" }))).toEqual(refused);
+    expect(await colecoes.deleteMilestone(undefined, fields({ milestoneId: milestone }))).toEqual(refused);
+    expect(await colecoes.acceptSuggestedStatus(undefined, fields({ productId: s.otherId, status: "prova" }))).toEqual(refused);
+    expect(await saved()).toBe("2027-03-15");
+    expect((await stored("milestones", milestone)).done_at).not.toBeNull();
+
+    enter(s.owner);
+    expect(await colecoes.acceptSuggestedStatus(undefined, fields({ productId: s.otherId, status: "prova" }))).toBeUndefined();
+    expect((await stored("products", s.otherId)).status).toBe("prova");
+    expect(await colecoes.deleteMilestone(undefined, fields({ milestoneId: milestone }))).toBeUndefined();
+    expect((await db.query("select 1 from public.milestones where id = $1", [milestone])).rows).toHaveLength(0);
+  });
+});

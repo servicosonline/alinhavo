@@ -217,8 +217,8 @@ Sem o agendamento, quem entra na equipe não muda a cobrança. Depois de 5 falha
 7. **A marca nas telas do Stripe.** A página de pagamento já sai do app com as cores (`CHECKOUT_BRAND` em `lib/billing/stripe.ts`). O resto (logo, portal do cliente, faturas, recibos e e-mails) só muda no painel do Stripe, em [*Configurações → Marca*](https://dashboard.stripe.com/settings/branding), **uma vez na conta de testes e outra na real**:
    - Ícone: `marca/logo/sartelia-simbolo.png`. Logotipo: `marca/logo/sartelia-horizontal.png`, com "Prefiro logotipo em vez de ícone" marcado.
    - Cor da marca (fundo): `#F5EFE3` (Papel). Cor de destaque (botões): `#1D1B18` (Tinta). A documentação do Stripe diz o contrário; vale a prévia do painel (conferido em 22/12/2026). Trocadas, o logo escuro some sobre a Tinta.
-   - Em *Catálogo de produtos*, os nomes com acento ("Sartelia Confecção", "Sartelia Confecção, assento Estilista") e o símbolo como imagem. O app cria os produtos com o nome certo numa conta nova, mas não corrige os que já existem.
-   - Na conta de testes, as cores e o ícone estão certos (o símbolo não mudou), mas o logotipo e o nome da conta ainda são os do Alinhavo (conferido em 29/12/2026): troque. Na conta real, falta tudo. Os arquivos `sartelia-*` chegam com a troca de nome do produto (`docs/23`).
+   - Em *Catálogo de produtos*, os nomes com acento ("Sartelia Confecção", "Sartelia Modelista", "Sartelia Confecção, assento Estilista") e, de imagem, um personagem por produto (`apps/web/public/stripe/`, gerados por `node marca/stripe/gerar.mjs`). Numa conta nova o app já cria os produtos assim, com a imagem do site no ar; os que já existem ele não corrige.
+   - Em *Dados da conta*, o nome. **Conta de testes:** nome, logotipo e os três produtos trocados para Sartelia em 01/01/2027. O título da aba do pagamento ainda mostra o nome antigo, porque vem dos dados da empresa, que só abrem com a conta ativada. **Conta real:** ainda se chama Alinhavo e só abre as configurações depois da ativação (dados da empresa e conta bancária, com o Paulo): ao ativar, usar Sartelia como nome público e no extrato do cartão.
 
 As permissões das chaves restritas ainda não foram testadas de verdade. Se faltar alguma, o Stripe responde 403, e o registro do pedido em *Developers → Logs* diz qual.
 
@@ -267,6 +267,53 @@ delete from public.referral_rewards where not livemode
 ```
 
 O nascimento do crédito no primeiro pagamento só acontece com cobrança real; ele está coberto pelos testes do banco, com a espera de 45 dias e o cancelamento por devolução. No teste, dá para conferir só se o aviso de devolução chega: devolva uma das cobranças no Stripe e veja, em *Developers → Webhooks*, o `charge.refunded` com resposta 200 e `sem-credito`.
+
+#### Anual no Pix (Fase 16.4)
+
+É um pagamento avulso que vale 12 meses, sem assinatura no Stripe. A opção só aparece com `STRIPE_PIX=1`. **Ligue nesta ordem** (primeiro na conta de testes, depois na real):
+
+1. **Banco e funções.** A migração `20270101100000_anual_no_pix.sql` e as funções `stripe-webhook` e `stripe-assentos` chegam pelo workflow, na `main`. Até aqui nada muda para ninguém.
+2. **Pix no Stripe.** Em *Configurações → Formas de pagamento*, ligue o **Pix**. Na conta real, ele pode pedir aprovação.
+3. **Eventos.** No destino dos avisos que já existe (passo 3 acima), acrescente `checkout.session.completed` e `checkout.session.async_payment_succeeded`. Confira que `charge.refunded` e `charge.dispute.created` estão lá: sem eles, a devolução de um Pix não tira o plano. **Não pule este passo:** sem o aviso, a pessoa paga e o plano não entra.
+4. **Permissões das chaves.** Nenhuma nova: a chave do app já escreve em *Checkout Sessions* e a das funções não consulta o Stripe no Pix. O agendamento da `stripe-assentos` (passo 6 acima) também manda os avisos de vencimento; não há outro para criar.
+5. **Chave na Vercel.** Crie `STRIPE_PIX` com o valor `1` e publique de novo. Para fechar a venda no Pix, apague-a: quem já pagou continua com o plano.
+
+O Stripe tem um valor máximo por Pix (na documentação, o equivalente a US$ 3.000). Acima dele, a tela diz para usar o cartão ou o suporte.
+
+**Teste do começo ao fim** (modo de teste, conta de admin da plataforma, organização criada só para isto):
+
+1. Em *Assinar*, escolha **Anual no Pix**, confira o total (Confecção, 1 pessoa: R$ 1.190,00) e clique em **Gerar o Pix**. A página do Stripe só pode oferecer Pix.
+2. Gere o código e **volte sem pagar**: o plano não muda. Tentar de novo na hora pode responder "Há um Pix gerado e ainda não pago"; passa quando o código vence.
+3. Gere outro e conclua o pagamento de teste pela página do Stripe. Em segundos aparece "Pix confirmado", com a data daqui a 12 meses menos um dia.
+4. Em *Developers → Webhooks*, reenvie o aviso do pagamento: a resposta é `repetido` e a data não muda.
+5. Em *Superadmin → Notas*, aba **Teste**: uma linha só, "Plano anual pago no Pix". "Ver no Stripe" abre o pagamento.
+6. Convide uma pessoa como modelista e aceite o convite com outra conta: a entrada é recusada com "Falta um assento". Em *Assinatura*, pague a diferença e aceite de novo: entra.
+7. **Renovação e vencimento.** O relógio do Stripe não serve aqui, porque a data é do app. No *SQL Editor*, com o código da organização de teste, volte o tempo e confira a tela a cada vez: `335` mostra o aviso de 30 dias e o botão de renovar; mais `23`, o de 7 dias; mais `10`, vencido e no Grátis.
+
+```sql
+update public.billing_pix_payments set starts_on = starts_on - 335, ends_on = ends_on - 335
+  where org_id = 'CODIGO-DA-ORGANIZACAO' and not livemode;
+```
+
+   Se o teste grátis da organização ainda não acabou, no fim ela volta para ele, e não para o Grátis. O aviso do sino chega em até um minuto, só para o dono.
+8. **Devolução.** Com um ano novo pago, devolva o pagamento inteiro no Stripe: a resposta do `charge.refunded` é `devolvido`, o plano sai na hora e os donos da plataforma são avisados no sino. Devolução de parte só avisa.
+9. Com o ano pago, tente assinar no cartão em outra aba: a tela recusa.
+
+**Resultado do teste de 01/01/2027** (modo de teste, site de prévia): os passos 1 a 5 e a devolução do 8 deram certo. Total de R$ 1.190,00 e só Pix na página; gerar outro código com o primeiro ainda na tela encerra o primeiro e abre na hora; o plano entrou com data até 31/12/2027; o aviso reenviado respondeu `repetido`; a lista de notas ficou com uma linha por pagamento; um assento a mais foi pago e somado (passo 6, sem o convite); a devolução inteira respondeu `devolvido` e a organização voltou ao Grátis.
+
+**Não foi feito nesse teste:** convidar alguém sem assento livre (6), renovação e vencimento com o tempo adiantado (7), cartão com o ano pago (9) e a mensagem "Pix confirmado" na volta do Stripe. Os testes automáticos cobrem essas regras. Só a conta real dirá se ela cobra IOF no Pix.
+
+**Ao devolver um ano, devolva também os assentos comprados à parte:** cada um é um pagamento próprio no Stripe. Sem o ano eles deixam de valer, mas o dinheiro deles não volta sozinho.
+
+**O que está pago** (Pix): `select org_id, kind, plan_id, seats, stylist_seats, starts_on, ends_on, state from public.billing_pix_payments where livemode order by paid_at;`. 
+
+**Trocar de plano no meio do ano** é pelo suporte. Até 90 dias do pagamento, devolva o Pix inteiro no Stripe e a pessoa paga o plano novo. Depois disso o Stripe não devolve mais: combine o acerto com a cliente e encerre o ano à mão, com o SQL abaixo. Ele tira o plano na hora, não devolve dinheiro e abre o cartão e o Pix de novo.
+
+```sql
+update public.billing_pix_payments set state = 'devolvido', refunded_at = now()
+  where org_id = 'CODIGO-DA-ORGANIZACAO' and livemode and state = 'pago'
+    and ends_on >= (now() at time zone 'America/Sao_Paulo')::date;
+```
 
 Aviso que falha aparece em *Developers → Webhooks* no Stripe, com o botão de reenviar, e em *Edge Functions → Logs* no Supabase. Assinatura paga que não mudou nenhum plano (cobrança em dobro, cortesia, sem organização) avisa os donos da plataforma pelo sino.
 

@@ -1744,7 +1744,7 @@ export type Database = {
       ai_tool_start: { Args: { p_org_id: string; p_tool: string }; Returns: undefined };
       org_plan_status: {
         Args: { p_org_id: string };
-        Returns: { plan_id: string; status: SubscriptionStatus; trial_ends_at: string | null; days_left: number | null; seats: number; payment_due_at: string | null; billing: "mensal" | "anual" | null }[];
+        Returns: { plan_id: string; status: SubscriptionStatus; trial_ends_at: string | null; days_left: number | null; seats: number; payment_due_at: string | null; billing: "mensal" | "anual" | null; paid_until: string | null }[];
       };
       save_billing_details: {
         Args: {
@@ -1762,7 +1762,7 @@ export type Database = {
         };
         Returns: undefined;
       };
-      begin_checkout: { Args: { p_org_id: string; p_livemode: boolean }; Returns: { customer_id: string | null; session_id: string | null }[] };
+      begin_checkout: { Args: { p_org_id: string; p_livemode: boolean; p_method?: "cartao" | "pix" | "pix-assentos" }; Returns: { customer_id: string | null; session_id: string | null }[] };
       billing_account: {
         Args: { p_org_id: string; p_livemode: boolean };
         Returns: { customer_id: string; subscription_id: string; provider_status: string; alive: boolean }[];
@@ -1770,6 +1770,10 @@ export type Database = {
       billing_founder: {
         Args: { p_org_id: string; p_livemode: boolean };
         Returns: { founder_number: number | null; founder_until: string | null; founder_price: boolean }[];
+      };
+      billing_pix: {
+        Args: { p_org_id: string; p_livemode: boolean };
+        Returns: { starts_on: string; ends_on: string; plan_id: string; seats: number; stylist_seats: number }[];
       };
       platform_founders: { Args: Record<never, never>; Returns: { founder_number: number; org_id: string | null; founder_until: string }[] };
       swap_checkout: { Args: { p_org_id: string; p_session_id: string }; Returns: string | null };

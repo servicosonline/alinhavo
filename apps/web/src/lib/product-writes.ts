@@ -80,3 +80,10 @@ export function trimInsert(form: FormData, seeValues: boolean): Read<{ name: str
   const money = moneyFields(form, seeValues, [{ field: "price", column: "unit_price_cents", invalid: "Preço inválido. Use, por exemplo, 2,50." }]);
   return "error" in money ? money : { values: { name, quantity, unit, ...money.values } };
 }
+
+/** O preço de um aviamento já criado; em branco tira o preço. Sem o campo no formulário, nada muda. */
+export function trimPriceUpdate(form: FormData, seeValues: boolean): Read<{ unit_price_cents: number | null }> {
+  if (!form.has("price")) return { error: "Pedido inválido." };
+  const money = moneyFields(form, seeValues, [{ field: "price", column: "unit_price_cents", invalid: "Preço inválido. Use, por exemplo, 2,50." }]);
+  return "error" in money ? money : { values: { unit_price_cents: money.values.unit_price_cents ?? null } };
+}

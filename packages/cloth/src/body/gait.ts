@@ -31,7 +31,7 @@ const CONTACT = 0.12;
 /** Fração da passada em que o pé está no chão. */
 const STANCE = 0.62;
 /** Comprimento da passada (dois passos), em % da perna. */
-const STRIDE = 118;
+export const STRIDE = 118;
 /** Velocidade do pé ao tocar o chão, contra a do chão: inteira, ele passava 3% da perna do ponto antes de voltar, e o joelho travava reto. */
 const RETRACT = 0.35;
 /** Onde o pé toca o chão, à frente do lugar dele em pé, em % da perna. */
