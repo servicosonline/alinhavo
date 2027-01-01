@@ -25,7 +25,7 @@ import { FittingForm } from "./fitting-form";
 import { provenText, type DiaryLooseRequest, type DiaryRequest, type PendingAdjustment, type ProofAdjustments } from "@/lib/fitting-diary";
 import type { FittingPatternBlock } from "@/lib/fitting-draft";
 import { PhotoDialog } from "@/components/photo-dialog";
-import { GenerateTechPack } from "./tech-pack-parts";
+import { SealPackMissing } from "./tech-pack-parts";
 
 type PhotoUrls = { photoUrls: { path: string; url: string | null }[] };
 type FittingWithUrls = Omit<ProductFittingRow, "pattern_id" | "pattern_version" | "pilot_washed"> & PhotoUrls;
@@ -118,12 +118,7 @@ function SealSection({
         </p>
       )}
       {packMissing && !patternChangedAfterSeal && (outcome.hasPattern || sealState?.error) && (
-        <div className="space-y-2" data-seal-pack-missing>
-          <p className={`${ui.error} text-sm`} role="alert">
-            Piloto lacrada, mas a ficha não saiu. {sealState?.error ?? "Gere de novo: ela entra neste lacre."}
-          </p>
-          {canEdit && <GenerateTechPack orgId={orgId} productId={productId} disabledReason={null} />}
-        </div>
+        <SealPackMissing orgId={orgId} productId={productId} canEdit={canEdit} sealError={sealState?.error} />
       )}
       {canEdit &&
         (sealedAt ? (
