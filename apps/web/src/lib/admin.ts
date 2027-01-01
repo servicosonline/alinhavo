@@ -139,6 +139,10 @@ export function auditText(action: string, meta: Record<string, unknown>): string
       return "tirou uma cobrança da lista de notas, sem nota";
     case "nota_reaberta":
       return meta.numero ? `devolveu à lista a cobrança da nota ${String(meta.numero)} (série ${String(meta.serie ?? "")})` : "devolveu uma cobrança à lista de notas";
+    case "indicacao_regras":
+      return `mudou as regras da indicação (programa ${meta.ligado ? "ligado" : "desligado"})`;
+    case "indicacao_cancelada":
+      return `cancelou um desconto de indicação: ${String(meta.motivo ?? "")}`;
     default:
       return action.replace(/_/g, " ");
   }

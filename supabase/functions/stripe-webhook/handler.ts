@@ -15,7 +15,7 @@
  * Fatura paga (invoice.paid) é diferente: ela não muda mais, então vale a que vem no próprio aviso
  * assinado, sem busca. Vai para a lista de notas a emitir (record_billing_invoice), e a primeira de verdade
  * faz nascer o crédito de indicação (gatilho no banco). O desconto da indicação entra na fatura de renovação
- * pelo invoice.created e tem baixa aqui: ver credit.ts.
+ * pelo invoice.created e tem baixa aqui; devolução e contestação cancelam o crédito: ver credit.ts.
  *
  * Falhou a busca ou a gravação: 500, e o Stripe tenta de novo por até 3 dias.
  *
@@ -23,7 +23,17 @@
  * os testes passam dependências falsas.
  */
 
-import { applyCredit, CREATED_EVENT, DEAD_EVENTS, settleCredit, type CreditDeps, type InvoiceNotice } from "./credit.ts";
+import {
+  applyCredit,
+  cancelRefunded,
+  CREATED_EVENT,
+  DEAD_EVENTS,
+  REFUND_EVENTS,
+  settleCredit,
+  type CreditDeps,
+  type InvoiceNotice,
+  type RefundNotice,
+} from "./credit.ts";
 
 export const SIGNATURE_TOLERANCE_S = 300;
 
@@ -253,6 +263,14 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     } catch (e) {
       deps.log(`[stripe] ${type} ${String(subscriptionId)} falhou: ${e instanceof Error ? e.message : "erro"}`);
       return json(500, { error: "Não foi possível registrar a cobrança." });
+    }
+  }
+  if (REFUND_EVENTS.includes(type)) {
+    try {
+      return json(200, { resultado: await cancelRefunded(type, event.data?.object as RefundNotice, deps.credit) });
+    } catch (e) {
+      deps.log(`[stripe] ${type} ${String(subscriptionId)} falhou: ${e instanceof Error ? e.message : "erro"}`);
+      return json(500, { error: "Não foi possível conferir a devolução." });
     }
   }
   if (type === CREATED_EVENT || DEAD_EVENTS.includes(type)) {
