@@ -1,3 +1,5 @@
+import type { TrunkPose } from "./trunk";
+import type { FootPath } from "./gait";
 import type { Collider, Vec3 } from "../collider";
 import { readMeasurements, type BodyMeasurements, type MeasurementKey } from "./measurements";
 import {
@@ -82,7 +84,20 @@ export type ArmPose = { abduction: number; flexion: number; elbow: number };
 /** Ângulos de uma perna, em graus: abre para o lado, leva para a frente (coxa) e dobra o joelho. */
 export type LegPose = { abduction: number; flexion: number; knee: number };
 /** Pose por ângulos (esquerda primeiro), para o movimento: as poses com nome são casos dela. */
-export type PoseAngles = { arms: readonly [ArmPose, ArmPose]; legs: readonly [LegPose, LegPose] };
+export type PoseAngles = {
+  arms: readonly [ArmPose, ArmPose];
+  legs: readonly [LegPose, LegPose];
+  /**
+   * A coluna (bacia, cintura, peito, pescoço e cabeça). Ausente = tronco reto, como em pé. Só o corpo realista a
+   * segue: o tronco do manequim é uma peça só, e nele o movimento continua o de antes.
+   */
+  trunk?: TrunkPose;
+  /**
+   * O caminho dos pés (esquerdo primeiro). Com ele, as pernas do corpo realista são guiadas pelo pé e `legs` não
+   * conta; o manequim segue `legs`.
+   */
+  feet?: readonly [FootPath, FootPath];
+};
 
 /** Os ângulos de uma pose com nome (cópia: quem recebe pode mudar). */
 export function poseAngles(pose: BodyPose): PoseAngles {

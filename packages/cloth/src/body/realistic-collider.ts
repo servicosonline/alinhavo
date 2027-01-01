@@ -1,5 +1,6 @@
 import { newContact, type Collider, type Contact, type Vec3 } from "../collider";
 import { hypot2, hypot3 } from "../hypot";
+import type { Mat3, TrunkBend } from "./trunk";
 
 /**
  * O colisor do corpo realista: tronco por seções, cabeça elipsoide e cones
@@ -10,6 +11,10 @@ import { hypot2, hypot3 } from "../hypot";
  * **As contas e a ordem delas não mudam sem querer**: a roupa simulada depende
  * do último bit daqui. `realistic-collider.test.ts` confere contra a versão
  * escrita com as fórmulas de `shapes.ts`.
+ *
+ * Com a coluna dobrada (`bend`, só no movimento), o ponto volta ao corpo reto e
+ * a pergunta é a mesma: a tabela do tronco nunca é refeita. Sem ela, as contas
+ * são as de sempre.
  */
 
 /** Harmônicos da série de cossenos do raio do tronco. */
@@ -115,6 +120,26 @@ export function torsoDistance(tp: TorsoProfile, shift: number): Shape {
   };
 }
 
+/** O tronco dobrado: a distância no corpo reto, corrigida por quanto a dobra estica ali. */
+function bentTorsoDistance(tp: TorsoProfile, shift: number, bend: TrunkBend, back: (x: number, y: number, z: number) => Float64Array): Shape {
+  const straight = torsoDistance(tp, 0);
+  const g = new Float64Array(3);
+  return (x, y, z, out) => {
+    const q = back(x, y + shift, z);
+    straight(q[0]!, q[1]!, q[2]!, out);
+    if (Number.isNaN(out.nx)) return;
+    g[0] = out.nx;
+    g[1] = out.ny;
+    g[2] = out.nz;
+    bend.slope(q, g);
+    const len = Math.sqrt(g[0]! * g[0]! + g[1]! * g[1]! + g[2]! * g[2]!);
+    out.distance /= len;
+    out.nx = g[0]! / len;
+    out.ny = g[1]! / len;
+    out.nz = g[2]! / len;
+  };
+}
+
 /**
  * Limites do tronco que não dependem da pose. `radius`: o maior ρ da
  * superfície em relação ao eixo x = z = 0. Por linha da tabela, `reach` (o
@@ -212,21 +237,49 @@ function coneDistance(C: Float64Array, o: number, px: number, py: number, pz: nu
   return (Math.sqrt(x2 * a2 * il2) + along * C[o + 7]!) * il2 - C[o + 11]!;
 }
 
-/** O corpo numa pose: `shift` é quanto o tronco desceu; a cabeça e os cones já vêm no lugar. */
+/**
+ * O corpo numa pose: `shift` é quanto o tronco desceu; a cabeça e os cones já vêm no lugar. `bend`: a coluna
+ * dobrada; o centro da cabeça vem no lugar e o giro dela sai daqui.
+ */
 export function realisticCollider(
   tp: TorsoProfile,
   shift: number,
   head: { c: Vec3; r: Vec3 },
   limbs: readonly { a: Vec3; b: Vec3; r1: number; r2: number }[],
+  bend: TrunkBend | null = null,
 ): Collider {
-  const torso = torsoDistance(tp, shift);
+  // O atalho do tronco e a conta dele perguntam pelo mesmo ponto: a volta ao corpo reto é feita uma vez.
+  const rest = new Float64Array(6);
+  let lastX = NaN;
+  let lastY = NaN;
+  let lastZ = NaN;
+  const back = (x: number, y: number, z: number): Float64Array => {
+    if (x !== lastX || y !== lastY || z !== lastZ) {
+      bend!.toRest(x, y, z, rest);
+      lastX = x;
+      lastY = y;
+      lastZ = z;
+    }
+    return rest;
+  };
+  const torso = bend ? bentTorsoDistance(tp, shift, bend, back) : torsoDistance(tp, shift);
   const { radius: torsoR, reach, slope } = boundsOf(tp);
   const cones = packCones(limbs);
   const { x: hx, y: hy, z: hz } = head.c;
   const { x: hrx, y: hry, z: hrz } = head.r;
   const headR = Math.max(hrx, hry, hrz);
   const headMin = Math.min(hrx, hry, hrz);
+  const turn: Mat3 | null = bend ? bend.parts[4]!.r : null;
   const headDistance = (x: number, y: number, z: number): number => {
+    if (turn) {
+      // A cabeça girada: o ponto volta pela transposta.
+      const dx = x - hx;
+      const dy = y - hy;
+      const dz = z - hz;
+      x = hx + turn[0] * dx + turn[3] * dy + turn[6] * dz;
+      y = hy + turn[1] * dx + turn[4] * dy + turn[7] * dz;
+      z = hz + turn[2] * dx + turn[5] * dy + turn[8] * dz;
+    }
     const u = (x - hx) / hrx;
     const v = (y - hy) / hry;
     const w = (z - hz) / hrz;
@@ -244,6 +297,19 @@ export function realisticCollider(
   let maxX = Math.max(torsoBall, hx + headR);
   let maxY = Math.max(torsoY + torsoBall, hy + headR);
   let maxZ = Math.max(torsoBall, hz + headR);
+  if (bend) {
+    // Cada seção do tronco vai com a coluna: a caixa cobre todas, com a maior volta e uma sobra para a inclinação.
+    const r = torsoR * 1.1 + 20;
+    for (let y = tp.bottom; y <= tp.top + 20; y += 20) {
+      const c = bend.toPosed({ x: 0, y, z: 0 });
+      minX = Math.min(minX, c.x - r);
+      minY = Math.min(minY, c.y - shift - r);
+      minZ = Math.min(minZ, c.z - r);
+      maxX = Math.max(maxX, c.x + r);
+      maxY = Math.max(maxY, c.y - shift + r);
+      maxZ = Math.max(maxZ, c.z + r);
+    }
+  }
   for (let o = 0; o < cones.length; o += CONE) {
     const r = cones[o + 16]!;
     minX = Math.min(minX, cones[o + 13]! - r);
@@ -259,8 +325,17 @@ export function realisticCollider(
 
   /** Se o tronco está com certeza a `near` mm ou mais (na dúvida, não). */
   const torsoFar = (x: number, y: number, z: number, near: number): boolean => {
-    const reachable = near + SLACK;
-    const py = y + shift;
+    let reachable = near + SLACK;
+    let py = y + shift;
+    if (bend) {
+      if (bend.below(x, py, z) > reachable * 1.5) return true;
+      const q = back(x, py, z);
+      x = q[0]!;
+      py = q[1]!;
+      z = q[2]!;
+      // A distância é a do corpo reto dividida pelo quanto a dobra encolhe ali: o alcance cresce o mesmo tanto.
+      reachable *= bend.squeeze(q);
+    }
     if (tp.bottom - py > reachable || py - tp.top > reachable) return true;
     const at = Math.min(tp.top, Math.max(tp.bottom, py));
     const f = Math.min(tp.rows - 1, Math.max(0, (at - tp.bottom) / TABLE_STEP));

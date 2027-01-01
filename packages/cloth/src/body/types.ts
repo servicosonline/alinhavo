@@ -70,6 +70,9 @@ export type BodyFit = {
   obtained: { busto: number; cintura: number; quadril: number; altura: number };
 };
 
+/** Os vértices da malha que seguem a cabeça: o índice, quanto vão com o pescoço (a cabeça inclusive) e quanto só com a cabeça. */
+export type HeadFollow = { vertices: Uint32Array; neck: Float32Array; head: Float32Array };
+
 export type Body = {
   kind: BodyKind;
   /** A pose com nome, ou "movimento" quando o corpo foi montado por ângulos. */
@@ -84,4 +87,21 @@ export type Body = {
    * seções e das articulações (o manequim).
    */
   support?: readonly { p: Vec; r: number }[];
+  /**
+   * O tronco como pele que anda: leva um ponto da pose ao corpo reto e de volta. Entre duas poses, é o que diz
+   * quanto a pele do tronco andou ali (`boneStep`), com a coluna girando. Sem ele, o tronco anda com o osso.
+   */
+  trunk?: {
+    /** A coluna está dobrada nesta pose. */
+    bent: boolean;
+    toRest(p: Vec): Vec;
+    toPosed(p: Vec): Vec;
+  };
+  /** Os pés quando o movimento os guia: o tornozelo, o calcanhar, a planta da frente e a ponta. A pele gira com eles (`boneStep`). */
+  feet?: readonly { ankle: Vec; heel: Vec; ball: Vec; tip: Vec }[];
+  /**
+   * Para a cabeça olhar em volta só no desenho (a simulação não a gira): onde o pescoço e a cabeça dobram nesta
+   * pose, e quanto cada vértice da malha segue cada um. Só o corpo realista.
+   */
+  head?: { neck: Vec; head: Vec; follow(): HeadFollow };
 };

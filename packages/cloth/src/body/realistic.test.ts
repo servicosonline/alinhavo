@@ -9,7 +9,7 @@ import { pieceHalf, placeGarment } from "../place";
 import { createSimulation } from "../simulation";
 import { saia } from "../test-garments";
 import { convexHull, decodeMakeHuman, fitRealistic, hullPerimeter, jointPositions, PARAM_LIMIT, sliceMesh, SKIN_GROUPS } from "./makehuman";
-import { bodyBones, motionClip, motionPose, posedWith } from "./motion";
+import { bodyBones, motionClip, motionDuration, motionPose, posedWith } from "./motion";
 import { armRoom, armsOut, buildRealistic, createRealisticBody, realisticBuilder, realisticModel } from "./realistic";
 import { bodyMisses, type MeasurementKey } from "./measurements";
 
@@ -258,7 +258,10 @@ describe("corpo realista", () => {
     for (let i = 0; i < up.mesh.positions.length; i += 3) if (up.mesh.positions[i]! < shoulder.x * 0.5 && up.mesh.positions[i + 1]! > shoulder.y + 100) raised++;
     expect(raised).toBeGreaterThan(300);
     // Os ossos do corpo (o atrito contra a pele que anda) saem das referências, como no manequim.
-    expect(bodyBones(up)).toHaveLength(bodyBones(rest).length);
+    // Com os pés guiados há os ossos do pé a mais que em pé, os mesmos em todo quadro do meio do clipe.
+    const middle = posedWith(builder, motionPose(clip, motionDuration(clip) / 2), { mesh: false }).body;
+    expect(bodyBones(up)).toHaveLength(bodyBones(middle).length);
+    expect(bodyBones(up).length).toBeGreaterThan(bodyBones(rest).length);
   });
 
   it("deitar gira o corpo inteiro e o apoia no chão", () => {
