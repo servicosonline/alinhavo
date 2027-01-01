@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { brDay, brDayOf } from "@alinhavo/export/dates";
-import { Loading, NotConfigured, PageHeader } from "@/components/page-shell";
+import { EmptyState, Loading, NotConfigured, PageHeader } from "@/components/page-shell";
 import { PageTabs } from "@/components/page-tabs";
 import { ui } from "@/components/ui";
 import { requirePlatform } from "@/lib/admin-server";
@@ -26,7 +26,7 @@ export default function AdminNotasPage({ searchParams }: Props) {
 }
 
 const EMPTY: Record<InvoiceFilter, string> = {
-  abertas: "Nenhuma nota a emitir. Cada cobrança paga no Stripe aparece aqui sozinha.",
+  abertas: "Cada cobrança paga no Stripe aparece aqui sozinha.",
   resolvidas: "Nenhuma nota anotada ainda.",
   teste: "Nenhuma cobrança de teste.",
 };
@@ -77,7 +77,13 @@ async function Notas({ searchParams }: Pick<Props, "searchParams">) {
           Não foi possível carregar as cobranças agora. Atualize a página.
         </p>
       ) : rows.length === 0 ? (
-        <p className={ui.muted}>{EMPTY[filter]}</p>
+        filter === "abertas" ? (
+          <EmptyState character="garca" title="Nenhuma nota a emitir">
+            {EMPTY.abertas}
+          </EmptyState>
+        ) : (
+          <p className={ui.muted}>{EMPTY[filter]}</p>
+        )
       ) : (
         <>
           {filter === "abertas" && (

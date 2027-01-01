@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { Character } from "@/components/character";
 import { ui } from "@/components/ui";
 
 const EVERY_MS = 3000;
@@ -36,8 +37,11 @@ export function PaymentWatch({ kind = "pagamento" }: { kind?: keyof typeof TEXTS
     return () => clearTimeout(t);
   }, [tries, done, router]);
   return (
-    <p className={ui.success} role="status">
-      {done ? TEXTS[kind].late : TEXTS[kind].wait}
-    </p>
+    <div className="space-y-4">
+      <Character name="tesourinha" />
+      <p className={ui.success} role="status">
+        {done ? TEXTS[kind].late : TEXTS[kind].wait}
+      </p>
+    </div>
   );
 }

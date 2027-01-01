@@ -149,6 +149,8 @@ Seis personagens em line art, incluídos em 30/12/2026. Complementam "A peça", 
 
 **No app (30/12/2026):** tesourinha nas boas-vindas (a tela fala com a confecção inteira) e na primeira coleção; modelista em "Nenhum molde ainda"; alfaiate em "Nenhuma OP ainda" e "Nenhuma facção cadastrada ainda"; garça no Suporte e na fila de encaixes; gato na página não encontrada. A estilista fica no link de aprovação, só no "aprovado".
 
+**No pagamento (01/01/2027):** no Stripe, cada produto tem um personagem de imagem: modelista no Modelista, alfaiate no Confecção, tesourinha no assento Estilista (a estilista não entra em venda). No app, tesourinha enquanto o pagamento é confirmado e alfaiate no "confirmado"; no superadmin, garça em Notas sem nada a emitir e tesourinha em Notificações e Novidades vazias.
+
 **Arquivos:** `personagens/*.svg`. Os traços ficam em `personagens/tracos.py`; `bash personagens/gerar.sh` desenha de novo.
 
 ## 11. Antes de usar em público
