@@ -22,7 +22,7 @@ export class DbFailure extends Error {
   }
 }
 
-function must<T>(res: { data: T; error: DbError | null }): NonNullable<T> {
+export function must<T>(res: { data: T; error: DbError | null }): NonNullable<T> {
   if (res.error) throw new DbFailure(res.error.code || "sem-codigo");
   if (res.data === null || res.data === undefined) throw new DbFailure("sem-dados");
   return res.data as NonNullable<T>;
@@ -37,7 +37,7 @@ export async function memberships(db: ConnectorDb, userId: string): Promise<Memb
 }
 
 /** Confere, limita e registra o pedido (no banco), e devolve a organização. */
-async function start(db: ConnectorDb, list: Membership[], asked: string | undefined, tool: string): Promise<Membership> {
+export async function start(db: ConnectorDb, list: Membership[], asked: string | undefined, tool: string): Promise<Membership> {
   const org = pickOrg(list, asked);
   const { error } = await db.rpc("ai_tool_start", { p_org_id: org.orgId, p_tool: tool });
   // As mensagens da nossa função, escritas para a pessoa.
@@ -92,7 +92,7 @@ export async function order(db: ConnectorDb, list: Membership[], args: { numero:
   return orderText(org.name, { ...data, events }, `${origin}/painel/${org.orgId}/producao/${data.id}`, todayInBrazil(), new Date());
 }
 
-function mustAll<T>(res: ReadAll<T>): T[] {
+export function mustAll<T>(res: ReadAll<T>): T[] {
   if (res.error) throw new DbFailure(res.error.code || "sem-codigo");
   return res.data;
 }

@@ -132,8 +132,8 @@ describe("a porta de entrada", () => {
 
   it("mostra só as três consultas, marcadas como leitura", async () => {
     const texto = await (await pedir(deps(banco({ org_members: membro }).db), "tools/list")).text();
-    expect([...texto.matchAll(/"name":"(\w+)"/g)].map((m) => m[1])).toEqual(["atrasos", "situacao_da_op", "avaliar_pedido"]);
-    expect(texto.match(/"readOnlyHint":true/g)).toHaveLength(3);
+    expect([...texto.matchAll(/"name":"(\w+)"/g)].map((m) => m[1])).toEqual(["atrasos", "situacao_da_op", "avaliar_pedido", "historia_da_peca"]);
+    expect(texto.match(/"readOnlyHint":true/g)).toHaveLength(4);
   });
 
   it("abre o pedido no banco antes de ler, e a recusa dele chega à pessoa", async () => {

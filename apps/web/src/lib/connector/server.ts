@@ -4,6 +4,7 @@
  */
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
+import { pieceHistory } from "./history-read";
 import { challenge, CONNECTOR_PRODUCT } from "./info";
 import { assessRequest, DbFailure, late, memberships, order, type ConnectorDb } from "./read";
 import { ToolError, type Membership } from "./tools";
@@ -70,6 +71,20 @@ export function connectorServer(db: ConnectorDb, list: Membership[], origin: str
       annotations: READ_ONLY,
     },
     (args) => answer("avaliar_pedido", () => assessRequest(db, list, args, origin)),
+  );
+  server.registerTool(
+    "historia_da_peca",
+    {
+      title: "A história da peça",
+      description:
+        "O que já aconteceu com um produto, em ordem de data: estágios, versões do molde, provas físicas e virtuais, lacre da piloto, exceções registradas e OPs com as etapas. Não traz observações, motivos, a resposta da cliente nem os pedidos de ajuste do molde.",
+      inputSchema: z.object({
+        produto: z.string().min(1).max(160).describe("Nome ou referência do produto, no singular e sem a cor. Em \"o vestido azul\", é \"vestido\", a não ser que a cor faça parte do nome cadastrado"),
+        organizacao,
+      }),
+      annotations: READ_ONLY,
+    },
+    (args) => answer("historia_da_peca", () => pieceHistory(db, list, args, origin)),
   );
   return server;
 }
