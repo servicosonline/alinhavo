@@ -218,7 +218,7 @@ Sem o agendamento, quem entra na equipe não muda a cobrança. Depois de 5 falha
    - Ícone: `marca/logo/sartelia-simbolo.png`. Logotipo: `marca/logo/sartelia-horizontal.png`, com "Prefiro logotipo em vez de ícone" marcado.
    - Cor da marca (fundo): `#F5EFE3` (Papel). Cor de destaque (botões): `#1D1B18` (Tinta). A documentação do Stripe diz o contrário; vale a prévia do painel (conferido em 22/12/2026). Trocadas, o logo escuro some sobre a Tinta.
    - Em *Catálogo de produtos*, os nomes com acento ("Sartelia Confecção", "Sartelia Modelista", "Sartelia Confecção, assento Estilista") e, de imagem, um personagem por produto (`apps/web/public/stripe/`, gerados por `node marca/stripe/gerar.mjs`). Numa conta nova o app já cria os produtos assim, com a imagem do site no ar; os que já existem ele não corrige.
-   - Em *Dados da conta*, o nome. **Conta de testes:** nome, logotipo e os três produtos trocados para Sartelia em 01/01/2027. **Conta real:** falta tudo.
+   - Em *Dados da conta*, o nome. **Conta de testes:** nome, logotipo e os três produtos trocados para Sartelia em 01/01/2027. O título da aba do pagamento ainda mostra o nome antigo, porque vem dos dados da empresa, que só abrem com a conta ativada. **Conta real:** ainda se chama Alinhavo e só abre as configurações depois da ativação (dados da empresa e conta bancária, com o Paulo): ao ativar, usar Sartelia como nome público e no extrato do cartão.
 
 As permissões das chaves restritas ainda não foram testadas de verdade. Se faltar alguma, o Stripe responde 403, e o registro do pedido em *Developers → Logs* diz qual.
 
