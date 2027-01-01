@@ -161,7 +161,7 @@ Ainda não testado no Stripe: cartão recusado já na primeira compra, a queda p
 - **Subir o preço não muda quem já assina, fundador ou não:** cada assinatura guarda no Stripe o preço que contratou. Reajustar os antigos, inclusive os fundadores depois dos 12 meses, é uma decisão e um trabalho à parte. Ao subir a tabela, conferir também o valor no convite, em Resultados e no superadmin, que usam o preço de tabela.
 - **Número de vagas:** 10 (decisão de 15/11, na página de preços). O registro de 24/11 em `dados/dados.js` fala em 50; vale 10 até o Paulo dizer o contrário.
 
-**Desconto da indicação programado (31/12/2026), ainda não testado no Stripe.** Migração `20261231190000_desconto_da_indicacao.sql`; o programa continua **desligado**. Como funciona:
+**Desconto da indicação programado (31/12/2026), ainda não testado no Stripe.** Migrações `20261231190000_desconto_da_indicacao.sql` e `20261231200000_travas_da_indicacao.sql`; o programa continua **desligado**. Como funciona:
 
 - O crédito nasce na primeira cobrança paga da organização. Cobrança de teste, teste grátis, cortesia e fatura zerada não geram crédito, e o aviso repetido do Stripe não duplica.
 - O desconto entra na **renovação**. O Stripe deixa a fatura em rascunho por cerca de uma hora, e nesse tempo a `stripe-webhook` põe nela um item negativo, "Desconto por indicação". Nada de cupom na assinatura: o preço contratado e o preço fundador não mudam.
@@ -170,11 +170,21 @@ Ainda não testado no Stripe: cartão recusado já na primeira compra, a queda p
 - A nota fiscal sai pelo valor pago, já com o desconto. Fatura zerada pelo desconto não gera nota.
 - *Minha conta* mostra cada desconto como pendente, usado em parte ou já usado.
 
+**Travas contra prejuízo e má-fé (pedido do Paulo, 31/12/2026):**
+
+- **Espera de 45 dias.** O crédito só vale depois dela, se a organização indicada continuou assinando e em dia. No mensal, a segunda cobrança já entrou. Cancelou antes: o crédito cai.
+- **Devolução inteira ou contestação** do pagamento cancela o crédito que ele fez nascer.
+- **Documento da nota.** O CPF ou CNPJ não pode ser o de quem indicou nem o de quem já foi cliente. Filial conta como a mesma empresa.
+- **Teto em reais por mensalidade** (começa em R$ 30,00) e **limite de indicações premiadas por ano** (começa em 12), que o dono muda em *Superadmin → Indicações*. O teto de um crédito é o do dia em que ele nasceu.
+- A tela mostra o custo máximo das regras e avisa quando uma indicação pode dar prejuízo. O dono cancela um desconto suspeito, com motivo, e a auditoria guarda.
+
+**Recomendação de valores:** R$ 30,00 fixos para cada lado, em 1 mensalidade. Custa até R$ 60,00 por indicação, e o plano mais barato deixa cerca de R$ 109,00 em 2 mensalidades, já sem taxa e imposto (estimativa de 21%).
+
 Passo a passo do teste em `docs/07-deploy.md` ("Teste do desconto da indicação").
 
 **A decidir pelo Paulo antes de ligar o programa.** Em cada ponto está feita a opção mais simples:
 
-1. **Desconto de quem foi indicado.** Entra na segunda cobrança, porque só é garantido depois do primeiro pagamento. O texto do convite dizia "primeira mensalidade" e foi corrigido. No plano anual, isso é um ano depois.
+1. **Desconto de quem foi indicado.** Entra na primeira renovação depois da espera de 45 dias (no mensal, a terceira cobrança). O texto do convite dizia "primeira mensalidade" e foi corrigido. No plano anual, isso é um ano depois.
 2. **Plano anual.** Cada mensalidade do crédito vale 1/12 do valor do ano: "20% em 1 mensalidade" dá 1,67% no ano.
 3. **Crédito maior que a mensalidade.** O desconto para no valor dela, e a sobra se perde.
 4. **Vários créditos.** Um por mensalidade, do mais antigo para o mais novo; não somam na mesma.
