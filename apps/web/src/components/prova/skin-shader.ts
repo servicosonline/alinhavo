@@ -44,7 +44,7 @@ export const skinUniforms = (): SkinUniforms => ({
   skinNoise: { value: null },
 });
 
-/** Põe o tom (null = o corpo neutro). O ruído dos poros só é feito na primeira vez que a pele aparece. */
+/** Põe o tom (null = o corpo neutro). O ruído dos poros fica para quando houver pele em cena (`ensurePores`). */
 export function setSkinTone(uniforms: SkinUniforms, tone: SkinToneId | null, neutral: string) {
   const melanin = SKIN_LOOKS.find((l) => l.id === tone)?.melanin ?? null;
   uniforms.skinReal.value = melanin === null ? 0 : 1;
@@ -53,7 +53,11 @@ export function setSkinTone(uniforms: SkinUniforms, tone: SkinToneId | null, neu
   const [r, g, b] = skinColor(melanin);
   uniforms.skinShift.value.set(r - bare[0]!, g - bare[1]!, b - bare[2]!);
   uniforms.skinScatter.value = skinScatter(melanin);
-  uniforms.skinNoise.value ??= noiseTexture();
+}
+
+/** Faz o ruído dos poros, uma vez (até ~0,4 s): chame só com o corpo realista em cena e a pele à vista. */
+export function ensurePores(uniforms: SkinUniforms) {
+  if (uniforms.skinReal.value > 0) uniforms.skinNoise.value ??= noiseTexture();
 }
 
 function noiseTexture(): THREE.Data3DTexture {

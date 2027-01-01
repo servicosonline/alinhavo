@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { patchBodyShader, patchSkinShader } from "./body-shader";
-import { EYE_DIRECTION, patchRealSkin, setSkinTone, SKIN_REST, skinUniforms } from "./skin-shader";
+import { ensurePores, EYE_DIRECTION, patchRealSkin, setSkinTone, SKIN_REST, skinUniforms } from "./skin-shader";
 
 type Shader = { vertexShader: string; fragmentShader: string; uniforms: Record<string, THREE.IUniform> };
 
@@ -45,15 +45,20 @@ describe("pele e olhos do corpo realista", () => {
   it("o tom liga e desliga pelos uniforms, e o corpo neutro não faz o ruído", () => {
     const uniforms = skinUniforms();
     setSkinTone(uniforms, null, "#dcd5cc");
+    ensurePores(uniforms);
     expect(uniforms.skinReal.value).toBe(0);
     expect(uniforms.skinNoise.value).toBeNull();
     setSkinTone(uniforms, "media", "#dcd5cc");
+    // O manequim também recebe o tom, mas não tem pele: os poros esperam.
+    expect(uniforms.skinNoise.value).toBeNull();
+    ensurePores(uniforms);
     const noise = uniforms.skinNoise.value;
     expect(uniforms.skinReal.value).toBe(1);
     expect(uniforms.skinShift.value.x).toBeLessThan(0);
     setSkinTone(uniforms, "neutra", "#dcd5cc");
     expect(uniforms.skinReal.value).toBe(0);
     setSkinTone(uniforms, "clara", "#dcd5cc");
+    ensurePores(uniforms);
     expect(uniforms.skinNoise.value).toBe(noise);
   });
 });

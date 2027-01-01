@@ -19,7 +19,7 @@ import { DomeLight } from "./dome-light";
 import { patchBodyShader, patchSkinShader, SKIN } from "./body-shader";
 import { EYE_VERTICES, eyeDirections, eyeTriangles, placeEyes, REALISTIC_VERTICES } from "@/lib/prova/eyes";
 import { shownSkin } from "@/lib/prova/skin";
-import { EYE_DIRECTION, patchRealSkin, setSkinTone, SKIN_REST, skinUniforms, type SkinUniforms } from "./skin-shader";
+import { ensurePores, EYE_DIRECTION, patchRealSkin, setSkinTone, SKIN_REST, skinUniforms, type SkinUniforms } from "./skin-shader";
 import { paintArtSheet, type ArtSheet } from "./art-sheet";
 import { BackLight } from "./back-light";
 import { FabricLibrary, setArtSheet, setSheenColor, setTrimMap, trimTexture, WEAVE_MAP_KEY } from "./fabric-materials";
@@ -498,7 +498,7 @@ export class Stage {
     this.touch();
     this.skin.skinAmount.value = this.studio && this.quality === "alta" ? 1 : 0;
     setSkinTone(this.skin, shownSkin(this.studio, this.quality, this.shooting), BODY_SKIN);
-    for (const mesh of this.world.children) showEyes(mesh, this.skin);
+    for (const mesh of this.world.children) showSkin(mesh, this.skin);
     this.fabrics.setSurface(this.studio !== null, shownWrinkles(this.studio, this.shooting));
   }
 
@@ -712,10 +712,16 @@ const BODY_KEY = "corpo";
 
 const bodyParts = (mesh: THREE.Object3D) => mesh.userData[BODY_KEY] as BodyParts | undefined;
 
-/** Os olhos ficam no fim dos triângulos: aparecem só com a pele nova, também na sombra e na luz da cúpula. */
-function showEyes(mesh: THREE.Object3D, skin: SkinUniforms) {
+/**
+ * Os olhos ficam no fim dos triângulos: aparecem só com a pele nova, também na sombra e na luz da cúpula. Os
+ * poros só são feitos para quem tem pele: o manequim não paga por eles.
+ */
+function showSkin(mesh: THREE.Object3D, skin: SkinUniforms) {
   const parts = bodyParts(mesh);
-  if (parts) (mesh as THREE.Mesh).geometry.setDrawRange(0, skin.skinReal.value > 0 ? Infinity : parts.indices);
+  if (!parts) return;
+  const { geometry } = mesh as THREE.Mesh;
+  geometry.setDrawRange(0, skin.skinReal.value > 0 ? Infinity : parts.indices);
+  if (geometry.hasAttribute(SKIN)) ensurePores(skin);
 }
 
 /** As posições do corpo na tela (cópia, sem os olhos). */
@@ -786,7 +792,7 @@ export function bodyMesh(positions: Float32Array, indices: Uint32Array, skin: Sk
   material.customProgramCacheKey = () => (dressed ? "corpo-pele" : "corpo");
   const mesh = new THREE.Mesh(geometry, material);
   mesh.userData[BODY_KEY] = { positions: positions.length, indices: indices.length } satisfies BodyParts;
-  showEyes(mesh, skin);
+  showSkin(mesh, skin);
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   return mesh;
