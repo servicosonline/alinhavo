@@ -34,7 +34,7 @@ insert into private.ai_permissions (version, can_see, cannot) values (
   1,
   array[
     'Ordens de produção, produtos, moldes, riscos, provas das peças, lacre e exceções, variantes de cor, tecidos em estoque, aviamentos, coleções e prazos, só o que você já vê na Sartelia',
-    'Os dados do seu login: nome, e-mail e telefone, se houver'
+    'Os dados do seu login: nome, e-mail, telefone e foto, se houver'
   ],
   array[
     'Criar, mudar ou apagar qualquer coisa',
