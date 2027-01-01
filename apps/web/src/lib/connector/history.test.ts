@@ -3,6 +3,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { as, createDb, type User } from "../../../../../supabase/tests-pglite/db";
+import { ligarIA } from "../../../../../supabase/tests-pglite/helpers";
 import { novaOrg } from "../../../../../supabase/tests-pglite/helpers";
 import { restClient, type RestCall } from "../../../test/pglite-rest";
 import { leaks } from "../../../test/product-scenario";
@@ -157,7 +158,7 @@ describe("no banco, com o login de IA", () => {
     s = await screenScenario(db);
     await as(db, s.owner, (q) => q.query("select public.set_ai_connector($1, true)", [s.orgId]));
     key = (await db.query<{ k: string }>("select private.ai_connector_key_new('teste') as k")).rows[0]!.k;
-    for (const u of [s.owner, s.stylist]) await db.query("insert into auth.oauth_consents (user_id, client_id) values ($1, $2)", [u.id, CLIENTE]);
+    for (const u of [s.owner, s.stylist]) await ligarIA(db, u, CLIENTE);
     // Textos livres em tudo o que a ferramenta lê de perto: nenhum pode sair.
     await as(db, s.owner, (q) =>
       q.query("select public.save_pattern_version($1, (select document from public.pattern_versions where pattern_id = $1 and number = 1), 'editor', 1, 'SECRETO do molde')", [s.patternId]),

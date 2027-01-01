@@ -2,7 +2,7 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { beforeAll, describe, expect, it } from "vitest";
 import { as, createDb, createUser, type User } from "./db";
-import { entrarComo, novaOrg, type Org } from "./helpers";
+import { entrarComo, ligarIA, novaOrg, type Org } from "./helpers";
 
 const CLIENTE = "22222222-2222-4222-8222-222222222222";
 
@@ -38,7 +38,7 @@ beforeAll(async () => {
   await entrarComo(db, dono, org.id, modelista, "modelista");
   await entrarComo(db, dono, org.id, leitura, "leitura");
   chave = (await db.query<{ k: string }>("select private.ai_connector_key_new('teste') as k")).rows[0]!.k;
-  for (const u of [dono, modelista, leitura, outro]) await db.query("insert into auth.oauth_consents (user_id, client_id) values ($1, $2)", [u.id, CLIENTE]);
+  for (const u of [dono, modelista, leitura, outro]) await ligarIA(db, u, CLIENTE);
 }, 60_000);
 
 describe("ligar o conector", () => {

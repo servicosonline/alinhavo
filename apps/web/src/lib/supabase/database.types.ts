@@ -1742,6 +1742,11 @@ export type Database = {
       set_ai_connector: { Args: { p_org_id: string; p_enabled: boolean }; Returns: undefined };
       /** Só pelo conector (/api/mcp): confere, limita e registra o pedido da IA. */
       ai_tool_start: { Args: { p_org_id: string; p_tool: string }; Returns: undefined };
+      /** A lista de agora do que a IA pode consultar, com a versão (tela de permissão). */
+      ai_permission: { Args: Record<string, never>; Returns: { version: number; can_see: string[]; cannot: string[] }[] };
+      accept_ai_permission: { Args: { p_client_id: string; p_version: number }; Returns: undefined };
+      /** As IAs ligadas com uma lista antiga: precisam de nova autorização. */
+      my_outdated_ai_apps: { Args: Record<string, never>; Returns: { client_id: string; live: boolean }[] };
       org_plan_status: {
         Args: { p_org_id: string };
         Returns: { plan_id: string; status: SubscriptionStatus; trial_ends_at: string | null; days_left: number | null; seats: number; payment_due_at: string | null; billing: "mensal" | "anual" | null }[];
