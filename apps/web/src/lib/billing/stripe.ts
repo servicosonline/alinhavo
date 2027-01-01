@@ -3,6 +3,7 @@
  * portal do cliente. A chave só existe no servidor (`server.ts`). Testado com fetch falso.
  */
 import { PIX_MINUTES, pixMessage, pixMetadata, type PixPurchase } from "./pix";
+import { siteUrl } from "../site-url";
 import { PLAN_PRODUCT, STYLIST_PRODUCT, type Quote } from "./quote";
 
 /** A mesma versão da Edge Function stripe-webhook: subir uma é conferir as duas. */
@@ -216,12 +217,15 @@ export function stripeApi(key: string, doFetch: typeof fetch = fetch): StripeApi
     return body;
   }
 
+  /** O Stripe busca a imagem pelo endereço: no computador de quem programa ele não a alcança. */
+  const image = (path: string) => (siteUrl.startsWith("https://") ? [siteUrl + path] : undefined);
+
   /** Conta nova (ex.: a de produção) ainda sem o catálogo: cria os três produtos com os nossos ids. */
   async function ensureProducts() {
     // O Estilista primeiro: se parar no meio, o plano falta e a próxima tentativa completa o catálogo.
     for (const p of [STYLIST_PRODUCT, ...Object.values(PLAN_PRODUCT)]) {
       try {
-        await call("POST", "products", { id: p.id, name: p.name });
+        await call("POST", "products", { id: p.id, name: p.name, images: image(p.image) });
       } catch (e) {
         if (!(e instanceof StripeError) || e.code !== "resource_already_exists") throw e;
       }

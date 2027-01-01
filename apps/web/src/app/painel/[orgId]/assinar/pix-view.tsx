@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Character } from "@/components/character";
 import { ui } from "@/components/ui";
 import { planName } from "@/lib/account";
 import type { BillingDetails } from "@/lib/billing/details";
@@ -58,9 +59,12 @@ export async function PixPlan({
     <div className="space-y-6">
       {back === "espera" && <PaymentWatch kind="pix" />}
       {back === "pago" && (
-        <p className={ui.success} role="status">
-          Pix confirmado. O plano está pago até {formatDay(until)}.
-        </p>
+        <div className="space-y-4">
+          <Character name="alfaiate" />
+          <p className={ui.success} role="status">
+            Pix confirmado. O plano está pago até {formatDay(until)}.
+          </p>
+        </div>
       )}
       <div className="grid items-start gap-6 lg:grid-cols-2">
         <section className={`${ui.card} space-y-3`} aria-labelledby="situacao" data-assinatura="pix">
