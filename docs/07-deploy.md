@@ -301,7 +301,15 @@ update public.billing_pix_payments set starts_on = starts_on - 335, ends_on = en
 
 **Ainda não foi testado com o Stripe de verdade:** se a página fica aberta ou concluída com o código na tela (o app trata os dois casos) e se a conta brasileira cobra IOF no Pix.
 
-**O que está pago** (Pix): `select org_id, kind, plan_id, seats, stylist_seats, starts_on, ends_on, state from public.billing_pix_payments where livemode order by paid_at;`. Trocar de plano no meio do ano é pelo suporte: devolva no Stripe e a pessoa paga o plano novo.
+**O que está pago** (Pix): `select org_id, kind, plan_id, seats, stylist_seats, starts_on, ends_on, state from public.billing_pix_payments where livemode order by paid_at;`. 
+
+**Trocar de plano no meio do ano** é pelo suporte. Até 90 dias do pagamento, devolva o Pix inteiro no Stripe e a pessoa paga o plano novo. Depois disso o Stripe não devolve mais: combine o acerto com a cliente e encerre o ano à mão, com o SQL abaixo. Ele tira o plano na hora, não devolve dinheiro e abre o cartão e o Pix de novo.
+
+```sql
+update public.billing_pix_payments set state = 'devolvido', refunded_at = now()
+  where org_id = 'CODIGO-DA-ORGANIZACAO' and livemode and state = 'pago'
+    and ends_on >= (now() at time zone 'America/Sao_Paulo')::date;
+```
 
 Aviso que falha aparece em *Developers → Webhooks* no Stripe, com o botão de reenviar, e em *Edge Functions → Logs* no Supabase. Assinatura paga que não mudou nenhum plano (cobrança em dobro, cortesia, sem organização) avisa os donos da plataforma pelo sino.
 

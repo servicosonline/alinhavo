@@ -138,7 +138,7 @@ Ainda não testado no Stripe: cartão recusado já na primeira compra, a queda p
 
 Programada em 01/01/2027, ainda não publicada nem testada no Stripe (passo a passo em `docs/07-deploy.md`). Como ficou, com o que o Paulo ainda pode mudar:
 - O ano conta do dia do pagamento, pelo dia de Brasília. A renovação abre 60 dias antes, no mesmo plano, e soma ao que falta. Pagamento em dobro vira 24 meses.
-- Cartão e Pix nunca juntos: um só abre depois que o outro termina. Trocar de plano no meio do ano é pelo suporte.
+- Cartão e Pix nunca juntos: um só abre depois que o outro termina. Trocar de plano no meio do ano é pelo suporte (o Stripe só devolve Pix até 90 dias; depois, o acerto é à mão).
 - Gente nova só entra com assento pago: a diferença é o preço do ano, proporcional aos dias até o vencimento. Quem sai deixa o lugar livre, sem devolução.
 - Devolução inteira ou contestação tira o plano na hora; parcial só avisa o dono da plataforma.
 - **Indicação:** o primeiro pagamento no Pix faz nascer o crédito de quem indicou, como no cartão, mas o crédito não é gasto no Pix (ele entra na fatura de renovação do cartão). O programa está desligado.

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ui } from "@/components/ui";
 import { planName } from "@/lib/account";
 import type { BillingDetails } from "@/lib/billing/details";
-import { RENEW_DAYS, canRenew, daysBetween, paidUntil, seatGap, type PixSegment } from "@/lib/billing/pix";
+import { RENEW_DAYS, canRenew, daysBetween, paidUntil, pixMark, seatGap, type PixSegment } from "@/lib/billing/pix";
 import { isPaidPlan } from "@/lib/billing/quote";
 import { formatDay } from "@/lib/collection";
 import { teamSeats, type TeamRole } from "@/lib/invite-price";
@@ -94,14 +94,34 @@ export async function PixPlan({
           <h2 id="assentos" className={ui.eyebrow}>
             Mais gente na equipe
           </h2>
-          {open ? (
-            <SeatsForm orgId={orgId} segments={segments} gap={gap} founder={founder} today={today} pending={invites.length} />
+          {back === "espera" ? (
+            <p className={ui.muted}>Espere a confirmação do Pix antes de comprar mais assentos.</p>
+          ) : open ? (
+            // A chave recomeça os campos quando o pago ou a equipe muda: com a quantidade velha, a pessoa pagaria de novo.
+            <SeatsForm
+              key={`${pixMark(segments)}:${gap.full}:${gap.stylists}`}
+              orgId={orgId}
+              segments={segments}
+              gap={gap}
+              founder={founder}
+              today={today}
+              pending={invites.length}
+            />
           ) : (
             <p className={ui.muted}>O pagamento no Pix está fechado agora. Para acrescentar assentos, fale com o suporte.</p>
           )}
         </section>
       </div>
-      {renew && open && isPaidPlan(now.plan_id) && (
+      {renew && !open && (
+        <p className={`${ui.muted} max-w-xl`}>
+          O pagamento no Pix está fechado agora. Para renovar,{" "}
+          <Link href="/painel/suporte" className={ui.link}>
+            fale com o suporte
+          </Link>
+          .
+        </p>
+      )}
+      {renew && open && back !== "espera" && isPaidPlan(now.plan_id) && (
         <section className="space-y-4" aria-labelledby="renovar">
           <h2 id="renovar" className={ui.h2}>
             Renovar por mais 12 meses

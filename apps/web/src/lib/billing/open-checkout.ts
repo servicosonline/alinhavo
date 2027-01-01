@@ -10,7 +10,7 @@ import { StripeError } from "./stripe";
 export const PAYMENT_IN_FLIGHT =
   "Já recebemos um pagamento desta organização e estamos confirmando. Espere uns minutos e atualize a página; se o plano não entrar, fale com o suporte.";
 
-export const PIX_WAITING = `Há um Pix gerado e ainda não pago. Pague o código que você já tem ou espere ele vencer (até ${PIX_MINUTES} minutos) e tente de novo.`;
+export const PIX_WAITING = `Há um Pix gerado e ainda não pago. Pague o código que você já tem ou espere ele vencer (até cerca de 1 hora) e tente de novo.`;
 /** O Stripe tem um valor máximo por Pix. */
 export const PIX_TOO_LARGE = "O valor passa do limite de um Pix no Stripe. Assine no cartão ou fale com a gente pelo suporte.";
 

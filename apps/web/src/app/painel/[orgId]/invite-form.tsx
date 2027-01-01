@@ -151,7 +151,7 @@ export function InviteForm({
         )}
 
         <SubmitButton pendingText="Criando…">
-          {quote && quote.deltaCents > 0 ? `Convidar (+${formatMoney(quote.deltaCents)}/${quote.per})` : "Convidar"}
+          {quote && quote.deltaCents > 0 && !pix ? `Convidar (+${formatMoney(quote.deltaCents)}/${quote.per})` : "Convidar"}
         </SubmitButton>
       </ActionForm>
       {state?.error && (

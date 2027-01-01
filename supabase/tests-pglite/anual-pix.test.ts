@@ -9,10 +9,13 @@ import { aceitar, contar, convidar, cpfDe, entrarComo, novaOrg, semCredito } fro
 
 let db: PGlite;
 let chefe: User;
+/** private.today_br como está na migração, antes de o teste trocá-la. */
+let hojeDeVerdade = "";
 beforeAll(async () => {
   db = await createDb();
   chefe = await createUser(db, "chefe@pix.com");
   await db.query("insert into public.platform_admins (user_id, role) values ($1, 'dono')", [chefe.id]);
+  hojeDeVerdade = (await db.query<{ d: string }>("select pg_get_functiondef('private.today_br()'::regprocedure) as d")).rows[0]!.d;
   // O dia de hoje é escolhido pelo teste; a conta de verdade é conferida em "o dia é o de Brasília".
   await db.exec(
     "create or replace function private.today_br() returns date language sql stable set search_path = '' as $$ select current_setting('teste.hoje')::date $$",
@@ -178,6 +181,8 @@ describe("o ano pago", () => {
     const c = await cliente();
     await paga(c.orgId, {}, {}, "2027-03-11T02:30:00Z");
     expect(await trechos(c)).toEqual(["2027-03-10 2028-03-09 confeccao 1 0"]);
+    // "Hoje" no banco é a mesma conta, sobre a hora de agora.
+    expect(hojeDeVerdade).toContain("(now() at time zone 'America/Sao_Paulo')::date");
     const { rows } = await db.query("select ('2028-03-10T02:59:00Z'::timestamptz at time zone 'America/Sao_Paulo')::date::text as antes, ('2028-03-10T03:00:00Z'::timestamptz at time zone 'America/Sao_Paulo')::date::text as depois");
     expect(rows[0]).toEqual({ antes: "2028-03-09", depois: "2028-03-10" });
   });
@@ -355,6 +360,19 @@ describe("cartão, cortesia e Pix", () => {
     await expect(as(db, chefe, (q) => q.query("select public.platform_set_subscription($1, 'cancelada')", [c.orgId]))).rejects.toThrow(/pago no Pix/);
     await as(db, chefe, (q) => q.query("select public.platform_set_subscription($1, 'cortesia')", [c.orgId]));
     expect((await estado(c)).status).toBe("cortesia");
+    // Na cortesia a equipe cresce livre, mesmo com um ano de 1 assento pago.
+    await entrarComo(db, c.dono, c.orgId, await createUser(db, `cor${++seq}@w.com`), "modelista");
+  });
+
+  it("encerrar o ano à mão (o SQL do docs/07): sai do plano e abre o cartão e o Pix", async () => {
+    const c = await cliente();
+    await vencerTeste(c.orgId);
+    await paga(c.orgId);
+    await paga(c.orgId);
+    await db.query("update public.billing_pix_payments set state = 'devolvido', refunded_at = now() where org_id = $1 and livemode and state = 'pago' and ends_on >= private.today_br()", [c.orgId]);
+    expect(await plano(c.orgId)).toBe("gratis");
+    await comeca(c);
+    await comeca(c, "pix");
   });
 });
 

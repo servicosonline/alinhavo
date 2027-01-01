@@ -172,6 +172,12 @@ describe("assinar no Pix", () => {
     expect(await buySeats(orgId, undefined, form({ cheios: "1e1", total: valor }))).toMatchObject({ error: expect.any(String) });
     await expect(buySeats(orgId, undefined, form({ cheios: "1", estilistas: "0", total: valor }))).rejects.toThrow("foi para");
     expect(pedidos.at(-1)!.get("metadata[de]")).toBe(todayInBrazil());
+    // Voltou antes da confirmação: nada de botão para pagar a mesma diferença outra vez.
+    const volta = new URL(pedidos.at(-1)!.get("success_url")!).searchParams.get("de")!;
+    const espera = await tela({ pago: "1", de: volta });
+    expect(espera).toContain("Espere a confirmação do Pix");
+    expect(espera).not.toContain('name="cheios"');
+    expect(h).toContain('name="cheios"');
     expect(await confirma()).toBe("aplicado");
     await aceitar(db, ana, convite.token);
     expect(texto(await tela())).toContain("Assentos pagos: 2 assentos cheios. Equipe de hoje: 2 assentos cheios.");
