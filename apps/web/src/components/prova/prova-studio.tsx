@@ -1330,7 +1330,7 @@ export function ProvaStudio({ doc: sourceDoc, measurementsBySize: measurementsPr
               ))}
             </div>
           </fieldset>
-          {view === "tecido" && mode === "um" && <StudioPanel value={studio} onChange={setStudio} disabled={kitBusy} />}
+          {view === "tecido" && mode === "um" && <StudioPanel value={studio} onChange={setStudio} disabled={kitBusy} skin={bodyKind === "makehuman" && quality === "alta"} />}
           {view === "fio" && (
             <p className="text-xs text-tinta-suave" data-grain-note>
               Quadrados de 5 cm desenhados no tecido plano, com a seta no fio. Onde o quadrado vira losango, o tecido está enviesado; onde

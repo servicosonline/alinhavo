@@ -17,6 +17,9 @@ import { Backdrop, studioEnvironment } from "./studio-light";
 import { clearBackdrop, StudioShot } from "./studio-shot";
 import { DomeLight } from "./dome-light";
 import { patchBodyShader, patchSkinShader, SKIN } from "./body-shader";
+import { EYE_VERTICES, eyeDirections, eyeTriangles, placeEyes, REALISTIC_VERTICES } from "@/lib/prova/eyes";
+import { shownSkin } from "@/lib/prova/skin";
+import { EYE_DIRECTION, patchRealSkin, setSkinTone, SKIN_REST, skinUniforms, type SkinUniforms } from "./skin-shader";
 import { paintArtSheet, type ArtSheet } from "./art-sheet";
 import { BackLight } from "./back-light";
 import { FabricLibrary, setArtSheet, setSheenColor, setTrimMap, trimTexture, WEAVE_MAP_KEY } from "./fabric-materials";
@@ -72,8 +75,8 @@ export class Stage {
   readonly world = new THREE.Group();
   /** O que tapa a luz de trás antes do tecido fino. */
   private backLight = new BackLight();
-  /** 1 na vista Tecido em "alta": a pele do corpo realista esquenta perto da sombra (`patchSkinShader`). */
-  readonly skin = { value: 0 };
+  /** A pele e os olhos do corpo realista, só na vista Tecido em "alta" (`patchSkinShader`, `patchRealSkin`). */
+  readonly skin = skinUniforms();
   /** Materiais de tecido (texturas da trama divididas pelas malhas deste palco). */
   readonly fabrics: FabricLibrary;
   private quality: RenderQuality = "alta";
@@ -493,7 +496,9 @@ export class Stage {
   /** A trama com tom e as rugas são da vista Tecido: nas vistas de mapa a cor é lida lisa. */
   private syncSurface() {
     this.touch();
-    this.skin.value = this.studio && this.quality === "alta" ? 1 : 0;
+    this.skin.skinAmount.value = this.studio && this.quality === "alta" ? 1 : 0;
+    setSkinTone(this.skin, shownSkin(this.studio, this.quality, this.shooting), BODY_SKIN);
+    for (const mesh of this.world.children) showEyes(mesh, this.skin);
     this.fabrics.setSurface(this.studio !== null, shownWrinkles(this.studio, this.shooting));
   }
 
@@ -659,6 +664,7 @@ export class Stage {
     this.studioFloor?.dispose();
     this.contact?.dispose();
     this.backLight.dispose();
+    this.skin.skinNoise.value?.dispose();
     this.touch();
     this.dome?.dispose();
     (this.scene.background as THREE.Texture | null)?.dispose();
@@ -700,23 +706,70 @@ export function disposeMesh(mesh: THREE.Mesh | null) {
 export const BODY_SKIN = "#d9d2c5";
 export const BODY_SUIT = "#6f6a64";
 
+/** Quantos valores (x, y, z) da malha são do corpo e quantos índices; o resto são os olhos. */
+type BodyParts = { positions: number; indices: number };
+const BODY_KEY = "corpo";
+
+const bodyParts = (mesh: THREE.Object3D) => mesh.userData[BODY_KEY] as BodyParts | undefined;
+
+/** Os olhos ficam no fim dos triângulos: aparecem só com a pele nova, também na sombra e na luz da cúpula. */
+function showEyes(mesh: THREE.Object3D, skin: SkinUniforms) {
+  const parts = bodyParts(mesh);
+  if (parts) (mesh as THREE.Mesh).geometry.setDrawRange(0, skin.skinReal.value > 0 ? Infinity : parts.indices);
+}
+
+/** As posições do corpo na tela (cópia, sem os olhos). */
+export function bodyPositions(mesh: THREE.Mesh): Float32Array {
+  const all = (mesh.geometry.getAttribute("position") as THREE.BufferAttribute).array as Float32Array;
+  return all.slice(0, bodyParts(mesh)?.positions);
+}
+
+/** Novas posições do corpo, mesma topologia (o movimento); os olhos vão junto. Devolve false se são de outro corpo. */
+export function moveBody(mesh: THREE.Mesh, positions: Float32Array): boolean {
+  const { geometry } = mesh;
+  const attr = geometry.getAttribute("position") as THREE.BufferAttribute;
+  const size = bodyParts(mesh)!.positions;
+  if (positions.length !== size) return false;
+  const all = attr.array as Float32Array;
+  all.set(positions);
+  if (all.length > size) placeEyes(all, size / 3);
+  attr.needsUpdate = true;
+  geometry.computeVertexNormals();
+  geometry.computeBoundingSphere();
+  return true;
+}
+
 /**
  * Malha do corpo. `cover` (corpo realista): os vértices do body neutro, pintados por vértice (a cor
  * acompanha o corpo em qualquer pose e no movimento, que só troca as posições). `skin`: `Stage.skin`.
+ * No corpo realista inteiro, os olhos entram no fim da malha (`lib/prova/eyes.ts`).
  */
-export function bodyMesh(positions: Float32Array, indices: Uint32Array, skin: { value: number }, cover?: Uint8Array): THREE.Mesh {
+export function bodyMesh(positions: Float32Array, indices: Uint32Array, skin: SkinUniforms, cover?: Uint8Array): THREE.Mesh {
   const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-  geometry.setIndex(new THREE.BufferAttribute(indices, 1));
+  const count = positions.length / 3;
+  const dressed = cover !== undefined && cover.length === count;
+  const eyes = dressed && count === REALISTIC_VERTICES ? EYE_VERTICES : 0;
+  const all = eyes ? new Float32Array((count + eyes) * 3) : positions;
+  if (eyes) {
+    all.set(positions);
+    placeEyes(all, count);
+  }
+  geometry.setAttribute("position", new THREE.BufferAttribute(all, 3));
+  geometry.setIndex(new THREE.BufferAttribute(eyes ? Uint32Array.from([...indices, ...eyeTriangles(count)]) : indices, 1));
   geometry.computeVertexNormals();
-  const dressed = cover !== undefined && cover.length * 3 === positions.length;
   if (dressed) {
     const bare = hexToLinearRgb(BODY_SKIN);
     const suit = hexToLinearRgb(BODY_SUIT);
-    const colors = new Float32Array(positions.length);
-    for (let i = 0; i < cover.length; i++) colors.set(cover[i] ? suit : bare, i * 3);
+    const colors = new Float32Array(all.length).fill(1);
+    for (let i = 0; i < count; i++) colors.set(cover[i] ? suit : bare, i * 3);
     geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
-    geometry.setAttribute(SKIN, new THREE.BufferAttribute(Float32Array.from(cover, (c) => (c ? 0 : 1)), 1));
+    const bared = new Float32Array(count + eyes);
+    for (let i = 0; i < count; i++) bared[i] = cover[i] ? 0 : 1;
+    geometry.setAttribute(SKIN, new THREE.BufferAttribute(bared, 1));
+    geometry.setAttribute(SKIN_REST, new THREE.BufferAttribute(all.slice(), 3));
+    const facing = new Float32Array(all.length);
+    if (eyes) facing.set(eyeDirections(), count * 3);
+    geometry.setAttribute(EYE_DIRECTION, new THREE.BufferAttribute(facing, 3));
   }
   const material = new THREE.MeshStandardMaterial({
     color: dressed ? 0xffffff : 0xd9d2c5,
@@ -726,10 +779,14 @@ export function bodyMesh(positions: Float32Array, indices: Uint32Array, skin: { 
   });
   material.onBeforeCompile = (shader) => {
     patchBodyShader(shader);
-    if (dressed) patchSkinShader(shader, skin);
+    if (!dressed) return;
+    patchSkinShader(shader, skin.skinAmount);
+    patchRealSkin(shader, skin);
   };
   material.customProgramCacheKey = () => (dressed ? "corpo-pele" : "corpo");
   const mesh = new THREE.Mesh(geometry, material);
+  mesh.userData[BODY_KEY] = { positions: positions.length, indices: indices.length } satisfies BodyParts;
+  showEyes(mesh, skin);
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   return mesh;
