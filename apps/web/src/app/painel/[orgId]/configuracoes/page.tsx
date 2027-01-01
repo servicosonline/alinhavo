@@ -157,7 +157,9 @@ async function Configuracoes({ params, searchParams }: Pick<Props, "params" | "s
             {team.length} {team.length === 1 ? "pessoa" : "pessoas"} na organização. Dono e admin mudam o papel e os acessos; a organização nunca fica sem dono.
             {charging &&
               canManage &&
-              (plan.billing === "anual"
+              (plan.paid_until
+                ? " O ano foi pago no Pix: quem sai deixa o assento livre, e gente além dos assentos pagos entra depois da diferença paga na página da assinatura."
+                : plan.billing === "anual"
                 ? " Mudar um papel ou tirar alguém ajusta a assinatura, proporcional aos dias; a diferença sai no cartão na hora."
                 : " Mudar um papel ou tirar alguém ajusta a assinatura, proporcional aos dias; a diferença entra na próxima fatura.")}
           </p>
@@ -238,6 +240,7 @@ async function Configuracoes({ params, searchParams }: Pick<Props, "params" | "s
             planId={plan?.plan_id ?? null}
             status={plan?.status ?? null}
             billing={plan?.billing ?? null}
+            pix={Boolean(plan?.paid_until)}
             members={team.map((m) => m.role)}
             teamAllowed={planAllows(planNow, "equipe")}
           />
@@ -260,6 +263,7 @@ async function Convidar({
   planId,
   status,
   billing,
+  pix,
   members,
   teamAllowed,
 }: {
@@ -268,6 +272,8 @@ async function Convidar({
   planId: string | null;
   status: SubscriptionStatus | null;
   billing: "mensal" | "anual" | null;
+  /** O ano foi pago no Pix: assento novo é pago antes de a pessoa entrar. */
+  pix: boolean;
   members: TeamRole[];
   /** O plano deixa chamar mais gente (o Grátis é para 1 pessoa). */
   teamAllowed: boolean;
@@ -285,7 +291,7 @@ async function Convidar({
         </h2>
         <p className={ui.muted}>Modelagem e gestão pagam assento cheio; estilista tem preço menor; só leitura não paga.</p>
         {teamAllowed ? (
-          <InviteForm orgId={orgId} plan={plan} planId={planId} status={status} billing={billing} members={members} pending={(invites ?? []).map((i) => i.role)} />
+          <InviteForm orgId={orgId} plan={plan} planId={planId} status={status} billing={billing} pix={pix} members={members} pending={(invites ?? []).map((i) => i.role)} />
         ) : (
           <PlanLock feature="equipe" />
         )}

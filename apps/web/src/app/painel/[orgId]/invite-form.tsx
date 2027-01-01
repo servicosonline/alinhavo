@@ -26,6 +26,7 @@ export function InviteForm({
   planId,
   status,
   billing,
+  pix = false,
   members,
   pending,
 }: {
@@ -36,6 +37,8 @@ export function InviteForm({
   status: SubscriptionStatus | null;
   /** O ciclo da assinatura cobrada; null sem assinatura. */
   billing: Billing | null;
+  /** O ano foi pago no Pix: assento novo é pago antes de a pessoa entrar. */
+  pix?: boolean;
   members: TeamRole[];
   pending: TeamRole[];
 }) {
@@ -132,7 +135,12 @@ export function InviteForm({
                 Já conta {pending.length === 1 ? "o convite pendente" : `os ${pending.length} convites pendentes`}.
               </p>
             )}
-            {quote.charging && quote.deltaCents > 0 && (
+            {quote.charging && pix && quote.deltaCents > 0 && (
+              <p className="mt-1 text-xs text-tinta-suave">
+                O ano foi pago no Pix. Sem assento livre, a pessoa só entra depois que o dono pagar a diferença, proporcional aos dias que faltam, na página da assinatura.
+              </p>
+            )}
+            {quote.charging && !pix && quote.deltaCents > 0 && (
               <p className="mt-1 text-xs text-tinta-suave">
                 A cobrança só muda quando a pessoa aceitar, proporcional aos dias que faltam
                 {quote.per === "ano" ? ", e sai no cartão na hora." : ", e a diferença entra na próxima fatura."}

@@ -7,7 +7,9 @@ import { ui } from "@/components/ui";
 import { planName } from "@/lib/account";
 import { requireUser } from "@/lib/auth";
 import { isBilling, isPaidPlan } from "@/lib/billing/quote";
-import { billingOpen } from "@/lib/billing/server";
+import { pixMark } from "@/lib/billing/pix";
+import { billingOpen, pixEnabled } from "@/lib/billing/server";
+import { formatDay, todayInBrazil } from "@/lib/collection";
 import { isUuid } from "@/lib/ids";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
@@ -15,6 +17,7 @@ import { PortalButton } from "./manage-subscription";
 import { FounderNote } from "./founder-note";
 import { Manage } from "./manage-view";
 import { PaymentWatch } from "./payment-watch";
+import { PixPlan } from "./pix-view";
 import { SubscribeForm } from "./subscribe-form";
 
 export const metadata: Metadata = { title: "Assinar" };
@@ -58,10 +61,17 @@ async function Assinar({ params, searchParams }: Pick<Props, "params" | "searchP
   const plan = planRes.data?.[0];
   // Os ids e o estado no Stripe, só para o dono e no modo da chave de agora.
   const mine = { p_org_id: orgId, p_livemode: open?.live ?? false };
-  const [accountRes, founderRes] = isOwner && open ? await Promise.all([supabase.rpc("billing_account", mine), supabase.rpc("billing_founder", mine)]) : [];
+  const [accountRes, founderRes, pixRes] =
+    isOwner && open ? await Promise.all([supabase.rpc("billing_account", mine), supabase.rpc("billing_founder", mine), supabase.rpc("billing_pix", mine)]) : [];
+  // Sem esta leitura, um ano já pago pareceria não pago e a pessoa pagaria de novo.
+  if (pixRes?.error) throw new Error("Assinar: a leitura do que está pago no Pix falhou.");
   const account = accountRes?.data?.[0];
   const founder = founderRes?.data?.[0];
   const founderNote = founder && <FounderNote number={founder.founder_number} until={founder.founder_until} active={founder.founder_price} />;
+
+  const pix = pixRes?.data ?? [];
+  // A volta do Pix traz como estava antes: enquanto não muda, o aviso do Stripe ainda não chegou.
+  const pixReturn = query.pago === "1" && typeof query.de === "string" ? (query.de === pixMark(pix) ? "espera" : "pago") : null;
 
   let body: React.ReactNode;
   if (sub && account?.alive && sub.status !== "cortesia") {
@@ -80,6 +90,29 @@ async function Assinar({ params, searchParams }: Pick<Props, "params" | "searchP
         founderNote={founder?.founder_number != null && founderNote}
         changedTo={typeof query.mudou === "string" ? query.mudou : null}
       />
+    );
+  } else if (open && pix.length > 0 && sub?.status !== "cortesia") {
+    body = (
+      <PixPlan
+        orgId={orgId}
+        segments={pix}
+        today={todayInBrazil()}
+        roles={team.map((m) => m.role)}
+        founder={founder?.founder_price ?? false}
+        founderNote={founder?.founder_number != null && founderNote}
+        details={detailsRes.data}
+        open={pixEnabled()}
+        back={pixReturn}
+      />
+    );
+  } else if (plan?.paid_until && plan.status === "ativa") {
+    // Quem não é o dono, ou o pagamento está fechado agora.
+    body = (
+      <section className={`${ui.card} max-w-xl space-y-2`} data-assinatura="pix">
+        <h2 className={ui.h2}>Plano {planName(plan.plan_id)} ativo</h2>
+        <p>Ano pago no Pix, até {formatDay(plan.paid_until)}. Não renova sozinho.</p>
+        {!isOwner && <p className={ui.muted}>Só o dono da organização renova o plano ou compra assentos.</p>}
+      </section>
     );
   } else if (sub?.status === "ativa") {
     body = (
@@ -118,7 +151,7 @@ async function Assinar({ params, searchParams }: Pick<Props, "params" | "searchP
   } else if (!open) {
     body = <p className={ui.success}>A assinatura chega em breve. O que você já fez continua guardado.</p>;
   } else if (query.pago === "1") {
-    body = <PaymentWatch />;
+    body = <PaymentWatch kind={pixReturn ? "pix" : "pagamento"} />;
   } else {
     body = (
       <>
@@ -128,13 +161,19 @@ async function Assinar({ params, searchParams }: Pick<Props, "params" | "searchP
           </p>
         )}
         {founderNote}
+        {plan?.paid_until && (
+          <p className={`${ui.error} max-w-xl`} role="note" data-pix-vencido>
+            O ano pago no Pix venceu em {formatDay(plan.paid_until)}, e a organização está no plano Grátis. Nada foi apagado: pagando de novo, o plano volta.
+          </p>
+        )}
         <SubscribeForm
           orgId={orgId}
           founder={founder?.founder_price ?? false}
           roles={team.map((m) => m.role)}
           details={detailsRes.data}
-          initialPlan={isPaidPlan(query.plano) ? query.plano : "confeccao"}
-          initialBilling={isBilling(query.ciclo) ? query.ciclo : "mensal"}
+          initialPlan={isPaidPlan(query.plano) ? query.plano : plan?.paid_until && isPaidPlan(plan.plan_id) ? plan.plan_id : "confeccao"}
+          pixOpen={pixEnabled()}
+          initialBilling={isBilling(query.ciclo) ? query.ciclo : query.ciclo === "pix" || plan?.paid_until ? "pix" : "mensal"}
         />
       </>
     );
@@ -142,7 +181,7 @@ async function Assinar({ params, searchParams }: Pick<Props, "params" | "searchP
 
   return (
     <div className="space-y-6">
-      <PageHeader trail={[{ label: orgRes.data.name, href: `/painel/${orgId}` }, { label: account?.alive ? "Assinatura" : "Assinar" }]} title={account?.alive ? "Assinatura" : "Assinar a Sartelia"} />
+      <PageHeader trail={[{ label: orgRes.data.name, href: `/painel/${orgId}` }, { label: account?.alive || pix.length > 0 ? "Assinatura" : "Assinar" }]} title={account?.alive || pix.length > 0 ? "Assinatura" : "Assinar a Sartelia"} />
       {body}
     </div>
   );

@@ -4,10 +4,15 @@
  * (o banco e o Stripe), testado com falsas.
  */
 import type { CheckoutInput, StripeApi } from "./stripe";
+import { PIX_MINUTES } from "./pix";
 import { StripeError } from "./stripe";
 
 export const PAYMENT_IN_FLIGHT =
   "Já recebemos um pagamento desta organização e estamos confirmando. Espere uns minutos e atualize a página; se o plano não entrar, fale com o suporte.";
+
+export const PIX_WAITING = `Há um Pix gerado e ainda não pago. Pague o código que você já tem ou espere ele vencer (até ${PIX_MINUTES} minutos) e tente de novo.`;
+/** O Stripe tem um valor máximo por Pix. */
+export const PIX_TOO_LARGE = "O valor passa do limite de um Pix no Stripe. Assine no cartão ou fale com a gente pelo suporte.";
 
 export type CheckoutStore = {
   /** begin_checkout: recusa com a mensagem pronta para a tela. */
@@ -21,8 +26,9 @@ export async function openCheckout(
   store: CheckoutStore,
   stripe: Pick<StripeApi, "createCheckout" | "getCheckout" | "expireCheckout">,
 ): Promise<{ ok: true; url: string } | { ok: false; error: string }> {
-  /** Encerra uma página antiga. "paga" = não dá mais para encerrar. */
-  async function retire(id: string): Promise<"livre" | "paga"> {
+  const refusal = { paga: PAYMENT_IN_FLIGHT, esperando: PIX_WAITING } as const;
+  /** Encerra uma página antiga. "paga" = não dá mais para encerrar; "esperando" = Pix gerado, que ainda pode ser pago. */
+  async function retire(id: string): Promise<"livre" | "paga" | "esperando"> {
     let s;
     try {
       s = await stripe.getCheckout(id);
@@ -43,6 +49,12 @@ export async function openCheckout(
         if (s.status === "open") throw e;
       }
     }
+    if (s.mode === "payment") {
+      if (s.status !== "complete") return "livre";
+      if (s.payment_status === "paid") return "paga";
+      // Concluída sem o dinheiro: o código ainda pode ser pago até vencer. Depois disso, não prende ninguém.
+      return (s.expires_at ?? 0) * 1000 + PIX_MINUTES * 60_000 > input.now ? "esperando" : "livre";
+    }
     // Paga, mas a assinatura já terminou (o aviso falhou e alguém cancelou no Stripe): pode assinar de novo.
     const ended = ["canceled", "incomplete_expired"].includes(s.subscription?.status ?? "");
     return s.status === "complete" && !ended ? "paga" : "livre";
@@ -50,9 +62,16 @@ export async function openCheckout(
 
   const begin = await store.begin();
   if (!begin.ok) return begin;
-  if (begin.sessionId && (await retire(begin.sessionId)) === "paga") return { ok: false, error: PAYMENT_IN_FLIGHT };
+  const before = begin.sessionId ? await retire(begin.sessionId) : "livre";
+  if (before !== "livre") return { ok: false, error: refusal[before] };
 
-  const created = await stripe.createCheckout({ ...input, customerId: begin.customerId });
+  let created;
+  try {
+    created = await stripe.createCheckout({ ...input, customerId: begin.customerId });
+  } catch (e) {
+    if (input.pix && e instanceof StripeError && e.code === "amount_too_large") return { ok: false, error: PIX_TOO_LARGE };
+    throw e;
+  }
   if (!created.url) throw new Error("O Stripe não devolveu o endereço da página.");
   let previous: string | null;
   try {
@@ -62,10 +81,11 @@ export async function openCheckout(
     throw e;
   }
   // Outra aba abriu uma página nesse meio-tempo.
-  if (previous && previous !== begin.sessionId && (await retire(previous)) === "paga") {
+  const meanwhile = previous && previous !== begin.sessionId ? await retire(previous) : "livre";
+  if (previous && meanwhile !== "livre") {
     await stripe.expireCheckout(created.id);
     await store.swap(previous);
-    return { ok: false, error: PAYMENT_IN_FLIGHT };
+    return { ok: false, error: refusal[meanwhile] };
   }
   return { ok: true, url: created.url };
 }

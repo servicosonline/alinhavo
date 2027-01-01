@@ -3,7 +3,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { handle, validSignature, type Applied, type Deps, type StripeSubscription } from "../functions/stripe-webhook/handler";
 import { as, createDb, createUser, type User } from "./db";
-import { entrarComo, novaOrg, semCredito } from "./helpers";
+import { entrarComo, novaOrg, semCredito, semPix } from "./helpers";
 
 let db: PGlite;
 beforeAll(async () => {
@@ -58,6 +58,7 @@ const deps = (atual: StripeSubscription, over: Partial<Deps> = {}): Deps => ({
   apply,
   recordInvoice: async () => "registrada",
   credit: semCredito(),
+    pix: semPix(),
   now: () => (agora += 1000),
   log: () => {},
   ...over,

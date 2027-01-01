@@ -2,6 +2,7 @@
  * O pouco da API do Stripe que o app usa, por fetch (sem o SDK): a página de pagamento, a troca de plano e o
  * portal do cliente. A chave só existe no servidor (`server.ts`). Testado com fetch falso.
  */
+import { PIX_MINUTES, pixMessage, pixMetadata, type PixPurchase } from "./pix";
 import { PLAN_PRODUCT, STYLIST_PRODUCT, type Quote } from "./quote";
 
 /** A mesma versão da Edge Function stripe-webhook: subir uma é conferir as duas. */
@@ -45,6 +46,12 @@ export type CheckoutSession = {
   url: string | null;
   status: "open" | "complete" | "expired";
   metadata: Record<string, string> | null;
+  /** "payment" = pagamento avulso (o Pix). */
+  mode?: string;
+  /** Concluída não é paga: no Pix, só "paid" é dinheiro recebido. */
+  payment_status?: string;
+  /** Até quando a página vale (segundos). */
+  expires_at?: number;
   /** Só na leitura (getCheckout), já com o estado; null antes do pagamento. */
   subscription?: { status: string } | null;
 };
@@ -70,10 +77,40 @@ export type CheckoutInput = {
   email: string;
   origin: string;
   now: number;
+  /** Pagamento avulso no Pix, em vez da assinatura no cartão. `back`: o que vai no endereço da volta. */
+  pix?: PixPurchase & { back: string };
 };
 
-/** O pedido da página de pagamento. Só cartão, só em reais, sem conversão de moeda (até a Fase 16.5). */
+/**
+ * O pedido da página do Pix (Fase 16.4): um pagamento só, sem assinatura. Sem `invoice_creation`: a fatura do
+ * Stripe traria um segundo aviso, e a nota sairia duas vezes.
+ */
+function pixParams(input: CheckoutInput, pix: NonNullable<CheckoutInput["pix"]>): Record<string, Param> {
+  const { orgId, quote } = input;
+  const base = `${input.origin}/painel/${orgId}/assinar`;
+  const metadata = pixMetadata(orgId, quote.planId, pix);
+  return {
+    mode: "payment",
+    locale: "pt-BR",
+    branding_settings: CHECKOUT_BRAND,
+    adaptive_pricing: { enabled: false },
+    allowed_payment_method_types: ["pix"],
+    payment_method_options: { pix: { expires_after_seconds: PIX_MINUTES * 60 } },
+    line_items: quote.items.map((i) => ({ quantity: i.quantity, price_data: { currency: "brl", product: i.product, unit_amount: i.unitCents } })),
+    ...(input.customerId ? { customer: input.customerId } : { customer_email: input.email }),
+    client_reference_id: orgId,
+    metadata,
+    payment_intent_data: { metadata },
+    custom_text: { submit: { message: pixMessage(pix) } },
+    expires_at: Math.floor(input.now / 1000) + PIX_MINUTES * 60,
+    success_url: `${base}?pago=1&de=${encodeURIComponent(pix.back)}`,
+    cancel_url: pix.kind === "anual" ? `${base}?plano=${quote.planId}&ciclo=pix` : base,
+  };
+}
+
+/** O pedido da página de pagamento da assinatura. Só cartão, só em reais, sem conversão de moeda (até a Fase 16.5). */
 export function checkoutParams(input: CheckoutInput): Record<string, Param> {
+  if (input.pix) return pixParams(input, input.pix);
   const { orgId, quote } = input;
   const base = `${input.origin}/painel/${orgId}/assinar`;
   const metadata = { org_id: orgId };

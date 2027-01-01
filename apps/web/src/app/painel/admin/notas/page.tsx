@@ -6,7 +6,7 @@ import { Loading, NotConfigured, PageHeader } from "@/components/page-shell";
 import { PageTabs } from "@/components/page-tabs";
 import { ui } from "@/components/ui";
 import { requirePlatform } from "@/lib/admin-server";
-import { amountText, customerText, isInvoiceFilter, reasonLabel, totalText, type InvoiceFilter } from "@/lib/billing/invoices";
+import { amountText, customerText, isInvoiceFilter, reasonLabel, stripeUrl, totalText, type InvoiceFilter } from "@/lib/billing/invoices";
 import { todayInBrazil } from "@/lib/collection";
 import type { PlatformInvoiceRow } from "@/lib/supabase/database.types";
 import { getSupabaseConfig } from "@/lib/supabase/config";
@@ -97,7 +97,7 @@ async function Notas({ searchParams }: Pick<Props, "searchParams">) {
 }
 
 function Invoice({ row, today }: { row: PlatformInvoiceRow; today: string }) {
-  const stripe = `https://dashboard.stripe.com/${row.livemode ? "" : "test/"}invoices/${row.id}`;
+  const stripe = stripeUrl(row.id, row.livemode);
   return (
     <li className={`${ui.card} space-y-4`} data-nota={row.id}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
