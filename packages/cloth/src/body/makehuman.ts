@@ -1,3 +1,4 @@
+import type { FingerWeights } from "./hands";
 import { BELLY_RANGE } from "./mannequin";
 import { FIT_TOLERANCE, readMeasurements, type MeasurementKey, type MeasurementReading } from "./measurements";
 
@@ -46,6 +47,9 @@ export const SKIN_GROUPS = [
 ] as const;
 export type SkinGroup = (typeof SKIN_GROUPS)[number];
 
+/** Partes do grupo "tronco" que giram sozinhas no movimento, na ordem do arquivo. */
+export const SPINE_PARTS = ["bacia", "cintura", "peito", "pescoco", "cabeca"] as const;
+
 export type MakeHumanAsset = {
   /** Vértices guardados: os de desenho e, depois deles, os auxiliares das articulações. */
   vertexCount: number;
@@ -56,6 +60,13 @@ export type MakeHumanAsset = {
   /** Até 4 grupos e pesos por vértice de desenho. */
   skinGroups: Uint8Array;
   skinWeights: Float32Array;
+  /**
+   * Como o peso do tronco de cada vértice se reparte entre `SPINE_PARTS` (soma 1; 0 em quem não é do tronco).
+   * Camada à parte: com a coluna reta ninguém a lê, e o corpo em pé é o dos 13 grupos.
+   */
+  spineWeights: Float32Array;
+  /** Os dedos, só para o desenho da mão relaxada (`hands.ts`). */
+  fingers: FingerWeights;
   joints: Record<JointId, Uint16Array>;
   targets: Record<string, { incr: Sparse; decr?: Sparse }>;
   source: { repositorio: string; commit: string; licenca: string; arquivos: string[] };
@@ -90,6 +101,8 @@ type Header = {
   desenho: number;
   triangulos: number;
   grupos: string[];
+  coluna: string[];
+  dedos: number;
   articulacoes: Record<JointId, number[]>;
   targets: { id: string; tipo: "incr" | "decr"; n: number }[];
 };
@@ -104,6 +117,7 @@ export function decodeMakeHuman(data: string): MakeHumanAsset {
   const header = JSON.parse(text) as Header;
   if (header.formato !== 1) throw new Error("Formato do corpo realista desconhecido.");
   if (header.grupos.join() !== SKIN_GROUPS.join()) throw new Error("Grupos do corpo realista diferentes dos esperados.");
+  if (header.coluna.join() !== SPINE_PARTS.join()) throw new Error("Partes da coluna diferentes das esperadas.");
   let at = 4 + headerLength + (headerLength % 2);
   const take = (n: number): Uint8Array => {
     const part = bytes.slice(at, at + n);
@@ -133,6 +147,22 @@ export function decodeMakeHuman(data: string): MakeHumanAsset {
     if (t.tipo === "incr") entry.incr = { idx, d };
     else entry.decr = { idx, d };
   }
+  // A coluna vem só para quem tem peso no tronco, sem a última parte (o que falta para 1).
+  const spineWeights = new Float32Array(header.desenho * SPINE_PARTS.length);
+  for (let i = 0; i < header.desenho; i++) {
+    if (![0, 1, 2, 3].some((k) => skinGroups[i * 4 + k] === 0 && skinWeights[i * 4 + k]! > 0)) continue;
+    const part = take(SPINE_PARTS.length - 1);
+    const o = i * SPINE_PARTS.length;
+    part.forEach((v, k) => (spineWeights[o + k] = v / 255));
+    spineWeights[o + part.length] = (255 - part.reduce((a, b) => a + b, 0)) / 255;
+  }
+  const fingerVertices = u16(header.dedos);
+  const fingerBytes = take(header.dedos * 6);
+  const fingers: FingerWeights = {
+    vertices: fingerVertices,
+    bones: Uint8Array.from({ length: header.dedos * 3 }, (_, i) => fingerBytes[i * 2]!),
+    weights: Float32Array.from({ length: header.dedos * 3 }, (_, i) => fingerBytes[i * 2 + 1]! / 255),
+  };
   const joints = Object.fromEntries(Object.entries(header.articulacoes).map(([k, v]) => [k, Uint16Array.from(v)])) as Record<JointId, Uint16Array>;
   return {
     vertexCount: header.vertices,
@@ -141,6 +171,8 @@ export function decodeMakeHuman(data: string): MakeHumanAsset {
     base,
     skinGroups,
     skinWeights,
+    spineWeights,
+    fingers,
     joints,
     targets,
     source: header.origem,

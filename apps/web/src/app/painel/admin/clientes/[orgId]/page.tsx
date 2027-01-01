@@ -9,6 +9,7 @@ import { STATUS_LABEL, planName } from "@/lib/account";
 import { activityText } from "@/lib/activity";
 import { AI_KIND_LABEL, packageMonthlyCents, potentialMonthlyCents, readClientDetail, USAGE_LABELS } from "@/lib/admin";
 import { requirePlatform } from "@/lib/admin-server";
+import { formatDay } from "@/lib/collection";
 import { isUuid } from "@/lib/ids";
 import { formatMoney } from "@/lib/money";
 import { getOrigin } from "@/lib/origin";
@@ -197,6 +198,7 @@ async function Cliente({ params }: { params: Props["params"] }) {
                   {full} assento(s) cheio(s), {stylists} estilista(s).{" "}
                   {value ? `Pacote: ${money0(value)}/mês.` : potential ? `Valeria ${money0(potential)}/mês como assinatura.` : ""}
                   {c.plan.status === "trial" && c.plan.trialEndsAt && ` Teste até ${dia.format(new Date(c.plan.trialEndsAt))}.`}
+                  {c.plan.paidUntil && ` Ano pago no Pix até ${formatDay(c.plan.paidUntil)}.`}
                   {c.plan.paymentDueAt && ` Pagamento atrasado: o plano vale até ${dia.format(new Date(c.plan.paymentDueAt))}.`}
                 </p>
               </div>

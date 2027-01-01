@@ -91,6 +91,7 @@ async function cron(f: Falso, over: Partial<Deps> = {}, live = true) {
   const res = await handle(new Request("https://x", { method: "POST", headers: { authorization: "Bearer segredo" } }), {
     dispatchSecret: "segredo",
     claim: async (limit) => (await chama<SeatClaim>("claim_seat_syncs", { p_livemode: live, p_limit: limit })).filter((c) => c.subscription_id === f.sub.id),
+    remind: async () => 0,
     finish: async (orgId, ok) => void (await chama("finish_seat_sync", { p_org_id: orgId, p_ok: ok })),
     subscription: async () => f.sub,
     update: f.atualiza,
@@ -200,16 +201,16 @@ describe("assentos que acompanham a equipe", () => {
 
   it("aceitar convite, mudar papel e sair: cada um acerta a cobrança, na próxima fatura do mensal", async () => {
     const { dono, orgId, f } = await cenario();
-    expect((await cron(f)).body).toEqual({ certas: 0, falhas: 0 });
+    expect((await cron(f)).body).toMatchObject({ certas: 0, falhas: 0 });
 
     const ana = await pessoa();
     await entrarComo(db, dono, orgId, ana, "estilista");
-    expect((await cron(f)).body).toEqual({ certas: 1, falhas: 0 });
+    expect((await cron(f)).body).toMatchObject({ certas: 1, falhas: 0 });
     expect(f.assentos()).toEqual({ alinhavo_confeccao: 1, alinhavo_estilista: 1 });
     expect(f.mudancas[0]).toMatchObject({ proration_behavior: "create_prorations", "items[0][price_data][unit_amount]": 5900 });
     expect(Object.keys(f.mudancas[0]!).some((k) => k.startsWith("items[1]"))).toBe(false);
     // Gravou na hora, sem esperar o aviso do Stripe: a chamada seguinte não tem o que fazer.
-    expect((await cron(f)).body).toEqual({ certas: 0, falhas: 0 });
+    expect((await cron(f)).body).toMatchObject({ certas: 0, falhas: 0 });
 
     await as(db, dono, (q) => q.query("update public.org_members set role = 'modelista' where org_id = $1 and user_id = $2", [orgId, ana.id]));
     await cron(f);
@@ -231,7 +232,7 @@ describe("assentos que acompanham a equipe", () => {
   it("no Modelista a estilista paga como usuário; quem só lê não paga", async () => {
     const { dono, orgId, f } = await cenario("modelista");
     await entrarComo(db, dono, orgId, await pessoa(), "leitura");
-    expect((await cron(f)).body).toEqual({ certas: 0, falhas: 0 });
+    expect((await cron(f)).body).toMatchObject({ certas: 0, falhas: 0 });
     await entrarComo(db, dono, orgId, await pessoa(), "estilista");
     await cron(f);
     expect(f.assentos()).toEqual({ alinhavo_modelista: 2 });
@@ -241,11 +242,11 @@ describe("assentos que acompanham a equipe", () => {
     const { dono, orgId, f } = await cenario();
     await f.avisa("past_due");
     await entrarComo(db, dono, orgId, await pessoa(), "admin");
-    expect((await cron(f)).body).toEqual({ certas: 0, falhas: 0 });
+    expect((await cron(f)).body).toMatchObject({ certas: 0, falhas: 0 });
     await f.avisa("active");
-    expect((await cron(f, {}, false)).body).toEqual({ certas: 0, falhas: 0 });
+    expect((await cron(f, {}, false)).body).toMatchObject({ certas: 0, falhas: 0 });
     await db.query("update public.org_subscriptions set status = 'cortesia' where org_id = $1", [orgId]);
-    expect((await cron(f)).body).toEqual({ certas: 0, falhas: 0 });
+    expect((await cron(f)).body).toMatchObject({ certas: 0, falhas: 0 });
     await db.query("update public.org_subscriptions set status = 'ativa' where org_id = $1", [orgId]);
     await cron(f);
     expect(f.assentos()).toEqual({ alinhavo_confeccao: 2 });
@@ -268,9 +269,9 @@ describe("assentos que acompanham a equipe", () => {
     // O Stripe aplicou, mas a resposta se perdeu.
     const caiu = { update: async (id: string, p: Record<string, FormValue>) => (await f.atualiza(id, p), Promise.reject(new Error("o Stripe respondeu 500"))) };
     const r = await cron(f, caiu);
-    expect(r.body).toEqual({ certas: 0, falhas: 1 });
+    expect(r.body).toMatchObject({ certas: 0, falhas: 1 });
     expect(r.log[0]).toMatch(/falhou: o Stripe respondeu 500/);
-    expect((await cron(f)).body).toEqual({ certas: 0, falhas: 0 }); // ainda no prazo de espera
+    expect((await cron(f)).body).toMatchObject({ certas: 0, falhas: 0 }); // ainda no prazo de espera
     const agora = () => db.query("update public.org_subscriptions set seat_sync_after = now() where org_id = $1", [orgId]);
     const nega = { subscription: async () => Promise.reject(new Error("403")) };
     for (let i = 0; i < 3; i++) (await agora(), await cron(f, nega));
@@ -279,7 +280,7 @@ describe("assentos que acompanham a equipe", () => {
     await cron(f, nega);
     expect((await avisos(admin)).map((a) => a.title)).toEqual(["A cobrança não acompanhou a equipe"]);
     await agora();
-    expect((await cron(f)).body).toEqual({ certas: 1, falhas: 0 });
+    expect((await cron(f)).body).toMatchObject({ certas: 1, falhas: 0 });
     expect(f.assentos()).toEqual({ alinhavo_confeccao: 2 });
     expect(f.mudancas).toHaveLength(1);
   });
@@ -288,7 +289,7 @@ describe("assentos que acompanham a equipe", () => {
     const { dono, orgId, f } = await cenario();
     await entrarComo(db, dono, orgId, await pessoa(), "admin");
     const outra = new Falso("11111111-1111-4111-8111-111111111111").sub;
-    expect((await cron(f, { subscription: async () => outra })).body).toEqual({ certas: 0, falhas: 1 });
+    expect((await cron(f, { subscription: async () => outra })).body).toMatchObject({ certas: 0, falhas: 1 });
     expect(f.mudancas).toEqual([]);
     expect((await cron(f, { dispatchSecret: "" })).status).toBe(401);
     expect((await cron(f, { dispatchSecret: "outro" })).status).toBe(401);

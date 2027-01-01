@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { Decal, GarmentArt, GarmentTrim, Seat } from "@alinhavo/cloth";
 import { artSheetSide } from "@/lib/prova/art-sheet";
 import { frontmostLine, nearestLine } from "@/lib/prova/edges";
+import { LOOK_STRIDES, turnHead, type HeadLook } from "@/lib/prova/look-around";
 import { blendFrame, MOTION_DRAW_MS, motionBetween, type MotionMoment } from "@/lib/prova/motion";
 import type { ProvaPart } from "@/lib/prova/protocol";
 import type { RenderQuality } from "@/lib/prova/quality";
@@ -47,6 +48,7 @@ export class ProvaScene {
     blendBody: Float32Array;
     restBody: Float32Array | null;
     restGarment: Float32Array | null;
+    look?: HeadLook;
   } | null = null;
   /** O banco da pose sentada ou do movimento "sentar". */
   private seat: THREE.Mesh | null = null;
@@ -196,7 +198,7 @@ export class ProvaScene {
    * Toca o movimento em volta (quadros da roupa e do corpo, mm, como o Worker
    * mandou). A roupa e o corpo voltam como estavam em `stopMotion`.
    */
-  playMotion(m: { garment: Float32Array; body: Float32Array; frames: number; fps: number; seat: Seat | null }) {
+  playMotion(m: { garment: Float32Array; body: Float32Array; frames: number; fps: number; seat: Seat | null; look?: HeadLook }) {
     this.stopMotion();
     if (m.frames < 1 || !this.garment) return;
     const bodyPos = this.body?.geometry.getAttribute("position") as THREE.BufferAttribute | undefined;
@@ -262,7 +264,8 @@ export class ProvaScene {
     const m = this.motion;
     if (!m) return;
     const now = performance.now();
-    const moment = motionBetween((now - m.start) / 1000, m.fps, m.frames);
+    const t = (now - m.start) / 1000;
+    const moment = motionBetween(t, m.fps, m.frames);
     // Na "leve", os quadros como foram guardados: misturar dobra as contas por segundo.
     if (this.quality === "leve") {
       if (moment.from === m.last) return;
@@ -270,15 +273,17 @@ export class ProvaScene {
     } else if (now - m.drawn < MOTION_DRAW_MS) return;
     m.drawn = now;
     m.last = moment.from;
-    this.showMoment(moment);
+    this.showMoment(moment, t);
   }
 
-  /** A roupa e o corpo do movimento no mesmo momento. */
-  private showMoment(moment: MotionMoment) {
+  /** A roupa e o corpo do movimento no mesmo momento; a cabeça olha em volta numa volta mais longa, pelo tempo `t` (s). */
+  private showMoment(moment: MotionMoment, t: number) {
     const m = this.motion;
     if (!m) return;
     this.updateGarment(blendFrame(m.garment, m.frames, moment, m.blendGarment));
-    this.setBodyPositions(blendFrame(m.body, m.frames, moment, m.blendBody));
+    const body = blendFrame(m.body, m.frames, moment, m.blendBody);
+    if (m.look) turnHead(body, m.look, moment, (t * m.fps) / (m.frames * LOOK_STRIDES));
+    this.setBodyPositions(body);
   }
 
   /** Novas posições do corpo, mesma topologia (o movimento). */
@@ -558,7 +563,7 @@ export class ProvaScene {
   private poseMotion(t: number) {
     const m = this.motion;
     if (!m || m.frames < 2) return;
-    this.showMoment(motionBetween(t, m.fps, m.frames));
+    this.showMoment(motionBetween(t, m.fps, m.frames), t);
     m.last = -1;
   }
 

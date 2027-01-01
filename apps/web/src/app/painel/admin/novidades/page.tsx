@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { Announcement } from "@/components/announcement";
-import { Loading, NotConfigured, PageHeader } from "@/components/page-shell";
+import { EmptyState, Loading, NotConfigured, PageHeader } from "@/components/page-shell";
 import { ui } from "@/components/ui";
 import { requirePlatform } from "@/lib/admin-server";
 import { getSupabaseConfig } from "@/lib/supabase/config";
@@ -39,7 +39,7 @@ async function Novidades() {
             Publicadas e rascunhos
           </h2>
           {items.length === 0 ? (
-            <p className={ui.muted}>Nenhuma novidade ainda.</p>
+            <EmptyState character="tesourinha" title="Nenhuma novidade ainda" />
           ) : (
             items.map((a) => (
               <div key={a.id} className={`${ui.card} space-y-3`}>

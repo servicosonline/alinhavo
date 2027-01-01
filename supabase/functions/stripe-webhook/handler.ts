@@ -13,13 +13,31 @@
  * mais velha que a já aplicada.
  *
  * Fatura paga (invoice.paid) é diferente: ela não muda mais, então vale a que vem no próprio aviso
- * assinado, sem busca. Vai para a lista de notas a emitir (record_billing_invoice).
+ * assinado, sem busca. Vai para a lista de notas a emitir (record_billing_invoice), e a primeira de verdade
+ * faz nascer o crédito de indicação (gatilho no banco). O desconto da indicação entra na fatura de renovação
+ * pelo invoice.created e tem baixa aqui; devolução e contestação cancelam o crédito: ver credit.ts.
+ *
+ * Pix pago (o ano avulso e a diferença da equipe, Fase 16.4) chega como página de pagamento concluída; a
+ * devolução dele é conferida antes da do cartão. Ver pix.ts.
  *
  * Falhou a busca ou a gravação: 500, e o Stripe tenta de novo por até 3 dias.
  *
  * Lógica pura (sem Deno nem Supabase): `index.ts` liga às dependências reais;
  * os testes passam dependências falsas.
  */
+
+import {
+  applyCredit,
+  cancelRefunded,
+  CREATED_EVENT,
+  DEAD_EVENTS,
+  REFUND_EVENTS,
+  settleCredit,
+  type CreditDeps,
+  type InvoiceNotice,
+  type RefundNotice,
+} from "./credit.ts";
+import { PIX_EVENTS, refundPix, toPixPayment, type CheckoutNotice, type PixDeps, type PixRefundNotice } from "./pix.ts";
 
 export const SIGNATURE_TOLERANCE_S = 300;
 
@@ -112,6 +130,8 @@ export type Deps = {
   subscription(id: string): Promise<StripeSubscription>;
   apply(args: Applied): Promise<string>;
   recordInvoice(args: PaidInvoice): Promise<string>;
+  credit: CreditDeps;
+  pix: PixDeps;
   /** Agora, em ms. */
   now(): number;
   log(message: string): void;
@@ -228,7 +248,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
   if (!(await validSignature(req.headers.get("stripe-signature"), body, deps.webhookSecret, deps.now()))) {
     return json(400, { error: "Assinatura inválida." });
   }
-  let event: { id?: unknown; type?: unknown; data?: { object?: { id?: unknown } } };
+  let event: { id?: unknown; type?: unknown; created?: unknown; data?: { object?: { id?: unknown } } };
   try {
     event = JSON.parse(body);
   } catch {
@@ -239,11 +259,48 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
   if (typeof id !== "string" || typeof type !== "string") return json(400, { error: "Aviso ilegível." });
   if (type === INVOICE_EVENT) {
     try {
-      const paid = toPaidInvoice(event.data?.object as StripeInvoice);
-      return json(200, { resultado: paid ? await deps.recordInvoice(paid) : "sem-valor" });
+      const invoice = event.data?.object as StripeInvoice;
+      const paid = toPaidInvoice(invoice);
+      const resultado = paid ? await deps.recordInvoice(paid) : "sem-valor";
+      // Também na fatura zerada (o desconto pode ter coberto tudo) e na repetida (a baixa pode ter falhado antes).
+      const credito = await settleCredit(invoice.id, deps.credit);
+      return json(200, credito ? { resultado, credito } : { resultado });
     } catch (e) {
       deps.log(`[stripe] ${type} ${String(subscriptionId)} falhou: ${e instanceof Error ? e.message : "erro"}`);
       return json(500, { error: "Não foi possível registrar a cobrança." });
+    }
+  }
+  if (PIX_EVENTS.includes(type)) {
+    try {
+      const paidAt = typeof event.created === "number" ? event.created * 1000 : deps.now();
+      const payment = toPixPayment(event.data?.object as CheckoutNotice, paidAt);
+      if (!payment) return json(200, { resultado: "ignorado" });
+      const resultado = await deps.pix.apply(payment);
+      if (["conferir", "sem-organizacao"].includes(resultado)) deps.log(`[stripe] ${type} ${payment.p_id}: ${resultado}`);
+      return json(200, { resultado });
+    } catch (e) {
+      deps.log(`[stripe] ${type} ${String(subscriptionId)} falhou: ${e instanceof Error ? e.message : "erro"}`);
+      return json(500, { error: "Não foi possível aplicar o Pix." });
+    }
+  }
+  if (REFUND_EVENTS.includes(type)) {
+    try {
+      // Um Pix não tem fatura no Stripe: o caminho do cartão não o acharia.
+      const pix = await refundPix(type, event.data?.object as PixRefundNotice, deps.pix);
+      if (pix) return json(200, { resultado: pix });
+      return json(200, { resultado: await cancelRefunded(type, event.data?.object as RefundNotice, deps.credit) });
+    } catch (e) {
+      deps.log(`[stripe] ${type} ${String(subscriptionId)} falhou: ${e instanceof Error ? e.message : "erro"}`);
+      return json(500, { error: "Não foi possível conferir a devolução." });
+    }
+  }
+  if (type === CREATED_EVENT || DEAD_EVENTS.includes(type)) {
+    try {
+      const notice = event.data?.object as InvoiceNotice;
+      return json(200, { resultado: type === CREATED_EVENT ? await applyCredit(notice, deps.credit) : await deps.credit.settle(String(notice.id), false) });
+    } catch (e) {
+      deps.log(`[stripe] ${type} ${String(subscriptionId)} falhou: ${e instanceof Error ? e.message : "erro"}`);
+      return json(500, { error: "Não foi possível tratar o desconto da indicação." });
     }
   }
   if (!HANDLED_EVENTS.includes(type)) return json(200, { resultado: "ignorado" });

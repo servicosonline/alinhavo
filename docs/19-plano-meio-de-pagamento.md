@@ -135,6 +135,18 @@ Ainda não testado no Stripe: cartão recusado já na primeira compra, a queda p
 
 **16.4 · Anual no Pix.** Pagamento avulso que vale 12 meses. Não é assinatura no Stripe: o app guarda o vencimento e avisa 30, 7 e 1 dia antes. Pessoa nova no meio do ano paga a diferença até o vencimento.
 *Pronto quando:* o Pix pago libera 12 meses e o vencimento sem renovação leva ao Grátis.
+*Pix de teste feito em 01/01/2027* no modo de teste do Stripe, do código à devolução (resultado em `docs/07-deploy.md`). Em produção, `STRIPE_PIX` liga junto com a conta real do Stripe.
+
+Publicada e escondida em 01/01/2027. Como ficou (decisões fechadas em 01/01/2027, a pedido do Paulo):
+- O ano conta do dia do pagamento, pelo dia de Brasília. A renovação abre 60 dias antes, no mesmo plano, e soma ao que falta. Pagamento em dobro vira 24 meses.
+- Cartão e Pix nunca juntos: um só abre depois que o outro termina. Trocar de plano no meio do ano é pelo suporte (o Stripe só devolve Pix até 90 dias; depois, o acerto é à mão).
+- Gente nova só entra com assento pago: a diferença é o preço do ano, proporcional aos dias até o vencimento. Quem sai deixa o lugar livre, sem devolução.
+- Devolução inteira ou contestação tira o plano na hora; parcial só avisa o dono da plataforma.
+- **Indicação:** o primeiro pagamento no Pix faz nascer o crédito de quem indicou, como no cartão, mas o crédito não é gasto no Pix (ele entra na fatura de renovação do cartão). O programa está desligado.
+- Os avisos saem só no sino e na barra do app. **O aviso por e-mail precisa existir antes do primeiro vencimento** (o app ainda não envia e-mail próprio).
+- **Termos de uso:** versão de 02/01/2027, com as regras do Pix. Todo mundo aceita de novo.
+- **Estilista que passa a um papel cheio sem vaga** paga o assento cheio inteiro na diferença. **Limite por Pix** (cerca de US$ 3.000): acima dele, cartão ou suporte.
+- **Excluir a conta com um ano pago** é permitido (o pagamento já foi feito), com aviso na tela de que o ano se perde e de como pedir a devolução antes.
 
 **16.5 · Outras moedas.** Ligar a conversão, pedir o número de IVA na Europa e abrir país por país, por uma lista.
 *Pronto quando:* país fora da lista vê "ainda não vendemos aí", e país aberto paga na própria moeda.
@@ -161,7 +173,37 @@ Ainda não testado no Stripe: cartão recusado já na primeira compra, a queda p
 - **Subir o preço não muda quem já assina, fundador ou não:** cada assinatura guarda no Stripe o preço que contratou. Reajustar os antigos, inclusive os fundadores depois dos 12 meses, é uma decisão e um trabalho à parte. Ao subir a tabela, conferir também o valor no convite, em Resultados e no superadmin, que usam o preço de tabela.
 - **Número de vagas:** 10 (decisão de 15/11, na página de preços). O registro de 24/11 em `dados/dados.js` fala em 50; vale 10 até o Paulo dizer o contrário.
 
-Falta nesta etapa: o desconto da indicação.
+**Desconto da indicação programado (31/12/2026), ainda não testado no Stripe.** Migrações `20261231190000_desconto_da_indicacao.sql` e `20261231200000_travas_da_indicacao.sql`; o programa continua **desligado**. Como funciona:
+
+- O crédito nasce na primeira cobrança paga da organização. Cobrança de teste, teste grátis, cortesia e fatura zerada não geram crédito, e o aviso repetido do Stripe não duplica.
+- O desconto entra na **renovação**. O Stripe deixa a fatura em rascunho por cerca de uma hora, e nesse tempo a `stripe-webhook` põe nela um item negativo, "Desconto por indicação". Nada de cupom na assinatura: o preço contratado e o preço fundador não mudam.
+- O crédito só vira "usado" quando a fatura é paga com o desconto nela. Fatura anulada, incobrável ou de assinatura encerrada devolve o crédito.
+- Quem ainda não assina guarda o crédito. Quem tem várias organizações usa na que renovar primeiro.
+- A nota fiscal sai pelo valor pago, já com o desconto. Fatura zerada pelo desconto não gera nota.
+- *Minha conta* mostra cada desconto como pendente, usado em parte ou já usado.
+
+**Travas contra prejuízo e má-fé (pedido do Paulo, 31/12/2026):**
+
+- **Espera de 45 dias.** O crédito só vale depois dela, se a organização indicada continuou assinando e em dia. No mensal, a segunda cobrança já entrou. Cancelou antes: o crédito cai.
+- **Devolução inteira ou contestação** do pagamento cancela o crédito que ele fez nascer.
+- **Documento da nota.** O CPF ou CNPJ não pode ser o de quem indicou nem o de quem já foi cliente. Filial conta como a mesma empresa.
+- **Teto em reais por mensalidade** (começa em R$ 30,00) e **limite de indicações premiadas por ano** (começa em 12), que o dono muda em *Superadmin → Indicações*. O teto de um crédito é o do dia em que ele nasceu.
+- A tela mostra o custo máximo das regras e avisa quando uma indicação pode dar prejuízo. O dono cancela um desconto suspeito, com motivo, e a auditoria guarda.
+
+**Recomendação de valores:** R$ 30,00 fixos para cada lado, em 1 mensalidade. Custa até R$ 60,00 por indicação, e o plano mais barato deixa cerca de R$ 109,00 em 2 mensalidades, já sem taxa e imposto (estimativa de 21%).
+
+Passo a passo do teste em `docs/07-deploy.md` ("Teste do desconto da indicação").
+
+**A decidir pelo Paulo antes de ligar o programa.** Em cada ponto está feita a opção mais simples:
+
+1. **Desconto de quem foi indicado.** Entra na primeira renovação depois da espera de 45 dias (no mensal, a terceira cobrança). O texto do convite dizia "primeira mensalidade" e foi corrigido. No plano anual, isso é um ano depois.
+2. **Plano anual.** Cada mensalidade do crédito vale 1/12 do valor do ano: "20% em 1 mensalidade" dá 1,67% no ano.
+3. **Crédito maior que a mensalidade.** O desconto para no valor dela, e a sobra se perde.
+4. **Vários créditos.** Um por mensalidade, do mais antigo para o mais novo; não somam na mesma.
+5. **De quem é o crédito.** De quem preencheu os dados da nota, se ainda é dono; senão, do dono mais antigo.
+6. **Pessoa indicada que apaga a conta.** O crédito de quem indicou some junto, mesmo sem ter sido usado.
+7. **Prazo.** O crédito não vence.
+8. **Resto muito pequeno.** Se o desconto deixar menos que o mínimo de cobrança do Stripe, o resto vai para o saldo do cliente e entra na fatura seguinte.
 
 ## Antes de cobrar o primeiro cliente
 

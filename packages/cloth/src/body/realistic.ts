@@ -1,3 +1,5 @@
+import { relaxHands, type FingerWeights } from "./hands";
+import { bendAmount, dualQuaternion, fixJoints, jointSkin, keepInside, type JointSkin } from "./joint-skin";
 import { newContact, type Collider, type Vec3 } from "../collider";
 import type { BodyConditions, BodyOverrides, PoseAngles } from "./mannequin";
 import { HEEL_RANGE, LIMB_WHOLE, cutChain, poseAngles } from "./mannequin";
@@ -18,7 +20,9 @@ import {
 } from "./makehuman";
 import { HARMONICS, TABLE_STEP, realisticCollider, torsoDistance, type TorsoProfile } from "./realistic-collider";
 import { sdRoundCone } from "./shapes";
-import type { Body, BodyMesh, BodyPose, LegSample, TorsoSection } from "./types";
+import type { FootPath } from "./gait";
+import { bendTrunk, place, trunkIsStraight, trunkRig, type TrunkBend, type TrunkRig } from "./trunk";
+import type { Body, HeadFollow, BodyMesh, BodyPose, LegSample, TorsoSection } from "./types";
 
 /**
  * Corpo realista (Fase 7, M2): a malha do MakeHuman ajustada às medidas
@@ -48,6 +52,8 @@ type Mat3 = [number, number, number, number, number, number, number, number, num
 type Transform = { r: Mat3; t: Vec3 };
 type Cone = { group: SkinGroup; a: Vec3; b: Vec3; r1: number; r2: number };
 
+export type FootJoints = { heel: Vec3; heelRadius: number; ball: Vec3; tipZ: number };
+
 export type RealisticModel = {
   fit: RealisticFit;
   sex: BodySex;
@@ -56,6 +62,10 @@ export type RealisticModel = {
   triangles: Uint32Array;
   skinGroups: Uint8Array;
   skinWeights: Float32Array;
+  /** Como o tronco de cada vértice se reparte pela coluna (`SPINE_PARTS`); só conta com ela dobrada. */
+  spineWeights: Float32Array;
+  /** Os dedos, só para o desenho da mão relaxada. */
+  fingers: FingerWeights;
   joints: Record<JointId, Vec3>;
   torso: TorsoProfile;
   head: { c: Vec3; r: Vec3 };
@@ -72,8 +82,12 @@ export type RealisticModel = {
   headTop: number;
   /** Pontos da superfície do tronco e da cabeça (repouso, sem a descida), para achar o ponto mais baixo ao girar. */
   support: Vec3[];
+  /** De onde em diante os pontos de `support` são da cabeça. */
+  headSupport: number;
   /** Pontos extremos da malha de cada membro (repouso), que andam com o grupo: o apoio dos membros ao girar. */
   limbSupport: { group: SkinGroup; p: Vec3 }[];
+  /** Onde cada pé rola no chão (repouso): o meio do calcanhar e o da planta da frente, com o raio. Sem pé, null. */
+  footJoints: { left: FootJoints | null; right: FootJoints | null };
   /** Raio das referências dos membros (pelas voltas medidas): coxa, joelho, tornozelo; braço, cotovelo, punho. */
   legRadii: [number, number, number];
   armRadii: [number, number, number];
@@ -508,6 +522,12 @@ function buildModel(asset: MakeHumanAsset, fit: RealisticFit, belly: RealisticBe
   });
   const fine = new Set(feet.map((c) => c.group));
   const solid = [...keptCones.filter((c) => !fine.has(c.group)), ...feet];
+  // Os cones do pé na ordem de `footParts`: o primeiro sai do calcanhar e o último chega ao meio da planta.
+  const jointsOf = (group: SkinGroup): FootJoints | null => {
+    const parts = feet.filter((c) => c.group === group);
+    return parts.length === 0 ? null : { heel: parts[0]!.a, heelRadius: parts[0]!.r1, ball: parts.at(-1)!.b, tipZ: Math.max(...parts.map((c) => c.b.z + c.r2)) };
+  };
+  const footJoints = { left: jointsOf("peE"), right: jointsOf("peD") };
   cones.length = 0;
   cones.push(...keptCones);
 
@@ -516,6 +536,7 @@ function buildModel(asset: MakeHumanAsset, fit: RealisticFit, belly: RealisticBe
   const shoulderSection = sectionAt(shoulderY);
   const o = fit.obtained;
   const r = (c: number) => c / (2 * Math.PI);
+  const trunkSupport = torsoSupport(torso);
   return {
     fit,
     sex: fit.sex,
@@ -523,6 +544,8 @@ function buildModel(asset: MakeHumanAsset, fit: RealisticFit, belly: RealisticBe
     triangles: asset.triangles,
     skinGroups: asset.skinGroups,
     skinWeights: asset.skinWeights,
+    spineWeights: asset.spineWeights,
+    fingers: asset.fingers,
     joints: J,
     torso,
     head,
@@ -541,7 +564,9 @@ function buildModel(asset: MakeHumanAsset, fit: RealisticFit, belly: RealisticBe
     conditions,
     shoulderPoints: { left: tips.left, right: tips.right },
     headTop: L.top,
-    support: [...torsoSupport(torso), ...ellipsoidSupport(head)],
+    support: [...trunkSupport, ...ellipsoidSupport(head)],
+    headSupport: trunkSupport.length,
+    footJoints,
     limbSupport: limbExtremes(rest, dominant),
     legRadii: [r(o.coxa), r(o.joelho), r(o.tornozelo)],
     armRadii: [r(o.braco), r(o.braco) * 0.82, r(o.punho)],
@@ -690,7 +715,8 @@ export function buildRealistic(model: RealisticModel, pose: BodyPose | PoseAngle
   const out = armsOut(model);
   const angles: PoseAngles = out === 0 ? asked : { ...asked, arms: [openArm(asked.arms[0], out), openArm(asked.arms[1], out)] };
   const J = model.joints;
-  const { transforms, posed } = poseTransforms(J, angles);
+  const bend = trunkIsStraight(angles.trunk) ? null : bendTrunk(rigOf(model), angles.trunk!);
+  const { transforms, posed, toes } = poseTransforms(J, angles, bend, model.footJoints);
   const restAnkle = Math.min(J.tornozeloE.y, J.tornozeloD.y);
   const heelMm = Math.min(HEEL_RANGE[1], Math.max(HEEL_RANGE[0], Number.isFinite(model.conditions.heel) ? model.conditions.heel! : 0));
   const standingAnkles = [((model.conditions.limbs?.leftLeg ?? LIMB_WHOLE) >= 2 ? posed.tornozeloE!.y : Infinity), ((model.conditions.limbs?.rightLeg ?? LIMB_WHOLE) >= 2 ? posed.tornozeloD!.y : Infinity)].filter((y) => Number.isFinite(y));
@@ -698,26 +724,33 @@ export function buildRealistic(model: RealisticModel, pose: BodyPose | PoseAngle
   const shift = Number.isFinite(options.shift) ? options.shift! : lowestAnkle - (restAnkle + heelMm);
   const down = (p: Vec3): Vec3 => ({ x: p.x, y: p.y - shift, z: p.z });
   const move = (g: SkinGroup, p: Vec3) => {
-    const t = transforms[SKIN_GROUPS.indexOf(g)]!;
+    const toe = toes[SKIN_GROUPS.indexOf(g)];
+    const t = toe && p.z > toe.from ? toe.t : transforms[SKIN_GROUPS.indexOf(g)]!;
     return down(add(apply(t.r, p), t.t));
   };
+
+  // O tronco, a cabeça e os ombros: parados no corpo reto, com a coluna quando ela dobra.
+  const onTrunk = (p: Vec3): Vec3 => down(bend ? bend.toPosed(p) : p);
+  const onHead = (p: Vec3): Vec3 => down(bend ? place(bend.parts[4]!, p) : p);
+  const onChest = (p: Vec3): Vec3 => down(bend ? place(bend.parts[2]!, p) : p);
 
   // --- Colisor ---------------------------------------------------------------
   const collider = realisticCollider(
     model.torso,
     shift,
-    { c: down(model.head.c), r: model.head.r },
+    { c: onHead(model.head.c), r: model.head.r },
     model.solid.map((c) => ({ a: move(c.group, c.a), b: move(c.group, c.b), r1: c.r1, r2: c.r2 })),
+    bend,
   );
 
   const mesh: BodyMesh =
     options.mesh === false
       ? { positions: new Float32Array(0), indices: new Uint32Array(0) }
       : {
-          positions: skin(model, transforms, shift),
+          positions: skin(model, transforms, shift, bend, toes),
           indices: Uint32Array.from(keptTriangles(model)),
           cover: realisticCover(model),
-          display: legsInsideCollider(model, skin({ ...model, rest: dressedRest(model) }, transforms, shift), collider),
+          display: legsInsideCollider(model, smoothJoints(model, skin({ ...model, rest: dressedRest(model) }, transforms, shift, bend, toes), transforms, shift, bend, collider), collider),
         };
   const sec = (s: TorsoSection): TorsoSection => ({ ...s, y: s.y - shift });
   const axis = (ids: JointId[], radii: readonly number[]): LegSample[] => ids.map((id, i) => ({ ...down(posed[id]!), r: radii[i]! }));
@@ -737,14 +770,82 @@ export function buildRealistic(model: RealisticModel, pose: BodyPose | PoseAngle
       shoulder: sec(S.shoulder),
       neck: sec(S.neck),
       ...(S.belly ? { belly: sec(S.belly) } : {}),
-      shoulderPoints: { left: down(model.shoulderPoints.left), right: down(model.shoulderPoints.right) },
+      shoulderPoints: { left: onChest(model.shoulderPoints.left), right: onChest(model.shoulderPoints.right) },
       legs: { left: axis(["quadrilE", "joelhoE", "tornozeloE"], model.legRadii), right: axis(["quadrilD", "joelhoD", "tornozeloD"], model.legRadii) },
       arms: { left: axis(["ombroE", "cotoveloE", "punhoE"], model.armRadii), right: axis(["ombroD", "cotoveloD", "punhoD"], model.armRadii) },
-      headTop: model.headTop - shift,
+      headTop: bend ? onHead({ ...model.head.c, y: model.headTop }).y : model.headTop - shift,
     },
-    support: [...model.support.map((p) => ({ p: down(p), r: 0 })), ...model.limbSupport.filter((s) => model.cones.some((c) => c.group === s.group)).map((s) => ({ p: move(s.group, s.p), r: 0 }))],
+    support: [...model.support.map((p, i) => ({ p: i < model.headSupport ? onTrunk(p) : onHead(p), r: 0 })), ...model.limbSupport.filter((s) => model.cones.some((c) => c.group === s.group)).map((s) => ({ p: move(s.group, s.p), r: 0 }))],
+    ...(angles.feet ? { feet: feetOf(model, move) } : {}),
+    head: {
+      neck: onChest(rigOf(model).pivots[3]!),
+      head: down(bend ? place(bend.parts[3]!, rigOf(model).pivots[4]!) : rigOf(model).pivots[4]!),
+      follow: () => headFollow(model),
+    },
+    trunk: {
+      bent: bend !== null,
+      toRest(p) {
+        if (!bend) return { x: p.x, y: p.y + shift, z: p.z };
+        const out = new Float64Array(6);
+        bend.toRest(p.x, p.y + shift, p.z, out);
+        return { x: out[0]!, y: out[1]!, z: out[2]! };
+      },
+      toPosed: onTrunk,
+    },
   };
   return { body, shift };
+}
+
+/** Os pés guiados, já na pose (sem os cortados). */
+function feetOf(model: RealisticModel, move: (g: SkinGroup, p: Vec3) => Vec3): NonNullable<Body["feet"]> {
+  return (["left", "right"] as const).flatMap((k) => {
+    const joints = model.footJoints[k];
+    if (!joints) return [];
+    const group: SkinGroup = k === "left" ? "peE" : "peD";
+    const ankle = model.joints[k === "left" ? "tornozeloE" : "tornozeloD"];
+    const at = (p: Vec3) => move(group, p);
+    return [{ ankle: at(ankle), heel: at(joints.heel), ball: at(joints.ball), tip: at({ ...joints.ball, z: joints.tipZ }) }];
+  });
+}
+
+function headFollow(model: RealisticModel): HeadFollow {
+  const rows: [number, number, number][] = [];
+  for (let v = 0; v < model.skinGroups.length / 4; v++) {
+    let trunk = 0;
+    for (let k = 0; k < 4; k++) if (model.skinGroups[v * 4 + k] === 0) trunk += model.skinWeights[v * 4 + k]!;
+    const head = trunk * model.spineWeights[v * 5 + 4]!;
+    const neck = head + trunk * model.spineWeights[v * 5 + 3]!;
+    if (neck > 0.002) rows.push([v, neck, head]);
+  }
+  return { vertices: Uint32Array.from(rows, (r) => r[0]), neck: Float32Array.from(rows, (r) => r[1]), head: Float32Array.from(rows, (r) => r[2]) };
+}
+
+const rigs = new WeakMap<RealisticModel, TrunkRig>();
+
+/** A tabela da coluna deste corpo (uma vez por corpo; só o movimento a usa). */
+export function rigOf(model: RealisticModel): TrunkRig {
+  const hit = rigs.get(model);
+  if (hit) return hit;
+  const { joints: J, torso, skinGroups, skinWeights } = model;
+  const trunk = SKIN_GROUPS.indexOf("tronco");
+  const rig = trunkRig({
+    positions: model.rest,
+    parts: model.spineWeights,
+    share: (v) => {
+      let w = 0;
+      for (let k = 0; k < 4; k++) if (skinGroups[v * 4 + k] === trunk) w += skinWeights[v * 4 + k]!;
+      return w;
+    },
+    bottom: torso.bottom,
+    top: torso.top,
+    hips: scale(add(J.quadrilE, J.quadrilD), 0.5),
+    neck: J.pescoco,
+    head: J.cabeca,
+    leg: Math.hypot(...xyz(sub(J.joelhoE, J.quadrilE))) + Math.hypot(...xyz(sub(J.tornozeloE, J.joelhoE))),
+    centerZ: (y) => torso.centerZ[Math.min(torso.rows - 1, Math.max(0, Math.round((y - torso.bottom) / TABLE_STEP)))]!,
+  });
+  rigs.set(model, rig);
+  return rig;
 }
 
 const kept = new WeakMap<RealisticModel, Uint32Array>();
@@ -811,7 +912,7 @@ const dressed = new WeakMap<RealisticModel, Float32Array>();
 
 /**
  * Posições de desenho em repouso com o body: a pele coberta alisada (Taubin, sem encolher), para o tecido
- * do body não marcar o mamilo. Só o desenho; o colisor continua saindo da malha original.
+ * do body não marcar o mamilo, e as mãos relaxadas. Só o desenho; o colisor continua saindo da malha original.
  */
 export function dressedRest(model: RealisticModel): Float32Array {
   const hit = dressed.get(model);
@@ -886,9 +987,82 @@ export function dressedRest(model: RealisticModel): Float32Array {
     const depth = (BODY_INSET * (ring[v] === 0 ? 1 : ring[v]! / (BODY_INSET_RINGS + 1))) / len;
     for (let c = 0; c < 3; c++) P[v * 3 + c] = P[v * 3 + c]! - depth * normals[v * 3 + c]!;
   }
+  relaxHands(P, model.fingers, [model.joints.punhoE, model.joints.punhoD]);
   dressed.set(model, P);
   return P;
 }
+
+/** As dobras que a pele linear murcha: os dois ossos (o tronco vale o peito no ombro e a bacia no quadril), a junta, a ponta do osso de baixo e até onde a dobra vai (mm). */
+const FOLDS: readonly { from: SkinGroup; to: SkinGroup; part?: number; joint: JointId; tip: JointId; reach: number; side?: 1 | -1 }[] = (["E", "D"] as const).flatMap((s) => [
+  { from: "tronco", to: `braco${s}`, part: 2, joint: `ombro${s}`, tip: `cotovelo${s}`, reach: 130 } as const,
+  { from: `braco${s}`, to: `antebraco${s}`, joint: `cotovelo${s}`, tip: `punho${s}`, reach: 130 } as const,
+  { from: "tronco", to: `coxa${s}`, part: 0, joint: `quadril${s}`, tip: `joelho${s}`, reach: 260, side: s === "E" ? 1 : -1 } as const,
+  { from: `coxa${s}`, to: `canela${s}`, joint: `joelho${s}`, tip: `tornozelo${s}`, reach: 220 } as const,
+]);
+
+const foldSkins = new WeakMap<RealisticModel, { skin: JointSkin; standing: { from: Mat3; to: Mat3 }[] }>();
+
+const foldBones = (transforms: readonly Transform[], bend: TrunkBend | null) =>
+  FOLDS.map((f) => ({ from: f.part !== undefined && bend ? bend.parts[f.part]! : transforms[SKIN_GROUPS.indexOf(f.from)]!, to: transforms[SKIN_GROUPS.indexOf(f.to)]! }));
+
+/** Corrige a pele de desenho nas dobras (`joint-skin.ts`), pelo quanto cada uma dobrou contra o corpo em pé. */
+function smoothJoints(model: RealisticModel, display: Float32Array, transforms: readonly Transform[], shift: number, bend: TrunkBend | null, collider: Collider): Float32Array {
+  const rest = dressedRest(model);
+  const turns = (bones: ReturnType<typeof foldBones>) => bones.map((b) => ({ from: b.from.r as Mat3, to: b.to.r as Mat3 }));
+  let hit = foldSkins.get(model);
+  if (!hit) {
+    const weight = (v: number, bone: number) => {
+      let w = 0;
+      for (let k = 0; k < 4; k++) if (model.skinGroups[v * 4 + k] === bone) w += model.skinWeights[v * 4 + k]!;
+      return w;
+    };
+    const J = model.joints;
+    const stand = poseAngles("em-pe");
+    const out = armsOut(model);
+    // Num corpo maior a dobra também é maior.
+    const size = model.legRadii[0]! / FOLD_THIGH;
+    hit = {
+      skin: jointSkin(
+        rest,
+        FOLDS.map((f) => ({ from: SKIN_GROUPS.indexOf(f.from), to: SKIN_GROUPS.indexOf(f.to), pivot: J[f.joint], along: unit(sub(J[f.tip], J[f.joint])), reach: f.reach * Math.max(1, size), ...(f.side ? { side: f.side } : {}) })),
+        weight,
+      ),
+      standing: turns(foldBones(poseTransforms(J, out === 0 ? stand : { ...stand, arms: [openArm(stand.arms[0], out), openArm(stand.arms[1], out)] }).transforms, null)),
+    };
+    foldSkins.set(model, hit);
+  }
+  const bones = foldBones(transforms, bend);
+  const bent = turns(bones).map((now, j) => bendAmount(now, hit.standing[j]!));
+  if (bent.every((b) => b === 0)) return display;
+  const limbs = transforms.map(dualQuaternion);
+  const spine = bend?.parts.map(dualQuaternion);
+  const { skin } = hit;
+  const blend = (v: number, q: Float64Array) => {
+    q.fill(0);
+    let first: Float64Array | null = null;
+    const put = (d: Float64Array, w: number) => {
+      if (w === 0) return;
+      first ??= d;
+      // O mesmo giro tem dois sinais: todos do lado do primeiro.
+      const s = first[0]! * d[0]! + first[1]! * d[1]! + first[2]! * d[2]! + first[3]! * d[3]! < 0 ? -w : w;
+      for (let c = 0; c < 8; c++) q[c] = q[c]! + s * d[c]!;
+    };
+    for (let k = 0; k < 4; k++) {
+      const w = model.skinWeights[v * 4 + k]!;
+      const group = model.skinGroups[v * 4 + k]!;
+      if (w === 0) continue;
+      if (group === 0 && spine) spine.forEach((d, j) => put(d, w * model.spineWeights[v * 5 + j]!));
+      else put(limbs[group]!, w);
+    }
+  };
+  const linear = display.slice();
+  fixJoints(skin, rest, display, bent, (f) => bones[skin.folds.indexOf(f)]!, blend, shift);
+  keepInside(linear, display, (x, y, z) => collider.query(x, y, z).distance, LEG_DISPLAY_OUT);
+  return display;
+}
+
+/** Raio da coxa (mm) do corpo M: o alcance das dobras foi escolhido nele. */
+const FOLD_THIGH = 95;
 
 /** O body desce até esse tanto abaixo do gancho (mm) e sobe até essa fração do busto à linha do ombro. */
 export const BODY_COVER_BELOW = 15;
@@ -902,8 +1076,13 @@ export const BODY_SMOOTH_PASSES = 12;
 export const BODY_INSET = 6;
 export const BODY_INSET_RINGS = 3;
 
-/** Transformação rígida de cada grupo de pele na pose, e as articulações no lugar (sem a descida). */
-function poseTransforms(J: Record<JointId, Vec3>, angles: PoseAngles): { transforms: Transform[]; posed: Partial<Record<JointId, Vec3>> } {
+/**
+ * Transformação rígida de cada grupo de pele na pose, e as articulações no lugar (sem a descida). Com a coluna
+ * dobrada, o quadril vai com a bacia e o ombro com o peito, e o membro parte do giro deles; a direção do membro
+ * continua a do clipe, medida no rumo da bacia.
+ */
+function poseTransforms(J: Record<JointId, Vec3>, angles: PoseAngles, bend: TrunkBend | null = null, footJoints?: RealisticModel["footJoints"]): { transforms: Transform[]; posed: Partial<Record<JointId, Vec3>>; toes: Toes } {
+  const toes: Toes = {};
   const transforms = new Array<Transform>(SKIN_GROUPS.length);
   const identity: Transform = { r: [1, 0, 0, 0, 1, 0, 0, 0, 1], t: { x: 0, y: 0, z: 0 } };
   transforms.fill(identity);
@@ -911,20 +1090,28 @@ function poseTransforms(J: Record<JointId, Vec3>, angles: PoseAngles): { transfo
   /** Gira em volta de `pivot` (no repouso) e leva o pivô a `to`. */
   const about = (r: Mat3, pivot: Vec3, to: Vec3): Transform => ({ r, t: sub(to, apply(r, pivot)) });
   const posed: Partial<Record<JointId, Vec3>> = {};
+  const aim = (d: Vec3): Vec3 => (bend ? apply(bend.heading as Mat3, d) : d);
+  /** Leva o membro da direção em repouso à do clipe, a partir do giro da parte do tronco em que ele se prende. */
+  const lead = (from: Vec3, to: Vec3, part: number): Mat3 => {
+    if (!bend) return arc(from, to);
+    const r = bend.parts[part]!.r as Mat3;
+    return mul(arc(apply(r, from), aim(to)), r);
+  };
   ([1, -1] as const).forEach((side, k) => {
     const s = side === 1 ? "E" : "D";
     const arm = angles.arms[k]!;
     const sh = J[`ombro${s}`];
     const el = J[`cotovelo${s}`];
     const wr = J[`punho${s}`];
-    const rU = arc(unit(sub(el, sh)), limbDirection(side, arm.abduction, arm.flexion));
-    const elP = add(sh, apply(rU, sub(el, sh)));
-    const rF = mul(arc(apply(rU, unit(sub(wr, el))), limbDirection(side, arm.abduction, arm.flexion + arm.elbow)), rU);
+    const shP = bend ? place(bend.parts[2]!, sh) : sh;
+    const rU = lead(unit(sub(el, sh)), limbDirection(side, arm.abduction, arm.flexion), 2);
+    const elP = add(shP, apply(rU, sub(el, sh)));
+    const rF = mul(arc(apply(rU, unit(sub(wr, el))), aim(limbDirection(side, arm.abduction, arm.flexion + arm.elbow))), rU);
     const wrP = add(elP, apply(rF, sub(wr, el)));
-    set(`braco${s}`, about(rU, sh, sh));
+    set(`braco${s}`, about(rU, sh, shP));
     set(`antebraco${s}`, about(rF, el, elP));
     set(`mao${s}`, about(rF, el, elP));
-    posed[`ombro${s}`] = sh;
+    posed[`ombro${s}`] = shP;
     posed[`cotovelo${s}`] = elP;
     posed[`punho${s}`] = wrP;
 
@@ -932,19 +1119,91 @@ function poseTransforms(J: Record<JointId, Vec3>, angles: PoseAngles): { transfo
     const hip = J[`quadril${s}`];
     const kn = J[`joelho${s}`];
     const an = J[`tornozelo${s}`];
-    const rT = arc(unit(sub(kn, hip)), limbDirection(side, leg.abduction, leg.flexion));
-    const knP = add(hip, apply(rT, sub(kn, hip)));
-    const rS = mul(arc(apply(rT, unit(sub(an, kn))), limbDirection(side, leg.abduction, leg.flexion - leg.knee)), rT);
+    const hipP = bend ? place(bend.parts[0]!, hip) : hip;
+    const path = angles.feet?.[k];
+    const step = path ? footStep(path, side, hip, kn, an, footJoints?.[side === 1 ? "left" : "right"] ?? null) : null;
+    const guided = step ? legTo(hipP, step.ankle, norm(sub(kn, hip)), norm(sub(an, kn)), side, step.kneeTurn) : null;
+    const towards = (to: Vec3, from: Vec3, part: Mat3): Mat3 => mul(arc(apply(part, from), to), part);
+    const rT = guided ? towards(guided.thigh, unit(sub(kn, hip)), (bend ? bend.parts[0]!.r : identity.r) as Mat3) : lead(unit(sub(kn, hip)), limbDirection(side, leg.abduction, leg.flexion), 0);
+    const knP = add(hipP, apply(rT, sub(kn, hip)));
+    const rS = guided ? towards(guided.shin, unit(sub(an, kn)), rT) : mul(arc(apply(rT, unit(sub(an, kn))), aim(limbDirection(side, leg.abduction, leg.flexion - leg.knee))), rT);
     const anP = add(knP, apply(rS, sub(an, kn)));
-    set(`coxa${s}`, about(rT, hip, hip));
+    set(`coxa${s}`, about(rT, hip, hipP));
     set(`canela${s}`, about(rS, kn, knP));
-    // O pé fica plano (como no manequim): só acompanha o tornozelo.
-    set(`pe${s}`, { r: identity.r, t: sub(anP, an) });
-    posed[`quadril${s}`] = hip;
+    // Sem o caminho do pé, ele fica plano (como no manequim): só acompanha o tornozelo.
+    const rP = step ? step.turn : identity.r;
+    const foot = about(rP, an, anP);
+    set(`pe${s}`, foot);
+    if (step?.ball) {
+      const at = add(apply(foot.r, step.ball), foot.t);
+      toes[SKIN_GROUPS.indexOf(`pe${s}`)] = { from: step.ball.z + 1, bend: step.ball.z, t: about(step.toeTurn, step.ball, at) };
+    }
+    posed[`quadril${s}`] = hipP;
     posed[`joelho${s}`] = knP;
     posed[`tornozelo${s}`] = anP;
   });
-  return { transforms, posed };
+  return { transforms, posed, toes };
+}
+
+/** Os dedos de cada pé (pelo grupo de pele): dobram na planta da frente, em z = `bend` no repouso. */
+type Toes = { [group: number]: { from: number; bend: number; t: Transform } };
+/** A dobra dos dedos se espalha por esse tanto antes e depois da junta (mm). */
+const TOE_BLEND = 14;
+
+/** Inclina para a frente e para trás: `deg` > 0 = a ponta para cima. */
+function tilt(deg: number): Mat3 {
+  const [c, s] = [Math.cos((deg * Math.PI) / 180), Math.sin((deg * Math.PI) / 180)];
+  return [1, 0, 0, 0, c, s, 0, -s, c];
+}
+
+/** Vira para a esquerda, em volta do eixo vertical. */
+function turnY(deg: number): Mat3 {
+  const [c, s] = [Math.cos((deg * Math.PI) / 180), Math.sin((deg * Math.PI) / 180)];
+  return [c, 0, s, 0, 1, 0, -s, 0, c];
+}
+
+const norm = (a: Vec3) => Math.hypot(a.x, a.y, a.z);
+
+/**
+ * Onde o tornozelo fica para o pé seguir o caminho pedido: com a ponta para cima o pé rola no calcanhar; com o
+ * calcanhar no alto, gira na planta da frente, que não sai do lugar.
+ */
+function footStep(path: FootPath, side: 1 | -1, hip: Vec3, knee: Vec3, ankle: Vec3, joints: FootJoints | null) {
+  const leg = norm(sub(knee, hip)) + norm(sub(ankle, knee));
+  const stand = poseAngles("em-pe").legs[0];
+  const down = add(hip, scale(limbDirection(side, stand.abduction, stand.flexion), leg));
+  const orbit = path.orbit ?? 0;
+  const heading = orbit + (path.yaw ?? 0);
+  const facing = turnY(heading);
+  const kneeTurn = heading * KNEE_FOLLOWS + side * (path.knee ?? 0);
+  const at = apply(turnY(orbit), { x: down.x * path.x, y: down.y + (path.y * leg) / 100, z: down.z + (path.z * leg) / 100 });
+  const turn = mul(facing, tilt(path.pitch));
+  const toeTurn = mul(facing, tilt(path.toe));
+  if (!joints) return { ankle: at, turn, toeTurn, ball: null, kneeTurn };
+  const pivot = path.pitch > 0 ? joints.heel : joints.ball;
+  const from = sub(ankle, pivot);
+  const roll = path.pitch > 0 ? (joints.heelRadius * path.pitch * Math.PI) / 180 : 0;
+  const moved = sub(apply(tilt(path.pitch), from), from);
+  return { ankle: add(at, apply(facing, { ...moved, z: moved.z - roll })), turn, toeTurn, ball: joints.ball, kneeTurn };
+}
+
+/** Quanto o joelho aponta para fora, contra a frente. */
+const KNEE_OUT = 0.08;
+/** Quanto o joelho acompanha o rumo do pé, contra o da bacia. */
+const KNEE_FOLLOWS = 0.7;
+/** O pé longe demais: a perna estica até aqui (do comprimento dela) e o pé não chega. O caminho da caminhada nunca pede isso (teste em `gait.test.ts`). */
+const LEG_REACH = 1;
+
+/** Direções da coxa e da canela para o tornozelo chegar em `ankle`, com o joelho para a frente. */
+function legTo(hip: Vec3, ankle: Vec3, thigh: number, shin: number, side: 1 | -1, knee: number): { thigh: Vec3; shin: Vec3 } {
+  const to = sub(ankle, hip);
+  const far = Math.min(norm(to), (thigh + shin) * LEG_REACH);
+  const along = unit(to);
+  const pole = apply(turnY(knee), { x: side * KNEE_OUT, y: 0, z: 1 });
+  const ahead = unit(sub(pole, scale(along, dot(pole, along))));
+  const cos = (thigh * thigh + far * far - shin * shin) / (2 * thigh * far);
+  const upper = add(scale(along, cos), scale(ahead, Math.sqrt(Math.max(0, 1 - cos * cos))));
+  return { thigh: upper, shin: unit(sub(scale(along, far), scale(upper, thigh))) };
 }
 
 /**
@@ -1054,8 +1313,9 @@ export function createRealisticBody(
   return buildRealistic(realisticModel(asset, table, overrides, options.sex, options.conditions ?? {}), pose, options).body;
 }
 
-/** Pele linear: cada vértice vai pela média dos grupos, com os pesos. */
-function skin(model: Pick<RealisticModel, "rest" | "skinGroups" | "skinWeights">, transforms: Transform[], shift: number): Float32Array {
+/** Pele linear: cada vértice vai pela média dos grupos, com os pesos. Com `bend`, o tronco se reparte pela coluna. */
+function skin(model: Pick<RealisticModel, "rest" | "skinGroups" | "skinWeights"> & Partial<Pick<RealisticModel, "spineWeights">>, transforms: Transform[], shift: number, bend: TrunkBend | null = null, toes: Toes = {}): Float32Array {
+  const spine = bend ? model.spineWeights : undefined;
   const P = model.rest;
   const out = new Float32Array(P.length);
   const n = P.length / 3;
@@ -1069,7 +1329,31 @@ function skin(model: Pick<RealisticModel, "rest" | "skinGroups" | "skinWeights">
     for (let k = 0; k < 4; k++) {
       const w = model.skinWeights[i * 4 + k]!;
       if (w === 0) continue;
-      const { r, t } = transforms[model.skinGroups[i * 4 + k]!]!;
+      const group = model.skinGroups[i * 4 + k]!;
+      if (spine && group === 0) {
+        for (let j = 0; j < bend!.parts.length; j++) {
+          const s = w * spine[i * 5 + j]!;
+          if (s === 0) continue;
+          const { r, t } = bend!.parts[j]!;
+          ox += s * (r[0] * x + r[1] * y + r[2] * z + t.x);
+          oy += s * (r[3] * x + r[4] * y + r[5] * z + t.y);
+          oz += s * (r[6] * x + r[7] * y + r[8] * z + t.z);
+        }
+        continue;
+      }
+      const toe = toes[group];
+      if (toe && z > toe.bend - TOE_BLEND) {
+        // A dobra dos dedos: parte do pé, parte dos dedos.
+        const u = Math.min(1, (z - toe.bend + TOE_BLEND) / (2 * TOE_BLEND));
+        const s = u * u * (3 - 2 * u);
+        const { r: a, t: b } = transforms[group]!;
+        const { r: c, t: d } = toe.t;
+        ox += w * ((1 - s) * (a[0] * x + a[1] * y + a[2] * z + b.x) + s * (c[0] * x + c[1] * y + c[2] * z + d.x));
+        oy += w * ((1 - s) * (a[3] * x + a[4] * y + a[5] * z + b.y) + s * (c[3] * x + c[4] * y + c[5] * z + d.y));
+        oz += w * ((1 - s) * (a[6] * x + a[7] * y + a[8] * z + b.z) + s * (c[6] * x + c[7] * y + c[8] * z + d.z));
+        continue;
+      }
+      const { r, t } = transforms[group]!;
       ox += w * (r[0] * x + r[1] * y + r[2] * z + t.x);
       oy += w * (r[3] * x + r[4] * y + r[5] * z + t.y);
       oz += w * (r[6] * x + r[7] * y + r[8] * z + t.z);

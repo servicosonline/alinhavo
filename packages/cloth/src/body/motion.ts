@@ -2,8 +2,11 @@ import { queryContact, type Collider, type Vec3 } from "../collider";
 import { hypot3 } from "../hypot";
 import { CAPTURE_HZ, CAPTURED } from "./motion-data";
 import { buildMannequin, poseAngles, type ArmPose, type BodyConditions, type BodyOverrides, type LegPose, type PoseAngles } from "./mannequin";
+import { FOOT_STANDING, STRIDE, type FootPath } from "./gait";
+import { TRUNK_PARTS, type TrunkAngles, type TrunkPose } from "./trunk";
 import type { Body } from "./types";
-import { WALK_FRAMES, WALK_HZ, walkPose } from "./walk-cycle";
+import { danceBody, lieBody, sitBody, squatBody, waveBody } from "./moves";
+import { WALK_FRAMES, WALK_HZ, runTrunk, walkPose } from "./walk-cycle";
 
 /**
  * Movimento na Prova (Fase 7): o corpo anda, corre, dança, acena, senta,
@@ -12,8 +15,8 @@ import { WALK_FRAMES, WALK_HZ, walkPose } from "./walk-cycle";
  * dançar, acenar e agachar vêm de captura de movimento da CMU
  * (`motion-data.ts`, gerado por `scripts/cmu-convert.mts`; o andar é uma passada periódica, `walk-cycle.ts`); sentar e deitar
  * continuam escritos aqui (o sentar capturado é num banquinho alto, com os
- * pés embaixo do assento; no deitar a pessoa ajoelha e dobra a cintura, e o
- * nosso tronco é uma peça só). Todo clipe
+ * pés embaixo do assento; no deitar a pessoa ajoelha). A coluna e os pés do
+ * corpo realista vêm de `moves.ts` (`MotionClip.body`); o manequim não os lê. Todo clipe
  * começa e termina na pose em pé, a mesma em que a roupa assenta antes de o
  * movimento começar.
  *
@@ -57,6 +60,19 @@ export type MotionClip = {
    * Sem ele, toca o clipe inteiro.
    */
   loop?: { from: number; to: number };
+  /**
+   * Velocidade da passada como ela toca na tela, em comprimentos de perna por
+   * segundo: a do pé de apoio indo para trás. O corpo não sai do lugar, então é
+   * ela que dá o ar de frente (`headwind`). Sem ela, o ar fica parado.
+   */
+  pace?: number;
+  /** A cabeça olha em volta enquanto o trecho toca (só no desenho; o corpo realista). */
+  look?: boolean;
+  /**
+   * A coluna e os pés dos clipes escritos à mão, num instante (só o corpo realista os lê). Fora dos quadros-chave de
+   * propósito: assim os membros, e com eles o manequim, passam pelos mesmos ângulos de antes, número a número.
+   */
+  body?: (t: number, pose: MotionPose) => Pick<PoseAngles, "trunk" | "feet">;
 };
 
 const ROOT: RootPose = { yaw: 0, pitch: 0, roll: 0, x: 0, z: 0 };
@@ -65,11 +81,13 @@ const arm = (abduction: number, flexion: number, elbow: number): ArmPose => ({ a
 const leg = (abduction: number, flexion: number, knee: number): LegPose => ({ abduction, flexion, knee });
 
 /** A pose em pé, com o que mudar por cima (esquerda primeiro). */
-function pose(change: { arms?: [ArmPose?, ArmPose?]; legs?: [LegPose?, LegPose?]; root?: Partial<RootPose> } = {}): MotionPose {
+function pose(change: { arms?: [ArmPose?, ArmPose?]; legs?: [LegPose?, LegPose?]; root?: Partial<RootPose>; trunk?: TrunkPose; feet?: readonly [FootPath, FootPath] } = {}): MotionPose {
   return {
     arms: [change.arms?.[0] ?? REST.arms[0], change.arms?.[1] ?? REST.arms[1]],
     legs: [change.legs?.[0] ?? REST.legs[0], change.legs?.[1] ?? REST.legs[1]],
     root: { ...ROOT, ...change.root },
+    ...(change.trunk ? { trunk: change.trunk } : {}),
+    ...(change.feet ? { feet: change.feet } : {}),
   };
 }
 
@@ -80,7 +98,7 @@ export const CAPTURE_BLEND = 0.5;
  * Quadros-chave de um clipe capturado: em pé, a captura a `CAPTURE_HZ` e em pé
  * de novo. A ordem dos números é a de `motion-data.ts`. O corpo não anda no chão (x e z em 0).
  */
-function captured(id: MotionId): { t: number; pose: MotionPose }[] {
+function captured(id: MotionId, body?: (key: number, yaw: number) => Pick<PoseAngles, "trunk" | "feet">): { t: number; pose: MotionPose }[] {
   const frames = CAPTURED[id];
   if (!frames) throw new Error(`movimento sem captura: ${id}`);
   const out: { t: number; pose: MotionPose }[] = [{ t: 0, pose: pose() }];
@@ -91,6 +109,7 @@ function captured(id: MotionId): { t: number; pose: MotionPose }[] {
         arms: [arm(v[0]!, v[1]!, v[2]!), arm(v[3]!, v[4]!, v[5]!)],
         legs: [leg(v[6]!, v[7]!, v[8]!), leg(v[9]!, v[10]!, v[11]!)],
         root: { yaw: v[12]!, pitch: v[13]!, roll: v[14]! },
+        ...body?.(i, v[12]!),
       }),
     });
   });
@@ -116,11 +135,29 @@ function walking(): { keys: { t: number; pose: MotionPose }[]; loop: { from: num
   const time = (i: number) => CAPTURE_BLEND + i / WALK_HZ;
   const total = WALK_CYCLES * WALK_FRAMES;
   for (let i = 0; i <= total; i++) {
-    const { left, right } = walkPose(WALK_START + i);
-    keys.push({ t: time(i), pose: pose({ arms: [left.arm, right.arm], legs: [left.leg, right.leg] }) });
+    const { left, right, trunk, feet } = walkPose(WALK_START + i);
+    keys.push({ t: time(i), pose: pose({ arms: [left.arm, right.arm], legs: [left.leg, right.leg], trunk, feet }) });
   }
   keys.push({ t: time(total) + CAPTURE_BLEND, pose: pose() });
   return { keys, loop: { from: time(total - WALK_FRAMES), to: time(total) } };
+}
+
+/**
+ * A passada do correr, medida no próprio clipe (mediana do pé perto do chão, nos
+ * dois corpos; conferida em `air.test.ts`). O clipe toca em cerca do dobro
+ * da velocidade da pessoa gravada, e o ar acompanha o que se vê.
+ */
+const RUN_PACE = 3.9;
+
+/**
+ * O ar de frente do clipe no instante `t`, em comprimentos de perna por segundo:
+ * entra e sai aos poucos, nos mesmos trechos em que o corpo sai de em pé e volta,
+ * e fica constante nas passadas que o looping mistura.
+ */
+export function headwind(clip: MotionClip, t: number): number {
+  if (!clip.pace) return 0;
+  const u = Math.min(1, Math.max(0, Math.min(t, motionDuration(clip) - t) / CAPTURE_BLEND));
+  return clip.pace * u * u * (3 - 2 * u);
 }
 
 // Escritos à mão. Sentar numa cadeira (quadril e joelho a 90°) e deitar (inclina para trás com o corpo inteiro reto).
@@ -129,15 +166,16 @@ const lying = pose({ arms: [arm(12, 0, 10), arm(12, 0, 10)], root: { pitch: 90 }
 
 export const MOTIONS: readonly MotionClip[] = [
   // A passada capturada dobra o joelho mais rápido que a escrita à mão: com os subpassos de sempre a barra atravessava a canela.
-  { id: "andar", name: "Andar", hint: "Caminha no lugar: a roupa na passada", ...walking(), fast: true, inPlace: true },
-  { id: "correr", name: "Correr", hint: "Corre no lugar: passadas grandes", keys: captured("correr"), fast: true, inPlace: true },
-  { id: "dancar", name: "Dançar", hint: "Gira o quadril e mexe os braços", keys: captured("dancar"), fast: true, inPlace: true },
-  { id: "acenar", name: "Acenar", hint: "O braço direito para cima, acenando", keys: captured("acenar"), inPlace: true },
+  { id: "andar", name: "Andar", hint: "Caminha no lugar: a roupa na passada", ...walking(), fast: true, inPlace: true, look: true, pace: STRIDE / 100 / (WALK_FRAMES / WALK_HZ) },
+  { id: "correr", name: "Correr", hint: "Corre no lugar: passadas grandes", keys: captured("correr", (i) => ({ trunk: runTrunk(i / CAPTURE_HZ) })), fast: true, inPlace: true, pace: RUN_PACE },
+  { id: "dancar", name: "Dançar", hint: "Gira o quadril e mexe os braços", keys: captured("dancar", danceBody), fast: true, inPlace: true },
+  { id: "acenar", name: "Acenar", hint: "O braço direito para cima, acenando", keys: captured("acenar", waveBody), inPlace: true },
   {
     id: "sentar",
     name: "Sentar",
     hint: "Senta num banco e levanta",
     seat: true,
+    body: sitBody,
     keys: [
       { t: 0, pose: pose() },
       { t: 1.4, pose: seated },
@@ -145,11 +183,12 @@ export const MOTIONS: readonly MotionClip[] = [
       { t: 4.2, pose: pose() },
     ],
   },
-  { id: "agachar", name: "Agachar", hint: "Agacha e levanta", keys: captured("agachar") },
+  { id: "agachar", name: "Agachar", hint: "Agacha e levanta", keys: captured("agachar", squatBody) },
   {
     id: "deitar",
     name: "Deitar",
     hint: "Inclina para trás até deitar de costas e levanta",
+    body: lieBody,
     keys: [
       { t: 0, pose: pose() },
       { t: 2, pose: lying },
@@ -168,18 +207,40 @@ export const motionDuration = (clip: MotionClip) => clip.keys.at(-1)!.t;
 // Pose no tempo
 // ---------------------------------------------------------------------------
 
-function flatten(p: MotionPose): number[] {
+/** O que o clipe tem além dos membros, em algum quadro: a coluna e o caminho dos pés. */
+type Extras = { spine: boolean; feet: boolean };
+const extrasOf = (poses: readonly MotionPose[]): Extras => ({ spine: poses.some((p) => p.trunk), feet: poses.some((p) => p.feet) });
+
+/** Os números da pose. O que o clipe tem e esta pose não vai como em pé: o tronco reto e os pés no lugar. */
+function flatten(p: MotionPose, { spine, feet }: Extras = extrasOf([p])): number[] {
   const out: number[] = [];
   for (const a of p.arms) out.push(a.abduction, a.flexion, a.elbow);
   for (const l of p.legs) out.push(l.abduction, l.flexion, l.knee);
   out.push(p.root.yaw, p.root.pitch, p.root.roll, p.root.x, p.root.z);
+  const t = p.trunk;
+  if (t) {
+    for (const k of TRUNK_PARTS) out.push(t[k].yaw, t[k].pitch, t[k].roll);
+    out.push(t.sway.x, t.sway.y, t.sway.z);
+  } else if (spine) for (let i = 0; i < SPINE_NUMBERS; i++) out.push(0);
+  if (feet) for (const f of p.feet ?? [FOOT_STANDING, FOOT_STANDING]) out.push(f.x, f.y, f.z, f.pitch, f.toe, f.yaw ?? 0, f.orbit ?? 0, f.knee ?? 0);
   return out;
 }
 
-function unflatten(v: readonly number[]): MotionPose {
+/** Quantos números a coluna ocupa em `flatten`: três giros por parte e o deslocamento. */
+const SPINE_NUMBERS = TRUNK_PARTS.length * 3 + 3;
+
+/** Lê a coluna de `SPINE_NUMBERS` números a partir de `i`, na ordem de `flatten`. */
+function readTrunk(v: readonly number[], i: number): TrunkPose {
+  const turn = (k: number): TrunkAngles => ({ yaw: v[i + k * 3]!, pitch: v[i + k * 3 + 1]!, roll: v[i + k * 3 + 2]! });
+  return { pelvis: turn(0), waist: turn(1), chest: turn(2), neck: turn(3), head: turn(4), sway: { x: v[i + 15]!, y: v[i + 16]!, z: v[i + 17]! } };
+}
+
+function unflatten(v: readonly number[], { spine, feet }: Extras): MotionPose {
   const a = (i: number) => arm(v[i]!, v[i + 1]!, v[i + 2]!);
   const l = (i: number) => leg(v[i]!, v[i + 1]!, v[i + 2]!);
-  return { arms: [a(0), a(3)], legs: [l(6), l(9)], root: { yaw: v[12]!, pitch: v[13]!, roll: v[14]!, x: v[15]!, z: v[16]! } };
+  const at = spine ? 17 + SPINE_NUMBERS : 17;
+  const f = (i: number): FootPath => ({ x: v[i]!, y: v[i + 1]!, z: v[i + 2]!, pitch: v[i + 3]!, toe: v[i + 4]!, yaw: v[i + 5]!, orbit: v[i + 6]!, knee: v[i + 7]! });
+  return { arms: [a(0), a(3)], legs: [l(6), l(9)], root: { yaw: v[12]!, pitch: v[13]!, roll: v[14]!, x: v[15]!, z: v[16]! }, ...(spine ? { trunk: readTrunk(v, 17) } : {}), ...(feet ? { feet: [f(at), f(at + 8)] as const } : {}) };
 }
 
 /**
@@ -189,22 +250,23 @@ function unflatten(v: readonly number[]): MotionPose {
  */
 export function motionPose(clip: MotionClip, t: number): MotionPose {
   const keys = clip.keys;
-  if (!(t > 0)) return unflatten(flatten(keys[0]!.pose));
-  if (t >= motionDuration(clip)) return unflatten(flatten(keys.at(-1)!.pose));
+  const still = !(t > 0) ? keys[0]!.pose : t >= motionDuration(clip) ? keys.at(-1)!.pose : null;
+  if (still) return unflatten(flatten(still), extrasOf([still]));
   let k = 0;
   while (k < keys.length - 2 && keys[k + 1]!.t <= t) k++;
   const k0 = keys[k]!;
   const k1 = keys[k + 1]!;
   const u = (t - k0.t) / (k1.t - k0.t);
-  const p1 = flatten(k0.pose);
-  const p2 = flatten(k1.pose);
+  const extras = extrasOf(keys.map((key) => key.pose));
+  const p1 = flatten(k0.pose, extras);
+  const p2 = flatten(k1.pose, extras);
   // Tangentes monotônicas (Fritsch-Carlson, como a pchip): a curva nunca passa de um quadro-chave.
   // Onde a pose para (dois quadros iguais) ou vira, a tangente é zero; zero também nas pontas do clipe.
   const tangent = (i: number) => {
     if (i <= 0 || i >= keys.length - 1) return p1.map(() => 0);
-    const a = flatten(keys[i - 1]!.pose);
-    const c = flatten(keys[i]!.pose);
-    const b = flatten(keys[i + 1]!.pose);
+    const a = flatten(keys[i - 1]!.pose, extras);
+    const c = flatten(keys[i]!.pose, extras);
+    const b = flatten(keys[i + 1]!.pose, extras);
     const h0 = keys[i]!.t - keys[i - 1]!.t;
     const h1 = keys[i + 1]!.t - keys[i]!.t;
     return c.map((x, j) => {
@@ -226,7 +288,8 @@ export function motionPose(clip: MotionClip, t: number): MotionPose {
   const h10 = u3 - 2 * u2 + u;
   const h01 = -2 * u3 + 3 * u2;
   const h11 = u3 - u2;
-  return unflatten(p1.map((x, j) => h00 * x + h10 * span * m1[j]! + h01 * p2[j]! + h11 * span * m2[j]!));
+  const at = unflatten(p1.map((x, j) => h00 * x + h10 * span * m1[j]! + h01 * p2[j]! + h11 * span * m2[j]!), extras);
+  return clip.body ? { ...at, ...clip.body(t, at) } : at;
 }
 
 // ---------------------------------------------------------------------------
@@ -305,14 +368,17 @@ function transformBody(body: Body, m: Mat3, offset: Vec3): Body {
       out.nz = m[6] * nx + m[7] * ny + m[8] * nz;
     },
   };
-  const src = body.mesh.positions;
-  const positions = new Float32Array(src.length);
-  for (let i = 0; i < src.length; i += 3) {
-    const v = apply(m, { x: src[i]!, y: src[i + 1]!, z: src[i + 2]! });
-    positions[i] = v.x + offset.x;
-    positions[i + 1] = v.y + offset.y;
-    positions[i + 2] = v.z + offset.z;
-  }
+  const turned = (src: Float32Array): Float32Array => {
+    const out = new Float32Array(src.length);
+    for (let i = 0; i < src.length; i += 3) {
+      const v = apply(m, { x: src[i]!, y: src[i + 1]!, z: src[i + 2]! });
+      out[i] = v.x + offset.x;
+      out[i + 1] = v.y + offset.y;
+      out[i + 2] = v.z + offset.z;
+    }
+    return out;
+  };
+  const positions = turned(body.mesh.positions);
   const move = (p: Vec3): Vec3 => {
     const v = apply(m, p);
     return { x: v.x + offset.x, y: v.y + offset.y, z: v.z + offset.z };
@@ -322,13 +388,26 @@ function transformBody(body: Body, m: Mat3, offset: Vec3): Body {
   return {
     ...body,
     collider,
-    mesh: { positions, indices: body.mesh.indices },
+    // O body e a pele recolhida andam junto: sem eles, a tela desenhava a pele crua nos clipes que giram o corpo.
+    mesh: { ...body.mesh, positions, ...(body.mesh.display ? { display: turned(body.mesh.display) } : {}) },
     landmarks: {
       ...l,
       shoulderPoints: { left: move(l.shoulderPoints.left), right: move(l.shoulderPoints.right) },
       legs: { left: axis(l.legs.left), right: axis(l.legs.right) },
       arms: { left: axis(l.arms.left), right: axis(l.arms.right) },
     },
+    ...(body.trunk
+      ? {
+          trunk: {
+            bent: body.trunk.bent,
+            toRest: (p: Vec3) => body.trunk!.toRest(applyT(m, { x: p.x - offset.x, y: p.y - offset.y, z: p.z - offset.z })),
+            toPosed: (p: Vec3) => move(body.trunk!.toPosed(p)),
+          },
+        }
+      : {}),
+    ...(body.feet ? { feet: body.feet.map((f) => ({ ankle: move(f.ankle), heel: move(f.heel), ball: move(f.ball), tip: move(f.tip) })) } : {}),
+    // A cabeça que olha em volta gira no corpo sem o giro: os clipes que a usam não têm (`look`).
+    ...(body.head ? { head: { ...body.head, neck: move(body.head.neck), head: move(body.head.head) } } : {}),
   };
 }
 
@@ -444,10 +523,12 @@ export function motionSeat(clip: MotionClip, table: Record<string, number>, over
 export function bodySeat(body: Body): Seat {
   const [hipL, kneeL] = body.landmarks.legs.left;
   const hip = body.landmarks.hip;
+  // As seções são as do corpo reto: com a bacia levada para trás, o banco vai junto.
+  const back = body.trunk?.bent ? hipL!.z - body.trunk.toRest(hipL!).z : 0;
   const box = {
     minX: -hip.halfWidth * 1.2,
     maxX: hip.halfWidth * 1.2,
-    minZ: hip.centerZ - hip.halfDepth * 1.1,
+    minZ: hip.centerZ + back - hip.halfDepth * 1.1,
     maxZ: hipL!.z + (kneeL!.z - hipL!.z) * 0.6,
   };
   // O fundo do corpo sobre o banco (o bumbum fica abaixo da coxa): descendo pelo colisor em vários pontos da caixa.
@@ -472,7 +553,7 @@ export function motionSeatWith(clip: MotionClip, builder: BodyBuilder): Seat | n
   // A pose mais baixa do clipe (o quadril mais perto do chão).
   let best: Body | null = null;
   for (const k of clip.keys) {
-    const b = posedWith(builder, k.pose, { mesh: false }).body;
+    const b = posedWith(builder, motionPose(clip, k.t), { mesh: false }).body;
     if (!best || b.landmarks.legs.left[0]!.y < best.landmarks.legs.left[0]!.y) best = b;
   }
   return bodySeat(best!);
@@ -535,21 +616,29 @@ export function bodyBones(body: Body): Bone[] {
   // A cabeça segue o tronco: o osso passa do ombro (o pescoço e a cabeça andam junto).
   const head = { x: shoulders.x + (shoulders.x - pelvis.x) * 0.45, y: shoulders.y + (shoulders.y - pelvis.y) * 0.45, z: shoulders.z + (shoulders.z - pelvis.z) * 0.45 };
   const bones: Bone[] = [{ a: pelvis, b: head }];
+  const guided = body.feet;
   for (const chain of [l.arms.left, l.arms.right, l.legs.left, l.legs.right]) {
     const [j0, j1, j2] = chain;
     if (!j0 || !j1 || !j2) continue;
     const tip = { x: j2.x + (j2.x - j1.x) * 0.5, y: j2.y + (j2.y - j1.y) * 0.5, z: j2.z + (j2.z - j1.z) * 0.5 };
-    bones.push({ a: j0, b: j1 }, { a: j1, b: j2 }, { a: j2, b: tip });
+    bones.push({ a: j0, b: j1 }, { a: j1, b: j2 });
+    // O pé guiado gira: em vez da ponta da canela, os ossos dele (embaixo).
+    if (!guided || chain === l.arms.left || chain === l.arms.right) bones.push({ a: j2, b: tip });
   }
+  for (const f of guided ?? []) bones.push({ a: f.ankle, b: f.heel }, { a: f.heel, b: f.ball }, { a: f.ball, b: f.tip });
   return bones;
 }
 
 /**
  * Quanto a superfície anda perto de (x, y, z) entre duas poses: o andar do
  * ponto mais perto no osso mais perto (a pele acompanha o osso). `steps`
- * divide o andar (por subpasso). Ossos em número diferente: parado.
+ * divide o andar (por subpasso). Ossos em número diferente: parado. `trunk`:
+ * o tronco das duas poses; com a coluna dobrada, o ponto mais perto do osso do
+ * tronco anda o que a pele andou ali (o mesmo ponto do corpo nas duas poses).
  */
-export function boneStep(before: readonly Bone[], after: readonly Bone[], steps: number): (x: number, y: number, z: number, out?: Vec3) => Vec3 {
+export function boneStep(before: readonly Bone[], after: readonly Bone[], steps: number, trunk?: { before: Body["trunk"]; after: Body["trunk"] }): (x: number, y: number, z: number, out?: Vec3) => Vec3 {
+  // Com a coluna dobrada, a pele do tronco gira: um osso só não diz quanto ela anda de cada lado.
+  const spine = trunk?.before && trunk.after && (trunk.before.bent || trunk.after.bent) ? { before: trunk.before, after: trunk.after } : null;
   const zero = { x: 0, y: 0, z: 0 };
   if (before.length !== after.length || before.length === 0) return () => zero;
   const k = 1 / Math.max(1, steps);
@@ -581,6 +670,13 @@ export function boneStep(before: readonly Bone[], after: readonly Bone[], steps:
         at = i;
         s = t;
       }
+    }
+    if (spine && at === 0) {
+      const was = spine.before.toPosed(spine.after.toRest({ x, y, z }));
+      out.x = (x - was.x) * k;
+      out.y = (y - was.y) * k;
+      out.z = (z - was.z) * k;
+      return out;
     }
     const p = before[at]!;
     const q = after[at]!;

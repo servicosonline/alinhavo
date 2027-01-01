@@ -170,6 +170,26 @@ export type PlatformInvoiceRow = {
 /** Desconto da indicação: percentual (0–100) ou valor fixo em centavos. */
 export type DiscountKind = "percentual" | "fixo";
 export type ReferralStatus = "cadastrado" | "pagou" | "recusada";
+export type ReferralCreditRow = {
+  id: string;
+  side: "quem_indicou" | "indicado";
+  kind: DiscountKind;
+  value: number;
+  months: number;
+  months_used: number;
+  /** Mensalidades numa fatura ainda não paga. */
+  months_open: number;
+  status: "pendente" | "aplicado" | "cancelado";
+  livemode: boolean;
+  /** Paga alguma organização agora? */
+  paying: boolean;
+  created_at: string;
+  /** Teto por mensalidade do dia em que nasceu; null só no de teste. */
+  cap_cents: number | null;
+  /** Ainda não pode ser usado: na espera, ou a pessoa indicada está com pagamento atrasado. */
+  waiting: boolean;
+  release_at: string | null;
+};
 export type ReferralSettingsRow = {
   id: boolean;
   enabled: boolean;
@@ -179,6 +199,8 @@ export type ReferralSettingsRow = {
   referred_kind: DiscountKind;
   referred_value: number;
   referred_months: number;
+  month_cap_cents: number;
+  year_limit: number;
   updated_by: string | null;
   updated_at: string;
 };
@@ -1257,7 +1279,7 @@ export type Database = {
         Relationships: [];
       };
       referrals: {
-        Row: { id: string; referrer_id: string | null; referred_id: string; code: string; status: ReferralStatus; reason: string | null; created_at: string; paid_at: string | null };
+        Row: { id: string; referrer_id: string | null; referred_id: string; code: string; status: ReferralStatus; created_at: string; paid_at: string | null };
         Insert: never;
         Update: never;
         Relationships: [];
@@ -1265,7 +1287,9 @@ export type Database = {
       referral_rewards: {
         Row: {
           id: string;
-          referral_id: string;
+          /** null só no crédito de teste (livemode = false). */
+          referral_id: string | null;
+          livemode: boolean;
           user_id: string | null;
           side: "quem_indicou" | "indicado";
           kind: DiscountKind;
@@ -1720,7 +1744,7 @@ export type Database = {
       ai_tool_start: { Args: { p_org_id: string; p_tool: string }; Returns: undefined };
       org_plan_status: {
         Args: { p_org_id: string };
-        Returns: { plan_id: string; status: SubscriptionStatus; trial_ends_at: string | null; days_left: number | null; seats: number; payment_due_at: string | null; billing: "mensal" | "anual" | null }[];
+        Returns: { plan_id: string; status: SubscriptionStatus; trial_ends_at: string | null; days_left: number | null; seats: number; payment_due_at: string | null; billing: "mensal" | "anual" | null; paid_until: string | null }[];
       };
       save_billing_details: {
         Args: {
@@ -1738,7 +1762,7 @@ export type Database = {
         };
         Returns: undefined;
       };
-      begin_checkout: { Args: { p_org_id: string; p_livemode: boolean }; Returns: { customer_id: string | null; session_id: string | null }[] };
+      begin_checkout: { Args: { p_org_id: string; p_livemode: boolean; p_method?: "cartao" | "pix" | "pix-assentos" }; Returns: { customer_id: string | null; session_id: string | null }[] };
       billing_account: {
         Args: { p_org_id: string; p_livemode: boolean };
         Returns: { customer_id: string; subscription_id: string; provider_status: string; alive: boolean }[];
@@ -1746,6 +1770,10 @@ export type Database = {
       billing_founder: {
         Args: { p_org_id: string; p_livemode: boolean };
         Returns: { founder_number: number | null; founder_until: string | null; founder_price: boolean }[];
+      };
+      billing_pix: {
+        Args: { p_org_id: string; p_livemode: boolean };
+        Returns: { starts_on: string; ends_on: string; plan_id: string; seats: number; stylist_seats: number }[];
       };
       platform_founders: { Args: Record<never, never>; Returns: { founder_number: number; org_id: string | null; founder_until: string }[] };
       swap_checkout: { Args: { p_org_id: string; p_session_id: string }; Returns: string | null };
@@ -2071,6 +2099,7 @@ export type Database = {
         Args: Record<string, never>;
         Returns: { id: string; email_hint: string; status: ReferralStatus; created_at: string; paid_at: string | null; reward_status: string | null }[];
       };
+      my_referral_credits: { Args: Record<string, never>; Returns: ReferralCreditRow[] };
       platform_invoices: { Args: { p_filter: InvoiceFilter }; Returns: PlatformInvoiceRow[] };
       platform_resolve_invoice: {
         Args: { p_id: string; p_series: string | null; p_number: string | null; p_issued_on: string | null; p_skip_reason: string | null };
@@ -2086,9 +2115,13 @@ export type Database = {
           p_referred_kind: DiscountKind;
           p_referred_value: number;
           p_referred_months: number;
+          p_month_cap_cents?: number | null;
+          p_year_limit?: number | null;
         };
         Returns: undefined;
       };
+      platform_referral_credits: { Args: Record<string, never>; Returns: (Omit<ReferralCreditRow, "paying"> & { email: string | null })[] };
+      platform_cancel_referral_credit: { Args: { p_id: string; p_reason: string }; Returns: undefined };
       platform_referrals: {
         Args: { p_limit?: number };
         Returns: {

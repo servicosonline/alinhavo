@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { Loading, NotConfigured, PageHeader } from "@/components/page-shell";
+import { EmptyState, Loading, NotConfigured, PageHeader } from "@/components/page-shell";
 import { ui } from "@/components/ui";
 import { requirePlatform } from "@/lib/admin-server";
 import { AUDIENCE_STATUS, AUDIENCES } from "@/lib/notifications";
@@ -49,7 +49,7 @@ async function Notificacoes() {
             Enviadas
           </h2>
           {!sent?.length ? (
-            <p className={ui.muted}>Nenhuma notificação enviada ainda.</p>
+            <EmptyState character="tesourinha" title="Nenhuma notificação enviada ainda" />
           ) : (
             <ul className={ui.list}>
               {sent.map((n) => (
