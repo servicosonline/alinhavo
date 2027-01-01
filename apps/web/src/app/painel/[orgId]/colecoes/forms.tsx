@@ -6,6 +6,7 @@ import { HiddenField } from "@/components/hidden-field";
 import { SubmitButton } from "@/components/submit-button";
 import { ui } from "@/components/ui";
 import { PRODUCT_MIX_LABEL, PRODUCT_MIX_TIERS } from "@/lib/collection";
+import { keepFormOnFailure } from "@/lib/form-connection";
 import { formatMoney } from "@/lib/money";
 import { createCollection, createMilestone, createProduct, updateCollection } from "./actions";
 
@@ -109,7 +110,7 @@ export function CreateMilestoneForm({
   collectionId: string;
   team: { user_id: string; label: string }[];
 }) {
-  const [state, action, pending] = useActionState(createMilestone.bind(null, orgId, collectionId), undefined);
+  const [state, action, pending] = useActionState(keepFormOnFailure(createMilestone.bind(null, orgId, collectionId)), undefined);
   return (
     <ActionForm action={action} state={state} pending={pending} className="grid gap-3 sm:grid-cols-2" data-form="etapa">
       <label className="block sm:col-span-2">

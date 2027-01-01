@@ -41,11 +41,7 @@ import { loadPatternSizes } from "@/lib/pattern-sizes";
 import { PlanLock } from "@/components/plan-lock";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
-import {
-  acceptSuggestedStatus,
-  setProductDue,
-} from "../../colecoes/actions";
-import { ProductPatternForm, ProductStatusForm } from "../../colecoes/product-forms";
+import { ProductDueForm, ProductPatternForm, ProductStatusForm, SuggestedStatusForm } from "../../colecoes/product-forms";
 import { NarrowRollOverrides, PilotOverrides } from "../../producao/pilot-overrides";
 import { DueChip } from "../../colecoes/[collectionId]/products-view";
 import { deleteTrim, setProductFabric } from "../actions";
@@ -62,6 +58,7 @@ import {
   ReissueAndPilotForm,
   TechPackAccess,
   TrimForm,
+  TrimPriceForm,
 } from "./tech-pack-parts";
 import { Comments } from "./comments";
 import { ProductTexts } from "./product-texts";
@@ -614,26 +611,21 @@ async function Produto({
       {!planAllows(plan, "colecao") && <PlanLock feature="colecao" />}
 
       {suggested && (
-        <form
-          action={acceptSuggestedStatus}
-          className={`${ui.success} flex flex-wrap items-center justify-between gap-2 text-sm`}
-          data-suggest={suggested}
-        >
-          <input type="hidden" name="orgId" value={orgId} />
-          <input type="hidden" name="back" value={back} />
-          <input type="hidden" name="productId" value={p.id} />
-          <input type="hidden" name="status" value={suggested} />
-          <span>
-            {suggested === "prova"
+        <SuggestedStatusForm
+          orgId={orgId}
+          productId={p.id}
+          back={back}
+          status={suggested}
+          message={
+            suggested === "prova"
               ? behindFitting
                 ? `Já há prova registrada no diário, mas o produto ainda está em ${PRODUCT_STATUS_LABEL[p.status]}.`
                 : "A cliente aprovou o molde no 3D. Falta provar e lacrar a piloto."
-              : "A cliente aprovou o molde. Marcar o produto como aprovado?"}
-          </span>
-          <SubmitButton variant="ghost" pendingText={suggested === "prova" ? "Mandando…" : "Marcando…"}>
-            {suggested === "prova" ? (behindFitting ? "Mudar para Prova" : "Mandar para a prova") : "Marcar como aprovado"}
-          </SubmitButton>
-        </form>
+              : "A cliente aprovou o molde. Marcar o produto como aprovado?"
+          }
+          button={suggested === "prova" ? (behindFitting ? "Mudar para Prova" : "Mandar para a prova") : "Marcar como aprovado"}
+          pendingText={suggested === "prova" ? "Mandando…" : "Marcando…"}
+        />
       )}
 
       <PageTabs
@@ -698,27 +690,7 @@ async function Produto({
               </p>
             )}
             {canEdit && (
-              <form
-                key={`entrega-${p.due_on ?? ""}`}
-                action={setProductDue}
-                className="flex flex-wrap items-end gap-2"
-              >
-                <input type="hidden" name="orgId" value={orgId} />
-                <input type="hidden" name="back" value={back} />
-                <input type="hidden" name="productId" value={p.id} />
-                <label className="block">
-                  <span className={ui.label}>Data de entrega</span>
-                  <input
-                    name="due_on"
-                    type="date"
-                    defaultValue={p.due_on ?? ""}
-                    className={ui.input}
-                  />
-                </label>
-                <SubmitButton variant="ghost" pendingText="…">
-                  Salvar prazo
-                </SubmitButton>
-              </form>
+              <ProductDueForm key={`entrega-${p.due_on ?? ""}`} orgId={orgId} productId={p.id} back={back} dueOn={p.due_on} />
             )}
             <div className="space-y-2">
               <p className="text-sm">
@@ -922,7 +894,7 @@ async function Produto({
                       key={t.id}
                       className="flex flex-wrap items-center justify-between gap-2 py-2"
                     >
-                      <span>
+                      <span className="min-w-0 flex-1">
                         {t.name} · {String(t.quantity).replace(".", ",")} {t.unit}
                         {price != null && (
                           <span className="text-tinta-suave">
@@ -932,14 +904,17 @@ async function Produto({
                         )}
                       </span>
                       {canEdit && !sealed && (
-                        <form action={deleteTrim}>
-                          <input type="hidden" name="orgId" value={orgId} />
-                          <input type="hidden" name="productId" value={p.id} />
-                          <input type="hidden" name="trimId" value={t.id} />
-                          <SubmitButton variant="ghost" pendingText="…">
-                            Tirar
-                          </SubmitButton>
-                        </form>
+                        <>
+                          {seeValues && <TrimPriceForm orgId={orgId} productId={p.id} trimId={t.id} name={t.name} priceCents={price ?? null} />}
+                          <form action={deleteTrim}>
+                            <input type="hidden" name="orgId" value={orgId} />
+                            <input type="hidden" name="productId" value={p.id} />
+                            <input type="hidden" name="trimId" value={t.id} />
+                            <SubmitButton variant="ghost" pendingText="…">
+                              Tirar
+                            </SubmitButton>
+                          </form>
+                        </>
                       )}
                     </li>
                   );
