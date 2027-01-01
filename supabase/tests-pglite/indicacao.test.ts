@@ -1,7 +1,7 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { as, createDb, createUser, type User } from "./db";
-import { entrarComo, novaOrg } from "./helpers";
+import { cpfDe, entrarComo, novaOrg } from "./helpers";
 
 let db: PGlite;
 
@@ -35,9 +35,15 @@ const codigo = (u: User) => as(db, u, async (q) => (await q.query<{ c: string }>
 const ligar = (u: User, code: string) =>
   as(db, u, async (q) => (await q.query<{ r: string }>("select public.claim_referral($1) as r", [code])).rows[0]!.r);
 async function pagou(u: User) {
+  const fatura = `in_${++seq}`;
+  await db.query(
+    `insert into public.billing_invoices (id, amount_cents, currency, livemode, paid_at, customer)
+     values ($1, 11900, 'brl', false, now(), jsonb_build_object('document_type', 'cpf', 'document', $2::text))`,
+    [fatura, cpfDe(seq)],
+  );
   await db.exec("set role service_role");
   try {
-    return (await db.query<{ r: string }>("select public.referral_mark_paid($1) as r", [u.id])).rows[0]!.r;
+    return (await db.query<{ r: string }>("select public.referral_mark_paid($1, null, $2) as r", [u.id, fatura])).rows[0]!.r;
   } finally {
     await db.exec("reset role");
   }
@@ -109,7 +115,7 @@ describe("indicação de amigos", () => {
     const a = await novo("a");
     const b = await novo("b");
     await ligar(b, await codigo(a));
-    await expect(as(db, b, (q) => q.query("select public.referral_mark_paid($1)", [b.id]))).rejects.toThrow(/permission denied/);
+    await expect(as(db, b, (q) => q.query("select public.referral_mark_paid($1, null, 'in_x')", [b.id]))).rejects.toThrow(/permission denied/);
     await expect(as(db, b, (q) => q.query("update public.referrals set status = 'pagou' where referred_id = $1", [b.id]))).rejects.toThrow(
       /permission denied/,
     );
@@ -139,7 +145,7 @@ describe("indicação de amigos", () => {
       await expect(as(db, u, (q) => q.query("select public.platform_set_referral_settings(true, 'percentual', 10, 1, 'fixo', 0, 1)"))).rejects.toThrow(/superadmin dono/);
     }
     await expect(regras(true, 150)).rejects.toThrow(/fora do limite/);
-    await expect(regras(true, 10, 200000)).rejects.toThrow(/fora do limite/);
+    await expect(regras(true, 10, 200000)).rejects.toThrow(/passa do teto/);
     const audit = await db.query<{ n: number }>("select count(*)::int as n from public.platform_audit where action = 'indicacao_regras'");
     expect(audit.rows[0]!.n).toBeGreaterThan(0);
     // O suporte lê a lista; quem não é admin, não.

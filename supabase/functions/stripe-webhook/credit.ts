@@ -16,6 +16,8 @@
 export const CREATED_EVENT = "invoice.created";
 /** A fatura não vai mais ser paga: o crédito volta para a pessoa. */
 export const DEAD_EVENTS: readonly string[] = ["invoice.voided", "invoice.marked_uncollectible", "invoice.deleted"];
+/** O dinheiro voltou (ou pode voltar): o crédito que aquele pagamento fez nascer é cancelado. */
+export const REFUND_EVENTS: readonly string[] = ["charge.refunded", "charge.dispute.created"];
 export const DISCOUNT_LABEL = "Desconto por indicação";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -52,7 +54,11 @@ export type CreditDeps = {
   reserve(args: Reserve): Promise<number>;
   invoiceOpen(invoiceId: string): Promise<boolean>;
   settle(invoiceId: string, used: boolean): Promise<string>;
+  /** Cancela os créditos que nasceram desta cobrança. */
+  refund(invoiceId: string): Promise<string>;
   /** Stripe. */
+  /** As faturas pagas por este pagamento (a cobrança não diz mais de qual fatura é). */
+  invoicesOf(paymentIntentId: string): Promise<string[]>;
   invoice(id: string): Promise<DraftInvoice>;
   /** Todas as linhas, não só as primeiras que vêm na fatura. */
   lines(id: string): Promise<InvoiceLine[]>;
@@ -118,4 +124,15 @@ export async function applyCredit(notice: InvoiceNotice, deps: CreditDeps): Prom
 export async function settleCredit(invoiceId: string, deps: CreditDeps): Promise<string | null> {
   if (!(await deps.invoiceOpen(invoiceId))) return null;
   return deps.settle(invoiceId, await hasDiscount(invoiceId, deps));
+}
+
+/** A cobrança devolvida ou a contestação, como vêm no aviso. */
+export type RefundNotice = { refunded?: unknown; payment_intent?: string | { id: string } | null };
+
+/** Devolução inteira ou contestação. A parcial não conta: pode ser um acerto de equipe. */
+export async function cancelRefunded(type: string, notice: RefundNotice, deps: CreditDeps): Promise<string> {
+  if ((type === "charge.refunded" && notice.refunded !== true) || !notice.payment_intent) return "ignorado";
+  let out = "sem-credito";
+  for (const id of await deps.invoicesOf(idOf(notice.payment_intent))) if ((await deps.refund(id)) === "cancelado") out = "cancelado";
+  return out;
 }

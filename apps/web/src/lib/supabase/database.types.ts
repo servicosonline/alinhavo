@@ -184,6 +184,11 @@ export type ReferralCreditRow = {
   /** Paga alguma organização agora? */
   paying: boolean;
   created_at: string;
+  /** Teto por mensalidade do dia em que nasceu; null só no de teste. */
+  cap_cents: number | null;
+  /** Ainda não pode ser usado: na espera, ou a pessoa indicada está com pagamento atrasado. */
+  waiting: boolean;
+  release_at: string | null;
 };
 export type ReferralSettingsRow = {
   id: boolean;
@@ -194,6 +199,8 @@ export type ReferralSettingsRow = {
   referred_kind: DiscountKind;
   referred_value: number;
   referred_months: number;
+  month_cap_cents: number;
+  year_limit: number;
   updated_by: string | null;
   updated_at: string;
 };
@@ -1272,7 +1279,7 @@ export type Database = {
         Relationships: [];
       };
       referrals: {
-        Row: { id: string; referrer_id: string | null; referred_id: string; code: string; status: ReferralStatus; reason: string | null; created_at: string; paid_at: string | null };
+        Row: { id: string; referrer_id: string | null; referred_id: string; code: string; status: ReferralStatus; created_at: string; paid_at: string | null };
         Insert: never;
         Update: never;
         Relationships: [];
@@ -2104,9 +2111,13 @@ export type Database = {
           p_referred_kind: DiscountKind;
           p_referred_value: number;
           p_referred_months: number;
+          p_month_cap_cents?: number | null;
+          p_year_limit?: number | null;
         };
         Returns: undefined;
       };
+      platform_referral_credits: { Args: Record<string, never>; Returns: (Omit<ReferralCreditRow, "paying"> & { email: string | null })[] };
+      platform_cancel_referral_credit: { Args: { p_id: string; p_reason: string }; Returns: undefined };
       platform_referrals: {
         Args: { p_limit?: number };
         Returns: {

@@ -3,8 +3,9 @@ import { Suspense } from "react";
 import { Loading, NotConfigured, PageHeader } from "@/components/page-shell";
 import { ui } from "@/components/ui";
 import { requirePlatform } from "@/lib/admin-server";
-import { REFERRAL_STATUS_LABEL } from "@/lib/referral";
+import { REFERRAL_STATUS_LABEL, creditLabel, describeDiscount } from "@/lib/referral";
 import { getSupabaseConfig } from "@/lib/supabase/config";
+import { CancelCredit } from "./cancel-credit";
 import { ReferralSettingsForm } from "./settings-form";
 
 export const metadata: Metadata = { title: "Indicações · Superadmin" };
@@ -23,9 +24,10 @@ const dia = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", da
 /** Regras do programa de indicação (o dono muda) e todas as indicações, com o status de cada uma. */
 async function Indicacoes() {
   const { supabase, role } = await requirePlatform("/painel/admin/indicacoes");
-  const [{ data: settings }, { data: referrals, error }] = await Promise.all([
+  const [{ data: settings }, { data: referrals, error }, { data: credits, error: creditsError }] = await Promise.all([
     supabase.from("referral_settings").select("*").maybeSingle(),
     supabase.rpc("platform_referrals", { p_limit: 200 }),
+    supabase.rpc("platform_referral_credits"),
   ]);
   const rows = referrals ?? [];
   const paid = rows.filter((r) => r.status === "pagou").length;
@@ -35,7 +37,7 @@ async function Indicacoes() {
       <PageHeader
         eyebrow="Superadmin"
         title="Indicações"
-        description="O desconto de quem indica e de quem é indicado. Ele entra sozinho na próxima renovação de quem ganhou."
+        description="O desconto de quem indica e de quem é indicado. Depois da espera, ele entra sozinho na renovação de quem ganhou."
       />
       {settings && <ReferralSettingsForm settings={settings} canEdit={role === "dono"} />}
       <section className="space-y-3" aria-labelledby="lista-indicacoes">
@@ -64,9 +66,8 @@ async function Indicacoes() {
                     <td className="px-4 py-2">{r.referrer_email ?? "(conta apagada)"}</td>
                     <td className="px-4 py-2">{r.referred_email ?? "—"}</td>
                     <td className="px-4 py-2">
-                      <span className={r.status === "recusada" ? ui.tagAlert : ui.tag} title={r.reason ?? undefined}>
-                        {REFERRAL_STATUS_LABEL[r.status]}
-                      </span>
+                      <span className={r.status === "recusada" ? ui.tagAlert : ui.tag}>{REFERRAL_STATUS_LABEL[r.status]}</span>
+                      {r.reason && <p className="mt-1 text-xs text-tinta-suave">{r.reason}</p>}
                     </td>
                     <td className="px-4 py-2 text-tinta-suave">{dia.format(new Date(r.created_at))}</td>
                     <td className="px-4 py-2 text-tinta-suave">{r.rewards}</td>
@@ -75,6 +76,37 @@ async function Indicacoes() {
               </tbody>
             </table>
           </div>
+        )}
+      </section>
+      <section className="space-y-3" aria-labelledby="lista-descontos">
+        <h2 id="lista-descontos" className={ui.eyebrow}>
+          Descontos ganhos
+        </h2>
+        {creditsError || !credits ? (
+          <p className={ui.error}>Não foi possível carregar os descontos.</p>
+        ) : credits.length === 0 ? (
+          <p className={ui.muted}>Ninguém ganhou desconto ainda.</p>
+        ) : (
+          <ul className={ui.list} data-referral-credits>
+            {credits.map((c) => (
+              <li key={c.id} className="space-y-1 px-4 py-3 text-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="min-w-0 break-words">{c.email ?? "(conta apagada)"}</span>
+                  <span className="flex items-center gap-2">
+                    {!c.livemode && <span className={ui.tag}>Teste</span>}
+                    <span className={c.status === "cancelado" ? ui.tagAlert : ui.tag}>{creditLabel(c)}</span>
+                  </span>
+                </div>
+                <p className="text-xs text-tinta-suave">
+                  {describeDiscount(c.kind, c.value, c.months, c.cap_cents)}, {c.side === "indicado" ? "por ter vindo indicado" : "por indicar"}, em{" "}
+                  {dia.format(new Date(c.created_at))}.
+                  {c.waiting && c.release_at && ` Espera até ${dia.format(new Date(c.release_at))}.`}
+                  {c.months_open > 0 && " Está numa cobrança em aberto."}
+                </p>
+                {role === "dono" && c.status === "pendente" && <CancelCredit id={c.id} who={c.email ?? "A pessoa"} />}
+              </li>
+            ))}
+          </ul>
         )}
       </section>
     </div>

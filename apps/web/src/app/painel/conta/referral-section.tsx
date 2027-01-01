@@ -1,6 +1,6 @@
 import { ui } from "@/components/ui";
 import { getOrigin } from "@/lib/origin";
-import { REFERRAL_DAYS, REFERRAL_STATUS_LABEL, creditView, referralRules, whatsappShareUrl } from "@/lib/referral";
+import { REFERRAL_DAYS, REFERRAL_STATUS_LABEL, REFERRAL_WAIT_DAYS, creditView, referralRules, whatsappShareUrl } from "@/lib/referral";
 import { createClient } from "@/lib/supabase/server";
 import type { ReferralCreditRow } from "@/lib/supabase/database.types";
 import { CopyLink } from "../[orgId]/copy-link";
@@ -78,8 +78,9 @@ export async function ReferralSection({ cardClass }: { cardClass: string }) {
         {rules.referrer && <p>{rules.referrer}</p>}
         {rules.referred && <p>{rules.referred}</p>}
         <p className="text-xs text-tinta-suave">
-          Vale para conta nova, criada pelo seu link em até {REFERRAL_DAYS} dias. O desconto é garantido quando a pessoa fizer o primeiro
-          pagamento e entra na renovação, um por mensalidade. No plano anual, cada mensalidade é 1/12 do valor do ano.
+          Vale para conta nova, criada pelo seu link em até {REFERRAL_DAYS} dias. Não vale para quem já é ou já foi cliente, nem para a mesma
+          pessoa ou empresa. O desconto é liberado {REFERRAL_WAIT_DAYS} dias depois do primeiro pagamento, se a pessoa indicada continuar
+          assinando, e entra na renovação, um por mensalidade. No plano anual, cada mensalidade é 1/12 do valor do ano.
           Regras provisórias, sujeitas ao regulamento do programa.
         </p>
       </div>
