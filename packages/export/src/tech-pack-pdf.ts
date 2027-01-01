@@ -34,11 +34,29 @@ function ensure(ctx: Ctx, height: number) {
   ctx.y = PAGE.h - MARGIN;
 }
 
-function text(ctx: Ctx, value: string, opts: { size?: number; bold?: boolean; color?: ReturnType<typeof rgb>; x?: number } = {}) {
+type TextOpts = { size?: number; bold?: boolean; color?: ReturnType<typeof rgb>; x?: number };
+
+/** Uma frase, quebrada se não couber até a margem direita; o que cabe sai como veio, com os espaços dos separadores. */
+function text(ctx: Ctx, value: string, opts: TextOpts = {}) {
   const size = opts.size ?? 10;
-  ensure(ctx, size + 4);
-  ctx.page.drawText(winAnsiSafe(value), { x: opts.x ?? MARGIN, y: ctx.y - size, size, font: opts.bold ? ctx.bold : ctx.font, color: opts.color ?? INK });
-  ctx.y -= size + 4;
+  const x = opts.x ?? MARGIN;
+  const font = opts.bold ? ctx.bold : ctx.font;
+  const max = PAGE.w - MARGIN - x;
+  const draw = (line: string) => {
+    ensure(ctx, size + 4);
+    ctx.page.drawText(line, { x, y: ctx.y - size, size, font, color: opts.color ?? INK });
+    ctx.y -= size + 4;
+  };
+  let line = "";
+  // Os separadores ficam (posições ímpares): quebra só entre palavras, e o "   ·   " não encolhe.
+  for (const [i, part] of winAnsiSafe(value).split(/( +)/).entries()) {
+    if (i % 2 === 0 && line.trim() && font.widthOfTextAtSize(line + part, size) > max) {
+      // O separador que ficaria no fim da linha sai.
+      draw(line.replace(/[ ·]+$/, ""));
+      line = part;
+    } else line += part;
+  }
+  draw(line);
 }
 
 function heading(ctx: Ctx, value: string) {
@@ -49,18 +67,10 @@ function heading(ctx: Ctx, value: string) {
   ctx.y -= 6;
 }
 
-/** Texto corrido quebrado na largura da página (as quebras de linha do texto são mantidas). */
+/** Texto corrido (as quebras de linha do texto são mantidas). */
 function paragraph(ctx: Ctx, value: string, size = 9.5) {
-  const max = PAGE.w - 2 * MARGIN;
-  for (const raw of winAnsiSafe(value).split("\n")) {
-    let line = "";
-    for (const word of raw.split(/\s+/).filter(Boolean)) {
-      const next = line ? `${line} ${word}` : word;
-      if (line && ctx.font.widthOfTextAtSize(next, size) > max) {
-        text(ctx, line, { size });
-        line = word;
-      } else line = next;
-    }
+  for (const raw of value.split("\n")) {
+    const line = raw.split(/\s+/).filter(Boolean).join(" ");
     if (line) text(ctx, line, { size });
     else ctx.y -= size / 2;
   }

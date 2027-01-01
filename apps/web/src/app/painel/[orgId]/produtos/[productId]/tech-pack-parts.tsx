@@ -6,10 +6,11 @@ import { createContext, use, useActionState, useState, type ReactNode } from "re
 import { ActionForm } from "@/components/action-form";
 import { SubmitButton } from "@/components/submit-button";
 import { ui } from "@/components/ui";
-import { addTrim, generateTechPack, updateOperationalSequence, updatePilotMeasurements, updateProductBriefingAndBanca, updateProductMixPricing, updateProductOperations, updateProductReissueAndPilot } from "../actions";
+import { addTrim, generateTechPack, updateTrimPrice, updateOperationalSequence, updatePilotMeasurements, updateProductBriefingAndBanca, updateProductMixPricing, updateProductOperations, updateProductReissueAndPilot } from "../actions";
 import { PRODUCT_MIX_LABEL, PRODUCT_MIX_TIERS, SKETCH_BOARD_DECISION_LABEL, SKETCH_BOARD_DECISIONS, SOURCING_MODE_LABEL, SOURCING_MODES, type ProductMixTier, type ProductSourcingMode, type SketchBoardDecision } from "@/lib/collection";
 import { HIDDEN_VALUE, TECH_PACK_NEEDS_VALUES } from "@/lib/member-access";
 import { formatMoney } from "@/lib/money";
+import { keepFormOnFailure } from "@/lib/form-connection";
 import { formatCm } from "@/lib/units";
 
 function Feedback({ state }: { state: { error?: string; ok?: string } | undefined }) {
@@ -62,6 +63,35 @@ export function TrimForm({ orgId, productId, canSeeValues }: { orgId: string; pr
         <Feedback state={state} />
       </div>
     </ActionForm>
+  );
+}
+
+/** O preço de um aviamento, na linha dele. Aberto, o formulário ocupa a largura toda. */
+export function TrimPriceForm({ orgId, productId, trimId, name, priceCents }: { orgId: string; productId: string; trimId: string; name: string; priceCents: number | null }) {
+  const [state, action, pending] = useActionState(keepFormOnFailure(updateTrimPrice.bind(null, orgId, productId, trimId)), undefined);
+  return (
+    <details className="open:order-last open:basis-full" data-trim-price>
+      <summary className={`${ui.buttonGhost} cursor-pointer list-none`}>{priceCents === null ? "Pôr preço" : "Mudar preço"}</summary>
+      <ActionForm action={action} state={state} pending={pending} resetOnOk={false} className="mt-2 flex flex-wrap items-end gap-2" data-form="preco-aviamento">
+        <label className="block">
+          <span className={ui.label}>Preço unit. (R$)</span>
+          <input
+            name="price"
+            inputMode="decimal"
+            aria-label={`Preço unitário de ${name} (R$)`}
+            defaultValue={priceCents === null ? "" : formatMoney(priceCents).replace(/^R\$\s*/, "")}
+            placeholder="Ex.: 2,50"
+            className={ui.input}
+          />
+        </label>
+        <SubmitButton variant="ghost" pendingText="Salvando…">
+          Salvar preço
+        </SubmitButton>
+        <div className="basis-full">
+          <Feedback state={state} />
+        </div>
+      </ActionForm>
+    </details>
   );
 }
 
@@ -565,6 +595,24 @@ export function GenerateTechPack({ orgId, productId, disabledReason }: { orgId: 
         <SubmitButton pendingText="Gerando…">Gerar ficha técnica</SubmitButton>
       )}
       <Feedback state={state} />
+    </ActionForm>
+  );
+}
+
+/**
+ * Piloto lacrada sem a ficha, na aba Provas: um aviso só, com o motivo mais recente (a nova tentativa, o lacre ou a
+ * falta do acesso), e o botão de gerar para quem pode.
+ */
+export function SealPackMissing({ orgId, productId, canEdit, sealError }: { orgId: string; productId: string; canEdit: boolean; sealError: string | undefined }) {
+  const canGenerate = use(CanGenerate);
+  const [state, action, pending] = useActionState(generateTechPack.bind(null, orgId, productId), undefined);
+  const why = !canGenerate ? TECH_PACK_NEEDS_VALUES : (state?.error ?? sealError ?? (canEdit ? "Gere de novo: ela entra neste lacre." : ""));
+  return (
+    <ActionForm action={action} state={state} pending={pending} className="space-y-2" data-form="ficha" data-seal-pack-missing>
+      <p className={`${ui.error} text-sm`} role="alert" data-tech-pack-blocked={canGenerate ? undefined : true}>
+        Piloto lacrada, mas a ficha não saiu. {why}
+      </p>
+      {canEdit && canGenerate && <SubmitButton pendingText="Gerando…">Gerar ficha técnica</SubmitButton>}
     </ActionForm>
   );
 }

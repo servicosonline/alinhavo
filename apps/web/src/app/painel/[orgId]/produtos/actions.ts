@@ -15,7 +15,7 @@ import { MARKER_ROLE_COLUMN, techPackMarker } from "@/lib/encaixe/marker-role";
 import { isHomologationStatus, isSketchBoardDecision, isSourcingMode } from "@/lib/collection";
 import { canSeeValues, getMember } from "@/lib/org-access";
 import { loadProductSources, loadTechPackSources } from "@/lib/product-sources";
-import { mixPricingUpdate, operationsUpdate, sequenceUpdate, trimInsert } from "@/lib/product-writes";
+import { mixPricingUpdate, operationsUpdate, sequenceUpdate, trimInsert, trimPriceUpdate } from "@/lib/product-writes";
 import { isUuid } from "@/lib/ids";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import type { Json } from "@/lib/supabase/database.types";
@@ -164,6 +164,20 @@ export async function addTrim(orgId: string, productId: string, _prev: FormState
   if (error) return { error: dbErrorMessage(error, { noPermission: NO_PERMISSION, fallback: "Não foi possível adicionar o aviamento." }) };
   revalidatePath(c.path);
   return { ok: `"${read.values.name}" adicionado.` };
+}
+
+/** A piloto lacrada trava pelo gatilho do banco, que manda a mensagem. */
+export async function updateTrimPrice(orgId: string, productId: string, trimId: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  const c = await ctx(orgId, productId);
+  if (!c || !isUuid(trimId)) return { error: "Sua sessão expirou ou o pedido é inválido." };
+  const read = trimPriceUpdate(formData, await seesValues(c));
+  if ("error" in read) return read;
+  const { data, error } = await c.supabase.from("product_trims").update(read.values).eq("id", trimId).eq("product_id", productId).eq("org_id", orgId).select("id");
+  if (error) return { error: dbErrorMessage(error, { noPermission: NO_PERMISSION, fallback: "Não foi possível salvar o preço." }) };
+  // Sem permissão, a RLS não acha a linha e não dá erro; o aviamento tirado por outra pessoa também não.
+  if (data.length === 0) return { error: `O preço não foi salvo. Recarregue a página para ver se o aviamento ainda existe. ${NO_PERMISSION}` };
+  revalidatePath(c.path);
+  return { ok: read.values.unit_price_cents === null ? "Aviamento sem preço." : "Preço salvo." };
 }
 
 export async function deleteTrim(formData: FormData) {
