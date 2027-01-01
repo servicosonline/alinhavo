@@ -299,7 +299,11 @@ update public.billing_pix_payments set starts_on = starts_on - 335, ends_on = en
 8. **Devolução.** Com um ano novo pago, devolva o pagamento inteiro no Stripe: a resposta do `charge.refunded` é `devolvido`, o plano sai na hora e os donos da plataforma são avisados no sino. Devolução de parte só avisa.
 9. Com o ano pago, tente assinar no cartão em outra aba: a tela recusa.
 
-**Ainda não foi testado com o Stripe de verdade:** se a página fica aberta ou concluída com o código na tela (o app trata os dois casos) e se a conta brasileira cobra IOF no Pix.
+**Resultado do teste de 01/01/2027** (modo de teste, site de prévia): os passos 1 a 5 e a devolução do 8 deram certo. Total de R$ 1.190,00 e só Pix na página; gerar outro código com o primeiro ainda na tela encerra o primeiro e abre na hora; o plano entrou com data até 31/12/2027; o aviso reenviado respondeu `repetido`; a lista de notas ficou com uma linha por pagamento; um assento a mais foi pago e somado (passo 6, sem o convite); a devolução inteira respondeu `devolvido` e a organização voltou ao Grátis.
+
+**Não foi feito nesse teste:** convidar alguém sem assento livre (6), renovação e vencimento com o tempo adiantado (7), cartão com o ano pago (9) e a mensagem "Pix confirmado" na volta do Stripe. Os testes automáticos cobrem essas regras. Só a conta real dirá se ela cobra IOF no Pix.
+
+**Ao devolver um ano, devolva também os assentos comprados à parte:** cada um é um pagamento próprio no Stripe. Sem o ano eles deixam de valer, mas o dinheiro deles não volta sozinho.
 
 **O que está pago** (Pix): `select org_id, kind, plan_id, seats, stylist_seats, starts_on, ends_on, state from public.billing_pix_payments where livemode order by paid_at;`. 
 

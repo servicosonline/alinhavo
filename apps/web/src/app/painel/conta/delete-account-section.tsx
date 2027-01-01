@@ -1,14 +1,23 @@
 import { ui } from "@/components/ui";
 import { BLOCK_TEXT, listNames, readAccountDeletion } from "@/lib/account-deletion";
+import { formatDay } from "@/lib/collection";
 import { createClient } from "@/lib/supabase/server";
 import { CancelDeletionForm, DeleteAccountForm } from "./delete-account-forms";
 
 const day = new Intl.DateTimeFormat("pt-BR", { dateStyle: "long", timeZone: "America/Sao_Paulo" });
 
 /** Excluir a conta: o que sai, o que fica, o que impede e, com o pedido correndo, o dia e o "desistir". */
-export async function DeleteAccountSection({ cardClass, email }: { cardClass: string; email: string }) {
+/** `paidYears`: as organizações dela com um ano pago no Pix. Não impede (o pagamento já foi feito), mas a pessoa precisa saber antes. */
+export async function DeleteAccountSection({ cardClass, email, paidYears }: { cardClass: string; email: string; paidYears: { name: string; until: string }[] }) {
   const { data, error } = await (await createClient()).rpc("my_account_deletion");
   const deletion = error ? null : readAccountDeletion(data);
+  const lost = paidYears.filter((p) => deletion?.orgsDeleted.includes(p.name));
+  const lostText = lost.length > 0 && (
+    <>
+      Há um ano pago no Pix em {listNames(lost.map((p) => `${p.name} (até ${formatDay(p.until)})`))}. Ele acaba com a exclusão. Para pedir a devolução prevista nos Termos de
+      Uso, escreva antes para contato@sartelia.com.
+    </>
+  );
 
   return (
     <section className={cardClass} aria-labelledby="conta-excluir" id="excluir">
@@ -24,6 +33,7 @@ export async function DeleteAccountSection({ cardClass, email }: { cardClass: st
             {deletion.orgsDeleted.length > 0 && ` Junto com ela: ${listNames(deletion.orgsDeleted)}.`}
           </p>
           <p className={ui.muted}>Até lá, tudo funciona como antes. Baixe os moldes que quiser guardar: depois da exclusão, não há como recuperar.</p>
+          {lostText && <p className={ui.error}>{lostText}</p>}
           <CancelDeletionForm />
         </div>
       ) : (
@@ -44,6 +54,7 @@ export async function DeleteAccountSection({ cardClass, email }: { cardClass: st
             )}
             <li>Alguns registros ficam pelo prazo da lei, como os de acesso e de cobrança.</li>
           </ul>
+          {lostText && <p className={ui.error}>{lostText}</p>}
           {deletion.block ? <p className={ui.error}>{BLOCK_TEXT[deletion.block]}</p> : <DeleteAccountForm email={email} />}
         </div>
       )}
