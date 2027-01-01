@@ -34,7 +34,12 @@ export type RequestAsk = {
 };
 
 /** O produto pelo que a pessoa disse: referência, nome inteiro, depois parte dos dois. Na dúvida, pergunta. */
-export function findProduct<T extends { name: string; reference: string | null }>(products: readonly T[], asked: string): T {
+export function findProduct<T extends { name: string; reference: string | null }>(
+  products: readonly T[],
+  asked: string,
+  /** O que não concluir de um produto não achado: cada ferramenta diz o seu. */
+  unsure = "Isso não quer dizer que o pedido não cabe",
+): T {
   const want = norm(asked);
   if (!want) throw new ToolError("Diga o nome ou a referência do produto.");
   const words = want.split(/\s+/);
@@ -51,7 +56,7 @@ export function findProduct<T extends { name: string; reference: string | null }
       throw new ToolError(`Há ${found.length} produtos assim. Pergunte à pessoa qual é e repita com a referência ou o nome inteiro: ${found.slice(0, CHOICES).map(label).join("; ")}${more}.`);
     }
   }
-  throw new ToolError(`Não achei o produto "${oneLine(asked, 60)}". Isso não quer dizer que o pedido não cabe: repita com a referência ou com uma palavra só do nome, no singular e sem a cor, ou confira com a pessoa.`);
+  throw new ToolError(`Não achei o produto "${oneLine(asked, 60)}". ${unsure}: repita com a referência ou com uma palavra só do nome, no singular e sem a cor, ou confira com a pessoa.`);
 }
 
 /** O que não depende do banco: a quantidade e a data. Confere antes de ler qualquer coisa. */
