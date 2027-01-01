@@ -161,7 +161,27 @@ Ainda não testado no Stripe: cartão recusado já na primeira compra, a queda p
 - **Subir o preço não muda quem já assina, fundador ou não:** cada assinatura guarda no Stripe o preço que contratou. Reajustar os antigos, inclusive os fundadores depois dos 12 meses, é uma decisão e um trabalho à parte. Ao subir a tabela, conferir também o valor no convite, em Resultados e no superadmin, que usam o preço de tabela.
 - **Número de vagas:** 10 (decisão de 15/11, na página de preços). O registro de 24/11 em `dados/dados.js` fala em 50; vale 10 até o Paulo dizer o contrário.
 
-Falta nesta etapa: o desconto da indicação.
+**Desconto da indicação programado (31/12/2026), ainda não testado no Stripe.** Migração `20261231190000_desconto_da_indicacao.sql`; o programa continua **desligado**. Como funciona:
+
+- O crédito nasce na primeira cobrança paga da organização. Cobrança de teste, teste grátis, cortesia e fatura zerada não geram crédito, e o aviso repetido do Stripe não duplica.
+- O desconto entra na **renovação**. O Stripe deixa a fatura em rascunho por cerca de uma hora, e nesse tempo a `stripe-webhook` põe nela um item negativo, "Desconto por indicação". Nada de cupom na assinatura: o preço contratado e o preço fundador não mudam.
+- O crédito só vira "usado" quando a fatura é paga com o desconto nela. Fatura anulada, incobrável ou de assinatura encerrada devolve o crédito.
+- Quem ainda não assina guarda o crédito. Quem tem várias organizações usa na que renovar primeiro.
+- A nota fiscal sai pelo valor pago, já com o desconto. Fatura zerada pelo desconto não gera nota.
+- *Minha conta* mostra cada desconto como pendente, usado em parte ou já usado.
+
+Passo a passo do teste em `docs/07-deploy.md` ("Teste do desconto da indicação").
+
+**A decidir pelo Paulo antes de ligar o programa.** Em cada ponto está feita a opção mais simples:
+
+1. **Desconto de quem foi indicado.** Entra na segunda cobrança, porque só é garantido depois do primeiro pagamento. O texto do convite dizia "primeira mensalidade" e foi corrigido. No plano anual, isso é um ano depois.
+2. **Plano anual.** Cada mensalidade do crédito vale 1/12 do valor do ano: "20% em 1 mensalidade" dá 1,67% no ano.
+3. **Crédito maior que a mensalidade.** O desconto para no valor dela, e a sobra se perde.
+4. **Vários créditos.** Um por mensalidade, do mais antigo para o mais novo; não somam na mesma.
+5. **De quem é o crédito.** De quem preencheu os dados da nota, se ainda é dono; senão, do dono mais antigo.
+6. **Pessoa indicada que apaga a conta.** O crédito de quem indicou some junto, mesmo sem ter sido usado.
+7. **Prazo.** O crédito não vence.
+8. **Resto muito pequeno.** Se o desconto deixar menos que o mínimo de cobrança do Stripe, o resto vai para o saldo do cliente e entra na fatura seguinte.
 
 ## Antes de cobrar o primeiro cliente
 

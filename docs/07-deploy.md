@@ -190,8 +190,8 @@ Pedido que falha tenta de novo a cada hora, e os donos da plataforma são avisad
 O app abre a página de pagamento, e a Edge Function `stripe-webhook` (publicada pelo workflow) recebe os avisos e libera o plano. As chaves são configuradas à mão, por quem tem acesso ao Stripe, e nunca vão para o git nem para uma conversa.
 
 1. **Chave do app.** No Stripe, em *Developers → API keys*, crie uma chave **restrita** com escrita em *Checkout Sessions*, *Customer Portal*, *Invoices* (a prévia da troca de plano), *Products* e *Subscriptions*. Na Vercel, guarde em `STRIPE_SECRET_KEY`.
-2. **Chave das funções.** Crie outra chave restrita, só com **escrita** em *Subscriptions* (a `stripe-assentos` muda a quantidade; a `stripe-webhook` só lê). No Supabase, em *Edge Functions → Secrets*, guarde em `STRIPE_SECRET_KEY`.
-3. **Endereço dos avisos.** No Stripe, em *Developers → Webhooks*, crie um destino para `https://SEU-REF.supabase.co/functions/v1/stripe-webhook` com os eventos `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted` e `invoice.paid`. **O `invoice.paid` só entra depois de a função com a lista de notas (Fase 16.6) estar publicada, e antes da primeira venda:** a função antiga respondia que recebeu e ignorava, e o Stripe não manda de novo; sem o evento, a cobrança não aparece na lista de notas a emitir. Copie o segredo (`whsec_…`) para `STRIPE_WEBHOOK_SECRET`, também nos *Secrets* do Supabase. Sem ele, a função recusa tudo.
+2. **Chave das funções.** Crie outra chave restrita, só com **escrita** em *Subscriptions* (a `stripe-assentos` muda a quantidade; a `stripe-webhook` só lê) e em *Invoices* (o desconto da indicação entra na fatura). Quem já tem a chave acrescenta *Invoices* nela. No Supabase, em *Edge Functions → Secrets*, guarde em `STRIPE_SECRET_KEY`.
+3. **Endereço dos avisos.** No Stripe, em *Developers → Webhooks*, crie um destino para `https://SEU-REF.supabase.co/functions/v1/stripe-webhook` com os eventos `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted` e `invoice.paid`. **O `invoice.paid` só entra depois de a função com a lista de notas (Fase 16.6) estar publicada, e antes da primeira venda:** a função antiga respondia que recebeu e ignorava, e o Stripe não manda de novo; sem o evento, a cobrança não aparece na lista de notas a emitir. **Para o desconto da indicação**, acrescente `invoice.created`, `invoice.voided`, `invoice.marked_uncollectible` e `invoice.deleted`, só depois de a função nova estar publicada e a chave do passo 2 ter *Invoices*, e antes de ligar o programa. Se a função responder com erro ao `invoice.created`, o Stripe segura a fatura por até 72 horas. Copie o segredo (`whsec_…`) para `STRIPE_WEBHOOK_SECRET`, também nos *Secrets* do Supabase. Sem ele, a função recusa tudo.
 4. As três coisas precisam ser do **mesmo modo** (testes ou real) e da mesma conta.
 5. **Novas tentativas no cartão.** No Stripe, em *Recuperação de receitas → Novas tentativas*, o prazo precisa passar dos **15 dias** de tolerância do app (ex.: 3 semanas) e, no fim, **cancelar a assinatura**. Com prazo menor, o Stripe cancela antes, e o cliente perde os dias prometidos. Vale para cada conta: repita na de produção.
 6. **Assentos.** A função `stripe-assentos` (publicada pelo workflow) acerta a cobrança quando a equipe muda. Ela usa o segredo que a `webhooks-dispatch` já tem; falta só agendar, uma vez, no *SQL Editor* (troque `SEU-REF`):
@@ -238,6 +238,35 @@ Antes, o Supabase que o app usa precisa ter as migrações e a função `stripe-
 9. Cancele pelo portal: a página diz a data em que termina, e o plano continua até lá. No mensal, se alguém entrou na equipe depois do último pagamento, ela mostra também o valor da última cobrança.
 
 10. Em *Superadmin → Notas*, aba **Teste**: cada cobrança paga nos passos acima aparece com o valor e os dados do cliente. Não emita nota para elas.
+
+**Teste do desconto da indicação** (modo de teste). Cobrança de teste nunca gera crédito, de propósito; por isso o crédito é criado à mão, com a marca de teste, e só vale em cobrança de teste. O programa pode ficar desligado. Antes: a migração `20261231190000`, a função nova, a permissão *Invoices* e os eventos do passo 3 acima.
+
+1. Crie uma organização só para o teste, com a sua conta, e **não assine** por ela. Preencha os dados da nota em *Assinar* e pare antes de pagar. Copie o código da organização, que fica no endereço do painel depois de `/painel/`.
+2. No *SQL Editor*, com o seu e-mail, crie o crédito (20% em 2 mensalidades):
+
+```sql
+insert into public.referral_rewards (user_id, side, kind, value, months, livemode)
+  select id, 'quem_indicou', 'percentual', 20, 2, false from auth.users where email = 'SEU-EMAIL';
+```
+
+3. Em *Minha conta*, o desconto aparece com a etiqueta **Teste** e "Pendente".
+4. No Stripe (testes), em *Billing → Test clocks*, crie um relógio com a data de hoje. Dentro dele, crie um cliente com o cartão `4242 4242 4242 4242` e uma assinatura do produto "Sartelia Confecção", 1 usuário, R$ 119,00 por mês. Nos **metadados da assinatura**, ponha `org_id` = o código do passo 1. A organização passa para Confecção.
+5. Confira a primeira fatura: valor cheio, sem desconto.
+6. Avance o relógio até alguns minutos depois da renovação. A fatura nova fica em rascunho e, em segundos, ganha a linha **"Desconto por indicação", −R$ 23,80**, com total de R$ 95,20. Em *Minha conta*: "Está na cobrança em aberto".
+7. Em *Developers → Webhooks*, reenvie o `invoice.created` dessa fatura: continua **uma** linha de desconto só.
+8. Avance mais 2 horas. A fatura é paga: R$ 95,20. *Minha conta* mostra "Usado em 1 de 2", e *Superadmin → Notas*, aba Teste, mostra R$ 95,20.
+9. Avance até a renovação seguinte e mais 2 horas: outros R$ 95,20 e "Já usado". Na próxima, a cobrança volta a R$ 119,00.
+10. **Fatura zerada:** crie outro crédito com `100` no lugar de `20` e `1` no lugar de `2`, e avance até a renovação. O total é R$ 0,00, o crédito fica "Já usado" e nada entra na lista de notas.
+11. **Anual:** cancele a assinatura na hora, repita o passo 2 e crie outra, de R$ 1.190,00 por ano. Na renovação, o desconto é de R$ 39,67 (2 mensalidades de 1/12 do ano, 20% cada) e o crédito fica "Já usado".
+12. **Cancelar no meio:** com um crédito pendente, avance só até o rascunho com o desconto e cancele a assinatura na hora, sem cobrar. O crédito volta para "Pendente".
+13. Limpe: cancele na hora a assinatura que ainda estiver ativa e veja a organização voltar para o Grátis. Só depois apague o relógio no Stripe (apaga o cliente junto) e rode
+
+```sql
+delete from public.referral_rewards where not livemode
+  and user_id = (select id from auth.users where email = 'SEU-EMAIL');
+```
+
+O nascimento do crédito no primeiro pagamento só acontece com cobrança real; ele está coberto pelos testes do banco.
 
 Aviso que falha aparece em *Developers → Webhooks* no Stripe, com o botão de reenviar, e em *Edge Functions → Logs* no Supabase. Assinatura paga que não mudou nenhum plano (cobrança em dobro, cortesia, sem organização) avisa os donos da plataforma pelo sino.
 
