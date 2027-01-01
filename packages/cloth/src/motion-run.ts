@@ -1,8 +1,10 @@
+import type { Air } from "./air";
 import type { BodyConditions, BodyOverrides } from "./body/mannequin";
 import {
   bodyBones,
   boneStep,
   clipBodyOptionsWith,
+  headwind,
   mannequinBuilder,
   motionDuration,
   motionPose,
@@ -59,6 +61,8 @@ export type MotionRunOptions = {
   fps?: number;
   /** De quantos em quantos subpassos o corpo muda de pose. Padrão: 4. */
   colliderEvery?: number;
+  /** A roupa sente o ar (`air.ts`). Padrão: sim; `false` só para comparar e medir. */
+  air?: boolean;
 };
 
 export type MotionRun = {
@@ -96,6 +100,18 @@ export function createMotionRun(sim: Simulation, options: MotionRunOptions): Mot
   let substeps = 0;
   let frame = 0;
 
+  // O corpo anda sem sair do lugar, olhando para +Z: o ar de frente da passada vem para −Z.
+  const joints = first.body.landmarks.legs.left;
+  const leg = boneLength(joints[0]!, joints[1]!) + boneLength(joints[1]!, joints[2]!);
+  const flow: Vec3 = { x: 0, y: 0, z: 0 };
+  const air: Air | undefined =
+    options.air === false
+      ? undefined
+      : (time) => {
+          flow.z = -headwind(clip, time - start) * leg;
+          return flow;
+        };
+
   const onSubstep = (time: number) => {
     if (substeps++ % every !== 0) return;
     const now = posedWith(builder, motionPose(clip, time - start), { ...bodyOptions, mesh: false });
@@ -123,10 +139,12 @@ export function createMotionRun(sim: Simulation, options: MotionRunOptions): Mot
     next() {
       if (frame >= frameCount) return null;
       const t = Math.min(duration, frame / fps);
-      while (sim.time - start < t - 1e-9) sim.step(Math.min(maxDt, t - (sim.time - start)), onSubstep);
+      while (sim.time - start < t - 1e-9) sim.step(Math.min(maxDt, t - (sim.time - start)), onSubstep, air);
       const body = posedWith(builder, motionPose(clip, t), bodyOptions).body;
       frame++;
       return { t, positions: Float32Array.from(sim.positions), body: body.mesh, ...(body.head ? { head: body.head } : {}), collider: body.collider, seated };
     },
   };
 }
+
+const boneLength = (a: Vec3, b: Vec3) => Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
