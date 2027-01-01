@@ -3,7 +3,7 @@
  * ao painel depois do cadastro, `claim_referral` liga a conta nova a quem indicou. O desconto só nasce no primeiro
  * pagamento (no banco, `referral_mark_paid`). Regras puras e textos da tela.
  */
-import type { DiscountKind, ReferralSettingsRow, ReferralStatus } from "./supabase/database.types";
+import type { DiscountKind, ReferralCreditRow, ReferralSettingsRow, ReferralStatus } from "./supabase/database.types";
 import { formatMoney, parseMoneyToCents } from "./money";
 
 export const REFERRAL_COOKIE = "alv_indicacao";
@@ -16,11 +16,31 @@ export function normalizeReferralCode(raw: unknown): string | null {
   return /^[A-Z0-9]{8}$/.test(code) ? code : null;
 }
 
-/** "20% de desconto na próxima mensalidade", "R$ 30,00 de desconto nas próximas 3 mensalidades". */
-export function describeDiscount(kind: DiscountKind, value: number, months: number, first = false): string {
-  const amount = kind === "percentual" ? `${value}%` : formatMoney(value);
-  const when = months <= 1 ? (first ? "na primeira mensalidade" : "na próxima mensalidade") : first ? `nas ${months} primeiras mensalidades` : `nas próximas ${months} mensalidades`;
-  return `${amount} de desconto ${when}`;
+const amountText = (kind: DiscountKind, value: number) => `${kind === "percentual" ? `${value}%` : formatMoney(value)} de desconto`;
+
+/**
+ * "20% de desconto na próxima mensalidade", "R$ 30,00 de desconto nas próximas 3 mensalidades". `referred`: o de quem
+ * foi indicado, que nasce no primeiro pagamento e por isso só entra a partir da cobrança seguinte.
+ */
+export function describeDiscount(kind: DiscountKind, value: number, months: number, referred = false): string {
+  const when = referred
+    ? months <= 1 ? "na mensalidade seguinte ao primeiro pagamento" : `nas ${months} mensalidades seguintes ao primeiro pagamento`
+    : months <= 1 ? "na próxima mensalidade" : `nas próximas ${months} mensalidades`;
+  return `${amountText(kind, value)} ${when}`;
+}
+
+/** Um desconto já ganho, para a lista de Minha conta: quanto é, em que pé está e o que falta acontecer. */
+export function creditView(c: Pick<ReferralCreditRow, "kind" | "value" | "months" | "months_used" | "months_open" | "status" | "paying">): {
+  title: string;
+  label: string;
+  detail: string | null;
+} {
+  const title = `${amountText(c.kind, c.value)} em ${c.months === 1 ? "1 mensalidade" : `${c.months} mensalidades`}`;
+  if (c.status === "cancelado") return { title, label: "Cancelado", detail: null };
+  if (c.status === "aplicado") return { title, label: "Já usado", detail: null };
+  const label = c.months_used > 0 ? `Usado em ${c.months_used} de ${c.months}` : "Pendente";
+  if (c.months_open > 0) return { title, label, detail: "Está na cobrança em aberto: conta como usado quando ela for paga." };
+  return { title, label, detail: c.paying ? "Entra sozinho na próxima renovação da sua assinatura." : "Fica guardado até você assinar um plano e entra na renovação." };
 }
 
 /** As regras do momento em frases; null com o programa desligado (a tela não oferece o link). */

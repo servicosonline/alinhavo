@@ -35,7 +35,7 @@ async function Indicacoes() {
       <PageHeader
         eyebrow="Superadmin"
         title="Indicações"
-        description="O desconto de quem indica e de quem é indicado. Sem meio de pagamento ainda: os descontos ficam registrados e entram quando a cobrança existir."
+        description="O desconto de quem indica e de quem é indicado. Ele entra sozinho na próxima renovação de quem ganhou."
       />
       {settings && <ReferralSettingsForm settings={settings} canEdit={role === "dono"} />}
       <section className="space-y-3" aria-labelledby="lista-indicacoes">
