@@ -1,5 +1,6 @@
 import type { PGlite } from "@electric-sql/pglite";
 import type { CreditDeps } from "../functions/stripe-webhook/credit";
+import type { PixDeps } from "../functions/stripe-webhook/pix";
 import { as, type User } from "./db";
 
 export type Org = { id: string; name: string };
@@ -40,10 +41,28 @@ export async function lacrarPiloto(db: PGlite, productId: string) {
   await db.query("update public.products set sealed_at = now() where id = $1", [productId]);
 }
 
+/** Um CPF válido, diferente para cada número. */
+export function cpfDe(n: number): string {
+  const d = String(100_000_000 + n).split("").map(Number);
+  for (const size of [10, 11]) {
+    const rest = d.reduce((s, x, i) => s + x * (size - i), 0) % 11;
+    d.push(rest < 2 ? 0 : 11 - rest);
+  }
+  return d.join("");
+}
+
 /** A stripe-webhook sem crédito de indicação: qualquer chamada ao Stripe por causa dele é erro. */
 export const semCredito = (): CreditDeps => {
   const nunca = async () => {
     throw new Error("sem crédito, não deveria mexer na fatura");
   };
-  return { creditOpen: async () => false, invoiceOpen: async () => false, settle: async () => "nada", reserve: nunca, invoice: nunca, lines: nunca, items: nunca, addItem: nunca, yearly: nunca };
+  return { creditOpen: async () => false, invoiceOpen: async () => false, settle: async () => "nada", refund: nunca, invoicesOf: nunca, reserve: nunca, invoice: nunca, lines: nunca, items: nunca, addItem: nunca, yearly: nunca };
 };
+
+/** A stripe-webhook sem Pix: a devolução de cartão pergunta ao banco e segue o caminho dela. */
+export const semPix = (): PixDeps => ({
+  apply: async () => {
+    throw new Error("não deveria gravar Pix");
+  },
+  refund: async () => "outro",
+});

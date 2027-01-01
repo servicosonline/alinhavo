@@ -153,6 +153,15 @@ describe("pedido ao Stripe", () => {
     await expect(stripeApi("sk_test_x", nega).createCheckout(input)).rejects.toThrow(/^Stripe 401 invalid_request_error$/);
   });
 
+  it("cada produto do catálogo tem a imagem do personagem em public, em PNG", () => {
+    for (const p of [STYLIST_PRODUCT, ...Object.values(PLAN_PRODUCT)]) {
+      const png = readFileSync(join(import.meta.dirname, "../../../public", p.image));
+      expect(png.subarray(1, 4).toString()).toBe("PNG");
+      expect(png.length).toBeLessThan(2_000_000);
+      expect(p.name).toMatch(/^Sartelia /);
+    }
+  });
+
   it("modo pela chave", () => {
     expect(["sk_test_a1", "rk_test_a1", "sk_live_a1", " rk_live_a1 "].map(stripeMode)).toEqual(["teste", "teste", "real", "real"]);
     expect([undefined, "", "pk_live_a1", "whsec_a1", "sk_live_"].map(stripeMode)).toEqual([null, null, null, null, null]);

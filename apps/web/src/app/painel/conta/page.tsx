@@ -138,7 +138,11 @@ async function Conta({ searchParams }: { searchParams: PageProps<"/painel/conta"
           <ReferralSection cardClass={card} />
         </div>
       </div>
-      <DeleteAccountSection cardClass={card} email={user.email ?? ""} />
+      <DeleteAccountSection
+        cardClass={card}
+        email={user.email ?? ""}
+        paidYears={plans.flatMap(({ org, plan }) => (plan?.paid_until ? [{ name: org.name, until: plan.paid_until }] : []))}
+      />
     </div>
   );
 }

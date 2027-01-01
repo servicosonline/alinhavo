@@ -33,6 +33,7 @@ const LEITURA_DIRETA: Record<string, string> = {
   "pattern_versions.document": "é o desenho do molde",
   "profiles.document": "o perfil da própria pessoa",
   "profiles.document_type": "o perfil da própria pessoa",
+  "referral_settings.month_cap_cents": "regra do programa de indicação, mostrada a todos em Minha conta",
 };
 
 let db: PGlite;

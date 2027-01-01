@@ -60,11 +60,18 @@ Deno.serve((req) =>
       reserve: (args) => db("referral_reserve", args),
       invoiceOpen: (id) => db("referral_invoice_open", { p_invoice_id: id }),
       settle: (id, used) => db("referral_settle", { p_invoice_id: id, p_used: used }),
+      refund: (id) => db("referral_refund", { p_invoice_id: id }),
+      invoicesOf: async (pi) =>
+        (await all<{ id: string; invoice: string }>(`invoice_payments?payment[type]=payment_intent&payment[payment_intent]=${encodeURIComponent(pi)}&`)).map((p) => p.invoice),
       invoice: (id) => stripe<DraftInvoice>(`invoices/${encodeURIComponent(id)}`),
       lines: (id) => all<InvoiceLine & { id: string }>(`invoices/${encodeURIComponent(id)}/lines?`),
       items: (id) => all<InvoiceItem>(`invoiceitems?invoice=${encodeURIComponent(id)}&`),
       addItem: async (params, idempotencyKey) => void (await stripe("invoiceitems", { params, idempotencyKey })),
       yearly: async (id) => (await subscription(id)).items.data.some((i) => i.price.recurring?.interval === "year"),
+    },
+    pix: {
+      apply: (args) => db("apply_pix_payment", args),
+      refund: (args) => db("refund_pix_payment", args),
     },
     now: () => Date.now(),
     log: (m) => console.error(m),

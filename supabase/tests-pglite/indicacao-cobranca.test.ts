@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { CreditDeps, InvoiceItem, InvoiceLine } from "../functions/stripe-webhook/credit";
 import { handle, type StripeSubscription } from "../functions/stripe-webhook/handler";
 import { as, createDb, createUser, type User } from "./db";
-import { entrarComo, novaOrg } from "./helpers";
+import { cpfDe, entrarComo, novaOrg, semPix } from "./helpers";
 
 let db: PGlite;
 let chefe: User;
@@ -18,8 +18,8 @@ afterAll(async () => {
 });
 
 type Regra = ["percentual" | "fixo", number, number];
-const regras = (quem: Regra, indicado: Regra, ligado = true) =>
-  as(db, chefe, (q) => q.query("select public.platform_set_referral_settings($1, $2, $3, $4, $5, $6, $7)", [ligado, ...quem, ...indicado]));
+const regras = (quem: Regra, indicado: Regra, ligado = true, teto = 100_000, porAno = 100) =>
+  as(db, chefe, (q) => q.query("select public.platform_set_referral_settings($1, $2, $3, $4, $5, $6, $7, $8, $9)", [ligado, ...quem, ...indicado, teto, porAno]));
 beforeEach(() => regras(["percentual", 20, 1], ["fixo", 3000, 1]));
 
 let seq = 0;
@@ -56,6 +56,9 @@ class Stripe {
       creditOpen: (id, org, live) => banco("referral_credit_open", { p_invoice_id: id, p_org_id: org, p_livemode: live }),
       reserve: (a) => banco("referral_reserve", a),
       invoiceOpen: (id) => banco("referral_invoice_open", { p_invoice_id: id }),
+      refund: (id) => banco("referral_refund", { p_invoice_id: id }),
+      // O pagamento da fatura in_7 é o pi_in_7.
+      invoicesOf: async (pi) => [pi.slice(3)],
       settle: (id, used) => banco("referral_settle", { p_invoice_id: id, p_used: used }),
       invoice: async (id) => ({ ...f(id), total: total(f(id)) }),
       lines: async (id) => f(id).linhas,
@@ -85,6 +88,7 @@ async function manda(c: Cliente, type: string, object: unknown, atual?: StripeSu
     apply: (a) => banco("apply_billing_subscription", a),
     recordInvoice: (a) => banco("record_billing_invoice", a),
     credit: c.stripe.credito(c.anual),
+    pix: semPix(),
     now: () => (agora += 1000),
     log: () => {},
   });
@@ -134,12 +138,18 @@ async function cliente(o: { dono?: User; anual?: boolean; live?: boolean; paga?:
   if (o.paga ?? true) await assina(c);
   return c;
 }
-async function assina(c: Cliente) {
+const nota = (c: Cliente, doc = cpfDe(++seq)) =>
+  as(db, c.dono, (q) => q.query("select public.save_billing_details($1, 'BR', 'Ateliê Exemplo', $2, '89010000', 'Rua A', '1', null, 'Centro', 'Blumenau', 'SC')", [c.orgId, doc]));
+async function assina(c: Cliente, doc?: string) {
+  await nota(c, doc);
   await assinatura(c, "active");
   const f = nasce(c, { motivo: "subscription_create", status: "open" });
   await criada(c, f);
   await paga(c, f);
+  return f;
 }
+/** A espera passou. */
+const libera = () => db.query("update public.referral_rewards set release_at = now() where status = 'pendente'");
 const codigo = (u: User) => as(db, u, async (q) => (await q.query<{ c: string }>("select public.my_referral_code() as c")).rows[0]!.c);
 /** Alguém criado pelo link de `por`, com organização, ainda sem pagar. */
 async function indicado(por: User, o: Parameters<typeof cliente>[0] = {}) {
@@ -148,13 +158,14 @@ async function indicado(por: User, o: Parameters<typeof cliente>[0] = {}) {
   await as(db, dono, (q) => q.query("select public.claim_referral($1)", [code]));
   return cliente({ ...o, dono, paga: false });
 }
-type Credito = { side: string; kind: string; value: number; months: number; months_used: number; months_open: number; status: string; paying: boolean; livemode: boolean };
+type Credito = { waiting: boolean; cap_cents: number | null; side: string; kind: string; value: number; months: number; months_used: number; months_open: number; status: string; paying: boolean; livemode: boolean };
 const creditos = async (u: User) => (await as(db, u, (q) => q.query<Credito>("select * from public.my_referral_credits()"))).rows;
 const resumo = async (u: User) => (await creditos(u)).map((c) => `${c.status} ${c.months_used}+${c.months_open}/${c.months}`);
 /** Dá a `u` um crédito com a regra pedida, pelo caminho de verdade: alguém indicado paga. */
 async function ganha(u: User, regra: Regra) {
   await regras(regra, ["fixo", 0, 1]);
   await assina(await indicado(u));
+  await libera();
 }
 
 describe("o crédito nasce no primeiro pagamento", () => {
@@ -162,6 +173,7 @@ describe("o crédito nasce no primeiro pagamento", () => {
     const a = await cliente();
     const b = await indicado(a.dono);
     expect(await creditos(a.dono)).toEqual([]);
+    await nota(b);
     await assinatura(b, "active");
     expect(await creditos(a.dono)).toEqual([]); // Assinatura ativa ainda não é pagamento.
     const f = nasce(b, { motivo: "subscription_create", status: "open" });
@@ -180,6 +192,7 @@ describe("o crédito nasce no primeiro pagamento", () => {
     await db.query("update public.org_subscriptions set status = 'cortesia' where org_id = $1", [cortesia.orgId]);
     await assina(cortesia);
     const zerada = await indicado(a.dono);
+    await nota(zerada);
     await paga(zerada, nasce(zerada, { motivo: "subscription_create", linhas: [linha(0)] }));
     expect(await creditos(a.dono)).toEqual([]);
     const tarde = await indicado(a.dono);
@@ -208,11 +221,11 @@ describe("o crédito nasce no primeiro pagamento", () => {
     await as(db, novo, (q) => q.query("select public.claim_referral($1)", [code]));
     await entrarComo(db, b.dono, b.orgId, novo, "admin");
     await db.query("update public.org_members set role = 'owner' where org_id = $1 and user_id = $2", [b.orgId, novo.id]);
-    const nota = (quem: User) =>
+    const preenche = (quem: User) =>
       as(db, quem, (q) => q.query("select public.save_billing_details($1, 'BR', 'Ateliê Dois', '52998224725', '89010000', 'Rua A', '1', null, 'Centro', 'Blumenau', 'SC')", [b.orgId]));
     const pagador = async () => (await db.query<{ p: string }>("select private.billing_payer($1) as p", [b.orgId])).rows[0]!.p;
     expect(await pagador()).toBe(b.dono.id);
-    await nota(novo);
+    await preenche(novo);
     expect(await pagador()).toBe(novo.id);
     await renova(b);
     expect(await creditos(a.dono)).toEqual([]);
@@ -416,7 +429,198 @@ describe("falha no meio do caminho", () => {
   });
 });
 
+describe("contra prejuízo e má-fé", () => {
+  const semCreditoDe = async (...us: User[]) => {
+    for (const u of us) expect(await creditos(u)).toEqual([]);
+  };
+  const motivo = async (c: Cliente) =>
+    (await db.query<{ status: string; reason: string | null }>("select status, reason from public.referrals where referred_id = $1", [c.dono.id])).rows[0];
+
+  it("espera 45 dias: antes não entra na fatura, depois entra", async () => {
+    const a = await cliente();
+    await assina(await indicado(a.dono));
+    expect(await creditos(a.dono)).toMatchObject([{ status: "pendente", waiting: true }]);
+    const { rows } = await db.query<{ dias: number }>("select round(extract(epoch from release_at - created_at) / 86400)::int as dias from public.referral_rewards where user_id = $1", [a.dono.id]);
+    expect(rows).toEqual([{ dias: 45 }]);
+    a.stripe.chamadas = 0;
+    expect((await criada(a, nasce(a))).resultado).toBe("sem-credito");
+    expect(a.stripe.chamadas).toBe(0);
+    await libera();
+    expect(await creditos(a.dono)).toMatchObject([{ status: "pendente", waiting: false }]);
+    expect(await renova(a)).toBe(9520);
+  });
+
+  it("indicado paga uma vez e cancela na espera: os dois créditos caem; depois dela, não", async () => {
+    const c = await cliente();
+    const d = await indicado(c.dono);
+    await assina(d);
+    await assinatura(d, "canceled");
+    expect([...(await resumo(c.dono)), ...(await resumo(d.dono))]).toEqual(["cancelado 0+0/1", "cancelado 0+0/1"]);
+    const a = await cliente();
+    const b = await indicado(a.dono);
+    await assina(b);
+    await libera();
+    await assinatura(b, "canceled");
+    expect(await resumo(a.dono)).toEqual(["pendente 0+0/1"]);
+    expect(await renova(a)).toBe(9520);
+  });
+
+  it("atraso que começou na espera segura o crédito: volta se pagar, cai se a assinatura acabar", async () => {
+    for (const paga of [true, false]) {
+      const a = await cliente();
+      const b = await indicado(a.dono);
+      await assina(b);
+      await assinatura(b, "past_due");
+      await db.query("update public.org_subscriptions set past_due_since = now() - interval '5 days' where org_id = $1", [b.orgId]);
+      await libera();
+      expect(await creditos(a.dono)).toMatchObject([{ waiting: true }]);
+      expect((await criada(a, nasce(a))).resultado).toBe("sem-credito");
+      await assinatura(b, paga ? "active" : "canceled");
+      expect(await creditos(a.dono)).toMatchObject([{ waiting: false, status: paga ? "pendente" : "cancelado" }]);
+    }
+  });
+
+  it("devolução inteira ou contestação cancela; parcial, de outro cliente ou de bem depois não", async () => {
+    for (const tipo of ["charge.refunded", "charge.dispute.created"]) {
+      const a = await cliente();
+      const b = await indicado(a.dono);
+      const f = await assina(b);
+      const cobranca = { id: "ch_1", refunded: true, payment_intent: `pi_${f.id}` };
+      const outro = await cliente();
+      const deOutro = nasce(outro);
+      await paga(outro, deOutro);
+      expect((await manda(outro, tipo, { ...cobranca, payment_intent: `pi_${deOutro.id}` })).resultado).toBe("sem-credito");
+      if (tipo === "charge.refunded") expect((await manda(b, tipo, { ...cobranca, refunded: false })).resultado).toBe("ignorado");
+      expect(await resumo(a.dono)).toEqual(["pendente 0+0/1"]);
+      expect(await manda(b, tipo, cobranca)).toEqual({ status: 200, resultado: "cancelado" });
+      expect([...(await resumo(a.dono)), ...(await resumo(b.dono))]).toEqual(["cancelado 0+0/1", "cancelado 0+0/1"]);
+      expect((await manda(b, tipo, cobranca)).resultado).toBe("sem-credito");
+    }
+    const a = await cliente();
+    const b = await indicado(a.dono);
+    await assina(b);
+    await libera();
+    const tarde = nasce(b);
+    await paga(b, tarde);
+    await db.query("update public.billing_invoices set paid_at = now() + interval '90 days' where id = $1", [tarde.id]);
+    expect((await manda(b, "charge.refunded", { id: "ch_2", refunded: true, payment_intent: `pi_${tarde.id}` })).resultado).toBe("sem-credito");
+    expect(await resumo(a.dono)).toEqual(["pendente 0+0/1"]);
+  });
+
+  it("mesmo CPF na nota, filial da mesma empresa, sócio dono e cliente antigo com outro e-mail: recusados, e a cobrança entra na lista", async () => {
+    const meu = cpfDe(++seq);
+    const a = await cliente({ paga: false });
+    await assina(a, meu);
+    const eu = await indicado(a.dono);
+    const f = await assina(eu, meu);
+    expect(await motivo(eu)).toEqual({ status: "recusada", reason: "mesma pessoa ou empresa de quem indicou" });
+    expect((await db.query("select 1 from public.billing_invoices where id = $1", [f.id])).rows).toHaveLength(1);
+
+    const matriz = await cliente({ paga: false });
+    await assina(matriz, "11222333000181");
+    const filial = await indicado(matriz.dono);
+    await assina(filial, "11222333000262");
+    expect((await motivo(filial))?.status).toBe("recusada");
+
+    const socio = await indicado(a.dono);
+    await entrarComo(db, socio.dono, socio.orgId, a.dono, "admin");
+    await db.query("update public.org_members set role = 'owner' where org_id = $1 and user_id = $2", [socio.orgId, a.dono.id]);
+    await nota(socio);
+    await assina(socio);
+    expect((await motivo(socio))?.status).toBe("recusada");
+
+    const antigo = cpfDe(++seq);
+    await assina(await cliente({ paga: false }), antigo);
+    const volta = await indicado(a.dono);
+    await assina(volta, antigo);
+    expect(await motivo(volta)).toEqual({ status: "recusada", reason: "já era cliente" });
+    await semCreditoDe(a.dono, eu.dono, matriz.dono, filial.dono, socio.dono, volta.dono);
+  });
+
+  it("quem indicou só preenche a nota depois, com o mesmo CPF: o crédito não entra", async () => {
+    const a = await cliente({ paga: false });
+    const meu = cpfDe(++seq);
+    await assina(await indicado(a.dono), meu);
+    await libera();
+    await assina(a, meu);
+    expect((await criada(a, nasce(a))).resultado).toBe("sem-credito");
+  });
+
+  it("cancelado com o desconto já na fatura: paga, conta nela e para aí; anulada, não volta a valer", async () => {
+    for (const fim of ["invoice.paid", "invoice.voided"]) {
+      await regras(["percentual", 20, 3], ["fixo", 0, 1]);
+      const a = await cliente();
+      await assina(await indicado(a.dono));
+      await libera();
+      const f = nasce(a);
+      expect((await criada(a, f)).resultado).not.toBe("sem-credito");
+      const { rows } = await db.query<{ id: string }>("select id from public.referral_rewards where user_id = $1", [a.dono.id]);
+      await as(db, chefe, (q) => q.query("select public.platform_cancel_referral_credit($1, 'conta repetida')", [rows[0]!.id]));
+      if (fim === "invoice.paid") await paga(a, f);
+      else await manda(a, fim, f);
+      expect(await resumo(a.dono)).toEqual([fim === "invoice.paid" ? "cancelado 1+0/3" : "cancelado 0+0/3"]);
+      expect((await criada(a, nasce(a))).resultado).toBe("sem-credito");
+    }
+  });
+
+  it("teto por mensalidade: cliente grande não multiplica o desconto, também no anual; o teto é o do dia em que nasceu", async () => {
+    await regras(["percentual", 20, 3], ["fixo", 0, 1], true, 3000);
+    const a = await cliente();
+    await assina(await indicado(a.dono));
+    await libera();
+    await regras(["percentual", 20, 3], ["fixo", 0, 1], true, 50000);
+    expect(await creditos(a.dono)).toMatchObject([{ cap_cents: 3000 }]);
+    expect(await renova(a, { linhas: [linha(119000)] })).toBe(119000 - 3000);
+    a.anual = true;
+    expect(await renova(a, { linhas: [linha(1190000)] })).toBe(1190000 - 6000);
+  });
+
+  it("limite por ano: a partir dele quem indica não ganha, o indicado sim; cancelado e antigo não contam", async () => {
+    await regras(["fixo", 1000, 1], ["fixo", 1000, 1], true, 3000, 2);
+    const a = await cliente();
+    const [b1, b2, b3] = [await indicado(a.dono), await indicado(a.dono), await indicado(a.dono)];
+    for (const b of [b1, b2, b3]) await assina(b);
+    expect(await creditos(a.dono)).toHaveLength(2);
+    expect(await creditos(b3.dono)).toHaveLength(1);
+    await assinatura(b1, "canceled");
+    await assina(await indicado(a.dono));
+    expect(await creditos(a.dono)).toHaveLength(3);
+    await db.query("update public.referral_rewards set created_at = now() - interval '13 months' where user_id = $1", [a.dono.id]);
+    await assina(await indicado(a.dono));
+    expect(await creditos(a.dono)).toHaveLength(4);
+  });
+
+  it("superadmin: só o dono cancela, com motivo e auditoria; o suporte só vê; valor fixo não passa do teto", async () => {
+    const a = await cliente();
+    await assina(await indicado(a.dono));
+    const suporte = await createUser(db, `sup${++seq}@w.com`);
+    await db.query("insert into public.platform_admins (user_id, role) values ($1, 'suporte')", [suporte.id]);
+    const lista = (u: User) => as(db, u, (q) => q.query<{ id: string; email: string; waiting: boolean }>("select * from public.platform_referral_credits()"));
+    const meu = (await lista(suporte)).rows.find((c) => c.email === a.dono.email)!;
+    expect(meu).toMatchObject({ waiting: true, status: "pendente" });
+    await expect(lista(a.dono)).rejects.toThrow();
+    const cancela = (u: User, m: string) => as(db, u, (q) => q.query("select public.platform_cancel_referral_credit($1, $2)", [meu.id, m]));
+    await expect(cancela(suporte, "conta repetida")).rejects.toThrow();
+    await expect(cancela(chefe, " x ")).rejects.toThrow(/motivo/);
+    await cancela(chefe, "conta repetida");
+    await expect(cancela(chefe, "conta repetida")).rejects.toThrow(/já foi usado ou cancelado/);
+    expect(await resumo(a.dono)).toEqual(["cancelado 0+0/1"]);
+    expect((await db.query("select meta ->> 'motivo' as m from public.platform_audit where action = 'indicacao_cancelada' and meta ->> 'credito' = $1", [meu.id])).rows).toEqual([{ m: "conta repetida" }]);
+    await expect(regras(["fixo", 3001, 1], ["fixo", 0, 1], true, 3000)).rejects.toThrow(/passa do teto/);
+    await expect(regras(["fixo", 100, 1], ["fixo", 0, 1], true, 3000, 101)).rejects.toThrow(/por ano/);
+  });
+});
+
 describe("quem lê e quem escreve", () => {
+  it("quem indicou não lê a organização, a fatura nem o motivo da recusa da pessoa indicada", async () => {
+    const a = await cliente();
+    await assina(await indicado(a.dono));
+    for (const sql of ["select org_id from public.referral_rewards", "select invoice_id from public.referral_rewards", "select reason from public.referrals", "select * from public.referrals"]) {
+      await expect(as(db, a.dono, (q) => q.query(sql))).rejects.toThrow(/permission denied/);
+    }
+    expect((await as(db, a.dono, (q) => q.query("select id, status, release_at from public.referral_rewards"))).rows).toHaveLength(1);
+  });
+
   it("cada um vê só os seus; as funções da cobrança e a tabela são só do servidor", async () => {
     const a = await cliente();
     await ganha(a.dono, ["percentual", 20, 1]);
@@ -428,6 +632,7 @@ describe("quem lê e quem escreve", () => {
         "select public.referral_settle('in_x', true)",
         "select public.referral_invoice_open('in_x')",
         `select public.referral_credit_open('in_x', '${a.orgId}', true)`,
+        "select public.referral_refund('in_x')",
         `select public.referral_reserve('in_x', 'sub_x', '${a.orgId}', true, 100, 1, 100)`,
       ]) {
         await expect(as(db, u, (q) => q.query(sql))).rejects.toThrow(negado);
