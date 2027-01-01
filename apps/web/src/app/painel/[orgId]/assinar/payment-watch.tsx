@@ -12,6 +12,10 @@ const TEXTS = {
     wait: "Estamos confirmando o pagamento. O plano entra em instantes…",
     late: "O pagamento ainda não foi confirmado. Pode levar alguns minutos: atualize a página daqui a pouco. Se o plano não entrar, fale com o suporte e não pague de novo.",
   },
+  pix: {
+    wait: "Estamos confirmando o Pix. O que você pagou entra em instantes…",
+    late: "O Pix ainda não foi confirmado. Se você já pagou, atualize a página daqui a pouco; se não entrar, fale com o suporte e não pague de novo.",
+  },
   troca: {
     wait: "Troca feita. O plano novo entra em instantes…",
     late: "O plano novo ainda não apareceu aqui. Atualize a página daqui a pouco; se não mudar, fale com o suporte.",

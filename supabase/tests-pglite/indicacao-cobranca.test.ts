@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { CreditDeps, InvoiceItem, InvoiceLine } from "../functions/stripe-webhook/credit";
 import { handle, type StripeSubscription } from "../functions/stripe-webhook/handler";
 import { as, createDb, createUser, type User } from "./db";
-import { cpfDe, entrarComo, novaOrg } from "./helpers";
+import { cpfDe, entrarComo, novaOrg, semPix } from "./helpers";
 
 let db: PGlite;
 let chefe: User;
@@ -88,6 +88,7 @@ async function manda(c: Cliente, type: string, object: unknown, atual?: StripeSu
     apply: (a) => banco("apply_billing_subscription", a),
     recordInvoice: (a) => banco("record_billing_invoice", a),
     credit: c.stripe.credito(c.anual),
+    pix: semPix(),
     now: () => (agora += 1000),
     log: () => {},
   });
