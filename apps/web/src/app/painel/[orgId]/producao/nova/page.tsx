@@ -5,19 +5,19 @@ import { Loading, NotConfigured, PageHeader } from "@/components/page-shell";
 import { PlanLock } from "@/components/plan-lock";
 import { ui } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
-import { MARKER_ROLE_COLUMN, markerStaleness } from "@/lib/encaixe/marker-role";
-import { freeRolls, ROLL_COLUMNS } from "@/lib/fabric-rolls";
+import { MARKER_ROLE_COLUMN } from "@/lib/encaixe/marker-role";
+import { ROLL_COLUMNS } from "@/lib/fabric-rolls";
 import { readPatternDocument } from "@/lib/garment-chart-server";
 import { isUuid } from "@/lib/ids";
 import { noAccessText } from "@/lib/member-access";
-import type { OrderMarker, OrderRolls } from "@/lib/new-order";
+import { freeOrderRolls, orderMarker, type OrderRolls } from "@/lib/new-order";
 import { canManageProduction, canNest, canSeeValues, getMember, getOrgPlan } from "@/lib/org-access";
 import { loadPatternSizes } from "@/lib/pattern-sizes";
 import type { PieceCost } from "@/lib/piece-cost";
 import { planAllows } from "@/lib/plans";
 import { productPackMarker, productPieceCost } from "@/lib/product-piece-cost";
 import { readLastPack, readProductValues, withPrices } from "@/lib/product-values";
-import { orderProductOptions, readSizeCounts } from "@/lib/production";
+import { orderProductOptions } from "@/lib/production";
 import { readAll } from "@/lib/read-all";
 import { repeatDraft } from "@/lib/repeat-order";
 import { getSupabaseConfig } from "@/lib/supabase/config";
@@ -172,20 +172,7 @@ async function NovaOp({ params, searchParams }: Pick<Props, "params" | "searchPa
             trims: pricedTrims,
             minuteCostCents: money.minuteCostCents,
           });
-    const markers: OrderMarker[] = option.markers.map(({ id }) => {
-      const m = markerRows.find((x) => x.id === id)!;
-      return {
-        id: m.id,
-        number: m.number,
-        fabric_role: m.fabric_role,
-        pattern_version: m.pattern_version,
-        width_mm: m.width_mm,
-        used_width_mm: m.used_width_mm,
-        lengthMm: Number(m.length_mm),
-        demand: readSizeCounts(m.demand),
-        stale: markerStaleness(m, pattern, patterns.find((x) => x.id === m.block_pattern_id) ?? null),
-      };
-    });
+    const markers = option.markers.map(({ id }) => orderMarker(markerRows.find((x) => x.id === id)!, pattern, patterns));
     const repeatMarker = repeated ? (markerRows.find((m) => m.id === repeated.marker_id) ?? null) : null;
     product = {
       option: { ...option, sizes },
@@ -228,10 +215,5 @@ async function readRolls(supabase: Awaited<ReturnType<typeof createClient>>, org
     readAll(() => supabase.from("fabric_roll_reservations").select("id, roll_id", { count: "exact" }).eq("org_id", orgId).is("confirmed_at", null)),
   ]);
   if (rolls.error || reservations.error) return { kind: "erro" };
-  const free = freeRolls(rolls.data, new Set(reservations.data.map((r) => r.roll_id)));
-  return {
-    kind: "ok",
-    registered: rolls.data.length,
-    free: free.map((r) => ({ id: r.id, lot_code: r.lot_code, width_mm: r.width_mm, meters: Number(r.meters), color: r.color })),
-  };
+  return freeOrderRolls(rolls.data, new Set(reservations.data.map((r) => r.roll_id)));
 }

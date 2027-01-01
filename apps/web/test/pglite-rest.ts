@@ -107,13 +107,30 @@ const inLine = <T>(fn: () => Promise<T>): Promise<T> => {
   return next;
 };
 
-export async function answerRest(db: PGlite, user: User, call: { method: string; url: string; body: unknown; accept: string; prefer: string }): Promise<Answer> {
+/** O login que a pessoa deu a uma IA: a marca `client_id` no token e a chave do conector no pedido. */
+export type AiLogin = { clientId: string; key: string };
+
+export async function answerRest(db: PGlite, user: User, call: { method: string; url: string; body: unknown; accept: string; prefer: string }, ai?: AiLogin): Promise<Answer> {
   const url = new URL(call.url);
   const path = url.pathname.replace(/^\/rest\/v1\//, "");
   const p = url.searchParams;
   const one = call.accept.includes("pgrst.object");
   const values: unknown[] = [];
-  const run = (sql: string) => inLine(() => as(db, user, async (q) => (await q.query<Record<string, unknown>>(sql, values)).rows));
+  const run = (sql: string) =>
+    inLine(() =>
+      as(db, user, async (q) => {
+        const set = (name: string, value: string) => q.query("select set_config($1, $2, false)", [name, value]);
+        if (ai) {
+          await set("request.jwt.claims", JSON.stringify({ sub: user.id, email: user.email, role: "authenticated", client_id: ai.clientId }));
+          await set("request.headers", JSON.stringify({ "x-conector-chave": ai.key }));
+        }
+        try {
+          return (await q.query<Record<string, unknown>>(sql, values)).rows;
+        } finally {
+          if (ai) await set("request.headers", "");
+        }
+      }),
+    );
   const read = async (source: string) => {
     const list = await run(`select to_jsonb(x) as row from (select ${columns(p.get("select") ?? "*", "t")} from ${source} t ${filters(p, values)} ${tail(p)}) x`);
     return list.map((r) => r.row);
@@ -169,7 +186,7 @@ export async function answerRest(db: PGlite, user: User, call: { method: string;
 }
 
 /** O cliente do Supabase da pessoa, com os pedidos em `calls`. `fail` responde com erro a esses alvos (tabela ou rpc). */
-export function restClient(db: PGlite, user: User, calls: RestCall[] = [], fail: ReadonlySet<string> = new Set()) {
+export function restClient(db: PGlite, user: User, calls: RestCall[] = [], fail: ReadonlySet<string> = new Set(), ai?: AiLogin) {
   const client = createClient<Database>("http://banco.test", "sb_publishable_teste", {
     auth: { persistSession: false, autoRefreshToken: false },
     global: {
@@ -182,7 +199,7 @@ export function restClient(db: PGlite, user: User, calls: RestCall[] = [], fail:
         const res: Answer = fail.has(target)
           ? { status: 400, body: { code: "XX000", message: "falha de teste" } }
           : url.pathname.startsWith("/rest/")
-            ? await answerRest(db, user, { method: init?.method ?? "GET", url: url.href, body, accept: headers.get("accept") ?? "", prefer: headers.get("prefer") ?? "" })
+            ? await answerRest(db, user, { method: init?.method ?? "GET", url: url.href, body, accept: headers.get("accept") ?? "", prefer: headers.get("prefer") ?? "" }, ai)
             : { status: 404, body: {} };
         const empty = res.status === 204 || init?.method === "HEAD";
         return new Response(empty ? null : JSON.stringify(res.body), { status: res.status, headers: { "content-type": "application/json", ...res.headers } });

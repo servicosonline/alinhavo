@@ -4,9 +4,9 @@
  * tamanho digitado.
  */
 import { pliesByColor, sheetLengthMm, spreadMeters } from "@alinhavo/export/spread";
-import { isMainFabricMarker, markerRoleLabel, type MarkerStaleness } from "./encaixe/marker-role";
-import { formatRollMeters, renestWidths, requiredWidthMm, rollFits, type RollLike } from "./fabric-rolls";
-import { sumCounts } from "./production";
+import { isMainFabricMarker, markerRoleLabel, markerStaleness, type MarkerStaleness, type MarkerVersionRow } from "./encaixe/marker-role";
+import { formatRollMeters, freeRolls, renestWidths, requiredWidthMm, rollFits, type RollLike } from "./fabric-rolls";
+import { readSizeCounts, sumCounts } from "./production";
 import { formatCm } from "./units";
 
 export type OrderMarker = {
@@ -29,6 +29,37 @@ export type OrderRolls =
   | { kind: "sem-tecido" }
   /** `free` já vem sem os reservados e sem os vazios (`freeRolls`); `registered` conta todos. */
   | { kind: "ok"; free: RollLike[]; registered: number };
+
+export type OrderMarkerRow = MarkerVersionRow &
+  Pick<OrderMarker, "id" | "number" | "fabric_role" | "width_mm" | "used_width_mm"> & { length_mm: number | string; demand: unknown };
+
+/** O risco do banco para as contas daqui. `pattern` é o molde do produto; `patterns`, onde achar o outro bloco. */
+export function orderMarker(
+  m: OrderMarkerRow,
+  pattern: { id: string; current_version: number } | null,
+  patterns: readonly { id: string; current_version: number }[],
+): OrderMarker {
+  return {
+    id: m.id,
+    number: m.number,
+    fabric_role: m.fabric_role,
+    pattern_version: m.pattern_version,
+    width_mm: m.width_mm,
+    used_width_mm: m.used_width_mm,
+    lengthMm: Number(m.length_mm),
+    demand: readSizeCounts(m.demand),
+    stale: markerStaleness(m, pattern, patterns.find((x) => x.id === m.block_pattern_id) ?? null),
+  };
+}
+
+/** Os rolos livres do tecido: `reserved` são os que têm reserva aberta. */
+export function freeOrderRolls(rolls: readonly RollLike[], reserved: ReadonlySet<string>): OrderRolls {
+  return {
+    kind: "ok",
+    registered: rolls.length,
+    free: freeRolls(rolls, reserved).map((r) => ({ id: r.id, lot_code: r.lot_code, width_mm: r.width_mm, meters: Number(r.meters), color: r.color })),
+  };
+}
 
 const list = (items: readonly string[]) => new Intl.ListFormat("pt-BR", { type: "conjunction" }).format(items);
 const round2 = (n: number) => Math.round(n * 100) / 100;

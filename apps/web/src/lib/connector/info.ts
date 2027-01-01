@@ -7,6 +7,12 @@ export const METADATA_PATH = `/.well-known/oauth-protected-resource${CONNECTOR_P
 
 export const connectorUrl = (origin: string) => `${origin}${CONNECTOR_PATH}`;
 
+/** O código de um aplicativo no Supabase é um UUID. Outra coisa (uma senha colada por engano) não vai para a tela. */
+export function readClientId(raw: string | undefined): string | null {
+  const id = raw?.trim().toLowerCase() ?? "";
+  return /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/.test(id) ? id : null;
+}
+
 /** Diz à IA onde a pessoa autoriza. `resource` precisa ser igual ao endereço que ela cola. */
 export function resourceMetadata(origin: string, supabaseUrl: string) {
   return {
