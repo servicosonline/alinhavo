@@ -170,6 +170,21 @@ export type PlatformInvoiceRow = {
 /** Desconto da indicação: percentual (0–100) ou valor fixo em centavos. */
 export type DiscountKind = "percentual" | "fixo";
 export type ReferralStatus = "cadastrado" | "pagou" | "recusada";
+export type ReferralCreditRow = {
+  id: string;
+  side: "quem_indicou" | "indicado";
+  kind: DiscountKind;
+  value: number;
+  months: number;
+  months_used: number;
+  /** Mensalidades numa fatura ainda não paga. */
+  months_open: number;
+  status: "pendente" | "aplicado" | "cancelado";
+  livemode: boolean;
+  /** Paga alguma organização agora? */
+  paying: boolean;
+  created_at: string;
+};
 export type ReferralSettingsRow = {
   id: boolean;
   enabled: boolean;
@@ -1265,7 +1280,9 @@ export type Database = {
       referral_rewards: {
         Row: {
           id: string;
-          referral_id: string;
+          /** null só no crédito de teste (livemode = false). */
+          referral_id: string | null;
+          livemode: boolean;
           user_id: string | null;
           side: "quem_indicou" | "indicado";
           kind: DiscountKind;
@@ -2071,6 +2088,7 @@ export type Database = {
         Args: Record<string, never>;
         Returns: { id: string; email_hint: string; status: ReferralStatus; created_at: string; paid_at: string | null; reward_status: string | null }[];
       };
+      my_referral_credits: { Args: Record<string, never>; Returns: ReferralCreditRow[] };
       platform_invoices: { Args: { p_filter: InvoiceFilter }; Returns: PlatformInvoiceRow[] };
       platform_resolve_invoice: {
         Args: { p_id: string; p_series: string | null; p_number: string | null; p_issued_on: string | null; p_skip_reason: string | null };
