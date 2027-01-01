@@ -2,6 +2,7 @@ import "server-only";
 import { createClient } from "@supabase/supabase-js";
 import { getSupabaseConfig } from "../supabase/config";
 import type { Database } from "../supabase/database.types";
+import { readClientId } from "./info";
 import type { ConnectorDeps } from "./server";
 
 /**
@@ -9,6 +10,12 @@ import type { ConnectorDeps } from "./server";
  * servidor: nunca com o prefixo NEXT_PUBLIC_. Sem ela, o conector fica desligado e as telas não falam dele.
  */
 const connectorKey = () => process.env.AI_CONNECTOR_KEY?.trim() || null;
+
+/**
+ * O código (Client ID) do Claude, cadastrado no Supabase como cliente público: não é segredo, a tela mostra. Cliente com
+ * senha (confidencial) nunca entra aqui. Sem ele, o cartão diz que falta o código.
+ */
+export const claudeClientId = () => readClientId(process.env.AI_CONNECTOR_CLAUDE_CLIENT_ID);
 
 export const connectorReady = () => connectorKey() !== null && getSupabaseConfig() !== null;
 

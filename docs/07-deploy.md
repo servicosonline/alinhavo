@@ -302,7 +302,9 @@ update private.ai_connector_keys set revoked_at = now() where name = 'producao';
 **Abrir o conector** (`/api/mcp`), nesta ordem:
 
 1. Confira `select to_regclass('auth.oauth_consents');`: se vier vazio, o conector recusa tudo (o app não é afetado).
-2. No Supabase, *Authentication → OAuth Server*: ligar, com o caminho `/oauth/consent`. A *Site URL* precisa ser o endereço do app. Cadastro automático de aplicativos (*dynamic registration*) desligado enquanto não for decidido; cada IA é cadastrada à mão e precisa do *Client ID* (decisão em aberto no `docs/24`).
+2. No Supabase, *Authentication → OAuth Server*: ligar, com o caminho `/oauth/consent`. A *Site URL* precisa ser o endereço do app. Cadastro automático de aplicativos (*dynamic registration*) desligado enquanto não for decidido; cada IA é cadastrada à mão.
+   - **Claude:** *Authentication → OAuth Apps → Add a new client*, tipo **Public** (sem segredo), com o endereço de volta exato `https://claude.ai/api/mcp/auth_callback`. Copie o *Client ID* para `AI_CONNECTOR_CLAUDE_CLIENT_ID` na Vercel (Production) e publique de novo: o cartão de Configurações passa a mostrar o código e os passos. Cliente do tipo Confidential não serve: o segredo teria de ser mostrado a todos.
+   - **ChatGPT:** ainda não. Ele usa um endereço de volta por conector, então um cadastro só pode não servir para todos; precisa de teste.
 3. Na Vercel, `AI_CONNECTOR_KEY` com a chave criada acima e `NEXT_PUBLIC_SITE_URL` com o endereço do app (é ele que vai nos metadados). Sem a chave, as telas não falam do conector e a rota responde 503.
 4. O dono liga em Configurações → Geral. O endereço para colar na IA aparece ali.
 
