@@ -19,7 +19,15 @@
  *   depois, em ordem: triângulos (uint16 × 3), posições da base feminina
  *   (int16 × 3 por vértice, os de desenho e depois os auxiliares das
  *   articulações), pesos de pele (por vértice de desenho, 4 × [grupo uint8,
- *   peso uint8]) e os targets (por target: índices uint16 e deltas int16 × 3).
+ *   peso uint8]), os targets (por target: índices uint16 e deltas int16 × 3) e
+ *   a coluna (por vértice de desenho com peso no tronco, na ordem deles,
+ *   4 × uint8: como esse peso se reparte entre as partes de `SPINE`; a última,
+ *   a cabeça, é o que falta para 255).
+ *   A coluna fica no fim, à parte: os 13 grupos não mudam, então o corpo em pé
+ *   (e tudo o que se mede nele) continua o mesmo.
+ *   Por último os dedos, só para o desenho da mão relaxada: os vértices com
+ *   peso em alguma falange (uint16) e, para cada um, 3 × [falange uint8, peso
+ *   uint8] (dedo × 3 + falange, do polegar ao mínimo; 255 = nenhuma).
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
@@ -48,6 +56,18 @@ function groupOf(bone) {
   if (/^lowerleg0[12]\./.test(bone)) return `canela${side}`;
   if (/^(foot|toe)/.test(bone)) return `pe${side}`;
   return "tronco"; // pelvis, clavicle, breast, olhos, orelhas…
+}
+
+/** Partes do tronco que giram sozinhas no movimento, de baixo para cima. */
+const SPINE = ["bacia", "cintura", "peito", "pescoco", "cabeca"];
+
+/** Osso do tronco → parte da coluna. Clavícula e seio andam com o peito; olhos, língua e rosto, com a cabeça. */
+function spineOf(bone) {
+  if (/^(root|pelvis|spine05)/.test(bone)) return 0;
+  if (/^spine0[34]/.test(bone)) return 1;
+  if (/^(spine0[12]|clavicle|breast)/.test(bone)) return 2;
+  if (/^neck/.test(bone)) return 3;
+  return 4;
 }
 
 /** Articulações usadas (cabeça do osso no esqueleto do MakeHuman). */
@@ -199,11 +219,15 @@ for (const t of TARGETS) {
 
 // --- Pesos de pele ---------------------------------------------------------------
 const acc = drawn.map(() => new Float64Array(GROUPS.length));
+const spineAcc = drawn.map(() => new Float64Array(SPINE.length));
 for (const [bone, list] of Object.entries(weightsFile.weights)) {
   const g = GROUPS.indexOf(groupOf(bone));
+  const part = g === 0 ? spineOf(bone) : -1;
   for (const [old, w] of list) {
     const i = newIndex.get(old);
-    if (i !== undefined && i < drawn.length) acc[i][g] += w;
+    if (i === undefined || i >= drawn.length) continue;
+    acc[i][g] += w;
+    if (part >= 0) spineAcc[i][part] += w;
   }
 }
 const skin = new Uint8Array(drawn.length * 8);
@@ -220,6 +244,41 @@ acc.forEach((w, i) => {
   });
 });
 
+const spine = [];
+spineAcc.forEach((w, i) => {
+  let onTrunk = false;
+  for (let k = 0; k < 4; k++) if (skin[i * 8 + k * 2] === 0 && skin[i * 8 + k * 2 + 1] > 0) onTrunk = true;
+  if (!onTrunk) return;
+  // Vértice sem peso nenhum no arquivo vai para o tronco (acima): fica com a cabeça, onde eles estão.
+  const sum = w.reduce((a, b) => a + b, 0);
+  const v = Array.from(w, (x) => (sum > 0 ? Math.round((x / sum) * 255) : 0));
+  if (sum > 0) v[v.indexOf(Math.max(...v))] += 255 - v.reduce((a, b) => a + b, 0);
+  spine.push(...v.slice(0, 4));
+});
+
+// --- Dedos ------------------------------------------------------------------------
+const fingerAcc = new Map();
+const total = new Float64Array(drawn.length);
+for (const [bone, list] of Object.entries(weightsFile.weights)) {
+  const m = /^finger([1-5])-([1-3])\./.exec(bone);
+  for (const [old, w] of list) {
+    const i = newIndex.get(old);
+    if (i === undefined || i >= drawn.length) continue;
+    total[i] += w;
+    if (!m) continue;
+    const phalanx = (Number(m[1]) - 1) * 3 + Number(m[2]) - 1;
+    if (!fingerAcc.has(i)) fingerAcc.set(i, new Map());
+    fingerAcc.get(i).set(phalanx, (fingerAcc.get(i).get(phalanx) ?? 0) + w);
+  }
+}
+const fingerRows = [...fingerAcc].sort((a, b) => a[0] - b[0]);
+const fingerBytes = Uint8Array.from(
+  fingerRows.flatMap(([i, w]) => {
+    const top = [...w].sort((a, b) => b[1] - a[1]).slice(0, 3);
+    return [0, 1, 2].flatMap((k) => (top[k] ? [top[k][0], Math.round((top[k][1] / total[i]) * 255)] : [255, 0]));
+  }),
+);
+
 // --- Gravação -------------------------------------------------------------------
 const joints = Object.fromEntries(Object.entries(JOINTS).map(([k, bone]) => [k, skel.joints[skel.bones[bone].head].map((old) => newIndex.get(old))]));
 let commit = "desconhecido";
@@ -235,11 +294,15 @@ const header = {
   desenho: drawn.length,
   triangulos: tris.length / 3,
   grupos: GROUPS,
+  coluna: SPINE,
+  dedos: fingerRows.length,
   articulacoes: joints,
   targets: targetList.map((t) => ({ id: t.id, tipo: t.kind, n: t.data.idx.length })),
 };
 const parts = [Uint16Array.from(tris), Int16Array.from(femalePos.flat().map(q)), skin];
 for (const t of targetList) parts.push(t.data.idx, t.data.d);
+parts.push(Uint8Array.from(spine));
+parts.push(Uint16Array.from(fingerRows, (r) => r[0]), fingerBytes);
 const headerBytes = new TextEncoder().encode(JSON.stringify(header));
 // Cada seção começa alinhada a 2 bytes (uint16/int16).
 const pad = (n) => (n % 2 === 0 ? 0 : 1);

@@ -16,7 +16,7 @@ import {
   type MotionClip,
   type Seat,
 } from "./body/motion";
-import type { BodyMesh } from "./body/types";
+import type { Body, BodyMesh } from "./body/types";
 import { queryContact, type Collider, type Vec3 } from "./collider";
 import type { Simulation } from "./simulation";
 
@@ -37,6 +37,8 @@ export type MotionFrame = {
   positions: Float32Array;
   /** O corpo nessa pose, para desenhar. */
   body: BodyMesh;
+  /** Onde o pescoço e a cabeça dobram nessa pose, para o olhar em volta (corpo realista). */
+  head?: Body["head"];
   /** O corpo nessa pose como obstáculo (o desenho da roupa sai de dentro dele). */
   collider: Collider;
   /** O banco já está em uso (o quadril chegou nele). */
@@ -89,6 +91,7 @@ export function createMotionRun(sim: Simulation, options: MotionRunOptions): Mot
   const first = posedWith(builder, motionPose(clip, 0), { ...bodyOptions, mesh: false });
   let probe: Vec3[] = first.probe;
   let bones: Bone[] = bodyBones(first.body);
+  let trunk = first.body.trunk;
   let seated = false;
   let substeps = 0;
   let frame = 0;
@@ -100,8 +103,9 @@ export function createMotionRun(sim: Simulation, options: MotionRunOptions): Mot
     probe = now.probe;
     // A pele anda com os ossos, espalhada pelos subpassos até a próxima troca.
     const nextBones = bodyBones(now.body);
-    const step = boneStep(bones, nextBones, every);
+    const step = boneStep(bones, nextBones, every, { before: trunk, after: now.body.trunk });
     bones = nextBones;
+    trunk = now.body.trunk;
     const { collider } = now.body;
     const moving: Collider = {
       query: (x, y, z) => collider.query(x, y, z),
@@ -122,7 +126,7 @@ export function createMotionRun(sim: Simulation, options: MotionRunOptions): Mot
       while (sim.time - start < t - 1e-9) sim.step(Math.min(maxDt, t - (sim.time - start)), onSubstep);
       const body = posedWith(builder, motionPose(clip, t), bodyOptions).body;
       frame++;
-      return { t, positions: Float32Array.from(sim.positions), body: body.mesh, collider: body.collider, seated };
+      return { t, positions: Float32Array.from(sim.positions), body: body.mesh, ...(body.head ? { head: body.head } : {}), collider: body.collider, seated };
     },
   };
 }
