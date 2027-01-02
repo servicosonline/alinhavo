@@ -208,6 +208,16 @@ Consulta `o_que_comprar`, só leitura, sem mudança no banco.
 - **Fica de fora, e a resposta avisa:** OP sem risco ou com risco que não serve, forro, contraste, entretela, zíper, viés e linha da variante de cor, o que já foi pedido ao fornecedor, perdas e preço.
 - Risco de uma versão antiga do molde entra na conta, porque é o que está na OP, com aviso.
 
+### Nova autorização quando a lista muda (01/01/2027, sem publicar)
+
+O Supabase não mostra a tela de permissão a quem já permitiu. Com as consultas novas, quem ligou a IA antes não teria lido a lista atual.
+
+- **A lista fica no banco, com uma versão**, e cada aceite guarda a versão lida. Lista nova, versão nova.
+- **Permissão com a lista antiga não lê nada**, mesmo com o login da IA ainda no prazo. A recusa é do banco.
+- **A IA explica o que fazer:** abrir Minha conta, Desligar, conectar de novo e Permitir. Não pede login sozinha, porque ela renovaria o acesso velho e voltaria ao mesmo ponto sem avisar a pessoa. Em Minha conta, a IA parada aparece marcada.
+- **A tela sempre aparece:** antes de abrir o pedido, a permissão velha é desfeita no Supabase.
+- **Falta conferir com o Supabase e o Claude de verdade:** desfazer a permissão pela tela, a mensagem na conversa e a reconexão no site e no celular.
+
 ## Como construir
 
 - **Onde:** uma rota no próprio app (`/api/mcp`, na Vercel). O guia do Supabase usa Edge Function, mas as regras de custo, atraso e medida já moram em `apps/web/src/lib` e `packages/geometry`.
@@ -257,7 +267,7 @@ Os diretores foram consultados nesta reunião, cada um com as próprias regras. 
 5. **Depender de um recurso em beta** do Supabase. **Recomendo aceitar** para o piloto e rever antes de abrir a todos.
 6. **Como a IA se identifica.** Decidido em 31/12/2026 para o Claude: código à vista no cartão de Configurações (passo no `docs/07`), ainda sem teste com o Claude de verdade; ChatGPT em aberto. Com o cadastro automático desligado (como está), colar só o endereço não deve bastar: a IA precisa de um código de cliente (*Client ID*). Ou ligamos o cadastro automático, ou cadastramos cada IA e mostramos o código no cartão de Configurações. Decidir no teste com o Claude de verdade.
 
-**Antes da primeira ação que grava (etapa B):** quem já permitiu um aplicativo não vê a tela de novo, e ela promete que a IA não muda nada. É preciso derrubar as permissões antigas ou exigir um novo aceite.
+**Antes da primeira ação que grava (etapa B):** a tela promete que a IA não muda nada. A migração dessa ação precisa trazer a versão nova da lista (ver "Nova autorização quando a lista muda").
 
 ## Ainda não confirmado
 

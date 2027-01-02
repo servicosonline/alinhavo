@@ -63,6 +63,7 @@ São duas camadas: as políticas restritivas `ia_*` (`private.ai_guard`) em toda
 - `orgs.ai_connector_enabled`: desligado por padrão; só o dono muda, por `set_ai_connector` (vai para a atividade). Ligar pede o plano Confecção.
 - `ai_tool_start(org, ferramenta)`: o começo de cada pedido. Recusa Só leitura, conector desligado, outro plano e quem não é da organização; limita a 30 pedidos por minuto e 500 em 24 horas **por pessoa**, somando organizações e IAs; e registra em `ai_connector_calls` quem, por qual aplicativo, qual consulta e quando. Nunca a pergunta nem a resposta. Dono e admin leem.
 - **Corte na hora:** `private.ai_connector()` também exige a permissão viva da pessoa em `auth.oauth_consents` (tabela do Supabase). Desligou em Minha conta, o mesmo token para de valer.
+- **Nova autorização quando a lista muda** (migração `20270101120000_nova_autorizacao_da_ia.sql`, testes em `tests-pglite/nova-autorizacao-ia.test.ts`): `private.ai_permissions` guarda o que a tela de permissão mostra, uma linha por versão, e vale a maior. `private.ai_permission_accepts` guarda quem aceitou qual versão, por aplicativo. Sem o aceite da versão de agora, `private.ai_connector()` recusa com o código `IA001`, em toda leitura, em `check_api_request` e em `ai_tool_start`. Pelo app, só as funções `ai_permission` (a lista), `accept_ai_permission` (só a versão de agora) e `my_outdated_ai_apps` (as IAs da pessoa que pararam); um login de IA não chama nenhuma.
 
 ## Conta, plano e atividade
 

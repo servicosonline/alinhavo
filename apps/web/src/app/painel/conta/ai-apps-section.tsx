@@ -10,7 +10,10 @@ const day = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", da
 /** Os aplicativos de IA que a pessoa ligou à conta. Some onde o conector não está disponível. */
 export async function AiAppsSection({ cardClass }: { cardClass: string }) {
   if (!connectorReady()) return null;
-  const { data, error } = await (await createClient()).auth.oauth.listGrants();
+  const supabase = await createClient();
+  const [{ data, error }, old] = await Promise.all([supabase.auth.oauth.listGrants(), supabase.rpc("my_outdated_ai_apps")]);
+  if (old.error) console.error("[conector] permissões antigas não lidas:", old.error.code);
+  const outdated = new Set(old.data?.map((a) => a.client_id));
   if (error) console.error("[conector] aplicativos não lidos:", error.code ?? error.status);
   return (
     <section className={cardClass} aria-labelledby="conta-ia">
@@ -29,6 +32,9 @@ export async function AiAppsSection({ cardClass }: { cardClass: string }) {
                 <div className="min-w-0">
                   <p className="break-words font-medium">{oneLine(g.client.name || "Aplicativo sem nome", 80)}</p>
                   <p className="text-sm text-tinta-suave">Ligado em {day.format(new Date(g.granted_at))}</p>
+                  {outdated.has(g.client.id) && (
+                    <p className="text-sm">Parado: a lista do que a IA pode consultar mudou. Clique em Desligar e conecte de novo pela IA para autorizar.</p>
+                  )}
                 </div>
                 <form action={removeAiApp}>
                   <input type="hidden" name="clientId" value={g.client.id} />

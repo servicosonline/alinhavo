@@ -5,7 +5,7 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { beforeAll, describe, expect, it } from "vitest";
 import { as, createDb, createUser, type User } from "./db";
-import { entrarComo, novaOrg, type Org } from "./helpers";
+import { entrarComo, ligarIA, novaOrg, type Org } from "./helpers";
 
 /** O que o conector lê. Tabela nova só entra aqui de propósito. */
 const LIBERADAS = [
@@ -67,7 +67,7 @@ beforeAll(async () => {
   await db.query("insert into storage.objects (bucket_id, name) values ('produtos', $1)", [`${org.id}/${produto}/foto.jpg`]);
   await db.query("insert into public.platform_admins (user_id, role) values ($1, 'dono')", [dono.id]);
   chave = await novaChave("teste");
-  for (const u of [dono, leitura, outro]) await db.query("insert into auth.oauth_consents (user_id, client_id) values ($1, $2)", [u.id, CLIENTE]);
+  for (const u of [dono, leitura, outro]) await ligarIA(db, u, CLIENTE);
 }, 60_000);
 
 describe("todas as tabelas têm a trava", () => {

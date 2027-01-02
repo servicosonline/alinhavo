@@ -20,8 +20,8 @@ export function GoTo({ url }: { url: string }) {
   );
 }
 
-export function ConsentForm({ authorizationId }: { authorizationId: string }) {
-  const [state, action, pending] = useActionState(answerConsent.bind(null, authorizationId), undefined);
+export function ConsentForm({ authorizationId, version }: { authorizationId: string; version: number }) {
+  const [state, action, pending] = useActionState(answerConsent.bind(null, authorizationId, version), undefined);
   if (state?.goTo) return <GoTo url={state.goTo} />;
   return (
     <ActionForm action={action} state={undefined} pending={pending} className="space-y-3">

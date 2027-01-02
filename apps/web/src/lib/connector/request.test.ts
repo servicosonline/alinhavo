@@ -2,6 +2,7 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { as, createDb } from "../../../../../supabase/tests-pglite/db";
+import { ligarIA } from "../../../../../supabase/tests-pglite/helpers";
 import { restClient, type RestCall } from "../../../test/pglite-rest";
 import { leaks } from "../../../test/product-scenario";
 import { screenScenario } from "../../../test/screen-scenario";
@@ -144,7 +145,7 @@ describe("no banco, com o login de IA", () => {
     s = await screenScenario(db);
     await as(db, s.owner, (q) => q.query("select public.set_ai_connector($1, true)", [s.orgId]));
     key = (await db.query<{ k: string }>("select private.ai_connector_key_new('teste') as k")).rows[0]!.k;
-    for (const u of [s.owner, s.stylist]) await db.query("insert into auth.oauth_consents (user_id, client_id) values ($1, $2)", [u.id, CLIENTE]);
+    for (const u of [s.owner, s.stylist]) await ligarIA(db, u, CLIENTE);
     await as(db, s.owner, (q) =>
       q.query("insert into public.fabric_rolls (org_id, fabric_id, lot_code, width_mm, initial_meters, color, notes) values ($1, $2, 'P-1', 1500, 30, 'Cru', 'OBSERVACAO SECRETA')", [s.orgId, s.fabricId]),
     );

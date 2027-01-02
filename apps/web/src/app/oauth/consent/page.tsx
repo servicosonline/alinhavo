@@ -4,7 +4,8 @@ import { Container, Loading, NotConfigured, PageHeader, PageShell } from "@/comp
 import { ui } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { connectorReady } from "@/lib/connector/config";
-import { CONNECTOR_PRODUCT, returnPlace, safeReturnUrl } from "@/lib/connector/info";
+import { openConsent } from "@/lib/connector/consent";
+import { CONNECTOR_PRODUCT, returnPlace } from "@/lib/connector/info";
 import { oneLine } from "@/lib/connector/tools";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
@@ -43,40 +44,37 @@ async function Consent({ searchParams }: Pick<Props, "searchParams">) {
   if (!connectorReady()) return <Note>O conector ainda não está disponível.</Note>;
 
   const supabase = await createClient();
-  const { data, error } = await supabase.auth.oauth.getAuthorizationDetails(id);
-  if (error || !data) {
-    console.error("[conector] pedido de permissão não lido:", error?.code ?? error?.status);
-    return <Note>Este pedido venceu ou já foi respondido. Volte à sua IA e conecte de novo.</Note>;
-  }
-  if (!("authorization_id" in data)) {
-    // A pessoa já tinha permitido este aplicativo.
-    const back = safeReturnUrl(data.redirect_url);
-    return back ? <GoTo url={back} /> : <Note>O endereço de volta deste aplicativo não é seguro. Nada foi permitido.</Note>;
-  }
+  const opened = await openConsent(supabase, id);
+  if ("error" in opened) return <Note>{opened.error}</Note>;
+  if ("goTo" in opened) return <GoTo url={opened.goTo} />;
+  const { appName, redirectUri, permission, renewed } = opened.ask;
 
   const { data: rows, error: orgError } = await supabase.from("org_members").select("role, orgs(name, ai_connector_enabled)").eq("user_id", user.id).order("created_at");
   const on = (rows ?? []).filter((m) => m.orgs.ai_connector_enabled && m.role !== "leitura").map((m) => m.orgs.name);
 
   return (
     <div className="space-y-5">
+      {renewed && <p className="text-sm">Você já tinha permitido este aplicativo, mas a lista do que ele pode ver mudou. Leia de novo antes de permitir.</p>}
       <p>
-        <strong className="font-medium">{oneLine(data.client.name || "Um aplicativo sem nome", 80)}</strong> quer consultar a {CONNECTOR_PRODUCT} com a sua conta, {user.email}.
+        <strong className="font-medium">{oneLine(appName || "Um aplicativo sem nome", 80)}</strong> quer consultar a {CONNECTOR_PRODUCT} com a sua conta, {user.email}.
       </p>
       <p className={ui.muted}>
-        Depois de permitir, você volta para <strong className="font-medium text-tinta">{returnPlace(data.redirect_uri)}</strong>. Se você não pediu isso agora, cancele.
+        Depois de permitir, você volta para <strong className="font-medium text-tinta">{returnPlace(redirectUri)}</strong>. Se você não pediu isso agora, cancele.
       </p>
       <div className="space-y-2">
         <h2 className={ui.eyebrow}>O que ele pode ver</h2>
         <ul className="list-disc space-y-1 pl-5 text-sm">
-          <li>Ordens de produção, produtos, moldes, riscos, provas das peças, lacre e exceções, variantes de cor, tecidos em estoque, aviamentos, coleções e prazos, só o que você já vê na {CONNECTOR_PRODUCT}</li>
-          <li>Os dados do seu login: nome, e-mail e telefone, se houver</li>
+          {permission.can_see.map((item) => (
+            <li key={item}>{item}</li>
+          ))}
         </ul>
       </div>
       <div className="space-y-2">
         <h2 className={ui.eyebrow}>O que ele não pode</h2>
         <ul className="list-disc space-y-1 pl-5 text-sm">
-          <li>Criar, mudar ou apagar qualquer coisa</li>
-          <li>Ver a sua senha, os contatos e documentos das facções ou a cobrança da assinatura</li>
+          {permission.cannot.map((item) => (
+            <li key={item}>{item}</li>
+          ))}
         </ul>
       </div>
       {!orgError && (
@@ -86,7 +84,7 @@ async function Consent({ searchParams }: Pick<Props, "searchParams">) {
             : "O conector ainda não está ligado em nenhuma organização em que você pode usá-lo. O dono liga em Configurações; até lá, a IA não consegue consultar nada."}
         </p>
       )}
-      <ConsentForm authorizationId={id} />
+      <ConsentForm authorizationId={id} version={permission.version} />
       <p className={ui.muted}>O que a IA ler segue as regras de uso da empresa dela. Você desliga este acesso quando quiser, em Minha conta.</p>
     </div>
   );

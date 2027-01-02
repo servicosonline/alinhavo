@@ -36,6 +36,16 @@ export async function contar(db: PGlite, user: User | null, sql: string, params:
   return as(db, user, async (q) => (await q.query(sql, params)).rows.length);
 }
 
+/** A pessoa liga uma IA: a permissão que o Supabase grava e o aceite da lista de agora, pela função do app. */
+export async function ligarIA(db: PGlite, user: User, clientId: string) {
+  await db.query("insert into auth.oauth_consents (user_id, client_id) values ($1, $2)", [user.id, clientId]);
+  await aceitarIA(db, user, clientId);
+}
+
+export async function aceitarIA(db: PGlite, user: User, clientId: string) {
+  await as(db, user, (q) => q.query("select public.accept_ai_permission($1, (select version from public.ai_permission()))", [clientId]));
+}
+
 /** Deixa a piloto lacrada direto no banco (sem prova nem histórico), para os testes em que o lacre não é o assunto. */
 export async function lacrarPiloto(db: PGlite, productId: string) {
   await db.query("update public.products set sealed_at = now() where id = $1", [productId]);

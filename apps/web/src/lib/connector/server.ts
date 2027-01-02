@@ -6,7 +6,7 @@ import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import { pieceHistory } from "./history-read";
 import { shoppingList } from "./purchase-read";
-import { challenge, CONNECTOR_PRODUCT } from "./info";
+import { challenge, CONNECTOR_PRODUCT, OUTDATED, outdatedText } from "./info";
 import { assessRequest, DbFailure, late, memberships, order, type ConnectorDb } from "./read";
 import { ToolError, type Membership } from "./tools";
 
@@ -19,17 +19,22 @@ export const INSTRUCTIONS = `Consultas à ${CONNECTOR_PRODUCT}, o sistema da con
 const organizacao = z.string().max(120).optional().describe("Nome ou id da organização. Só precisa se a pessoa estiver em mais de uma.");
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 
-async function answer(tool: string, run: () => Promise<string>) {
+async function runTool(tool: string, origin: string, run: () => Promise<string>) {
   try {
     return { content: [{ type: "text" as const, text: await run() }] };
   } catch (e) {
+    if (e instanceof DbFailure && e.code === OUTDATED) return { isError: true, content: [{ type: "text" as const, text: outdatedText(origin) }] };
     if (!(e instanceof ToolError)) console.error(`[conector] ${tool} falhou:`, e instanceof DbFailure ? e.code : e instanceof Error ? e.name : "erro");
     const text = e instanceof ToolError ? e.message : "Não consegui consultar agora. Isto é uma falha, não quer dizer que não há nada. Tente de novo em instantes.";
     return { isError: true, content: [{ type: "text" as const, text }] };
   }
 }
 
-export function connectorServer(db: ConnectorDb, list: Membership[], origin: string): McpServer {
+/** `list` nula: a permissão é de uma lista antiga. As consultas aparecem, e cada uma só responde o que fazer. */
+export function connectorServer(db: ConnectorDb, members: Membership[] | null, origin: string): McpServer {
+  const list = members ?? [];
+  const answer = (tool: string, run: () => Promise<string>) =>
+    runTool(tool, origin, members ? run : () => Promise.reject(new DbFailure(OUTDATED)));
   const server = new McpServer({ name: CONNECTOR_PRODUCT.toLowerCase(), title: CONNECTOR_PRODUCT, version: "1.0.0" }, { instructions: INSTRUCTIONS });
   server.registerTool(
     "atrasos",
@@ -121,14 +126,18 @@ export async function handleConnector(request: Request, deps: ConnectorDeps): Pr
   if (typeof claims?.sub !== "string" || typeof claims.client_id !== "string" || !claims.client_id) return login(true);
 
   const db = deps.db(token);
-  let list: Membership[];
+  let list: Membership[] | null;
   try {
     list = await memberships(db, claims.sub);
   } catch (e) {
     const code = e instanceof DbFailure ? e.code : "erro";
     console.error("[conector] acesso recusado pelo banco:", code);
     // Aplicativo desligado em Minha conta: a IA precisa pedir a permissão de novo.
-    return code === "42501" ? login(true) : say(503, "O conector está fora do ar. Tente de novo em instantes.");
+    if (code === "42501") return login(true);
+    if (code !== OUTDATED) return say(503, "O conector está fora do ar. Tente de novo em instantes.");
+    // Aqui um 401 viraria um ciclo: a sessão da IA ainda vale, ela renova o token sozinha e volta com a mesma
+    // permissão velha, sem dizer nada à pessoa. Por isso a resposta é um texto, em cada consulta.
+    list = null;
   }
   const handler = createMcpHandler(() => connectorServer(db, list, deps.origin), {
     onerror: (e) => console.error("[conector] pedido recusado:", e.name),
