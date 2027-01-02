@@ -203,7 +203,7 @@ export const SUPPORT_FAQ: FaqItem[] = [
   },
   {
     q: "Por que aparece \"Valor oculto para o seu acesso\"?",
-    a: "Preços, custos, tetos e a economia em reais são de quem tem o acesso Ver valores; o dono e os admins sempre têm. Sem ele, Tecidos, Coleções, Encaixe e Resultados continuam com o restante (medidas, metros, aproveitamento, andamento) e os formulários não mostram os campos de valor: salvar não apaga o que já está gravado.",
+    a: "Preços, custos, tetos e a economia em reais são de quem tem o acesso Ver valores; o dono e os admins sempre têm. Sem ele, a aba Resultados não aparece, e Tecidos, Coleções e Encaixe continuam com o restante (medidas, metros, aproveitamento, andamento) e os formulários não mostram os campos de valor: salvar não apaga o que já está gravado.",
     tags: "valor oculto acesso ver valores preco sumiu",
   },
   {

@@ -64,15 +64,22 @@ export function MarkerEconomics({
       <p className="text-xs text-tinta-suave" data-marker-reference={reference.source}>
         {reference.source === "org" ? (
           <>
-            Comparado com o aproveitamento de antes da confecção: <strong>{pct(reference.efficiency)}</strong> (Resultados › Como era antes).
+            Comparado com o aproveitamento de antes da confecção: <strong>{pct(reference.efficiency)}</strong>
+            {valuesHidden ? "." : " (Resultados › Como era antes)."}
           </>
         ) : (
           <>
             Comparado com <strong>80%</strong>, uma referência geral de mesa manual, não a medida de vocês.{" "}
-            <Link href={`/painel/${orgId}/resultados#antes`} className="underline">
-              Informe o aproveitamento de antes em Resultados
-            </Link>{" "}
-            para comparar com a sua mesa.
+            {valuesHidden ? (
+              "O dono ou um admin pode informar o aproveitamento de antes."
+            ) : (
+              <>
+                <Link href={`/painel/${orgId}/resultados#antes`} className="underline">
+                  Informe o aproveitamento de antes em Resultados
+                </Link>{" "}
+                para comparar com a sua mesa.
+              </>
+            )}
           </>
         )}{" "}
         Este risco: <strong>{pct(layout.efficiency)}</strong>.

@@ -8,7 +8,8 @@ import { ROLE_LABEL, ui } from "@/components/ui";
 import { activityText, activityWho } from "@/lib/activity";
 import { requireUser } from "@/lib/auth";
 import { isUuid } from "@/lib/ids";
-import { MODULES } from "@/lib/modules";
+import { modulesFor } from "@/lib/modules";
+import { canSeeContractorMoney, canSeeValues, getMember } from "@/lib/org-access";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import { OwnerDaySection } from "./owner-day-section";
@@ -33,6 +34,12 @@ const MODULE_HINT: Record<string, string> = {
   resultados: "Quanto a Sartelia deixa no caixa, comparado com antes",
 };
 
+/** Sem o acesso ao dinheiro, o cartão não promete o que a tela não mostra. */
+const HINT_WITHOUT_MONEY: Record<string, string> = {
+  tecidos: "Largura, gramatura e composição",
+  faccoes: "Quem está com quantas peças e o que atrasou",
+};
+
 const quando = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
 
 /**
@@ -45,9 +52,10 @@ async function Org({ params }: { params: PageProps<"/painel/[orgId]">["params"] 
   if (!isUuid(orgId)) notFound();
   const user = await requireUser(`/painel/${orgId}`);
   const supabase = await createClient();
-  const [orgRes, teamRes] = await Promise.all([
+  const [orgRes, teamRes, member] = await Promise.all([
     supabase.from("orgs").select("id, name, thumbnail_path").eq("id", orgId).maybeSingle(),
     supabase.rpc("org_team", { p_org_id: orgId }),
+    getMember(supabase, orgId, user.id),
   ]);
   // Organização alheia some na RLS: para o usuário, ela simplesmente não existe.
   if (!orgRes.data) notFound();
@@ -58,6 +66,9 @@ async function Org({ params }: { params: PageProps<"/painel/[orgId]">["params"] 
   const activity = canManage
     ? ((await supabase.from("activity_log").select("id, user_id, action, meta, created_at").eq("org_id", orgId).order("id", { ascending: false }).limit(10)).data ?? [])
     : [];
+  const seeValues = canSeeValues(member);
+  const seesMoney: Record<string, boolean> = { tecidos: seeValues, faccoes: canSeeContractorMoney(member) };
+  const hint = (slug: string) => (seesMoney[slug] === false ? HINT_WITHOUT_MONEY[slug] : MODULE_HINT[slug]);
   const people = new Map(team.map((m) => [m.user_id, m]));
 
   return (
@@ -93,7 +104,7 @@ async function Org({ params }: { params: PageProps<"/painel/[orgId]">["params"] 
       <div className={`grid items-start gap-8 ${canManage ? "xl:grid-cols-[1fr_24rem]" : ""}`}>
         <nav aria-label="Módulos da organização">
           <ul className="grid gap-3 sm:grid-cols-2">
-            {MODULES.filter((m) => m.slug).map((m) => (
+            {modulesFor(seeValues).filter((m) => m.slug).map((m) => (
               <li key={m.slug}>
                 <Link
                   href={`/painel/${orgId}/${m.slug}`}
@@ -109,7 +120,7 @@ async function Org({ params }: { params: PageProps<"/painel/[orgId]">["params"] 
                         →
                       </span>
                     </span>
-                    <span className={`mt-1 block ${ui.muted}`}>{MODULE_HINT[m.slug]}</span>
+                    <span className={`mt-1 block ${ui.muted}`}>{hint(m.slug)}</span>
                   </span>
                 </Link>
               </li>
