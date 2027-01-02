@@ -199,6 +199,15 @@ As 83 migrações entraram e 41 conferências passaram, com contas fictícias j�
 
 **O conector, de ponta a ponta** (26 conferências por um programa que fala como uma IA, mais as telas no navegador): permitir, cancelar, pedido já respondido; login comum recusado; Só leitura, plano vencido e conector desligado; duas organizações; outra organização nunca aparece; 33 pedidos juntos, 30 passam; desligar corta o mesmo token na hora; resposta igual à da tela de Produção.
 
+### O que comprar para as OPs (01/01/2027, sem publicar)
+
+Consulta `o_que_comprar`, só leitura, sem mudança no banco.
+
+- **Tecido:** só as OPs ainda no corte, pelo risco escolhido na OP (a conta de folhas e metros da Nova OP). Desconta a baixa já feita e o rolo reservado para aquela OP; com a OP ainda no corte, a baixa só a tira da conta quando cobre o que o risco pede. A sobra de rolo reservado não abate outra OP, mas é avisada. Cada rolo livre vai inteiro para uma OP só, o risco mais largo primeiro. A cor do rolo é texto livre: a resposta diz o que falta contando só a cor escrita igual e o que faltaria se os outros rolos servirem.
+- **Aviamentos:** somados por nome e unidade iguais, de todas as OPs abertas. Não há estoque deles, então não diz quanto falta.
+- **Fica de fora, e a resposta avisa:** OP sem risco ou com risco que não serve, forro, contraste, entretela, zíper, viés e linha da variante de cor, o que já foi pedido ao fornecedor, perdas e preço.
+- Risco de uma versão antiga do molde entra na conta, porque é o que está na OP, com aviso.
+
 ## Como construir
 
 - **Onde:** uma rota no próprio app (`/api/mcp`, na Vercel). O guia do Supabase usa Edge Function, mas as regras de custo, atraso e medida já moram em `apps/web/src/lib` e `packages/geometry`.

@@ -97,7 +97,7 @@ export function mustAll<T>(res: ReadAll<T>): T[] {
   return res.data;
 }
 
-const MARKER_COLUMNS = `id, number, demand, width_mm, used_width_mm, length_mm, pattern_id, pattern_version, block_pattern_id, block_version, ${MARKER_ROLE_COLUMN}` as const;
+export const MARKER_COLUMNS = `id, number, demand, width_mm, used_width_mm, length_mm, pattern_id, pattern_version, block_pattern_id, block_version, ${MARKER_ROLE_COLUMN}` as const;
 /** Filtros por consulta: cada id tem 36 letras, e o endereço tem limite. */
 const CHUNK = 50;
 
