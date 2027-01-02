@@ -1018,6 +1018,27 @@ type OrgFk<Name extends string, Col extends string, Ref extends string> = {
   referencedColumns: ["id", "org_id"];
 };
 
+/** Um artigo do blog (Fase 22.1). */
+type BlogPostRow = {
+  id: string;
+  slug: string;
+  title: string;
+  summary: string;
+  body: string;
+  author: string;
+  reviewed_by: string | null;
+  cover_path: string | null;
+  cover_caption: string | null;
+  file_path: string | null;
+  file_name: string | null;
+  published: boolean;
+  search_allowed: boolean;
+  ai_allowed: boolean;
+  created_at: string;
+  published_at: string | null;
+  updated_at: string;
+};
+
 export type Database = {
   public: {
     Tables: {
@@ -1345,6 +1366,8 @@ export type Database = {
         Update: never;
         Relationships: [];
       };
+      /** Ninguém lê nem grava direto: só pelas funções blog_* e platform_*blog*. */
+      blog_posts: { Row: BlogPostRow; Insert: never; Update: never; Relationships: [] };
       announcements: {
         Row: {
           id: string;
@@ -2103,6 +2126,36 @@ export type Database = {
         Returns: string;
       };
       platform_delete_announcement: { Args: { p_id: string }; Returns: string | null };
+      /** Uma linha, ou nenhuma: rascunho e endereço que não existe respondem igual. */
+      blog_post: { Args: { p_slug: string }; Returns: Omit<BlogPostRow, "id" | "published" | "created_at">[] };
+      blog_posts_listed: {
+        Args: Record<string, never>;
+        Returns: Pick<BlogPostRow, "slug" | "title" | "summary" | "author" | "cover_path" | "cover_caption" | "published_at" | "updated_at">[];
+      };
+      blog_ai_slugs: { Args: Record<string, never>; Returns: { slug: string }[] };
+      platform_blog_posts: {
+        Args: Record<string, never>;
+        Returns: Pick<BlogPostRow, "id" | "slug" | "title" | "published" | "search_allowed" | "ai_allowed" | "created_at" | "published_at" | "updated_at">[];
+      };
+      platform_blog_post: { Args: { p_id: string }; Returns: BlogPostRow[] };
+      platform_save_blog_post: {
+        Args: {
+          p_id: string | null;
+          p_slug: string;
+          p_title: string;
+          p_summary: string;
+          p_body: string;
+          p_author: string;
+          p_reviewed_by?: string | null;
+          p_cover_path?: string | null;
+          p_cover_caption?: string | null;
+          p_file_path?: string | null;
+          p_file_name?: string | null;
+        };
+        Returns: string;
+      };
+      platform_set_blog_key: { Args: { p_id: string; p_key: "publicado" | "buscadores" | "ias"; p_on: boolean }; Returns: undefined };
+      platform_delete_blog_post: { Args: { p_id: string }; Returns: undefined };
       platform_clients: {
         Args: Record<string, never>;
         Returns: {

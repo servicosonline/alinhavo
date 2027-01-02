@@ -265,6 +265,18 @@ O que a prova pede para mudar no molde, como uma lista que quem modela resolve. 
 - **OP cancelada ou apagada** solta as reservas abertas; a confirmada fica como histórico (sem a OP). Rolo com baixa não é apagado (só com o tecido ou a organização).
 - **Atividade:** `rolo_cadastrado` (metros, largura), `rolo_reservado` (número da OP), `rolo_baixa` (número da OP, metros). Sem a partida nem a cor.
 
+## Blog (Fase 22.1)
+
+| Tabela | Campos principais |
+|---|---|
+| `blog_posts` | **(feito, `20270102120000_blog.sql`)** tabela da plataforma, sem org_id: slug (único), title, summary, body (texto com marcação, sem HTML), author, reviewed_by?, cover_path?, cover_caption?, file_path?, file_name? (o nome com que baixa), published, search_allowed, ai_allowed, created_at, published_at? (a primeira publicação), updated_at (última mudança de conteúdo; as chaves não contam) |
+
+- **Leitura:** ninguém lê a tabela, nem as linhas publicadas (daria para listar os artigos que só abrem pelo endereço). Sem login: `blog_post(slug)` (rascunho e endereço inexistente respondem igual, nenhuma linha), `blog_posts_listed()` (lista e sitemap) e `blog_ai_slugs()` (robots.txt). Login de IA não lê nada.
+- **Chaves:** publicado abre pelo endereço; buscadores entra na lista; IAs entra em `blog_ai_slugs`. As três nascem desligadas; as duas últimas só ligam com o artigo no ar (`blog_posts_keys`), e tirar do ar desliga as três. Mudam só por `platform_set_blog_key(id, 'publicado' | 'buscadores' | 'ias', ligada)`, com uma linha em `platform_audit` (`artigo_chave`) por chave que mudou.
+- **Endereço:** minúsculas sem acento, números e hífen, até 80; trava na primeira publicação (gatilho).
+- **Quem escreve:** só o papel `dono` (`platform_save_blog_post`, `platform_delete_blog_post`, chaves e arquivos); o `suporte` vê (`platform_blog_posts`, `platform_blog_post`). Apagar só rascunho que nunca foi ao ar.
+- **Arquivos:** buckets privados `blog-imagens` (webp, jpg, png, 1 MB) e `blog-arquivos` (xlsx, pdf, 5 MB), em `<id do artigo>/<uuid>.<ext>`. O visitante baixa, com a chave publicável, só o que um artigo no ar usa (capa, arquivo ou imagem citada no texto pelo caminho) e só num GET que já traz o nome (`request.method` e `request.path`, que o Storage informa): não lista nem assina endereço. Arquivo não é trocado: envia outro e apaga o antigo, que só sai quando nenhum artigo o usa.
+
 ## Storage (buckets)
 
 - `textures`: privado por organização (caminho começa com `org_id/`).
