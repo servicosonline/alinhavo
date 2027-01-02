@@ -88,7 +88,7 @@ export const SUPPORT_FAQ: FaqItem[] = [
   },
   {
     q: "Como escolho o que cada pessoa pode fazer?",
-    a: "O papel dá o ponto de partida. No convite, abra Personalizar, embaixo do papel, e marque ou desmarque os acessos: coleções, aprovação, encaixe, produção e pagamentos às facções. Para quem já está na equipe, vá em Configurações, aba Equipe, e clique em Acessos. O preço muda só pelo papel, nunca pelas caixas. Todos na organização continuam vendo tudo: os acessos limitam o que a pessoa faz, não o que ela vê.",
+    a: "O papel dá o ponto de partida. No convite, abra Personalizar, embaixo do papel, e marque ou desmarque os acessos: coleções, aprovação, encaixe, produção, ver valores e pagamentos às facções. Para quem já está na equipe, vá em Configurações, aba Equipe, e clique em Acessos. O preço muda só pelo papel, nunca pelas caixas. Ver valores é o que mostra preços, custos, margem e a aba Resultados: modelista e estilista começam com ele, e Só leitura começa sem. Comentários e observações aparecem para todos, então não escreva preço ali.",
     tags: "acesso acessos permissão permissões limitar bloquear equipe papel personalizar encaixe pagamento facção",
   },
   {
@@ -203,7 +203,7 @@ export const SUPPORT_FAQ: FaqItem[] = [
   },
   {
     q: "Por que aparece \"Valor oculto para o seu acesso\"?",
-    a: "Preços, custos, tetos e a economia em reais são de quem tem o acesso Ver valores; o dono e os admins sempre têm. Sem ele, a aba Resultados não aparece, e Tecidos, Coleções e Encaixe continuam com o restante (medidas, metros, aproveitamento, andamento) e os formulários não mostram os campos de valor: salvar não apaga o que já está gravado.",
+    a: "Preços, custos, tetos e a economia em reais são de quem tem o acesso Ver valores; o dono e os admins sempre têm e ligam para os outros em Configurações, aba Equipe, no botão Acessos. Sem ele, a aba Resultados não aparece, e Tecidos, Coleções e Encaixe continuam com o restante (medidas, metros, aproveitamento, andamento) e os formulários não mostram os campos de valor: salvar não apaga o que já está gravado.",
     tags: "valor oculto acesso ver valores preco sumiu",
   },
   {

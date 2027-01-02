@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { ROLE_LABEL, ui } from "@/components/ui";
 import { rolePriceCents, type TeamRole } from "@/lib/invite-price";
-import { ACCESS_HINT, ACCESS_NAME, accessKeysFor, accessRule, roleCan, roleFor, toggleAccess, type AccessDiff, type AccessKey } from "@/lib/member-access";
+import { ACCESS_HINT, ACCESS_NAME, accessKeysFor, accessRule, roleCan, roleFor, toggleAccess, VALUES_NOTE, type AccessDiff, type AccessKey } from "@/lib/member-access";
 import { formatMoney } from "@/lib/money";
 import type { PlanId } from "@/lib/plans";
 
@@ -49,7 +49,7 @@ export function AccessFields({
         <li className="flex items-start gap-2 text-sm">
           <input type="checkbox" checked disabled readOnly className="mt-0.5" id={`${id}-ver`} />
           <label htmlFor={`${id}-ver`}>
-            Ver tudo e comentar <span className="text-xs text-tinta-suave">· faz parte do papel</span>
+            Ver o trabalho da equipe e comentar <span className="text-xs text-tinta-suave">· faz parte do papel</span>
           </label>
         </li>
         {keys.map((key) => {
@@ -73,6 +73,7 @@ export function AccessFields({
                   {rule === "minimo" && <span className="text-xs text-tinta-suave"> · faz parte do papel</span>}
                   <span className="block text-xs text-tinta-suave">{ACCESS_HINT[key]}</span>
                 </label>
+                {key === "valores" && <span className="mt-0.5 block text-xs text-tinta-suave">{VALUES_NOTE}</span>}
                 {rule === "bloqueado" && (
                   <span className="mt-0.5 block text-xs text-tinta-suave">
                     Pede {ROLE_LABEL[other]}

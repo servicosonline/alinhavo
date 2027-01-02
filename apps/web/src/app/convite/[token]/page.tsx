@@ -7,7 +7,7 @@ import { SubmitButton } from "@/components/submit-button";
 import { ROLE_LABEL, ui } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
 import { isUuid } from "@/lib/ids";
-import { ACCESS_HINT, ACCESS_NAME, readAccess, roleCan, SHOWN_ACCESS_KEYS } from "@/lib/member-access";
+import { ACCESS_HINT, ACCESS_KEYS, ACCESS_NAME, readAccess, roleCan } from "@/lib/member-access";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import { AcceptForm } from "./accept-form";
@@ -73,7 +73,7 @@ async function Convite({ params }: { params: PageProps<"/convite/[token]">["para
 
   const role = invite.role;
   const access = readAccess(invite.access);
-  const can = SHOWN_ACCESS_KEYS.filter((k) => roleCan(role, access, k));
+  const can = ACCESS_KEYS.filter((k) => roleCan(role, access, k));
   const resumo = (
     <div className="space-y-3">
       <p>
@@ -83,7 +83,10 @@ async function Convite({ params }: { params: PageProps<"/convite/[token]">["para
       <div className="rounded-lg border border-tinta/10 bg-papel px-4 py-3 text-sm" data-convite-acessos>
         <p className="font-medium">O que você vai poder fazer, conforme o plano da organização</p>
         <ul className="mt-2 list-disc space-y-1 pl-5">
-          <li>Ver tudo e comentar</li>
+          <li>
+            Ver o trabalho da equipe e comentar
+            {!roleCan(role, access, "valores") && <span className="block text-xs text-tinta-suave">Preços, custos e outros valores em reais ficam ocultos</span>}
+          </li>
           {can.map((k) => (
             <li key={k}>
               {ACCESS_NAME[k]} <span className="block text-xs text-tinta-suave">{ACCESS_HINT[k]}</span>

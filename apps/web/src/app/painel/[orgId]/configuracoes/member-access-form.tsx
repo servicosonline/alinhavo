@@ -5,7 +5,7 @@ import { ActionForm } from "@/components/action-form";
 import { SubmitButton } from "@/components/submit-button";
 import { ROLE_LABEL, ui } from "@/components/ui";
 import type { TeamRole } from "@/lib/invite-price";
-import type { AccessDiff } from "@/lib/member-access";
+import { accessToSend, type AccessDiff } from "@/lib/member-access";
 import type { PlanId } from "@/lib/plans";
 import { AccessFields } from "../access-fields";
 import { saveMemberAccess } from "./actions";
@@ -63,7 +63,7 @@ export function MemberAccessForm({
         </span>
       </summary>
       <ActionForm action={action} state={state} pending={pending} resetOnOk={false} className="mt-3 space-y-4 rounded-xl border border-tinta/10 bg-papel/40 p-4">
-        <input type="hidden" name="access" value={JSON.stringify(access)} />
+        <input type="hidden" name="access" value={JSON.stringify(accessToSend(role, access))} />
         <div>
           <label htmlFor={`${id}-papel`} className={ui.label}>
             Papel
@@ -77,7 +77,7 @@ export function MemberAccessForm({
           </select>
         </div>
         <fieldset className="space-y-3">
-          <legend className={`${ui.label} mb-2`}>O que esta pessoa pode fazer</legend>
+          <legend className={`${ui.label} mb-2`}>O que esta pessoa pode fazer e ver</legend>
           <AccessFields id={id} role={role} access={access} onChange={setAccess} onPickRole={pickRole} plan={plan} planId={planId} />
         </fieldset>
         {role !== "owner" && (
