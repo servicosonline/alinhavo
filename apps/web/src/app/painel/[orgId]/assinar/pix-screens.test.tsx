@@ -33,6 +33,7 @@ vi.mock("@/lib/supabase/config", () => ({ getSupabaseConfig: () => ({ url: "http
 
 const { default: AssinarPage } = await import("./page");
 const { buySeats, subscribe } = await import("./actions");
+const { DeleteAccountSection } = await import("@/app/painel/conta/delete-account-section");
 const { quoteFor } = await import("@/lib/billing/quote");
 const { todayInBrazil } = await import("@/lib/collection");
 
@@ -103,6 +104,24 @@ const maisDias = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`)
 /** Como se o ano tivesse sido pago há `n` dias. */
 const passa = (n: number) => db.query("update public.billing_pix_payments set starts_on = starts_on - $2::int, ends_on = ends_on - $2::int where org_id = $1", [orgId, n]);
 const br = (d: string) => d.split("-").reverse().join("/");
+
+describe("excluir a conta com um ano pago no Pix", () => {
+  it("avisa que o ano se perde e como pedir a devolução, sem impedir; sem Pix, não fala nisso", async () => {
+    await expect(assinarPix(total(["owner"]))).rejects.toThrow("foi para");
+    await confirma();
+    const { data } = await (session.client as ReturnType<typeof restClient>).rpc("org_plan_status", { p_org_id: orgId });
+    const until = (data as { paid_until: string }[])[0]!.paid_until;
+    const conta = async (paidYears: { name: string; until: string }[]) => {
+      const { prelude } = await prerender(<Suspense>{DeleteAccountSection({ cardClass: "", email: dono.email, paidYears })}</Suspense>);
+      return texto((await new Response(prelude).text()).replace(/<!--.*?-->/g, ""));
+    };
+    const t = await conta([{ name: "Ateliê da Tela", until }]);
+    expect(t).toContain(`Ateliê da Tela (até ${br(until)})`);
+    expect(t).toContain("Para pedir a devolução");
+    expect(t).toContain("Quero excluir a minha conta");
+    expect(await conta([])).not.toContain("Pix");
+  });
+});
 
 describe("assinar no Pix", () => {
   it("só aparece com a chave ligada, e a ação recusa sem ela", async () => {

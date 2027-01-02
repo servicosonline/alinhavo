@@ -199,6 +199,15 @@ As 83 migrações entraram e 41 conferências passaram, com contas fictícias j�
 
 **O conector, de ponta a ponta** (26 conferências por um programa que fala como uma IA, mais as telas no navegador): permitir, cancelar, pedido já respondido; login comum recusado; Só leitura, plano vencido e conector desligado; duas organizações; outra organização nunca aparece; 33 pedidos juntos, 30 passam; desligar corta o mesmo token na hora; resposta igual à da tela de Produção.
 
+### O que comprar para as OPs (01/01/2027, sem publicar)
+
+Consulta `o_que_comprar`, só leitura, sem mudança no banco.
+
+- **Tecido:** só as OPs ainda no corte, pelo risco escolhido na OP (a conta de folhas e metros da Nova OP). Desconta a baixa já feita e o rolo reservado para aquela OP; com a OP ainda no corte, a baixa só a tira da conta quando cobre o que o risco pede. A sobra de rolo reservado não abate outra OP, mas é avisada. Cada rolo livre vai inteiro para uma OP só, o risco mais largo primeiro. A cor do rolo é texto livre: a resposta diz o que falta contando só a cor escrita igual e o que faltaria se os outros rolos servirem.
+- **Aviamentos:** somados por nome e unidade iguais, de todas as OPs abertas. Não há estoque deles, então não diz quanto falta.
+- **Fica de fora, e a resposta avisa:** OP sem risco ou com risco que não serve, forro, contraste, entretela, zíper, viés e linha da variante de cor, o que já foi pedido ao fornecedor, perdas e preço.
+- Risco de uma versão antiga do molde entra na conta, porque é o que está na OP, com aviso.
+
 ## Como construir
 
 - **Onde:** uma rota no próprio app (`/api/mcp`, na Vercel). O guia do Supabase usa Edge Function, mas as regras de custo, atraso e medida já moram em `apps/web/src/lib` e `packages/geometry`.
@@ -246,7 +255,7 @@ Os diretores foram consultados nesta reunião, cada um com as próprias regras. 
 3. **Só leitura espera** a etapa que esconde valores. **Recomendo sim.**
 4. **Desligado por padrão**, ligado pelo dono. **Recomendo sim** (programado assim).
 5. **Depender de um recurso em beta** do Supabase. **Recomendo aceitar** para o piloto e rever antes de abrir a todos.
-6. **Como a IA se identifica.** Em aberto. Com o cadastro automático desligado (como está), colar só o endereço não deve bastar: a IA precisa de um código de cliente (*Client ID*). Ou ligamos o cadastro automático, ou cadastramos cada IA e mostramos o código no cartão de Configurações. Decidir no teste com o Claude de verdade.
+6. **Como a IA se identifica.** Decidido em 31/12/2026 para o Claude: código à vista no cartão de Configurações (passo no `docs/07`), ainda sem teste com o Claude de verdade; ChatGPT em aberto. Com o cadastro automático desligado (como está), colar só o endereço não deve bastar: a IA precisa de um código de cliente (*Client ID*). Ou ligamos o cadastro automático, ou cadastramos cada IA e mostramos o código no cartão de Configurações. Decidir no teste com o Claude de verdade.
 
 **Antes da primeira ação que grava (etapa B):** quem já permitiu um aplicativo não vê a tela de novo, e ela promete que a IA não muda nada. É preciso derrubar as permissões antigas ou exigir um novo aceite.
 
