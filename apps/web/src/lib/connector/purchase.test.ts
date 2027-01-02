@@ -3,6 +3,7 @@ import { computeSpreadPlan } from "@alinhavo/export/cut-order-pdf";
 import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { as, createDb } from "../../../../../supabase/tests-pglite/db";
+import { ligarIA } from "../../../../../supabase/tests-pglite/helpers";
 import { lacrarPiloto, novaOrg } from "../../../../../supabase/tests-pglite/helpers";
 import { restClient, type RestCall } from "../../../test/pglite-rest";
 import { leaks } from "../../../test/product-scenario";
@@ -200,7 +201,7 @@ describe("no banco, com o login de IA", () => {
     const owner = <T>(sql: string, p: unknown[] = []) => as(db, s.owner, async (q) => (await q.query<T>(sql, p)).rows[0]!);
     await owner("select public.set_ai_connector($1, true)", [s.orgId]);
     key = (await db.query<{ k: string }>("select private.ai_connector_key_new('teste') as k")).rows[0]!.k;
-    for (const u of [s.owner, s.stylist]) await db.query("insert into auth.oauth_consents (user_id, client_id) values ($1, $2)", [u.id, CLIENTE]);
+    for (const u of [s.owner, s.stylist]) await ligarIA(db, u, CLIENTE);
     orgName = (await db.query<{ name: string }>("select name from public.orgs where id = $1", [s.orgId])).rows[0]!.name;
     const roll = (lot: string, meters: number, width = 1500) =>
       owner<{ id: string }>(

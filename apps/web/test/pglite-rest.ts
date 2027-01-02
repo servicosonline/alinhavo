@@ -123,11 +123,15 @@ export async function answerRest(db: PGlite, user: User, call: { method: string;
         if (ai) {
           await set("request.jwt.claims", JSON.stringify({ sub: user.id, email: user.email, role: "authenticated", client_id: ai.clientId }));
           await set("request.headers", JSON.stringify({ "x-conector-chave": ai.key }));
+          await set("request.path", `/${path}`);
+          await set("request.method", call.method);
         }
         try {
+          // Como a API de verdade: confere antes de cada pedido.
+          if (ai) await q.query("select public.check_api_request()");
           return (await q.query<Record<string, unknown>>(sql, values)).rows;
         } finally {
-          if (ai) await set("request.headers", "");
+          if (ai) for (const name of ["request.headers", "request.path", "request.method"]) await set(name, "");
         }
       }),
     );

@@ -29,6 +29,13 @@ export function challenge(origin: string, invalidToken: boolean): string {
   return `Bearer ${invalidToken ? 'error="invalid_token", ' : ""}resource_metadata="${origin}${METADATA_PATH}"`;
 }
 
+/** O código do banco (`private.ai_connector`) para a permissão dada com uma lista antiga. */
+export const OUTDATED = "IA001";
+
+/** O que a IA diz à pessoa. Desligar corta a sessão da IA, e é isso que a faz pedir a permissão de novo. */
+export const outdatedText = (origin: string) =>
+  `A lista do que a IA pode consultar na ${CONNECTOR_PRODUCT} mudou, e a pessoa precisa autorizar de novo. Nada foi consultado. Diga a ela para: 1) abrir ${origin}/painel/conta e, em "Aplicativos de IA ligados", clicar em Desligar; 2) conectar a ${CONNECTOR_PRODUCT} de novo aqui na IA; 3) ler a lista e clicar em Permitir. Não tente de novo antes disso.`;
+
 /** Para onde a pessoa volta depois de permitir: o domínio, ou o próprio computador. */
 export function returnPlace(redirectUri: string): string {
   try {
