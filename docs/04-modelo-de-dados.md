@@ -53,7 +53,7 @@ Rascunho para orientar a Fase 0. Toda tabela de negócio tem `org_id`, `created_
 Um token com `client_id` vem de um aplicativo de IA (OAuth do Supabase). Para ele:
 
 - **Sem a chave do conector** no cabeçalho `x-conector-chave`, nada passa. O banco guarda só o hash, em `private.ai_connector_keys`; sem nenhuma chave cadastrada, nenhum conector funciona.
-- **Com a chave**, lê as tabelas liberadas, sempre com as regras da pessoa. Ficam de fora `contractors`, `product_subcontract_lots`, `approvals`, links, convites, perfis, manequins salvos, chaves de API, cobrança, suporte e atividade.
+- **Com a chave**, lê as tabelas liberadas, sempre com as regras da pessoa. Ficam de fora `contractors`, `product_subcontract_lots`, `contractor_payments` (fechada em `20270102110000_ia_sem_pagamentos_das_faccoes.sql`; antes era liberada sem uso), `approvals`, links, convites, perfis, manequins salvos, chaves de API, cobrança, suporte e atividade.
 - **Não grava direto em tabela, não abre arquivo e não tem poder de superadmin.**
 
 São duas camadas: as políticas restritivas `ia_*` (`private.ai_guard`) em toda tabela e em `storage.objects`, e `public.check_api_request`, que a API chama antes de cada pedido e só deixa chamar as funções de `private.ai_functions()`. O login do app não tem `client_id` e não muda.

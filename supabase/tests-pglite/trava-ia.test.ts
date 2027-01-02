@@ -9,7 +9,7 @@ import { entrarComo, ligarIA, novaOrg, type Org } from "./helpers";
 
 /** O que o conector lê. Tabela nova só entra aqui de propósito. */
 const LIBERADAS = [
-  "collections", "comments", "contractor_payments", "fabric_roll_reservations", "fabric_rolls", "fabrics", "markers",
+  "collections", "comments", "fabric_roll_reservations", "fabric_rolls", "fabrics", "markers",
   "measurements", "milestones", "org_members", "orgs", "pattern_versions", "patterns", "process_overrides",
   "product_colorways", "product_fittings", "product_seals", "product_status_events", "product_trims",
   "product_virtual_fittings", "production_order_events", "production_orders", "products", "roi_months", "roi_settings",
@@ -63,6 +63,12 @@ beforeAll(async () => {
   ).rows[0]!.id;
   await as(db, dono, (q) =>
     q.query("insert into public.contractors (org_id, name, contact, document) values ($1, 'Maria', '47 99999-0000', '52998224725')", [org.id]),
+  );
+  await as(db, dono, (q) =>
+    q.query(
+      "insert into public.contractor_payments (org_id, contractor_id, amount_cents) select org_id, id, 50000 from public.contractors where org_id = $1",
+      [org.id],
+    ),
   );
   await db.query("insert into storage.objects (bucket_id, name) values ('produtos', $1)", [`${org.id}/${produto}/foto.jpg`]);
   await db.query("insert into public.platform_admins (user_id, role) values ($1, 'dono')", [dono.id]);
@@ -152,6 +158,42 @@ describe("pelo conector", () => {
     expect(
       await comoIA(dono, { chave }, () => linhas("select 1 from public.products p join public.contractors c on c.org_id = p.org_id")),
     ).toBe(0);
+  });
+
+  it("não lê, não grava e não apaga o pagamento à facção, que o dono continua lendo, gravando e apagando pelo app", async () => {
+    const ler = () => linhas("select 1 from public.contractor_payments");
+    const pagar = async () =>
+      (
+        await db.query<{ id: string }>(
+          `insert into public.contractor_payments (org_id, contractor_id, amount_cents)
+            select org_id, contractor_id, 100 from public.contractor_payments where org_id = $1 limit 1 returning id`,
+          [org.id],
+        )
+      ).rows;
+    const apagar = async (id: string) => (await db.query("delete from public.contractor_payments where id = $1 returning id", [id])).rows.length;
+    const { rows } = await db.query<{ id: string; contractor_id: string }>("select id, contractor_id from public.contractor_payments");
+    const pago = rows[0]!;
+
+    expect(await as(db, dono, ler)).toBe(1);
+    await comoIA(dono, { chave }, async () => {
+      expect(await ler()).toBe(0);
+      // Embutido no pedido de outra tabela, também não.
+      expect(await linhas("select 1 from public.orgs o join public.contractor_payments p on p.org_id = o.id")).toBe(0);
+      expect(await apagar(pago.id)).toBe(0);
+      await expect(
+        db.query("insert into public.contractor_payments (org_id, contractor_id, amount_cents) values ($1, $2, 100)", [org.id, pago.contractor_id]),
+      ).rejects.toThrow();
+    });
+
+    await as(db, dono, async () => {
+      const [novo] = await pagar();
+      expect(await ler()).toBe(2);
+      expect(await apagar(novo!.id)).toBe(1);
+      expect(await ler()).toBe(1);
+    });
+    // As regras de antes seguem valendo no app: quem não tem o acesso, ou é de outra organização, não lê.
+    expect(await as(db, leitura, ler)).toBe(0);
+    expect(await as(db, outro, ler)).toBe(0);
   });
 
   it("não grava direto em tabela, nem o que o dono pode no app", async () => {
