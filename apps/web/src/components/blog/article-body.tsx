@@ -25,7 +25,16 @@ const items = (list: Inline[][]) =>
   ));
 
 /** O texto do artigo. Tudo vira elemento do React: nada do que foi escrito é interpretado como HTML. */
-export function ArticleBody({ slug, source }: { slug: string; source: string }) {
+export function ArticleBody({
+  slug,
+  source,
+  imageSrc = (path) => imageRoute(slug, path),
+}: {
+  slug: string;
+  source: string;
+  /** O superadmin vê as imagens de um rascunho por outro endereço. */
+  imageSrc?: (path: string) => string;
+}) {
   return (
     <div className="space-y-5 text-[17px] leading-relaxed break-words text-tinta-suave">
       {parseArticle(source).map((b, i) => {
@@ -64,7 +73,7 @@ export function ArticleBody({ slug, source }: { slug: string; source: string }) 
             return (
               // Sem next/image: ele guardaria uma cópia depois de o artigo sair do ar.
               // eslint-disable-next-line @next/next/no-img-element
-              <img key={i} src={imageRoute(slug, b.path)} alt={b.alt} loading="lazy" decoding="async" className="h-auto max-w-full rounded-xl border border-tinta/10" />
+              <img key={i} src={imageSrc(b.path)} alt={b.alt} loading="lazy" decoding="async" className="h-auto max-w-full rounded-xl border border-tinta/10" />
             );
           case "table":
             return (
