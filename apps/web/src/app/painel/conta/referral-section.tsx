@@ -81,7 +81,6 @@ export async function ReferralSection({ cardClass }: { cardClass: string }) {
           Vale para conta nova, criada pelo seu link em até {REFERRAL_DAYS} dias. Não vale para quem já é ou já foi cliente, nem para a mesma
           pessoa ou empresa. O desconto é liberado {REFERRAL_WAIT_DAYS} dias depois do primeiro pagamento, se a pessoa indicada continuar
           assinando, e entra na renovação, um por mensalidade. No plano anual, cada mensalidade é 1/12 do valor do ano.
-          Regras provisórias, sujeitas ao regulamento do programa.
         </p>
       </div>
       {mine}
