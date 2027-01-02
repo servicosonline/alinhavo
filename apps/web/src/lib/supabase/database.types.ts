@@ -509,6 +509,21 @@ type FabricRow = {
   FabricEncaixeColumns &
   Timestamps;
 export type TrimUnit = "un" | "par" | "m" | "cm";
+/** O que `ai_piece_cost_inputs` devolve: null = não cadastrado. */
+export type AiPieceCostInputs = {
+  fabric_id: string | null;
+  fabric_price_cents: number | null;
+  sewing_cents: number | null;
+  laundry_cents: number | null;
+  target_price_cents: number | null;
+  product_ceiling_cents: number | null;
+  collection_ceiling_cents: number | null;
+  /** Só vem quando a costura não tem valor informado. */
+  minute_cost_cents: number | null;
+  trims: { id: string; unit_price_cents: number | null }[];
+  /** Da última ficha, só o consumo. */
+  last_pack: { number: number; size: string | null; meters: number | null } | null;
+};
 /** O preço: `trim_values`. */
 type ProductTrimRow = {
   id: string;
@@ -1747,6 +1762,8 @@ export type Database = {
       accept_ai_permission: { Args: { p_client_id: string; p_version: number }; Returns: undefined };
       /** As IAs ligadas com uma lista antiga: precisam de nova autorização. */
       my_outdated_ai_apps: { Args: Record<string, never>; Returns: { client_id: string; live: boolean }[] };
+      /** Os valores de um produto para o conector de IA; sem o produto, só confere o acesso. O app não chama. */
+      ai_piece_cost_inputs: { Args: { p_org_id: string; p_product_id?: string }; Returns: AiPieceCostInputs | null };
       org_plan_status: {
         Args: { p_org_id: string };
         Returns: { plan_id: string; status: SubscriptionStatus; trial_ends_at: string | null; days_left: number | null; seats: number; payment_due_at: string | null; billing: "mensal" | "anual" | null; paid_until: string | null }[];

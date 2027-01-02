@@ -1,7 +1,7 @@
 import "server-only";
 import { chosenBlock, regionsFor, type FittingPatternBlock } from "./fitting-draft";
 import { diaryAdjustments, NO_ADJUSTMENTS, pendingAdjustments, type ProofAdjustments } from "./fitting-diary";
-import { readPatternDocument } from "./garment-chart-server";
+import { readPatternDocument } from "./pattern-document";
 import type { createClient } from "./supabase/server";
 
 type Supabase = Awaited<ReturnType<typeof createClient>>;

@@ -7,7 +7,7 @@ import { ui } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { MARKER_ROLE_COLUMN } from "@/lib/encaixe/marker-role";
 import { ROLL_COLUMNS } from "@/lib/fabric-rolls";
-import { readPatternDocument } from "@/lib/garment-chart-server";
+import { readPatternDocument } from "@/lib/pattern-document";
 import { isUuid } from "@/lib/ids";
 import { noAccessText } from "@/lib/member-access";
 import { freeOrderRolls, orderMarker, type OrderRolls } from "@/lib/new-order";
