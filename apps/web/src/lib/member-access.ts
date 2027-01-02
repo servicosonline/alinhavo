@@ -10,11 +10,6 @@ import { planAllows, type PlanFeature, type PlanId } from "./plans";
 
 export const ACCESS_KEYS = ["moldes", "colecao", "aprovacao", "encaixe", "producao", "valores", "pagamentos"] as const;
 export type AccessKey = (typeof ACCESS_KEYS)[number];
-/**
- * Os acessos que o convite e a equipe mostram. "Ver valores" entra aqui na última parte da Fase 18.5. Nessa hora, a
- * tela precisa mandar `valores` sempre (true ou false): sem a chave no pedido, `set_member_access` mantém o que havia.
- */
-export const SHOWN_ACCESS_KEYS: readonly AccessKey[] = ACCESS_KEYS.filter((k) => k !== "valores");
 /** Só o que foge do padrão do papel; vazio = igual ao papel. */
 export type AccessDiff = Partial<Record<AccessKey, boolean>>;
 /** minimo: sempre tem. ligado e desligado: o ponto de partida, dá para mudar. bloqueado: pede outro papel. */
@@ -143,7 +138,7 @@ const ACCESS_FEATURE: Partial<Record<AccessKey, PlanFeature>> = {
 };
 
 export const accessKeysFor = (plan: PlanId): AccessKey[] =>
-  SHOWN_ACCESS_KEYS.filter((k) => {
+  ACCESS_KEYS.filter((k) => {
     const feature = ACCESS_FEATURE[k];
     return feature === undefined || planAllows(plan, feature);
   });
@@ -177,25 +172,44 @@ const NAME_IN_LIST: Record<AccessKey, string> = {
 };
 
 /** "Moldes, coleções e encaixe": o que a pessoa faz, entre os acessos dados; sem nenhum, só ver e comentar. */
-export function accessSummary(role: TeamRole, diff: AccessDiff, keys: readonly AccessKey[] = SHOWN_ACCESS_KEYS): string {
-  const names = keys.filter((k) => roleCan(role, diff, k)).map((k) => NAME_IN_LIST[k]);
-  if (names.length === 0) return "Só ver e comentar";
+export function accessSummary(role: TeamRole, diff: AccessDiff, keys: readonly AccessKey[] = ACCESS_KEYS): string {
+  const can = keys.filter((k) => roleCan(role, diff, k));
+  // Ver valores não é fazer: sozinho, a pessoa continua só vendo.
+  if (can.every((k) => k === "valores")) return can.length ? "Só ver e comentar, com os valores" : "Só ver e comentar";
+  const names = can.map((k) => NAME_IN_LIST[k]);
   const text = names.length === 1 ? names[0]! : `${names.slice(0, -1).join(", ")} e ${names[names.length - 1]}`;
   return text[0]!.toUpperCase() + text.slice(1);
 }
 
 /** "sem encaixe · com pagamentos": o que foge do padrão do papel; null quando é igual a ele. */
-export function accessExceptions(role: TeamRole, diff: AccessDiff, keys: readonly AccessKey[] = SHOWN_ACCESS_KEYS): string | null {
+export function accessExceptions(role: TeamRole, diff: AccessDiff, keys: readonly AccessKey[] = ACCESS_KEYS): string | null {
   const clean = accessDiff(role, diff);
   const parts = keys.filter((k) => clean[k] !== undefined).map((k) => `${clean[k] ? "com" : "sem"} ${NAME_IN_LIST[k]}`);
   return parts.length ? parts.join(" · ") : null;
 }
 
-/** Lê o campo oculto do formulário (JSON); texto inválido vira "igual ao papel". Quem confere é o banco. */
+/** O que vale para todos, junto da caixa "Ver valores": o texto livre não é filtrado. */
+export const VALUES_NOTE =
+  "Desligado, os preços somem das telas e a aba Resultados não aparece. Comentários, observações e motivos aparecem para todos: um preço escrito ali não é escondido.";
+
+/**
+ * O que o formulário manda: a diferença, com `valores` sempre dito, mesmo igual ao papel. Sem a chave,
+ * `set_member_access` mantém o que havia, e desligar (ou religar) não valeria. Dono e admin não personalizam.
+ */
+export function accessToSend(role: TeamRole, diff: AccessDiff): AccessDiff {
+  const clean = accessDiff(role, diff);
+  return accessRule(role, "valores") === "minimo" ? clean : { ...clean, valores: roleCan(role, diff, "valores") };
+}
+
+/**
+ * Lê o campo oculto do formulário (JSON); texto inválido vira "igual ao papel". `valores` só segue se o campo
+ * o disse: sem ele, o banco mantém o que havia. Quem confere é o banco.
+ */
 export function parseAccessField(role: TeamRole, value: unknown): AccessDiff {
   if (typeof value !== "string" || value === "") return {};
   try {
-    return accessDiff(role, readAccess(JSON.parse(value)));
+    const read = readAccess(JSON.parse(value));
+    return read.valores === undefined ? accessDiff(role, read) : accessToSend(role, read);
   } catch {
     return {};
   }

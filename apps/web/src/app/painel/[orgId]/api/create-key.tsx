@@ -41,6 +41,9 @@ export function CreateKey({ orgId }: { orgId: string }) {
           {busy ? "Criando…" : "Criar chave"}
         </button>
       </form>
+      <p className="text-xs text-tinta-suave">
+        A chave lê também os preços e custos da ficha técnica, mesmo que a pessoa que a use não tenha o acesso &ldquo;Ver valores&rdquo;. Entregue só a quem pode ver esses números.
+      </p>
       {error && (
         <p className={ui.error} role="alert">
           {error}

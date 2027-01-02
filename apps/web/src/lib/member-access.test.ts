@@ -20,7 +20,7 @@ import {
   readAccess,
   roleCan,
   roleFor,
-  SHOWN_ACCESS_KEYS,
+  accessToSend,
   toggleAccess,
   type AccessDiff,
 } from "./member-access";
@@ -104,10 +104,21 @@ describe("ver valores", () => {
     expect(toggleAccess("modelista", { valores: false }, "pagamentos", true)).toEqual({ pagamentos: true });
   });
 
-  it("ainda não aparece nas telas, mas o formulário não perde o que o banco guarda", () => {
-    expect(SHOWN_ACCESS_KEYS).toEqual(["moldes", "colecao", "aprovacao", "encaixe", "producao", "pagamentos"]);
-    expect(accessExceptions("leitura", { valores: true })).toBeNull();
-    expect(accessSummary("leitura", { valores: true })).toBe("Só ver e comentar");
+  it("aparece em todos os planos e nos resumos", () => {
+    for (const plan of ["gratis", "modelista", "confeccao"] as const) expect(accessKeysFor(plan)).toContain("valores");
+    expect(accessExceptions("leitura", { valores: true })).toBe("com valores");
+    expect(accessExceptions("estilista", { valores: false })).toBe("sem valores");
+    expect(accessSummary("leitura", { valores: true })).toBe("Só ver e comentar, com os valores");
+  });
+
+  it("o formulário diz sempre ligado ou desligado, e o servidor não inventa quando falta", () => {
+    expect(accessToSend("leitura", {})).toEqual({ valores: false });
+    expect(accessToSend("estilista", {})).toEqual({ valores: true });
+    expect(accessToSend("modelista", { valores: false, encaixe: false })).toEqual({ valores: false, encaixe: false });
+    expect(accessToSend("admin", {})).toEqual({});
+    for (const r of ["modelista", "estilista", "leitura"] as const)
+      for (const valores of [true, false]) expect(parseAccessField(r, JSON.stringify(accessToSend(r, { valores })))).toEqual({ valores });
+    expect(parseAccessField("estilista", '{"encaixe":true}')).toEqual({ encaixe: true });
     expect(parseAccessField("leitura", '{"valores":true}')).toEqual({ valores: true });
     expect(parseAccessField("estilista", '{"valores":false,"encaixe":true}')).toEqual({ valores: false, encaixe: true });
   });
@@ -131,13 +142,13 @@ describe("as caixas de acessos", () => {
   });
 
   it("só mostra o que o plano tem", () => {
-    expect(accessKeysFor("confeccao")).toEqual([...SHOWN_ACCESS_KEYS]);
-    expect(accessKeysFor("modelista")).toEqual(["moldes", "aprovacao"]);
-    expect(accessKeysFor("gratis")).toEqual(["moldes"]);
+    expect(accessKeysFor("confeccao")).toEqual([...ACCESS_KEYS]);
+    expect(accessKeysFor("modelista")).toEqual(["moldes", "aprovacao", "valores"]);
+    expect(accessKeysFor("gratis")).toEqual(["moldes", "valores"]);
   });
 
   it("resume em palavras", () => {
-    expect(accessSummary("modelista", {})).toBe("Moldes, coleções, aprovação, encaixe e produção");
+    expect(accessSummary("modelista", {})).toBe("Moldes, coleções, aprovação, encaixe, produção e valores");
     expect(accessSummary("leitura", {})).toBe("Só ver e comentar");
     expect(accessExceptions("modelista", { encaixe: false, pagamentos: true })).toBe("sem encaixe · com pagamentos");
     expect(accessExceptions("modelista", {})).toBeNull();

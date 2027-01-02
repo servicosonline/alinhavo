@@ -44,7 +44,9 @@ const { default: ConfiguracoesPage } = await import("./configuracoes/page");
 const { createFabric, updateFabric } = await import("./tecidos/actions");
 const { createCollection, createProduct, updateCollection } = await import("./colecoes/actions");
 const { saveRoiSettings } = await import("./resultados/actions");
-const { updateOrgMinuteCost } = await import("./configuracoes/actions");
+const { saveMemberAccess, updateOrgMinuteCost } = await import("./configuracoes/actions");
+const { createInvite } = await import("./actions");
+const { accessToSend } = await import("@/lib/member-access");
 const { generateTechPack } = await import("./produtos/actions");
 const { HIDDEN_VALUE, noAccessText } = await import("@/lib/member-access");
 const { readCollectionValues, readFabricPrices } = await import("@/lib/product-values");
@@ -295,5 +297,42 @@ describe("o que se grava", () => {
     enter(s.owner);
     expect(await updateOrgMinuteCost(s.orgId, undefined, form({ minuteCost: "0,83" }))).toMatchObject({ ok: expect.any(String) });
     expect(await saved()).toEqual({ minute_cost_cents: CENTS.minute });
+  });
+});
+
+describe("Ver valores no convite e em Acessos", () => {
+  const field = (h: string) => [...h.matchAll(/name="access" value="([^"]*)"/g)].map((m) => m[1]!.replace(/&quot;/g, '"'));
+  const saved = () => one("select access from public.org_members where org_id = $1 and user_id = $2", [s.orgId, s.stylist.id]);
+
+  it("a tela mostra a opção com o aviso e manda a chave sempre", async () => {
+    const team = await html(ConfiguracoesPage, { orgId: s.orgId }, { aba: "equipe" });
+    expect(field(team)).toContain('{"valores":false}');
+    expect(text(team)).toContain("sem valores");
+    expect(text(team)).toContain("um preço escrito ali não é escondido");
+    const invite = await html(ConfiguracoesPage, { orgId: s.orgId }, { aba: "convidar" });
+    expect(field(invite)).toEqual(['{"valores":true}']);
+  });
+
+  it("ligar e desligar valem de verdade", async () => {
+    const save = (valores: boolean) =>
+      saveMemberAccess(s.orgId, s.stylist.id, undefined, form({ role: "estilista", access: JSON.stringify(accessToSend("estilista", { valores })) }));
+    expect(await save(true)).toMatchObject({ ok: expect.any(String) });
+    expect(await saved()).toEqual({ access: {} });
+    enter(s.stylist);
+    expect(text(await SCREENS.resultados())).toContain("Como era antes");
+    enter(s.owner);
+    expect(await save(false)).toMatchObject({ ok: expect.any(String) });
+    expect(await saved()).toEqual({ access: { valores: false } });
+    enter(s.stylist);
+    expect(text(await SCREENS.resultados())).toContain("Resultados não está no seu acesso");
+  });
+
+  it("convite de Só leitura: sem valores no começo, com eles se o dono marcar", async () => {
+    for (const valores of [false, true]) {
+      const email = `leitura-${valores}@teste.com`;
+      const r = await createInvite(s.orgId, undefined, form({ email, role: "leitura", access: JSON.stringify(accessToSend("leitura", { valores })) }));
+      expect(r).toMatchObject({ ok: expect.any(String) });
+      expect(await one("select access from public.invites where email = $1", [email])).toEqual({ access: valores ? { valores: true } : {} });
+    }
   });
 });
