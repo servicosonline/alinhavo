@@ -50,6 +50,7 @@ describe("ficha do cliente", () => {
   it("texto da auditoria", () => {
     expect(auditText("plano_mudou", { status: "trial", dias: 30 })).toBe("mudou o plano para trial (30 dias)");
     expect(auditText("membro_removido", {})).toBe("tirou uma pessoa da organização");
+    expect(auditText("artigo_chave", { titulo: "Ficha", chave: "ias", ligada: false })).toBe('desligou IAs no artigo "Ficha"');
   });
 });
 

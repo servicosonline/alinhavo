@@ -293,8 +293,9 @@ describe("invariantes do esquema", () => {
       -- referral_* (indicação) são da pessoa e da plataforma: cada um lê só as suas linhas por user_id; as regras, todo logado lê.
       -- legal_acceptances (aceite dos termos) é da pessoa: cada um lê só as suas linhas; access_log ninguém lê.
       -- account_deletions (pedido de exclusão) é da pessoa e storage_purges é a fila de pastas a apagar: só pelas funções.
+      -- blog_posts (artigos do blog) é da plataforma: ninguém lê direto, só pelas funções.
       where t.schemaname = 'public' and t.tablename not in ('orgs', 'profiles', 'platform_admins', 'notifications', 'notification_reads', 'announcements',
-        'referral_settings', 'referral_codes', 'referrals', 'referral_rewards', 'legal_acceptances', 'access_log', 'account_deletions', 'storage_purges')
+        'referral_settings', 'referral_codes', 'referrals', 'referral_rewards', 'legal_acceptances', 'access_log', 'account_deletions', 'storage_purges', 'blog_posts')
         and not exists (
           select 1 from information_schema.columns c
           where c.table_schema = 'public' and c.table_name = t.tablename and c.column_name = 'org_id'

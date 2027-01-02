@@ -118,6 +118,8 @@ export const USAGE_LABELS: [string, string][] = [
   ["acompanhamento_criado", "Links para a cliente"],
 ];
 
+const BLOG_KEY_LABEL: Record<string, string> = { publicado: "Publicado", buscadores: "Buscadores", ias: "IAs" };
+
 /** Texto do registro de auditoria. */
 export function auditText(action: string, meta: Record<string, unknown>): string {
   switch (action) {
@@ -143,6 +145,12 @@ export function auditText(action: string, meta: Record<string, unknown>): string
       return `mudou as regras da indicação (programa ${meta.ligado ? "ligado" : "desligado"})`;
     case "indicacao_cancelada":
       return `cancelou um desconto de indicação: ${String(meta.motivo ?? "")}`;
+    case "artigo_salvo":
+      return `salvou o artigo "${String(meta.titulo ?? "")}"`;
+    case "artigo_apagado":
+      return `apagou o rascunho "${String(meta.titulo ?? "")}"`;
+    case "artigo_chave":
+      return `${meta.ligada ? "ligou" : "desligou"} ${BLOG_KEY_LABEL[String(meta.chave)] ?? "uma chave"} no artigo "${String(meta.titulo ?? "")}"`;
     default:
       return action.replace(/_/g, " ");
   }
