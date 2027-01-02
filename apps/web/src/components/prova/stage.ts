@@ -351,7 +351,8 @@ export class Stage {
       if (!corners) return;
       this.dome ??= new DomeLight();
       const dome = this.dome;
-      shot.add("dome", () => dome.render(this.renderer, this.camera, this.contactCasters(), i, SHOT_SAMPLES));
+      const casters = this.contactCasters();
+      shot.add("dome", () => withEyes(casters, () => dome.render(this.renderer, this.camera, casters, i, SHOT_SAMPLES)));
       if (i < AMBIENT_SAMPLES) {
         // Força zero, e não luz apagada: o número de luzes é o mesmo, então os shaders não são refeitos.
         for (const light of lights) light.intensity = 0;
@@ -713,7 +714,7 @@ const BODY_KEY = "corpo";
 const bodyParts = (mesh: THREE.Object3D) => mesh.userData[BODY_KEY] as BodyParts | undefined;
 
 /**
- * Os olhos ficam no fim dos triângulos: aparecem só com a pele nova, também na sombra e na luz da cúpula. Os
+ * Os olhos ficam no fim dos triângulos: aparecem só com a pele nova, também na sombra (na cúpula, sempre: `withEyes`). Os
  * poros só são feitos para quem tem pele: o manequim não paga por eles.
  */
 function showSkin(mesh: THREE.Object3D, skin: SkinUniforms) {
@@ -722,6 +723,20 @@ function showSkin(mesh: THREE.Object3D, skin: SkinUniforms) {
   const { geometry } = mesh as THREE.Mesh;
   geometry.setDrawRange(0, skin.skinReal.value > 0 ? Infinity : parts.indices);
   if (geometry.hasAttribute(SKIN)) ensurePores(skin);
+}
+
+/**
+ * Desenha com os olhos no lugar, à vista ou não. É para a luz da cúpula: no corpo neutro a órbita fica vazia, quase
+ * nada da cúpula chega ao fundo dela e, sem a luz ambiente, ela saía preta nas fotos. Medida sobre o olho, fica clara.
+ */
+export function withEyes(meshes: readonly THREE.Mesh[], draw: () => void) {
+  const bodies = meshes.filter(bodyParts).map(({ geometry }) => ({ geometry, ...geometry.drawRange }));
+  for (const { geometry } of bodies) geometry.setDrawRange(0, Infinity);
+  try {
+    draw();
+  } finally {
+    for (const { geometry, start, count } of bodies) geometry.setDrawRange(start, count);
+  }
 }
 
 /** As posições do corpo na tela (cópia, sem os olhos). */
