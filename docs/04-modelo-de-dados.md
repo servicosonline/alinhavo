@@ -284,6 +284,14 @@ O que a prova pede para mudar no molde, como uma lista que quem modela resolve. 
 - **Texto** (`lib/blog/markdown.ts`): `##`, `###`, `**negrito**`, `- ` e `1. ` (listas), tabela, `[link](…)` só `https://`, `mailto:` ou caminho do site, e imagem sozinha na linha, `![descrição](<id do artigo>/<uuid>.webp)`.
 - **Robôs:** `robots.txt` com um grupo por robô de IA (`lib/blog/robots.ts`), fechando `/blog` e abrindo só os de `blog_ai_slugs()`; `/blog/sitemap.xml` lista os de `blog_posts_listed()`. Sem o banco, o blog fica fechado para as IAs e o sitemap, vazio.
 
+**Aba Blog do superadmin (Fase 22.3, sem mudança no banco):** `/painel/admin/blog`, `/novo` e `/[id]`. O `dono` escreve; o `suporte` vê a lista, o texto e a prévia.
+
+- **Criar** pede só título e endereço; capa, imagem e arquivo vêm depois, porque o envio exige o artigo criado. O navegador envia direto ao Storage (`upload.ts`), sempre um arquivo novo.
+- **Salvar** manda o formulário inteiro (`saveArticle` recusa se faltar um campo, para a ausência não virar apagamento) e o `updated_at` que a tela conhece: salvo em outro lugar, não passa por cima. Capa ou arquivo trocado: salva sem o antigo e só então apaga. Imagem tirada do texto continua guardada (privada), para o Ctrl+Z não apontar para o nada; apagar o rascunho limpa a pasta.
+- **Chaves** valem para o texto salvo: com alteração por salvar, só dá para desligar. Publicar, tirar do ar e ligar Buscadores ou IAs perguntam antes (`keyQuestion`).
+- **Não perder o texto:** cópia no aparelho enquanto há alteração (`alinhavo:blog:<pessoa>:<artigo>`), oferecida ao reabrir; aviso ao sair; nenhuma ação redireciona.
+- **Imagens de rascunho:** `/painel/admin/blog/[id]/imagem/[nome]`, com a sessão da pessoa e o papel conferidos.
+
 ## Storage (buckets)
 
 - `textures`: privado por organização (caminho começa com `org_id/`).

@@ -12,6 +12,7 @@ const TABS = [
   { href: "/painel/admin/indicacoes", label: "Indicações", match: (p: string) => p.startsWith("/painel/admin/indicacoes") },
   { href: "/painel/admin/suporte", label: "Suporte", match: (p: string) => p.startsWith("/painel/admin/suporte") },
   { href: "/painel/admin/novidades", label: "Novidades", match: (p: string) => p.startsWith("/painel/admin/novidades") },
+  { href: "/painel/admin/blog", label: "Blog", match: (p: string) => p.startsWith("/painel/admin/blog") },
   { href: "/painel/admin/erros", label: "Erros", match: (p: string) => p.startsWith("/painel/admin/erros") },
   { href: "/painel/admin/auditoria", label: "Auditoria", match: (p: string) => p.startsWith("/painel/admin/auditoria") },
   { href: "/painel/admin/equipe", label: "Equipe", match: (p: string) => p.startsWith("/painel/admin/equipe") },

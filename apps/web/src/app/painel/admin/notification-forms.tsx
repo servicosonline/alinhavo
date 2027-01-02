@@ -5,6 +5,7 @@ import { ActionForm } from "@/components/action-form";
 import { SubmitButton } from "@/components/submit-button";
 import { ui, type FormState } from "@/components/ui";
 import { AUDIENCE_STATUS, AUDIENCES, type Audience } from "@/lib/notifications";
+import { shrinkImage } from "@/lib/shrink-image";
 import { getBrowserClient } from "@/lib/supabase/client";
 import { adminSaveAnnouncement, adminSendNotification } from "./actions";
 
@@ -104,27 +105,6 @@ export function SendNotificationForm({ orgs }: { orgs: { id: string; name: strin
   );
 }
 
-const MAX_SIDE = 1600;
-const MAX_BYTES = 1024 * 1024;
-
-/** Reduz a imagem (lado maior até 1600 px) e grava WebP (ou JPEG) até 1 MB. */
-async function shrink(file: File): Promise<{ blob: Blob; ext: "webp" | "jpg" }> {
-  const bmp = await createImageBitmap(file);
-  const k = Math.min(1, MAX_SIDE / Math.max(bmp.width, bmp.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(bmp.width * k);
-  canvas.height = Math.round(bmp.height * k);
-  canvas.getContext("2d")!.drawImage(bmp, 0, 0, canvas.width, canvas.height);
-  const toBlob = (type: string, q: number) => new Promise<Blob | null>((r) => canvas.toBlob(r, type, q));
-  for (const q of [0.86, 0.72, 0.6]) {
-    const w = await toBlob("image/webp", q);
-    if (w && w.type === "image/webp" && w.size <= MAX_BYTES) return { blob: w, ext: "webp" };
-    const j = await toBlob("image/jpeg", q);
-    if (j && j.size <= MAX_BYTES) return { blob: j, ext: "jpg" };
-  }
-  throw new Error("grande demais");
-}
-
 /** Nova novidade: título, texto, imagem (enviada direto ao bucket público `novidades`) e vídeo do YouTube ou Vimeo. */
 export function AnnouncementForm() {
   const [state, action, pending] = useActionState(adminSaveAnnouncement, undefined);
@@ -139,7 +119,7 @@ export function AnnouncementForm() {
     if (!supabase) return setImgError("O Supabase ainda não foi configurado neste ambiente.");
     setUploading(true);
     try {
-      const { blob, ext } = await shrink(file);
+      const { blob, ext } = await shrinkImage(file);
       const path = `${crypto.randomUUID().replace(/-/g, "")}.${ext}`;
       const up = await supabase.storage.from("novidades").upload(path, blob, { contentType: blob.type, upsert: false });
       if (up.error) throw new Error("envio");
