@@ -3,15 +3,15 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ModuleIcon } from "@/components/icons";
-import { activeModule, MODULES } from "@/lib/modules";
+import { activeModule, modulesFor } from "@/lib/modules";
 
 /** Abas dos módulos. A ativa fica em Linha, com o alinhavo embaixo (marca/README.md, seção 7). */
-export function ModuleNav({ orgId }: { orgId: string }) {
+export function ModuleNav({ orgId, seeValues }: { orgId: string; seeValues: boolean }) {
   const active = activeModule(usePathname(), orgId);
   return (
     <nav aria-label="Módulos" className="-mx-4 overflow-x-auto px-4 [scrollbar-color:var(--papel-escuro)_transparent] [scrollbar-width:thin] sm:mx-0 sm:px-0">
       <ul className="flex min-w-max items-stretch gap-1 sm:gap-0.5 2xl:gap-1">
-        {MODULES.map((m) => {
+        {modulesFor(seeValues).map((m) => {
           const on = m.slug === active;
           return (
             <li key={m.slug}>

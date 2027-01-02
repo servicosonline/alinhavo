@@ -7,7 +7,7 @@ export type PlanNotice = { tone: "info" | "alerta"; text: string; href: string; 
  * A barra da organização (nome e módulos) e, embaixo dela, a faixa do plano (teste, pagamento). A faixa tem
  * linha própria: ao lado dos módulos, um aviso comprido cobria o menu e espremia o nome da organização.
  */
-export function OrgBarView({ orgId, name, notice }: { orgId: string; name: string; notice: PlanNotice | null }) {
+export function OrgBarView({ orgId, name, notice, seeValues }: { orgId: string; name: string; notice: PlanNotice | null; seeValues: boolean }) {
   return (
     <>
       <div className="border-b border-tinta/10 bg-papel">
@@ -23,7 +23,7 @@ export function OrgBarView({ orgId, name, notice }: { orgId: string; name: strin
               Trocar
             </Link>
           </div>
-          <ModuleNav orgId={orgId} />
+          <ModuleNav orgId={orgId} seeValues={seeValues} />
         </div>
       </div>
       {notice && (
