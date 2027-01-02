@@ -1,5 +1,5 @@
 // GERADO por scripts/trunk-convert.mts: não edite.
-// A coluna no andar (141_19, média de 4 passadas retas) e no correr (141_03, 1,05 a 1,75 s) da CMU Graphics
+// A coluna no andar (141_19, média de 4 passadas retas) e no correr (141_03, 2,1 a 3,5 s) da CMU Graphics
 // Lab Motion Capture Database (http://mocap.cs.cmu.edu), na mesma fase das pernas.
 // Mesma regra de uso de motion-data.ts (docs/06): dentro do app, nunca como arquivo para baixar.
 // Séries de Fourier: a média e, por harmônico, cosseno e seno. Giros em graus contra o corpo em pé;
@@ -28,7 +28,7 @@ export const WALK_TRUNK = {
 } as const;
 
 /** Duração da passada do correr no clipe, em s. */
-export const RUN_SECONDS = 0.35;
+export const RUN_SECONDS = 0.7;
 
 /** Fase 0 = o primeiro quadro capturado do clipe. O rumo da bacia fica no giro do corpo inteiro (`root.yaw`). */
 export const RUN_TRUNK = {

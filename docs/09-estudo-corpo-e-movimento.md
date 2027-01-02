@@ -94,7 +94,7 @@ O que o M3 ensinou:
 - **O colisor não é refeito a cada pose:** leva-se o ponto do tecido de volta ao corpo reto e pergunta-se à mesma tabela. Na dobra da caminhada a pele fica até 3,9 mm fora do colisor, como em pé.
 - **O balanço vem da captura, as pernas não mais.** No andar o corpo leva 55% do deslocamento para o lado e 70% da inclinação da bacia da captura: com os pés mais juntos, menos balanço basta.
 - **CMU e não 100STYLE:** a caminhada do 100STYLE é lenta e quase sempre em curva, e a corrida reta tem poucas passadas, com ruído. As duas mostram o mesmo desenho: o quadril e os ombros não giram exatamente ao contrário, há um atraso de cerca de um quarto de passada; no passo mais aberto, estão virados para lados opostos.
-- **O correr leva um terço do vaivém da coluna, sem o sobe e desce:** o clipe toca a captura de 60 Hz como se fosse de 120, no dobro da velocidade, e com o vaivém inteiro o tronco tremia, e o sobe e desce sacudia a calça para baixo (60 mm no plus, contra 40 sem coluna). Corrigido o ritmo, volta ao inteiro (`swing` e `bounce` no script).
+- **O correr leva um terço do vaivém da coluna, sem o sobe e desce:** nasceu com o clipe no dobro da velocidade, quando o vaivém inteiro fazia o tronco tremer e sacudia a calça para baixo. Com o ritmo corrigido (seção "Correr na velocidade certa") foi medido de novo e ficou: com tudo inteiro a calça P ainda desce mais (`swing` e `bounce` no script).
 - **As pernas do andar são guiadas pelos pés** (`body/gait.ts`, depois do retorno do Paulo: pernas abertas demais e pé flutuando). Por ângulos, como a captura foi convertida, o pé abria até 20 cm do centro e o de apoio, sempre plano, flutuava até 4 cm. Agora o caminho do pé é escrito à mão com os números da marcha comum (não vem de captura): toca com o calcanhar, assenta, anda na velocidade do chão, levanta o calcanhar com os dedos parados e volta perto da outra perna. O quadril e o joelho saem disso em cada corpo. Medido em P, M, G e plus: o pé passa a 74 mm do centro (135 em pé), não anda para o lado no apoio e fica a até 2 mm do chão. A calça desce 21 a 36 mm no andar inteiro (limite 50).
 - **Olhar em volta** (`lib/prova/look-around.ts` no app): só no desenho, no andar do corpo realista. A passada simulada se repete com a cabeça para a frente, e a cena gira o pescoço e a cabeça num ciclo de 6 passadas (~8 s), até 17° para cada lado, 9° para cima e 7° para baixo. As duas voltas fecham juntas, sem emenda e sem aumentar o preparo. Com capuz, a cabeça fica para a frente (o tecido não giraria junto).
 - **No manequim** a abertura das pernas do andar caiu para 30% da captura; o pé dele segue plano, então ainda sai um pouco do chão. O correr não mudou.
@@ -117,15 +117,35 @@ Plano original:
 
 Antes só havia o `damping`: um freio igual para todo tecido e em toda direção. Agora, **só durante os movimentos**, cada triângulo sente o ar pela normal dele (`packages/cloth/src/air.ts`): ½ · densidade do ar · C · v², dividido pela gramatura. Fórmula de livro, código nosso, sem dado nem código de terceiros.
 
-- **Ar de frente** no andar e no correr, na velocidade do pé de apoio como ela toca: no corpo M, 0,65 m/s no andar e 2,9 m/s no correr. O correr toca em cerca do dobro da velocidade da pessoa gravada, e a força vai com o quadrado: o vento dele é cerca de **quatro vezes** o daquela corrida. O andar é lento (uma pessoa anda a uns 1,3 m/s), então o vento nele é fraco.
+- **Ar de frente** no andar e no correr, na velocidade do pé de apoio como ela toca: no corpo M, 0,65 m/s no andar e 1,4 m/s no correr (era 2,9 com o clipe no dobro da velocidade; a força cai para perto de um quarto). O andar é lento (uma pessoa anda a uns 1,3 m/s), então o vento nele é fraco.
 - **Estimativas, de olho:** C = 1 e 35% do ar de frente do lado de trás do corpo.
 - **Estável:** cada triângulo perde uma fração da velocidade em relação ao ar que nunca chega a 1; a energia em relação a um ar uniforme nunca cresce, com qualquer passo (`air.test.ts`).
 - **Entra e sai em 0,5 s**, e fica constante nas duas passadas que o looping mistura. Diferença da roupa entre elas na saia ampla, média e maior ponto: viscose de 12,7 e 48 mm para 10,7 e 37; jeans de 3,2 e 39 para 5,2 e 33 (a média do jeans aumentou 2 mm).
-- **Efeito na barra, na média do movimento (corpo realista, duas partidas):** saia ampla andando, viscose 5 a 6 mm para trás e jeans 1 a 2; correndo, 9 a 10 e 5 a 6.
+- **Efeito na barra, na média do movimento (corpo realista, duas partidas):** saia ampla andando, viscose 5 a 6 mm para trás e jeans 1 a 2; correndo, 7 a 8 e 2 a 3 (9 a 10 e 5 a 6 antes de corrigir o ritmo).
 - **O `damping` continua 1.** Num pano pendurado balançando, a amplitude no 4º segundo (de 164 mm no 1º): viscose, 39 só com o `damping`, 33 só com o ar e 12 com os dois; jeans, 36, 65 e 22. Os dois se somam mesmo. Na saia ampla andando, tirar o `damping` mudou pouco (vaivém da barra de 196 para 205 mm), então ele ficou.
 - **Preparo do movimento** (processador, corpo realista M, rodadas alternadas, média de três pares; só a proporção entre linhas diferentes vale, porque a máquina variava): saia de viscose andando de 15,2 para 17,8 s (+17%); calça correndo de 9,7 para 10,6 s (+10%). Nos sete movimentos com vários tamanhos, de +3% a +10%.
-- **Queda da calça e da saia, clipe inteiro, pelo meio do quadril (mm, sem → com ar):** calça P correndo 53 → 58; calça plus correndo 33 → 63; calça plus deitando 61 → 56; calça plus no fim do sentar 40 → 37; saia de malha plus dançando 103 → 112. A queda varia com o instante em que o movimento começa, mas **na média ela piora com o ar**: calça plus correndo, em quatro partidas, 33, 33, 27 e 36 sem ar (média 32) e 63, 41, 20 e 45 com (média 42); calça P correndo, em três, de 50 para 56; saia de malha plus dançando, de cerca de 105 para 111. O pior caso novo, os 63 mm da calça plus, passa de 50 mm no clipe inteiro. Os testes não o veem porque só olham os primeiros 2 a 2,5 s; nenhum limite deles mudou.
+- **(Correr antes de corrigir o ritmo; os números novos estão na seção seguinte.)** **Queda da calça e da saia, clipe inteiro, pelo meio do quadril (mm, sem → com ar):** calça P correndo 53 → 58; calça plus correndo 33 → 63; calça plus deitando 61 → 56; calça plus no fim do sentar 40 → 37; saia de malha plus dançando 103 → 112. A queda varia com o instante em que o movimento começa, mas **na média ela piora com o ar**: calça plus correndo, em quatro partidas, 33, 33, 27 e 36 sem ar (média 32) e 63, 41, 20 e 45 com (média 42); calça P correndo, em três, de 50 para 56; saia de malha plus dançando, de cerca de 105 para 111. O pior caso novo, os 63 mm da calça plus, passa de 50 mm no clipe inteiro. Os testes não o veem porque só olham os primeiros 2 a 2,5 s; nenhum limite deles mudou.
 - **Já era assim, com e sem ar:** a saia de jeans de teste no plus cai ao sentar (470 mm sem ar, 600 com), e a saia de viscose de teste não para na cintura do manequim nem em pé. O ar é medido no corpo realista.
+
+### Correr na velocidade certa (01/01/2027)
+
+As capturas do sujeito 141 são a 60 quadros por segundo, e o correr era lido a 120, no dobro da velocidade. Conferido no arquivo original (141_03): a 120, a pessoa daria 343 passos por minuto e a bacia cairia no ar a 29–59 m/s²; a 60, são 171 passos por minuto, 2,5 m/s e 7–15 m/s², perto da gravidade (9,8).
+
+- **Corrigido na origem** (`hz` em `cmu-convert.mts`, só no correr; `--only correr` refaz só esse clipe). As poses são as mesmas, na metade da velocidade. O clipe segue com 3,75 s, agora com 4 passadas em vez de 8. Os outros seis movimentos saem iguais, número a número.
+- **Queda da calça de jeans, clipe inteiro, pelo meio do quadril** (mm; quatro partidas, média e, entre parênteses, a pior):
+
+| Calça correndo | Antes, sem ar | Antes, com ar | Agora, sem ar | Agora, com ar |
+|---|---|---|---|---|
+| P | 51 (53) | 56 (58) | 31 (32) | 33 (36) |
+| Plus | 32 (36) | 42 (63) | 4 (10) | 4 (7) |
+
+- **O ar ainda faz a calça P descer 2 mm a mais**, em média; no plus não muda. O tecido também entra menos no corpo (pior ponto de 5,3 para 2,8 mm).
+- **Coluna inteira, testada e deixada de fora:** com todo o vaivém e o sobe e desce, a calça P desce 49 mm em média e a plus 12; só com o vaivém, 45 e 9.
+- **Com o dobro de passadas** (8, clipe de 6,55 s, medido com a coluna inteira) o preparo dobra e a queda sobe de 49 para 54 no P e de 12 para 20 no plus. Por isso ficaram 4.
+- **Emenda entre as passadas repetidas:** a maior mudança de velocidade de uma junta cai de 2,2° para 0,9° por quadro de 1/60 s.
+- **Preparo igual** (processador, corpo M, três pares): calça de 26,5 para 25,7 s; saia ampla de viscose de 19,2 para 18,6 s.
+- **Na tela** (calça de jeans e saia de viscose, corpo M): o cós fica no lugar e não se vê tranco. Parece um trote leve, não uma corrida forte: a suavização da captura encurta a passada.
+- **Dançar e acenar têm o mesmo defeito** (mesma pessoa, mesma sessão de captura) e seguem no dobro da velocidade.
 
 ## Recomendação
 

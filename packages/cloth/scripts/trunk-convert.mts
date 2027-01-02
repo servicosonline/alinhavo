@@ -277,17 +277,17 @@ for (let i = 0; i < 1000; i++) if (evaluate(thigh, i / 1000) > evaluate(thigh, f
 const each = strides.map((f) => trunkSeries(f, f.length, front, standing, { harmonics: WALK.harmonics, relative: false, height: -0.5, swing: 1, bounce: true }));
 const walk = Object.fromEntries(Object.keys(each[0]!).map((k) => [k, mean(each.map((s) => s[k]!))]));
 
-// O ciclo de cmu-convert: de 1,05 a 1,75 s, começando no quadro 208 (1,73 s), com duas passadas dentro (42 quadros
-// cada). A fase 0 é esse quadro, o primeiro da captura no clipe. O clipe toca a captura de 60 Hz como se fosse de
-// 120, no dobro da velocidade: com o vaivém inteiro o tronco tremia, e o sobe e desce sacudia a calça para baixo (60 mm no corpo plus, contra 40
-// sem coluna). Corrigido o ritmo, `swing` volta a 1 e `bounce`, a true.
+// O ciclo de cmu-convert: de 2,1 a 3,5 s (a captura é a 60 Hz), começando no quadro 208, com duas passadas dentro
+// (42 quadros cada). A fase 0 é esse quadro, o primeiro da captura no clipe.
+// Só um terço do vaivém da coluna, sem o sobe e desce da bacia. Nasceu com o clipe no dobro da velocidade e ficou depois
+// de corrigido o ritmo: com tudo inteiro (`swing` 1, `bounce` true) a calça P desce em média 49 mm no clipe, contra 33.
 const RUN = { from: 126, to: 210, start: 208, period: 42 };
 const runFrames = acclaim(read("141.asf"), read("141_03.amc")).slice(RUN.from, RUN.to);
 const run = trunkSeries(runFrames, RUN.period, (RUN.start - RUN.from) / RUN.period, standing, { harmonics: 3, relative: true, height: 0.6, swing: 0.35, bounce: false });
 
 const block = (series: Record<string, number[]>) => Object.entries(series).map(([k, q]) => `  ${k}: [${q.map((v) => Math.round(v * 100) / 100 + 0).join(", ")}],`).join("\n");
 writeFileSync(join(here, "../src/body/trunk-data.ts"), `// GERADO por scripts/trunk-convert.mts: não edite.
-// A coluna no andar (141_19, média de ${strides.length} passadas retas) e no correr (141_03, 1,05 a 1,75 s) da CMU Graphics
+// A coluna no andar (141_19, média de ${strides.length} passadas retas) e no correr (141_03, 2,1 a 3,5 s) da CMU Graphics
 // Lab Motion Capture Database (http://mocap.cs.cmu.edu), na mesma fase das pernas.
 // Mesma regra de uso de motion-data.ts (docs/06): dentro do app, nunca como arquivo para baixar.
 // Séries de Fourier: a média e, por harmônico, cosseno e seno. Giros em graus contra o corpo em pé;
@@ -299,7 +299,7 @@ ${block(walk)}
 } as const;
 
 /** Duração da passada do correr no clipe, em s. */
-export const RUN_SECONDS = ${RUN.period / 120};
+export const RUN_SECONDS = ${RUN.period / 60};
 
 /** Fase 0 = o primeiro quadro capturado do clipe. O rumo da bacia fica no giro do corpo inteiro (\`root.yaw\`). */
 export const RUN_TRUNK = {
