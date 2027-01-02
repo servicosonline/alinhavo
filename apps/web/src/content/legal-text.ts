@@ -193,7 +193,7 @@ Valem as leis do Brasil. Para empresas e profissionais que não sejam consumidor
 Antes de um processo, escreva para contato@sartelia.com: tentaremos resolver.
 `;
 
-export const PRIVACIDADE: string = `**Vale a partir de:** 02/01/2027 · **Versão:** 3
+export const PRIVACIDADE: string = `**Vale a partir de:** 03/01/2027 · **Versão:** 4
 
 A Sartelia é um software para confecções: molde, prova virtual em 3D, encaixe, coleção e produção. Esta política explica quais dados pessoais usamos, para quê, com quem dividimos e como você pede acesso, correção ou exclusão.
 
@@ -224,6 +224,8 @@ Se uma confecção cadastrou os seus dados, fale primeiro com ela. Se escrever p
 | Plano, situação da assinatura e pagamentos | Liberar o plano e controlar a cobrança | Contrato (V) |
 | E-mail de quem foi convidado para uma equipe | Enviar e validar o convite | Legítimo interesse (IX) |
 | Registro de atividade (quem fez o quê e quando) | Histórico da equipe, segurança e suporte | Legítimo interesse (IX) |
+| Uso do conector de IA: conta, organização, aplicativo de IA, tipo de consulta, data e hora. Não guardamos a pergunta nem a resposta | Limitar o uso, manter a segurança e dar suporte | Legítimo interesse (IX) |
+| Permissão que você deu a uma IA: conta, aplicativo, versão da lista aceita, data e hora | Saber o que você autorizou e pedir de novo quando a lista mudar | Legítimo interesse (IX) |
 | Conversas com o suporte | Responder e resolver o problema | Contrato (V) |
 | Erros da tela (página, mensagem do erro, conta e organização) | Corrigir falhas | Legítimo interesse (IX) |
 | Conta, endereço IP, data e hora dos acessos ao painel | Cumprir a guarda do Marco Civil da Internet e manter a segurança | Obrigação legal (II) e legítimo interesse (IX) |
@@ -247,7 +249,7 @@ Esta seção vale quando o botão **Continuar com o Google** estiver na tela de 
 
 - **Para que usamos:** o e-mail e o código servem para criar a sua conta e deixar você entrar. O e-mail também é o endereço da sua conta: usamos para avisos, convites, suporte e, se você assinar, cobrança. O nome e a foto preenchem o seu perfil uma única vez, se ele estiver vazio, e mostram quem você é na equipe. Você troca ou tira os dois em **Minha conta**, e isso não muda a sua conta Google.
 - **Onde guardamos:** no nosso serviço de login e banco de dados, do Supabase, em São Paulo, enquanto a conta existir. O e-mail fica também na prova do aceite dos Termos e, se você assinar, nos registros de cobrança, pelos prazos da seção 9.
-- **Com quem dividimos:** com o Supabase, que guarda os dados; com a Vercel, que hospeda o aplicativo; com a Hostinger, quando trocamos e-mails com você; e com o Stripe, que recebe o e-mail do dono da organização que assina. A sua organização também pode ver o seu nome e o seu e-mail. A foto de perfil fica em endereço público, como diz a seção sobre segurança.
+- **Com quem dividimos:** com o Supabase, que guarda os dados; com a Vercel, que hospeda o aplicativo; com a Hostinger, quando trocamos e-mails com você; e com o Stripe, que recebe o e-mail do dono da organização que assina. Se você autorizar uma IA pelo conector da seção 5, ela também pode receber o nome, o e-mail e o endereço da foto que vieram do Google, mesmo que você tenha trocado ou tirado o nome e a foto do perfil. A sua organização também pode ver o seu nome e o seu e-mail. A foto de perfil fica em endereço público, como diz a seção sobre segurança.
 - **Como apagar:** peça a exclusão em **Minha conta** ou por contato@sartelia.com, como explica a seção 10. Fica guardado só o que a seção 9 diz.
 - **Não** pedimos acesso ao seu Gmail, Drive, agenda ou contatos.
 - **Não** vendemos esses dados e não os usamos para publicidade nem para treinar inteligência artificial.
@@ -268,9 +270,19 @@ Não enviamos os campos de CPF, CNPJ, contato de facção, preço nem pagamento.
 
 Pelos termos públicos da OpenAI e da Anthropic para uso empresarial, elas não treinam seus modelos com o que enviamos, a não ser que a empresa cliente autorize. A OpenAI informa que pode guardar o conteúdo por até 30 dias, para segurança e prevenção de abuso, e por mais tempo quando a lei exigir ou for preciso para a proteção do serviço. A Anthropic guarda pelos prazos da política dela.
 
-**Conector com a sua própria IA.** Se o dono da organização ligar o conector e você autorizar, a IA que você já usa consulta dados da confecção em seu nome, só o que você já pode ver, e não muda nada. Essa IA é contratada por você e segue a política dela. Você desliga o acesso em **Minha conta**.
-
 Os cálculos do molde, do encaixe, da leitura da foto de um molde de papel e da prova 3D são feitos no seu próprio aparelho.
+
+### Conector com a sua própria IA
+
+Se o dono da organização ligar o conector e você autorizar, a IA que você já usa, como o Claude, consulta dados da confecção em seu nome. Ela só vê o que você já pode ver e não muda nada.
+
+- **O que ela consulta:** dados do trabalho, como ordens de produção, produtos, moldes, riscos, provas das peças, cores, tecidos, aviamentos, coleções e prazos. A lista completa aparece na tela de permissão, antes de você autorizar. Se ela mudar, a IA para de consultar até você ler e autorizar de novo.
+- **Os dados do seu login:** a IA também pode receber o seu e-mail e, se você entrou com o Google, o nome e o endereço da foto que vieram dele.
+- **O que ela não recebe por essas consultas:** a sua senha, os campos de contato e documento das facções e a cobrança da assinatura.
+- **Cuidado com os nomes:** o que a equipe escreve em nomes de produtos, coleções, cores, tecidos e aviamentos e nos títulos do cronograma pode ir junto. Não escreva dados pessoais nesses campos.
+- **Depois que a IA recebe:** ela é contratada por você e segue as regras da empresa dela, que pode guardar os dados e tratá-los fora do Brasil. Confira essas regras antes de autorizar.
+- **O que guardamos:** qual aplicativo consultou, o tipo de consulta e quando. Não guardamos a pergunta nem a resposta.
+- **Como desligar:** em **Minha conta**. Isso corta as consultas na hora, mas não apaga o que a IA já recebeu. Para isso, use os recursos dela.
 
 ## 6. Com quem dividimos
 
@@ -289,7 +301,8 @@ Também podemos dividir dados:
 
 - com **a sua própria organização**: dono e administradores veem a equipe e a atividade;
 - com **quem recebe um link** que a confecção criou, só com o que ela escolheu mostrar;
-- com **sistemas que a confecção ligou** pela API ou pelos avisos automáticos (webhooks), e com a **IA que você autorizou** pelo conector;
+- com **sistemas que a confecção ligou** pela API ou pelos avisos automáticos (webhooks);
+- com a **IA que você autorizou** pelo conector, como explica a seção 5. Ela é escolhida e contratada por você, e não é nossa fornecedora nesse uso;
 - com **contador, advogado ou autoridade**, quando a lei exigir ou para defender direitos.
 
 Vídeos de novidades podem vir do YouTube ou do Vimeo. Ao abrir um deles, esses sites recebem dados do seu aparelho e seguem as políticas deles.
@@ -306,6 +319,8 @@ O banco de dados fica em São Paulo. O aplicativo roda em servidores da Vercel n
 | Stripe | Cobrar a assinatura | Estados Unidos, Índia e outros | Pelos prazos do Stripe e da lei |
 | Google | Login, se você escolher | Estados Unidos e outros | Pelos prazos do Google |
 | OpenAI e Anthropic | Recursos de IA, quando alguém usa | Estados Unidos e outros | Na OpenAI, em geral até 30 dias; na Anthropic, pelos prazos dela |
+
+**A IA que você autoriza pelo conector não está nesta tabela**, porque é contratada por você. Ela pode receber e guardar, em outros países, os dados da seção 5. O país e o prazo são os da empresa dela.
 
 **Em que nos apoiamos para essas transferências (LGPD, art. 33):**
 
@@ -338,6 +353,7 @@ Se você apagar esses dados, sai da conta e pode perder o que não salvou.
 | Registros de acesso ao painel | 6 meses, pelo art. 15 do Marco Civil da Internet, mesmo depois do fim da conta |
 | Prova do aceite dos Termos | Até 5 anos depois do fim da conta |
 | Controle do teste grátis: um código gerado a partir do CPF ou CNPJ, que continua sendo dado pessoal | Até 2 anos depois da exclusão da conta, para o teste não ser repetido |
+| Uso do conector de IA e permissões dadas | O registro de uso, enquanto a conta e a organização existirem. A permissão, enquanto a conta existir |
 | Conversas de suporte | Até 2 anos depois de encerradas. Se a sua conta for excluída antes, são apagadas junto com ela |
 | Erros da tela | Enquanto forem necessários para corrigir a falha e evitar que ela volte |
 | Registro das ações da nossa equipe de administração | Enquanto for necessário para a segurança e para prestar contas do que foi feito |
