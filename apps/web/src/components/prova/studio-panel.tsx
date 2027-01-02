@@ -1,10 +1,11 @@
 import { BACKDROP_TONES, BACKDROPS, LIGHT_SIDE_MAX, WRINKLE_LEVELS, type BackdropId, type StudioSettings } from "@/lib/prova/studio";
+import { REAL_SKIN_IN_SHOTS, SKIN_LOOKS, type SkinToneId } from "@/lib/prova/skin";
 import { ui } from "../ui";
 
-type Props = { value: StudioSettings; onChange: (next: StudioSettings) => void; disabled?: boolean };
+type Props = { value: StudioSettings; onChange: (next: StudioSettings) => void; disabled?: boolean; /** O corpo na tela mostra a pele: é o realista, em qualidade Alta. */ skin?: boolean };
 
-/** Controles do estúdio na vista Tecido: rugas, fundo, cor da parede, lado da luz e "só a peça". */
-export function StudioPanel({ value, onChange, disabled }: Props) {
+/** Controles do estúdio na vista Tecido: tom de pele, rugas, fundo, cor da parede, lado da luz e "só a peça". */
+export function StudioPanel({ value, onChange, disabled, skin }: Props) {
   return (
     <fieldset className="space-y-2 border-t border-tinta/10 pt-3 text-xs" disabled={disabled} data-studio={value.backdrop}>
       <legend className="sr-only">Estúdio</legend>
@@ -17,6 +18,28 @@ export function StudioPanel({ value, onChange, disabled }: Props) {
         />
         <span className="font-medium">Só a peça (esconder o corpo)</span>
       </label>
+      {skin && !value.garmentOnly && (
+        <div>
+          <label className="block">
+            <span className="font-medium">Pele do corpo</span>
+            <select
+              className={`${ui.input} text-sm`}
+              value={value.skin}
+              onChange={(e) => onChange({ ...value, skin: e.target.value as SkinToneId })}
+              data-skin
+            >
+              {SKIN_LOOKS.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {!REAL_SKIN_IN_SHOTS && value.skin !== "neutra" && (
+            <p className="mt-1 text-[11px] text-tinta-suave">Só na tela: nas capturas e nos vídeos o corpo sai neutro.</p>
+          )}
+        </div>
+      )}
       <div>
         <label className="block">
           <span className="font-medium">Rugas do tecido</span>

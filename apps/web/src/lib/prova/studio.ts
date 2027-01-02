@@ -5,6 +5,8 @@
  * mapas, e as vistas Pressão, Folga e Fio ficam com a luz neutra de sempre, para a cor ser lida igual.
  */
 
+import type { SkinToneId } from "./skin";
+
 export type BackdropId = "liso" | "persiana" | "folhagem";
 export type BackdropTone = "areia" | "cinza" | "petroleo" | "grafite";
 
@@ -19,6 +21,8 @@ export type StudioSettings = {
   wrinkles: number;
   /** As rugas também nas capturas, no kit e no vídeo (o que pode ir para a cliente). */
   wrinklesInShots: boolean;
+  /** Tom da pele do corpo realista (`lib/prova/skin.ts`). */
+  skin: SkinToneId;
 };
 
 export const WRINKLE_LEVELS: { value: number; name: string }[] = [
@@ -49,7 +53,7 @@ export const BACKDROP_TONES: { id: BackdropTone; name: string; hex: string }[] =
 
 export const LIGHT_SIDE_MAX = 80;
 
-export const STUDIO_DEFAULT: StudioSettings = { backdrop: "persiana", tone: "cinza", lightSide: -55, garmentOnly: false, wrinkles: 1, wrinklesInShots: false };
+export const STUDIO_DEFAULT: StudioSettings = { backdrop: "persiana", tone: "cinza", lightSide: -55, garmentOnly: false, wrinkles: 1, wrinklesInShots: false, skin: "media" };
 
 /** Lado do desenho do fundo, em pixels: a sombra é desfocada, a placa de vídeo amplia sem perda. */
 export const BACKDROP_SIZE = 256;
