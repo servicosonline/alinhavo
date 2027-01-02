@@ -80,7 +80,7 @@ async function ArticleView({ params }: Props) {
         {post.cover_path && (
           <figure className="mt-6">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={imageRoute(post.slug, post.cover_path)} alt={post.cover_caption ?? ""} decoding="async" className="h-auto w-full rounded-xl" />
+            <img src={imageRoute(post.slug, post.cover_path)} alt={post.cover_caption ?? ""} decoding="async" className="max-h-[28rem] w-full rounded-xl object-cover" />
             {post.cover_caption && <figcaption className="mt-2 text-sm text-tinta-suave">{post.cover_caption}</figcaption>}
           </figure>
         )}
@@ -117,7 +117,7 @@ async function ArticleView({ params }: Props) {
 export default function ArticlePage({ params }: Props) {
   return (
     <BlogShell>
-      <Container size="narrow">
+      <Container>
         <Suspense fallback={<Loading />}>
           <ArticleView params={params} />
         </Suspense>
