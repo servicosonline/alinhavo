@@ -14,7 +14,7 @@ export async function AiConnectorCard({ orgId, enabled, isOwner, inPlan }: { org
         {CONNECTOR_PRODUCT} na sua IA
       </h2>
       <p className={ui.muted}>
-        A equipe pergunta sobre atrasos, ordens de produção, o que já aconteceu com uma peça, o que comprar para as OPs, se dá para aceitar um pedido e quanto a peça custaria com outro preço (só quem vê valores), direto no Claude. Cada pessoa entra com a própria conta e só consulta o que já vê aqui. A IA não muda nada, e o papel Só leitura
+        A equipe pergunta sobre atrasos, ordens de produção, o que já aconteceu com uma peça, o que comprar para as OPs, se dá para aceitar um pedido, o que está com cada facção (para a IA escrever a cobrança, que você confere e envia) e quanto a peça custaria com outro preço (só quem vê valores), direto no Claude. Cada pessoa entra com a própria conta e só consulta o que já vê aqui. A IA não muda nada, e o papel Só leitura
         ainda não usa.
       </p>
       {enabled && inPlan && (

@@ -100,7 +100,7 @@ export function lateText(
     section("Ordens de produção atrasadas", orders, data.orders.length >= READ),
     section("Produtos atrasados", products, data.products.length >= READ),
     section("Etapas do cronograma atrasadas", milestones, data.milestones.length >= READ),
-    "Não entram: coleções arquivadas, produtos descartados e o prazo das remessas às facções (esse está na tela Facções).",
+    "Não entram: coleções arquivadas, produtos descartados e o prazo das remessas às facções (esse está na consulta remessas_da_faccao e na tela Facções).",
   ].join("\n\n");
 }
 
@@ -129,7 +129,7 @@ export function orderText(org: string, o: OrderFacts, link: string, today: strin
     o.stage === "lavanderia" &&
       `Lavanderia: ${o.laundry_sent_on ? `saiu em ${formatDay(o.laundry_sent_on)}` : "sem data de saída"}, volta prevista ${o.laundry_due_on ? formatDay(o.laundry_due_on) : "sem data"}${laundry > 0 ? `, ${days(laundry)}` : ""}`,
     events.length > 0 && `Caminho: ${events.map((e) => `${PRODUCTION_STAGE_LABEL[e.stage]} em ${day.format(new Date(e.entered_at))}`).join(" → ")}`,
-    o.stage === "faccao" && "O que está com cada facção aparece na tela da OP, não aqui.",
+    o.stage === "faccao" && "O que está com cada facção aparece na consulta remessas_da_faccao e na tela da OP, não aqui.",
     `Abrir: ${link}`,
   ]
     .filter(Boolean)
