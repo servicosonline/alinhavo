@@ -277,6 +277,13 @@ O que a prova pede para mudar no molde, como uma lista que quem modela resolve. 
 - **Quem escreve:** só o papel `dono` (`platform_save_blog_post`, `platform_delete_blog_post`, chaves e arquivos); o `suporte` vê (`platform_blog_posts`, `platform_blog_post`). Apagar só rascunho que nunca foi ao ar.
 - **Arquivos:** buckets privados `blog-imagens` (webp, jpg, png, 1 MB) e `blog-arquivos` (xlsx, pdf, 5 MB), em `<id do artigo>/<uuid>.<ext>`. O visitante baixa, com a chave publicável, só o que um artigo no ar usa (capa, arquivo ou imagem citada no texto pelo caminho) e só num GET que já traz o nome (`request.method` e `request.path`, que o Storage informa): não lista nem assina endereço. Arquivo não é trocado: envia outro e apaga o antigo, que só sai quando nenhum artigo o usa.
 
+**Página pública (Fase 22.2, sem mudança no banco):** `/blog` e `/blog/<slug>`, lidos como visitante (chave publicável, sem sessão, sem cache).
+
+- **Status e cabeçalho** saem do `proxy.ts` (`lib/blog/proxy.ts`): artigo inexistente ou rascunho = 404; banco fora = 503; `X-Robots-Tag: noindex` sempre, menos com a chave de buscadores (na lista, com ao menos um artigo liberado). A página repete a decisão na marca `robots`. O `next.config.ts` deixa só esses dois formatos de endereço fora do `noindex` geral.
+- **Arquivo e imagens:** `/blog/<slug>/arquivo` e `/blog/<slug>/imagem/<nome>`, com o caminho tirado de `blog_post`, sempre `noindex` e sem cache. **O download pelo Storage de verdade ainda não foi testado.** Se ele recusar a chave publicável no bucket privado (a rota responde 503 e o log diz `[blog] o Storage não entregou`), a saída é uma Edge Function como a `aprovacao-video`, nunca a chave de serviço no app.
+- **Texto** (`lib/blog/markdown.ts`): `##`, `###`, `**negrito**`, `- ` e `1. ` (listas), tabela, `[link](…)` só `https://`, `mailto:` ou caminho do site, e imagem sozinha na linha, `![descrição](<id do artigo>/<uuid>.webp)`.
+- **Robôs:** `robots.txt` com um grupo por robô de IA (`lib/blog/robots.ts`), fechando `/blog` e abrindo só os de `blog_ai_slugs()`; `/blog/sitemap.xml` lista os de `blog_posts_listed()`. Sem o banco, o blog fica fechado para as IAs e o sitemap, vazio.
+
 ## Storage (buckets)
 
 - `textures`: privado por organização (caminho começa com `org_id/`).

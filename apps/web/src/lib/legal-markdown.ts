@@ -9,8 +9,8 @@ export type Block =
   | { kind: "ul"; items: Inline[][] }
   | { kind: "table"; head: Inline[][]; rows: Inline[][][] };
 
-/** Só endereço que não executa nada: site, caminho nosso ou e-mail. */
-const SAFE_HREF = /^(https:\/\/|\/(?!\/)|mailto:)/;
+/** Só endereço que não executa nada: site, caminho nosso ou e-mail. `/\site.com` fica de fora: o navegador lê como `//`. */
+const SAFE_HREF = /^(https:\/\/|\/(?![/\\])|mailto:)/;
 const TOKEN = /\*\*(.+?)\*\*|\[([^\]]+)\]\(([^)\s]+)\)|([\w.+-]+@[\w-]+(?:\.[\w-]+)+)/g;
 
 export function parseInline(text: string): Inline[] {
