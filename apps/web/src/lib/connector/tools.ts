@@ -22,7 +22,8 @@ export class ToolError extends Error {}
 
 export type Membership = { orgId: string; role: string; name: string; enabled: boolean };
 
-const norm = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").trim().toLowerCase();
+/** Sem acento, sem espaço nas pontas e em minúsculas, para comparar nomes. */
+export const norm = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").trim().toLowerCase();
 const names = (list: readonly Membership[]) => list.map((m) => `${oneLine(m.name)} (id ${m.orgId})`).join("; ");
 
 /** Texto escrito por alguém no sistema, numa linha só e com limite. */
@@ -50,7 +51,7 @@ export function pickOrg(list: readonly Membership[], asked: string | undefined):
   throw new ToolError(`Pergunte à pessoa de qual organização é e repita com ela: ${names(usable)}.`);
 }
 
-const label = (p: { name: string; reference: string | null } | null) =>
+export const label = (p: { name: string; reference: string | null } | null) =>
   p ? oneLine(p.reference ? `${p.reference} · ${p.name}` : p.name) : "produto";
 const days = (n: number) => `${n} dia${n === 1 ? "" : "s"} de atraso`;
 

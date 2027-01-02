@@ -4,6 +4,8 @@ import { useActionState, useEffect, useRef, useState } from "react";
 import { ActionForm } from "@/components/action-form";
 import { ProductionGateFields } from "@/components/production-gate";
 import { SubmitButton } from "@/components/submit-button";
+import { useHydrated } from "@/components/use-hydrated";
+import { menuItem } from "@/components/more-menu";
 import { ui, type FormState } from "@/components/ui";
 import {
   PRODUCT_STATUS_LABEL,
@@ -18,7 +20,7 @@ import {
 } from "@/lib/collection";
 import type { ProductionGate } from "@/lib/production";
 import { keepFormOnFailure } from "@/lib/form-connection";
-import { changeProductStatus, linkProductPattern, setProductSketchBoard } from "./actions";
+import { acceptSuggestedStatus, changeProductStatus, deleteMilestone, linkProductPattern, setProductDue, setProductSketchBoard, toggleMilestone } from "./actions";
 
 /** O erro do formulário. Dentro do menu ⋯, que recolhe ao enviar, abre o menu de volta para ele aparecer. */
 function FormError({ state }: { state: FormState }) {
@@ -176,6 +178,104 @@ export function SketchBoardForm({
       <SubmitButton variant="ghost" pendingText="…">
         Salvar banca
       </SubmitButton>
+      <FormError state={state} />
+    </ActionForm>
+  );
+}
+
+/** Os campos escondidos que `simple` (actions.ts) confere. */
+function Hidden(fields: Record<string, string>) {
+  return Object.entries(fields).map(([name, value]) => <input key={name} type="hidden" name={name} value={value} />);
+}
+
+/** Data de entrega, na página do produto e no menu ⋯ da coleção. Sem internet, o aviso sai aqui e a data fica. */
+export function ProductDueForm({ orgId, productId, back, dueOn, compact = false }: { orgId: string; productId: string; back: string; dueOn: string | null; compact?: boolean }) {
+  const [state, action, pending] = useActionState(keepFormOnFailure(setProductDue), undefined);
+  return (
+    <ActionForm action={action} state={state} pending={pending} resetOnOk={false} className="flex flex-wrap items-end gap-2" data-form="prazo-produto">
+      {Hidden({ orgId, back, productId })}
+      <label className={compact ? "block min-w-0 flex-1" : "block"}>
+        <span className={ui.label}>{compact ? "Entrega" : "Data de entrega"}</span>
+        <input name="due_on" type="date" defaultValue={dueOn ?? ""} className={compact ? `${ui.select} w-full` : ui.input} />
+      </label>
+      <SubmitButton variant="ghost" pendingText="…">
+        {compact ? "Salvar" : "Salvar prazo"}
+      </SubmitButton>
+      <FormError state={state} />
+    </ActionForm>
+  );
+}
+
+/** O estágio sugerido depois da aprovação no 3D: o texto e o botão que aceita. */
+export function SuggestedStatusForm({
+  orgId,
+  productId,
+  back,
+  status,
+  message,
+  button,
+  pendingText,
+}: {
+  orgId: string;
+  productId: string;
+  back: string;
+  status: "prova" | "aprovado";
+  message: string;
+  button: string;
+  pendingText: string;
+}) {
+  const [state, action, pending] = useActionState(keepFormOnFailure(acceptSuggestedStatus), undefined);
+  return (
+    <ActionForm action={action} state={state} pending={pending} resetOnOk={false} className={`${ui.success} flex flex-wrap items-center justify-between gap-2 text-sm`} data-suggest={status}>
+      {Hidden({ orgId, back, productId, status })}
+      <span>{message}</span>
+      <SubmitButton variant="ghost" pendingText={pendingText}>
+        {button}
+      </SubmitButton>
+      <FormError state={state} />
+    </ActionForm>
+  );
+}
+
+/** A caixa de concluir uma etapa do cronograma. O aviso de falha desce para uma linha própria (a linha da etapa quebra). */
+export function MilestoneToggleForm({ orgId, back, milestoneId, title, done }: { orgId: string; back: string; milestoneId: string; title: string; done: boolean }) {
+  const [state, action, pending] = useActionState(keepFormOnFailure(toggleMilestone), undefined);
+  const hydrated = useHydrated();
+  return (
+    <ActionForm action={action} state={state} pending={pending} resetOnOk={false} className="contents">
+      {Hidden({ orgId, back, milestoneId, done: done ? "0" : "1" })}
+      <button
+        type="submit"
+        disabled={!hydrated || pending}
+        aria-label={done ? `Reabrir ${title}` : `Concluir ${title}`}
+        title={done ? "Reabrir" : "Concluir"}
+        className={`flex size-6 shrink-0 items-center justify-center rounded-md border transition ${done ? "border-tinta bg-tinta text-papel" : "border-tinta/30 bg-white hover:border-tinta"}`}
+      >
+        {done && (
+          <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true">
+            <path d="m5 12 5 5 9-10" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        )}
+      </button>
+      {state?.error && (
+        <p className={`${ui.error} order-last basis-full text-sm`} role="alert">
+          {state.error}
+        </p>
+      )}
+    </ActionForm>
+  );
+}
+
+/** "Apagar etapa", no menu ⋯ dela. */
+export function DeleteMilestoneForm({ orgId, back, milestoneId }: { orgId: string; back: string; milestoneId: string }) {
+  const [state, action, pending] = useActionState(keepFormOnFailure(deleteMilestone), undefined);
+  const hydrated = useHydrated();
+  return (
+    <ActionForm action={action} state={state} pending={pending} resetOnOk={false}>
+      {Hidden({ orgId, back, milestoneId })}
+      <button type="submit" disabled={!hydrated || pending} className={`${menuItem} text-linha`}>
+        Apagar etapa
+      </button>
       <FormError state={state} />
     </ActionForm>
   );

@@ -3,7 +3,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { handle, type PaidInvoice, type StripeInvoice } from "../functions/stripe-webhook/handler";
 import { as, createDb, createUser, type User } from "./db";
-import { novaOrg, semCredito } from "./helpers";
+import { novaOrg, semCredito, semPix } from "./helpers";
 
 let db: PGlite;
 let chefe: User;
@@ -62,6 +62,7 @@ async function avisa(f: unknown, opts: { type?: string; segredo?: string; falha?
     apply: nunca,
     recordInvoice: opts.falha ? async () => Promise.reject(new Error("banco fora")) : record,
     credit: semCredito(),
+    pix: semPix(),
     now: () => agora,
     log: () => {},
   });

@@ -35,6 +35,18 @@ describe("aviso do teste grátis", () => {
     expect(depois.text).not.toMatch(/teste/i);
   });
 
+  it("ano pago no Pix: avisa a partir de 30 dias, mais forte nos últimos 7, e depois diz que venceu (sem falar em teste)", () => {
+    const pix = { plan_id: "confeccao", status: "ativa" as const, days_left: null, paid_until: "2028-03-09" };
+    expect(trialNotice(pix, "2028-02-07")).toBeNull();
+    expect(trialNotice(pix, "2028-02-08")).toEqual({ tone: "info", text: "O ano pago no Pix vence em 30 dias, em 09/03/2028. Ele não renova sozinho." });
+    expect(trialNotice(pix, "2028-03-02")?.tone).toBe("alerta");
+    expect(trialNotice(pix, "2028-03-08")?.text).toMatch(/vence amanhã/);
+    expect(trialNotice(pix, "2028-03-09")?.text).toMatch(/vence hoje/);
+    const depois = trialNotice({ ...pix, status: "vencida" }, "2028-03-10")!;
+    expect(depois.text).toMatch(/venceu em 09\/03\/2028.*Grátis/);
+    expect(depois.text).not.toMatch(/teste/i);
+  });
+
   it("plano em dia ou cortesia não aparece", () => {
     expect(trialNotice({ plan_id: "confeccao", status: "ativa", days_left: null })).toBeNull();
     expect(trialNotice({ plan_id: "confeccao", status: "cortesia", days_left: null })).toBeNull();

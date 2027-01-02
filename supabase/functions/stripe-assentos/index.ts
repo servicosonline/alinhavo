@@ -29,12 +29,13 @@ async function stripe(id: string, params?: Record<string, string | number | bool
   return (await res.json()) as StripeSubscription;
 }
 
+const mode = /^(?:sk|rk)_(test|live)_/.exec(KEY)?.[1];
+
 Deno.serve((req) =>
   handle(req, {
     dispatchSecret: Deno.env.get("WEBHOOK_DISPATCH_SECRET") ?? "",
     async claim(limit) {
       // Sem chave, o pagamento está desligado: não há o que acertar.
-      const mode = /^(?:sk|rk)_(test|live)_/.exec(KEY)?.[1];
       if (!mode) return [];
       const { data, error } = await supabase.rpc("claim_seat_syncs", { p_livemode: mode === "live", p_limit: limit });
       if (error) throw new Error(`banco: ${error.code} ${error.message}`);
@@ -43,6 +44,12 @@ Deno.serve((req) =>
     async finish(orgId, ok) {
       const { error } = await supabase.rpc("finish_seat_sync", { p_org_id: orgId, p_ok: ok });
       if (error) throw new Error(`banco: ${error.code} ${error.message}`);
+    },
+    async remind() {
+      if (!mode) return 0;
+      const { data, error } = await supabase.rpc("remind_pix_due", { p_livemode: mode === "live" });
+      if (error) throw new Error(`banco: ${error.code} ${error.message}`);
+      return data as number;
     },
     subscription: (id) => stripe(id),
     update: (id, params) => stripe(id, params),

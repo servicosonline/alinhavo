@@ -6,15 +6,60 @@ import { requireUser } from "@/lib/auth";
 import { parseBillingDetails } from "@/lib/billing/details";
 import { confirmChange, previewChange, type ChangePreview } from "@/lib/billing/manage";
 import { openCheckout } from "@/lib/billing/open-checkout";
-import { isBilling, isPaidPlan, quoteFor } from "@/lib/billing/quote";
-import { billingOpen } from "@/lib/billing/server";
+import { pixMark, seatGap, seatQuote, seatsOf, type PixPurchase, type PixSegment } from "@/lib/billing/pix";
+import { isBilling, isPaidPlan, quoteFor, type Quote } from "@/lib/billing/quote";
+import { billingOpen, pixEnabled } from "@/lib/billing/server";
 import { stripeApi } from "@/lib/billing/stripe";
+import { todayInBrazil } from "@/lib/collection";
 import { dbErrorMessage } from "@/lib/db-error";
 import { isUuid } from "@/lib/ids";
 import { getOrigin } from "@/lib/origin";
 import { createClient } from "@/lib/supabase/server";
 
 const TEXTS = { noPermission: "Só o dono da organização assina o plano.", fallback: "Não conseguimos abrir o pagamento agora. Tente de novo em instantes." };
+
+const CHANGED = "A equipe ou o preço mudou desde que você abriu esta página. Atualize a página e confira o total antes de pagar.";
+const PIX_CLOSED = "O pagamento no Pix ainda não está aberto.";
+
+type Client = Awaited<ReturnType<typeof createClient>>;
+type Payment = { orgId: string; email: string; stripe: { key: string; live: boolean }; quote: Quote; pix?: { purchase: PixPurchase; paid: PixSegment[] } };
+
+/** O que já está pago no Pix; null = a leitura falhou (nunca vira "nada pago"). */
+async function readPix(supabase: Client, orgId: string, live: boolean): Promise<PixSegment[] | null> {
+  const { data, error } = await supabase.rpc("billing_pix", { p_org_id: orgId, p_livemode: live });
+  if (error) console.error("[assinar] o que está pago no Pix não foi lido:", error.code);
+  return error ? null : data;
+}
+
+/** Leva à página de pagamento do Stripe (cartão ou Pix); só volta se não deu, com a mensagem. */
+async function goToCheckout(supabase: Client, { orgId, email, stripe, quote, pix }: Payment): Promise<FormState> {
+  let url: string;
+  try {
+    const opened = await openCheckout(
+      { orgId, quote, email, origin: await getOrigin(), now: Date.now(), ...(pix && { pix: { ...pix.purchase, back: pixMark(pix.paid) } }) },
+      {
+        async begin() {
+          const method = pix && (pix.purchase.kind === "anual" ? ("pix" as const) : ("pix-assentos" as const));
+          const { data, error } = await supabase.rpc("begin_checkout", { p_org_id: orgId, p_livemode: stripe.live, ...(method && { p_method: method }) });
+          if (error) return { ok: false, error: dbErrorMessage(error, TEXTS) };
+          return { ok: true, customerId: data[0]?.customer_id ?? null, sessionId: data[0]?.session_id ?? null };
+        },
+        async swap(sessionId) {
+          const { data, error } = await supabase.rpc("swap_checkout", { p_org_id: orgId, p_session_id: sessionId });
+          if (error) throw new Error(`banco ${error.code}`);
+          return data;
+        },
+      },
+      stripeApi(stripe.key),
+    );
+    if (!opened.ok) return { error: opened.error };
+    url = opened.url;
+  } catch (e) {
+    console.error("[assinar] pagamento não aberto:", e instanceof Error ? e.message : "erro");
+    return { error: TEXTS.fallback };
+  }
+  redirect(url);
+}
 
 /**
  * Salva os dados da nota e leva à página de pagamento do Stripe. Do navegador vêm o plano, o ciclo e os dados
@@ -25,7 +70,9 @@ export async function subscribe(orgId: string, _prev: FormState, formData: FormD
   if (!isUuid(orgId)) return { error: TEXTS.noPermission };
   const user = await requireUser(`/painel/${orgId}/assinar`);
   const planId = formData.get("plano");
-  const billing = formData.get("ciclo");
+  const pix = formData.get("ciclo") === "pix";
+  const billing = pix ? "anual" : formData.get("ciclo");
+  if (pix && !pixEnabled()) return { error: PIX_CLOSED };
   if (!isPaidPlan(planId) || !isBilling(billing)) return { error: "Escolha o plano e a forma de cobrança." };
   const details = parseBillingDetails((name) => formData.get(name));
   if (!details.ok) return { error: details.error };
@@ -60,34 +107,44 @@ export async function subscribe(orgId: string, _prev: FormState, formData: FormD
   const quoted = quoteFor(planId, billing, team.map((m) => m.role), founder[0].founder_price);
   if (!quoted.ok) return { error: quoted.error };
   if (formData.get("total") !== String(quoted.quote.totalCents)) {
-    return { error: "A equipe ou o preço mudou desde que você abriu esta página. Atualize a página e confira o total antes de pagar." };
+    return { error: CHANGED };
   }
 
-  let url: string;
-  try {
-    const opened = await openCheckout(
-      { orgId, quote: quoted.quote, email: user.email, origin: await getOrigin(), now: Date.now() },
-      {
-        async begin() {
-          const { data, error } = await supabase.rpc("begin_checkout", { p_org_id: orgId, p_livemode: stripe.live });
-          if (error) return { ok: false, error: dbErrorMessage(error, TEXTS) };
-          return { ok: true, customerId: data[0]?.customer_id ?? null, sessionId: data[0]?.session_id ?? null };
-        },
-        async swap(sessionId) {
-          const { data, error } = await supabase.rpc("swap_checkout", { p_org_id: orgId, p_session_id: sessionId });
-          if (error) throw new Error(`banco ${error.code}`);
-          return data;
-        },
-      },
-      stripeApi(stripe.key),
-    );
-    if (!opened.ok) return { error: opened.error };
-    url = opened.url;
-  } catch (e) {
-    console.error("[assinar] pagamento não aberto:", e instanceof Error ? e.message : "erro");
-    return { error: TEXTS.fallback };
-  }
-  redirect(url);
+  const payment: Payment = { orgId, email: user.email, stripe, quote: quoted.quote };
+  if (!pix) return goToCheckout(supabase, payment);
+  const paid = await readPix(supabase, orgId, stripe.live);
+  if (!paid) return { error: TEXTS.fallback };
+  // A renovação é no mesmo plano: trocar de plano com um ano pago passa pelo suporte.
+  if (paid[0] && paid[0].plan_id !== planId) return { error: "A renovação no Pix é no mesmo plano. Para trocar de plano, fale com o suporte." };
+  return goToCheckout(supabase, { ...payment, pix: { purchase: { kind: "anual", seats: seatsOf(quoted.quote) }, paid } });
+}
+
+/** Mais gente no meio do ano pago no Pix: a diferença até o vencimento. Do navegador vem só quantos assentos. */
+export async function buySeats(orgId: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  if (!isUuid(orgId)) return { error: TEXTS.noPermission };
+  const user = await requireUser(`/painel/${orgId}/assinar`);
+  const supabase = await createClient();
+  const stripe = await billingOpen(supabase);
+  if (!stripe || !pixEnabled()) return { error: PIX_CLOSED };
+  const [team, invites, founder, paid] = await Promise.all([
+    supabase.rpc("org_team", { p_org_id: orgId }),
+    supabase.from("invites").select("role").eq("org_id", orgId).is("accepted_at", null).gt("expires_at", new Date().toISOString()),
+    supabase.rpc("billing_founder", { p_org_id: orgId, p_livemode: stripe.live }),
+    readPix(supabase, orgId, stripe.live),
+  ]);
+  if (team.error || !team.data.some((m) => m.user_id === user.id && m.role === "owner")) return { error: TEXTS.noPermission };
+  if (invites.error || founder.error || !founder.data[0] || !paid) return { error: TEXTS.fallback };
+  const count = (name: string) => {
+    const text = String(formData.get(name) ?? "0").trim() || "0";
+    return /^\d{1,3}$/.test(text) ? Number(text) : NaN;
+  };
+  const extra = { full: count("cheios"), stylists: count("estilistas") };
+  const gap = seatGap(paid, [...team.data.map((m) => m.role), ...invites.data.map((i) => i.role)]);
+  const quoted = seatQuote(paid, extra, { gap, founder: founder.data[0].founder_price, today: todayInBrazil() });
+  if (!quoted.ok) return { error: quoted.error };
+  const { quote, from, until } = quoted.value;
+  if (formData.get("total") !== String(quote.totalCents)) return { error: CHANGED };
+  return goToCheckout(supabase, { orgId, email: user.email, stripe, quote, pix: { purchase: { kind: "assentos", seats: extra, from, until }, paid } });
 }
 
 const MANAGE_TEXTS = { noPermission: "Só o dono da organização cuida da assinatura.", fallback: "Não conseguimos falar com o Stripe agora. Tente de novo em instantes." };

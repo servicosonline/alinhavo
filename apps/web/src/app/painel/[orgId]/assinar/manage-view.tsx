@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { Character } from "@/components/character";
 import { ui } from "@/components/ui";
 import { planName } from "@/lib/account";
 import { isPaidPlan, paidPlans, type PaidPlanId } from "@/lib/billing/quote";
@@ -53,7 +54,14 @@ export function Manage({
     <div className="grid items-start gap-6 lg:grid-cols-2">
       {changedTo && isPaidPlan(changedTo) && (
         <div className="lg:col-span-2">
-          {changedTo === planId ? <p className={ui.success}>Pronto: a organização está no plano {planName(planId)}.</p> : <PaymentWatch kind="troca" />}
+          {changedTo === planId ? (
+            <div className="space-y-4">
+              <Character name="alfaiate" />
+              <p className={ui.success}>Pronto: a organização está no plano {planName(planId)}.</p>
+            </div>
+          ) : (
+            <PaymentWatch kind="troca" />
+          )}
         </div>
       )}
       <section className={`${ui.card} space-y-4`} aria-labelledby="situacao" data-assinatura={overdue ? "atrasada" : ending ? "terminando" : "ativa"}>

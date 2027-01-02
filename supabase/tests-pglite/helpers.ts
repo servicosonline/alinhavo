@@ -1,5 +1,6 @@
 import type { PGlite } from "@electric-sql/pglite";
 import type { CreditDeps } from "../functions/stripe-webhook/credit";
+import type { PixDeps } from "../functions/stripe-webhook/pix";
 import { as, type User } from "./db";
 
 export type Org = { id: string; name: string };
@@ -57,3 +58,11 @@ export const semCredito = (): CreditDeps => {
   };
   return { creditOpen: async () => false, invoiceOpen: async () => false, settle: async () => "nada", refund: nunca, invoicesOf: nunca, reserve: nunca, invoice: nunca, lines: nunca, items: nunca, addItem: nunca, yearly: nunca };
 };
+
+/** A stripe-webhook sem Pix: a devolução de cartão pergunta ao banco e segue o caminho dela. */
+export const semPix = (): PixDeps => ({
+  apply: async () => {
+    throw new Error("não deveria gravar Pix");
+  },
+  refund: async () => "outro",
+});

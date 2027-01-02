@@ -76,6 +76,8 @@ São duas camadas: as políticas restritivas `ia_*` (`private.ai_guard`) em toda
 | `org_billing_details` | org_id, país, nome ou razão social, CPF/CNPJ, endereço (dados da nota) |
 | `billing_founders` | vagas do preço fundador: número (1 a 10), org_id, desde e até quando (12 meses), teste ou real. Preenchida por gatilho no primeiro pagamento; o dono lê a sua por `billing_founder` |
 | `billing_invoices` | cobrança paga no Stripe (id da fatura, org_id, valor, moeda, dia, teste ou real), cópia dos dados da nota e, depois, série, número e dia da nota fiscal ou o motivo de não ter. Só o dono da plataforma lê, por `platform_invoices` |
+| `billing_pix_payments` | ano pago no Pix ou assentos a mais (id do pagamento no Stripe, org_id, plano, assentos, primeiro e último dia, valor, pago ou devolvido, teste ou real). Só a `stripe-webhook` grava; o dono vê os trechos pagos por `billing_pix` |
+| `billing_pix_reminders` | avisos de vencimento já mandados (30, 7 e 1 dia), para não repetir. Sem leitura pelo app |
 | `referral_rewards` | crédito de indicação da pessoa: lado, tipo e valor, número de mensalidades, `pendente` → `aplicado` ou `cancelado`, fim da espera, teto do dia, organização e fatura que o fizeram nascer, teste ou real (`referral_id` vazio só no de teste) |
 | `referral_uses` | desconto lançado numa fatura do Stripe: fatura, crédito, org_id, assinatura, mensalidades, centavos, `reservado` → `usado` ou `solto`. Sem leitura pelo app; a pessoa vê o resumo por `my_referral_credits` |
 | `org_checkouts` | org_id, a página de pagamento aberta agora. Sem leitura pelo app |

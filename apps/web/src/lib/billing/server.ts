@@ -20,6 +20,9 @@ export function getStripeKey(): { key: string; live: boolean } | null {
   return { key, live: mode === "real" };
 }
 
+/** O anual no Pix aparece nas telas? Ligado à mão (STRIPE_PIX=1) depois do Pix e dos avisos no Stripe (docs/07-deploy.md). */
+export const pixEnabled = () => process.env.STRIPE_PIX?.trim() === "1";
+
 /**
  * O pagamento está aberto para quem está logado? Com a chave de testes, só para a equipe da plataforma: o
  * cartão de teste é público, e qualquer cliente liberaria o plano sem pagar.

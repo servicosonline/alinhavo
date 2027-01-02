@@ -5,6 +5,7 @@ import { ActionForm } from "@/components/action-form";
 import { SubmitButton } from "@/components/submit-button";
 import { ui } from "@/components/ui";
 import { COUNTRY_CLOSED, OPEN_COUNTRIES, UFS, type BillingDetails } from "@/lib/billing/details";
+import { PIX_MINUTES } from "@/lib/billing/pix";
 import { paidPlans, quoteFor, type PaidPlanId } from "@/lib/billing/quote";
 import { formatDocument } from "@/lib/document";
 import type { TeamRole } from "@/lib/invite-price";
@@ -14,6 +15,9 @@ import { subscribe } from "./actions";
 
 const choice = "flex cursor-pointer items-start gap-3 rounded-xl border border-tinta/15 bg-white p-4 has-checked:border-tinta has-checked:ring-1 has-checked:ring-tinta";
 
+/** Como se paga: a assinatura no cartão (mensal ou anual) ou o ano avulso no Pix. */
+export type PayChoice = Billing | "pix";
+
 /** Plano, ciclo, dados da nota e o total. O valor daqui é só para ver: o servidor refaz a conta. */
 export function SubscribeForm({
   orgId,
@@ -22,6 +26,8 @@ export function SubscribeForm({
   details,
   initialPlan,
   initialBilling,
+  pixOpen = false,
+  renewal = null,
 }: {
   orgId: string;
   /** Paga o preço de lançamento (o servidor confere de novo). */
@@ -29,20 +35,31 @@ export function SubscribeForm({
   roles: TeamRole[];
   details: BillingDetails | null;
   initialPlan: PaidPlanId;
-  initialBilling: Billing;
+  initialBilling: PayChoice;
+  /** O anual no Pix aparece como opção. */
+  pixOpen?: boolean;
+  /** Renovação do ano pago no Pix: plano e forma fixos; `text` diz o período novo. */
+  renewal?: { text: string } | null;
 }) {
   const [state, action, pending] = useActionState(subscribe.bind(null, orgId), undefined);
   const [plan, setPlan] = useState<PaidPlanId>(initialPlan);
-  const [billing, setBilling] = useState<Billing>(initialBilling);
+  const [billing, setBilling] = useState<PayChoice>(initialBilling === "pix" && !pixOpen ? "anual" : initialBilling);
   const [country, setCountry] = useState(details?.country ?? "BR");
-  const quoted = quoteFor(plan, billing, roles, founder);
+  const quoted = quoteFor(plan, billing === "pix" ? "anual" : billing, roles, founder);
   const open = OPEN_COUNTRIES.includes(country);
-  const per = billing === "anual" ? "ano" : "mês";
+  const pix = billing === "pix";
+  const per = billing === "mensal" ? "mês" : "ano";
 
   return (
     <ActionForm action={action} state={state} pending={pending} resetOnOk={false} className="grid items-start gap-6 lg:grid-cols-[1.2fr_0.8fr]">
       <div className="space-y-6">
-        <fieldset className={`${ui.card} space-y-3`}>
+        {renewal && (
+          <>
+            <input type="hidden" name="plano" value={plan} />
+            <input type="hidden" name="ciclo" value="pix" />
+          </>
+        )}
+        <fieldset className={`${ui.card} space-y-3`} hidden={renewal !== null} disabled={renewal !== null}>
           <legend className="sr-only">Plano</legend>
           <p className={ui.eyebrow} aria-hidden>
             Plano
@@ -67,7 +84,7 @@ export function SubscribeForm({
           </div>
         </fieldset>
 
-        <fieldset className={`${ui.card} space-y-3`}>
+        <fieldset className={`${ui.card} space-y-3`} hidden={renewal !== null} disabled={renewal !== null}>
           <legend className="sr-only">Cobrança</legend>
           <p className={ui.eyebrow} aria-hidden>
             Cobrança
@@ -83,10 +100,19 @@ export function SubscribeForm({
             <label className={choice}>
               <input type="radio" name="ciclo" value="anual" checked={billing === "anual"} onChange={() => setBilling("anual")} className="mt-1 accent-tinta" />
               <span>
-                <span className="block font-medium">Anual</span>
+                <span className="block font-medium">{pixOpen ? "Anual no cartão" : "Anual"}</span>
                 <span className="block text-sm text-tinta-suave">Paga {ANNUAL_MONTHS} meses e usa 12. Renova todo ano no cartão.</span>
               </span>
             </label>
+            {pixOpen && (
+              <label className={choice}>
+                <input type="radio" name="ciclo" value="pix" checked={pix} onChange={() => setBilling("pix")} className="mt-1 accent-tinta" />
+                <span>
+                  <span className="block font-medium">Anual no Pix</span>
+                  <span className="block text-sm text-tinta-suave">Paga {ANNUAL_MONTHS} meses de uma vez e usa 12. Não renova sozinho: avisamos antes de vencer.</span>
+                </span>
+              </label>
+            )}
           </div>
         </fieldset>
 
@@ -156,14 +182,24 @@ export function SubscribeForm({
             </ul>
             <p className="border-t border-tinta/10 pt-3 font-display text-3xl font-semibold" aria-live="polite" data-total={quoted.quote.totalCents}>
               {formatMoney(quoted.quote.totalCents)}
-              <span className="font-sans text-sm font-normal text-tinta-suave"> por {per}</span>
+              <span className="font-sans text-sm font-normal text-tinta-suave"> {pix ? "por 12 meses" : `por ${per}`}</span>
             </p>
             <input type="hidden" name="total" value={quoted.quote.totalCents} />
-            <p className={ui.muted}>Conta pela equipe de hoje; quem só lê não paga. A cobrança começa hoje, e os dias que faltam do teste grátis não somam.</p>
+            <p className={ui.muted}>
+              {renewal
+                ? `${renewal.text} Conta pela equipe de hoje; quem só lê não paga.`
+                : pix
+                  ? "Conta pela equipe de hoje; quem só lê não paga. Os 12 meses contam do dia do pagamento, e os dias que faltam do teste grátis não somam. Gente nova no meio do ano paga só a diferença até o vencimento."
+                  : "Conta pela equipe de hoje; quem só lê não paga. A cobrança começa hoje, e os dias que faltam do teste grátis não somam."}
+            </p>
             <SubmitButton variant="accent" block pendingText="Abrindo o pagamento…" disabled={!open}>
-              Ir para o pagamento
+              {pix ? "Gerar o Pix" : "Ir para o pagamento"}
             </SubmitButton>
-            <p className="text-xs text-tinta-suave">O cartão é digitado na página do Stripe, que processa o pagamento. A Sartelia não vê o número dele.</p>
+            <p className="text-xs text-tinta-suave">
+              {pix
+                ? `O código aparece na página do Stripe, que processa o pagamento, e vale cerca de ${PIX_MINUTES - 1} minutos. O plano entra quando o Pix for confirmado.`
+                : "O cartão é digitado na página do Stripe, que processa o pagamento. A Sartelia não vê o número dele."}
+            </p>
           </>
         ) : (
           <p className={ui.error} role="alert">

@@ -5,7 +5,6 @@ import { MoreMenu, menuItem } from "@/components/more-menu";
 import { FilterChips, PageTabs } from "@/components/page-tabs";
 import { EmptyState, Loading, NotConfigured, PageHeader } from "@/components/page-shell";
 import { ProductThumb } from "@/components/product-thumb";
-import { SubmitButton } from "@/components/submit-button";
 import { TrackingShare } from "@/components/tracking-share";
 import { ui } from "@/components/ui";
 import type { TechPackData } from "@alinhavo/export/tech-pack";
@@ -41,9 +40,9 @@ import { isPilotMissing, statusGate } from "@/lib/production";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import { activeTrackingLinks } from "../../tracking-links";
-import { acceptSuggestedStatus, deleteMilestone, setCollectionArchived, setProductDue, toggleMilestone } from "../actions";
+import { setCollectionArchived } from "../actions";
 import { CreateMilestoneForm, CreateProductForm, EditCollectionForm } from "../forms";
-import { ProductPatternForm, ProductStatusForm, SketchBoardForm } from "../product-forms";
+import { DeleteMilestoneForm, MilestoneToggleForm, ProductDueForm, ProductPatternForm, ProductStatusForm, SketchBoardForm, SuggestedStatusForm } from "../product-forms";
 import { CollectionMixBar, CollectionProgress } from "../progress";
 import { CollectionDossierView } from "./dossier-view";
 import { MoodboardPaletteView } from "./moodboard-palette-view";
@@ -295,16 +294,7 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
                         label="Molde"
                         compact
                       />
-                      <form key={`entrega-${p.due_on ?? ""}`} action={setProductDue} className="flex items-end gap-2">
-                        {hidden({ productId: p.id })}
-                        <label className="block min-w-0 flex-1">
-                          <span className={ui.label}>Entrega</span>
-                          <input name="due_on" type="date" defaultValue={p.due_on ?? ""} className={`${ui.select} w-full`} />
-                        </label>
-                        <SubmitButton variant="ghost" pendingText="…">
-                          Salvar
-                        </SubmitButton>
-                      </form>
+                      <ProductDueForm key={`entrega-${p.due_on ?? ""}`} orgId={orgId} productId={p.id} back={base} dueOn={p.due_on} compact />
                       <SketchBoardForm
                         key={`banca-${p.sketch_board_decision}-${p.sourcing_mode}`}
                         orgId={orgId}
@@ -319,17 +309,15 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
               </div>
             </div>
             {suggested && (
-              <form action={acceptSuggestedStatus} className={`${ui.success} flex flex-wrap items-center justify-between gap-2 text-sm`} data-suggest={suggested}>
-                {hidden({ productId: p.id, status: suggested })}
-                <span>
-                  {suggested === "prova"
-                    ? "A cliente aprovou o molde no 3D. Falta provar e lacrar a piloto."
-                    : "A cliente aprovou o molde. Marcar o produto como aprovado?"}
-                </span>
-                <SubmitButton variant="ghost" pendingText={suggested === "prova" ? "Mandando…" : "Marcando…"}>
-                  {suggested === "prova" ? "Mandar para a prova" : "Marcar como aprovado"}
-                </SubmitButton>
-              </form>
+              <SuggestedStatusForm
+                orgId={orgId}
+                productId={p.id}
+                back={base}
+                status={suggested}
+                message={suggested === "prova" ? "A cliente aprovou o molde no 3D. Falta provar e lacrar a piloto." : "A cliente aprovou o molde. Marcar o produto como aprovado?"}
+                button={suggested === "prova" ? "Mandar para a prova" : "Marcar como aprovado"}
+                pendingText={suggested === "prova" ? "Mandando…" : "Marcando…"}
+              />
             )}
           </li>
         );
@@ -534,29 +522,15 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
             )}
           </div>
           {milestones.length > 0 && (
-            <ol className={ui.list} data-milestones>
+            <ol className={ui.listOpen} data-milestones>
               {milestones.map((m) => {
                 const state = milestoneState(m.due_on, m.done_at, today);
                 const late = daysLate(m.due_on, m.done_at, today);
                 const who = labelOf(m.assignee);
                 return (
-                  <li key={m.id} className="flex items-center gap-3 px-4 py-3" data-milestone={state}>
+                  <li key={m.id} className="flex flex-wrap items-center gap-3 px-4 py-3" data-milestone={state}>
                     {canEdit ? (
-                      <form action={toggleMilestone} className="shrink-0">
-                        {hidden({ milestoneId: m.id, done: m.done_at ? "0" : "1" })}
-                        <button
-                          type="submit"
-                          aria-label={m.done_at ? `Reabrir ${m.title}` : `Concluir ${m.title}`}
-                          title={m.done_at ? "Reabrir" : "Concluir"}
-                          className={`flex size-6 items-center justify-center rounded-md border transition ${m.done_at ? "border-tinta bg-tinta text-papel" : "border-tinta/30 bg-white hover:border-tinta"}`}
-                        >
-                          {m.done_at && (
-                            <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true">
-                              <path d="m5 12 5 5 9-10" strokeLinecap="round" strokeLinejoin="round" />
-                            </svg>
-                          )}
-                        </button>
-                      </form>
+                      <MilestoneToggleForm orgId={orgId} back={base} milestoneId={m.id} title={m.title} done={Boolean(m.done_at)} />
                     ) : (
                       <span className={`size-6 shrink-0 rounded-md border ${m.done_at ? "border-tinta bg-tinta" : "border-tinta/30"}`} aria-hidden="true" />
                     )}
@@ -578,12 +552,7 @@ async function Colecao({ params, searchParams }: Pick<Props, "params" | "searchP
                     </span>
                     {canEdit && (
                       <MoreMenu label={`Ações de ${m.title}`}>
-                        <form action={deleteMilestone}>
-                          {hidden({ milestoneId: m.id })}
-                          <button type="submit" className={`${menuItem} text-linha`}>
-                            Apagar etapa
-                          </button>
-                        </form>
+                        <DeleteMilestoneForm orgId={orgId} back={base} milestoneId={m.id} />
                       </MoreMenu>
                     )}
                   </li>

@@ -62,7 +62,7 @@ export interface ClientDetail {
   name: string;
   createdAt: string;
   thumbnailPath: string | null;
-  plan: { planId: string; status: SubscriptionStatus; trialEndsAt: string | null; paymentDueAt: string | null } | null;
+  plan: { planId: string; status: SubscriptionStatus; trialEndsAt: string | null; paymentDueAt: string | null; paidUntil: string | null } | null;
   members: ClientMember[];
   usage: Record<string, number>;
   ai: Record<string, { n: number; inputTokens: number; outputTokens: number }>;
@@ -84,7 +84,7 @@ export function readClientDetail(raw: unknown): ClientDetail | null {
     name: s(r.name),
     createdAt: s(r.created_at),
     thumbnailPath: s(r.thumbnail_path) || null,
-    plan: s(plan.plan_id) ? { planId: s(plan.plan_id), status: s(plan.status) as SubscriptionStatus, trialEndsAt: s(plan.trial_ends_at) || null, paymentDueAt: s(plan.payment_due_at) || null } : null,
+    plan: s(plan.plan_id) ? { planId: s(plan.plan_id), status: s(plan.status) as SubscriptionStatus, trialEndsAt: s(plan.trial_ends_at) || null, paymentDueAt: s(plan.payment_due_at) || null, paidUntil: s(plan.paid_until) || null } : null,
     members: arr(r.members).map((m) => ({
       userId: s(m.user_id),
       email: s(m.email),

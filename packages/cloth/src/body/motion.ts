@@ -2,7 +2,7 @@ import { queryContact, type Collider, type Vec3 } from "../collider";
 import { hypot3 } from "../hypot";
 import { CAPTURE_HZ, CAPTURED } from "./motion-data";
 import { buildMannequin, poseAngles, type ArmPose, type BodyConditions, type BodyOverrides, type LegPose, type PoseAngles } from "./mannequin";
-import { FOOT_STANDING, type FootPath } from "./gait";
+import { FOOT_STANDING, STRIDE, type FootPath } from "./gait";
 import { TRUNK_PARTS, type TrunkAngles, type TrunkPose } from "./trunk";
 import type { Body } from "./types";
 import { danceBody, lieBody, sitBody, squatBody, waveBody } from "./moves";
@@ -60,6 +60,12 @@ export type MotionClip = {
    * Sem ele, toca o clipe inteiro.
    */
   loop?: { from: number; to: number };
+  /**
+   * Velocidade da passada como ela toca na tela, em comprimentos de perna por
+   * segundo: a do pé de apoio indo para trás. O corpo não sai do lugar, então é
+   * ela que dá o ar de frente (`headwind`). Sem ela, o ar fica parado.
+   */
+  pace?: number;
   /** A cabeça olha em volta enquanto o trecho toca (só no desenho; o corpo realista). */
   look?: boolean;
   /**
@@ -136,14 +142,32 @@ function walking(): { keys: { t: number; pose: MotionPose }[]; loop: { from: num
   return { keys, loop: { from: time(total - WALK_FRAMES), to: time(total) } };
 }
 
+/**
+ * A passada do correr, medida no próprio clipe (mediana do pé perto do chão, nos
+ * dois corpos; conferida em `air.test.ts`). O clipe toca em cerca do dobro
+ * da velocidade da pessoa gravada, e o ar acompanha o que se vê.
+ */
+const RUN_PACE = 3.9;
+
+/**
+ * O ar de frente do clipe no instante `t`, em comprimentos de perna por segundo:
+ * entra e sai aos poucos, nos mesmos trechos em que o corpo sai de em pé e volta,
+ * e fica constante nas passadas que o looping mistura.
+ */
+export function headwind(clip: MotionClip, t: number): number {
+  if (!clip.pace) return 0;
+  const u = Math.min(1, Math.max(0, Math.min(t, motionDuration(clip) - t) / CAPTURE_BLEND));
+  return clip.pace * u * u * (3 - 2 * u);
+}
+
 // Escritos à mão. Sentar numa cadeira (quadril e joelho a 90°) e deitar (inclina para trás com o corpo inteiro reto).
 const seated = pose({ arms: [arm(14, 35, 60), arm(14, 35, 60)], legs: [leg(4, 90, 90), leg(4, 90, 90)] });
 const lying = pose({ arms: [arm(12, 0, 10), arm(12, 0, 10)], root: { pitch: 90 } });
 
 export const MOTIONS: readonly MotionClip[] = [
   // A passada capturada dobra o joelho mais rápido que a escrita à mão: com os subpassos de sempre a barra atravessava a canela.
-  { id: "andar", name: "Andar", hint: "Caminha no lugar: a roupa na passada", ...walking(), fast: true, inPlace: true, look: true },
-  { id: "correr", name: "Correr", hint: "Corre no lugar: passadas grandes", keys: captured("correr", (i) => ({ trunk: runTrunk(i / CAPTURE_HZ) })), fast: true, inPlace: true },
+  { id: "andar", name: "Andar", hint: "Caminha no lugar: a roupa na passada", ...walking(), fast: true, inPlace: true, look: true, pace: STRIDE / 100 / (WALK_FRAMES / WALK_HZ) },
+  { id: "correr", name: "Correr", hint: "Corre no lugar: passadas grandes", keys: captured("correr", (i) => ({ trunk: runTrunk(i / CAPTURE_HZ) })), fast: true, inPlace: true, pace: RUN_PACE },
   { id: "dancar", name: "Dançar", hint: "Gira o quadril e mexe os braços", keys: captured("dancar", danceBody), fast: true, inPlace: true },
   { id: "acenar", name: "Acenar", hint: "O braço direito para cima, acenando", keys: captured("acenar", waveBody), inPlace: true },
   {

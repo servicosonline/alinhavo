@@ -39,8 +39,9 @@ async function OrgBar({ params }: { params: LayoutProps<"/painel/[orgId]">["para
   const role = user ? await getMyRole(supabase, orgId, user.id) : null;
   const canSubscribe = role === "owner" && (await billingOpen(supabase)) !== null;
   const overdue = Boolean(plan?.[0]?.payment_due_at);
-  // Na tolerância nada mudou para a equipe: só quem administra vê que o pagamento falhou.
-  const showNotice = notice !== null && !(overdue && plan?.[0]?.status === "ativa" && role !== "owner" && role !== "admin");
+  const pix = Boolean(plan?.[0]?.paid_until);
+  // Na tolerância (ou com o ano do Pix no fim) nada mudou para a equipe: só quem administra vê.
+  const showNotice = notice !== null && !((overdue || pix) && plan?.[0]?.status === "ativa" && role !== "owner" && role !== "admin");
   return (
     <OrgBarView
       orgId={orgId}
@@ -50,7 +51,7 @@ async function OrgBar({ params }: { params: LayoutProps<"/painel/[orgId]">["para
           ? {
               ...notice,
               href: canSubscribe ? `/painel/${orgId}/assinar` : "/painel/conta",
-              action: !canSubscribe ? "Ver o plano" : overdue ? "Acertar" : "Assinar",
+              action: !canSubscribe ? "Ver o plano" : overdue ? "Acertar" : pix ? "Renovar" : "Assinar",
             }
           : null
       }
