@@ -138,6 +138,8 @@ export function dados(pasta) {
         ([name, quantity, unit, unit_price_cents], i) => ({ id: id(800 + i), ...org, product_id: CALCA, name, quantity, unit, unit_price_cents, position: i, created_at: hora(-50) }),
       ),
       contractor_payments: [[601, 60000], [602, 117600], [603, 150000]].map(([c, amount_cents], i) => ({ id: id(850 + i), ...org, contractor_id: id(c), amount_cents, paid_on: dia(-3), lot_id: null, note: null })),
+      // Os Termos aceitos: sem isto, o painel para na tela do aceite.
+      legal_acceptances: [{ user_id: DONO, version: fs.readFileSync(new URL("../../../apps/web/src/content/legal-version.ts", import.meta.url), "utf8").match(/= "([\d-]+)"/)?.[1] }],
       roi_settings: [
         {
           ...org, pilots_per_month: 6, fabric_per_pilot_mm: 1600, price_per_meter_cents: 3200, hours_per_pilot: 5, hour_rate_cents: 2400,
@@ -189,13 +191,19 @@ function filtrar(linhas, params) {
   return r;
 }
 
+/** As funções que devolvem valores e contatos, cada uma com a tabela de onde saem. */
+const VALORES = {
+  org_values: "orgs", product_values: "products", fabric_values: "fabrics", trim_values: "product_trims", collection_values: "collections",
+  roi_values: "roi_settings", contractor_details: "contractors", subcontract_lot_values: "product_subcontract_lots", subcontract_lot_contacts: "product_subcontract_lots",
+};
+
 /** Sobe o banco. As tabelas que ninguém preencheu respondem vazias e saem no aviso. */
 export function subir(pasta) {
   const { tabelas, funcoes } = dados(pasta);
   const usuario = { id: DONO, aud: "authenticated", role: "authenticated", email: "renata@exemplo.test", app_metadata: {}, user_metadata: {}, created_at: hora(-90) };
   const avisados = new Set();
   const avisar = (t) => !avisados.has(t) && (avisados.add(t), console.log("  vazio:", t));
-  const servidor = http.createServer((req, res) => {
+  const servidor = http.createServer(async (req, res) => {
     const url = new URL(req.url, `http://localhost:${PORTA}`);
     const mandar = (corpo, status = 200, extra = {}) => {
       res.writeHead(status, { "content-type": "application/json", "access-control-allow-origin": "*", "access-control-allow-headers": "*", ...extra });
@@ -204,6 +212,14 @@ export function subir(pasta) {
     if (req.method === "OPTIONS") return mandar({});
     if (url.pathname === "/auth/v1/user") return mandar(usuario);
     const rpc = url.pathname.match(/^\/rest\/v1\/rpc\/(\w+)/)?.[1];
+    if (rpc in VALORES) {
+      let corpo = "";
+      for await (const c of req) corpo += c;
+      const { p_ids, p_product_id } = corpo ? JSON.parse(corpo) : {};
+      const todas = tabelas[VALORES[rpc]].filter((l) => (!p_ids || p_ids.includes(l.id)) && (!p_product_id || l.product_id === p_product_id));
+      const linhas = todas.slice(Number(url.searchParams.get("offset")) || 0);
+      return mandar(linhas, 200, { "content-range": `${linhas.length ? `0-${linhas.length - 1}` : "*"}/${todas.length}` });
+    }
     if (rpc) {
       if (!(rpc in funcoes)) avisar(`rpc ${rpc}`);
       return mandar(rpc in funcoes ? funcoes[rpc] : []);

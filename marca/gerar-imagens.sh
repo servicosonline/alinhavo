@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Gera uma PNG por prancha do manual e as PNGs do logo (Chrome headless, sem servidor), quatro por vez.
+# Gera uma PNG por prancha do manual (Chrome headless, sem servidor), quatro por vez. As do logo: marca/logo/gerar.mjs.
 cd "$(dirname "$0")"
 CHROME="/c/Program Files/Google/Chrome/Application/chrome.exe"
 PERFIS="$(mktemp -d)"
@@ -19,5 +19,4 @@ for i in "${!NOMES[@]}"; do
   foto "$(printf "imagens/%02d-%s.png" "$n" "${NOMES[$i]}")" 1600 1000 "$BASE/manual.html#$n" &
   (( n % 4 == 0 )) && wait
 done
-foto logo/sartelia-horizontal.png 784 240 "$BASE/logo/sartelia-horizontal.svg" &
 wait

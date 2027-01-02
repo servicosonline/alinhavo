@@ -114,7 +114,7 @@
     clip-path: inset(0 100% 0 0);
   }
   to {
-    clip-path: inset(0 0 0 0);
+    clip-path: inset(-3px -3px -3px -3px);
   }
 }
 @keyframes lp-sew-back {
@@ -122,13 +122,13 @@
     clip-path: inset(0 0 0 100%);
   }
   to {
-    clip-path: inset(0 0 0 0);
+    clip-path: inset(-3px -3px -3px -3px);
   }
 }
 
 /* ===================== Versão em parallax (components/landing/motion.tsx) ===================== */
 
-/* Carregamento: as duas partes do símbolo se juntam, o alinhavo fecha e a fita conta até 100 cm.
+/* Carregamento: o alinhavo é costurado, a tesourinha pousa nele e a fita conta até 100 cm.
    Só na primeira visita da sessão (classe alv-sem-intro no <html>) e nunca com movimento reduzido. */
 @property --cm {
   syntax: "<integer>";
@@ -150,20 +150,15 @@
 .lp-loader-simbolo {
   width: 92px;
   height: 92px;
-}
-.lp-loader-esq,
-.lp-loader-dir {
-  transform-box: fill-box;
-  transform-origin: center;
-}
-.lp-loader-esq {
-  animation: lp-junta-esq 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) 0.1s both;
-}
-.lp-loader-dir {
-  animation: lp-junta-dir 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) 0.1s both;
+  overflow: visible;
 }
 .lp-loader-ponto {
-  animation: lp-revela 0.5s ease-out 0.75s both;
+  animation: lp-revela 0.4s ease-out 0.05s both;
+}
+.lp-loader-ave {
+  transform-box: fill-box;
+  transform-origin: 40% 60%;
+  animation: lp-pousa 0.75s cubic-bezier(0.2, 0.8, 0.2, 1) 0.3s both;
 }
 .lp-loader-fita {
   position: relative;
@@ -200,24 +195,18 @@
     visibility: hidden;
   }
 }
-@keyframes lp-junta-esq {
+@keyframes lp-pousa {
   from {
     opacity: 0;
-    transform: translateX(-28px) rotate(-10deg);
-  }
-}
-@keyframes lp-junta-dir {
-  from {
-    opacity: 0;
-    transform: translateX(28px) rotate(10deg);
+    transform: translate(26px, -34px) rotate(14deg);
   }
 }
 @keyframes lp-revela {
   from {
-    clip-path: inset(0 0 100% 0);
+    clip-path: inset(-3px 100% -3px -3px);
   }
   to {
-    clip-path: inset(0 0 0 0);
+    clip-path: inset(-3px -3px -3px -3px);
   }
 }
 @keyframes lp-fita {
@@ -453,7 +442,7 @@
 }
 @keyframes lp-pesponto {
   to {
-    clip-path: inset(0 0 0 0);
+    clip-path: inset(-3px -3px -3px -3px);
   }
 }
 @keyframes lp-agulha-anda {

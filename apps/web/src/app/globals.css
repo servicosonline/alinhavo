@@ -36,9 +36,9 @@ body {
   color: var(--tinta);
 }
 
-/* Títulos em Fraunces na versão macia (SOFT 100), como no logo. */
+/* Títulos na mesma Fraunces do logo: contraste alto e pontas secas (marca/README.md, seção 6). */
 .font-display {
-  font-variation-settings: "SOFT" 100, "WONK" 0;
+  font-variation-settings: "SOFT" 0, "opsz" 72, "WONK" 0;
 }
 
 /* Grade de papel milimetrado, discreta, em azul giz. */

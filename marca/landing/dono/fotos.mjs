@@ -7,6 +7,7 @@
  * 2. Na pasta de trabalho:  node <repo>/marca/landing/dono/fotos.mjs banco   (deixa o banco falso no ar)
  * 3. O app, noutro terminal, com NEXT_PUBLIC_SUPABASE_URL=http://localhost:54399 e
  *    NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_exemplo:  npx next dev -p 3055
+ *    Nos passos 2 e 3, HOJE=2026-12-29 com o relogio.cjs (veja nele): os textos da página citam dezembro.
  * 4. Na pasta de trabalho:  node <repo>/marca/landing/dono/fotos.mjs [nome da tela]
  */
 import fs from "node:fs";
