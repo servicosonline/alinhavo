@@ -31,8 +31,12 @@ const REASON: Record<string, string> = {
   subscription_create: "Primeira cobrança da assinatura",
   subscription_cycle: "Renovação da assinatura",
   subscription_update: "Mudança no plano ou na equipe",
+  pix_anual: "Plano anual pago no Pix (12 meses)",
+  pix_assentos: "Assentos a mais no ano pago no Pix",
   manual: "Cobrança feita à mão no Stripe",
 };
+/** A cobrança no painel do Stripe: o Pix é um pagamento avulso, sem fatura. */
+export const stripeUrl = (id: string, livemode: boolean) => `https://dashboard.stripe.com/${livemode ? "" : "test/"}${id.startsWith("pi_") ? "payments" : "invoices"}/${encodeURIComponent(id)}`;
 export const reasonLabel = (reason: string | null) => (reason && REASON[reason]) || "Cobrança do Stripe";
 
 /** 11900, brl → "R$ 119,00"; outra moeda sai com a sigla, para ninguém copiar como reais. */

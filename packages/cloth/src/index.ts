@@ -6,6 +6,7 @@ export * from "./mesh";
 export * from "./uv";
 export * from "./fabrics";
 export * from "./collider";
+export * from "./air";
 export * from "./simulation";
 export * from "./seam-links";
 export * from "./firm-edges";

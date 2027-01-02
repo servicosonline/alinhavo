@@ -69,6 +69,10 @@ Deno.serve((req) =>
       addItem: async (params, idempotencyKey) => void (await stripe("invoiceitems", { params, idempotencyKey })),
       yearly: async (id) => (await subscription(id)).items.data.some((i) => i.price.recurring?.interval === "year"),
     },
+    pix: {
+      apply: (args) => db("apply_pix_payment", args),
+      refund: (args) => db("refund_pix_payment", args),
+    },
     now: () => Date.now(),
     log: (m) => console.error(m),
   }),

@@ -2,6 +2,7 @@
  * Regras da conta: nome do perfil, aviso do teste grátis e os primeiros passos (onboarding).
  * Puras: a tela e as ações usam; o banco confere de novo o que é dele.
  */
+import { formatDay, todayInBrazil } from "./collection";
 import { planById, type PlanId } from "./plans";
 
 export type SubscriptionStatus = "trial" | "ativa" | "vencida" | "cancelada" | "cortesia";
@@ -33,7 +34,12 @@ export interface PlanStatus {
   trial_ends_at?: string | null;
   /** Pagamento atrasado: até quando o plano vale (ou valeu); `null` = em dia. */
   payment_due_at?: string | null;
+  /** Ano pago no Pix: o último dia pago (ou o dia em que venceu); `null` = não é Pix. */
+  paid_until?: string | null;
 }
+
+/** A partir de quantos dias a barra avisa que o ano pago no Pix vai vencer. */
+export const PIX_NOTICE_DAYS = 30;
 
 /** Tolerância do pagamento que falha (a mesma de `private.payment_grace` no banco). */
 export const PAYMENT_GRACE_DAYS = 15;
@@ -44,8 +50,17 @@ const diaMes = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo",
  * O aviso do plano na barra da organização. `null` = nada a avisar (plano pago em dia ou cortesia).
  * Teste vencido, pagamento atrasado além da tolerância ou plano cancelado cai no Grátis (`effectivePlan` em plans.ts): o aviso diz o que mudou.
  */
-export function trialNotice(s: PlanStatus | null): { tone: "info" | "alerta"; text: string } | null {
+export function trialNotice(s: PlanStatus | null, today = todayInBrazil()): { tone: "info" | "alerta"; text: string } | null {
   if (!s) return null;
+  if (s.paid_until && s.status === "ativa") {
+    const left = Math.round((Date.parse(s.paid_until) - Date.parse(today)) / 86_400_000);
+    if (left > PIX_NOTICE_DAYS) return null;
+    const when = left <= 0 ? "vence hoje" : left === 1 ? "vence amanhã" : `vence em ${left} dias, em ${formatDay(s.paid_until)}`;
+    return { tone: left <= 7 ? "alerta" : "info", text: `O ano pago no Pix ${when}. Ele não renova sozinho.` };
+  }
+  if (s.paid_until && s.status === "vencida") {
+    return { tone: "alerta", text: `O ano pago no Pix venceu em ${formatDay(s.paid_until)}: a organização está no plano Grátis. O que já foi feito continua à vista.` };
+  }
   if (s.status === "trial") {
     const d = s.days_left ?? 0;
     if (d <= 0) return { tone: "alerta", text: "O teste grátis termina hoje." };

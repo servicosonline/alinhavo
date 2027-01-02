@@ -2,13 +2,13 @@
  * Os textos, em Markdown simples (lib/legal-markdown.ts). Só as páginas /termos e /privacidade importam daqui.
  * Mudança importante pede versão nova em legal-version.ts (e a data no alto de cada texto): todo mundo aceita de novo.
  */
-export const TERMOS: string = `**Vale a partir de:** 31/12/2026 · **Versão:** 1
+export const TERMOS: string = `**Vale a partir de:** 02/01/2027 · **Versão:** 2
 
 ## Em resumo
 
 - O que você cria na Sartelia é seu.
 - A prova 3D ajuda a decidir, mas **não substitui a peça-piloto**. Confira o molde e o risco antes de cortar.
-- A assinatura renova sozinha, e você cancela quando quiser.
+- No cartão, a assinatura renova sozinha, e você cancela quando quiser. No Pix, você paga 12 meses de uma vez, e nada é cobrado depois sem você pagar de novo.
 - Sem pagamento, a organização volta ao plano Grátis. Os dados não são apagados por isso.
 
 O resumo ajuda a ler; o que vale é o texto abaixo.
@@ -34,7 +34,7 @@ A Sartelia **não** fabrica, não corta, não contrata facções e não faz paga
 - É preciso ter 18 anos ou mais e informar dados verdadeiros.
 - A conta é pessoal: não divida a senha. Avise-nos se desconfiar de acesso indevido.
 - Os dados de trabalho pertencem à **organização**, não a cada pessoa da equipe.
-- O **dono** da organização responde por ela e contrata o plano. O dono e os administradores que ele escolher podem convidar pessoas e mudar papéis. **Isso altera o valor cobrado no cartão da organização.**
+- O **dono** da organização responde por ela e contrata o plano. O dono e os administradores que ele escolher podem convidar pessoas e mudar papéis. **Isso altera o valor cobrado no cartão da organização.** No anual pago no Pix, pessoa além dos assentos pagos só entra depois que o dono paga a diferença.
 - Quem sai da equipe perde o acesso, e o que fez continua na organização.
 
 ## 4. Planos, teste e preço
@@ -45,28 +45,44 @@ A Sartelia **não** fabrica, não corta, não contrata facções e não faz paga
 - Vale o preço mostrado antes de você confirmar a assinatura. No anual, você paga 10 meses e usa 12.
 - **Preço fundador:** as 10 primeiras organizações que pagarem mantêm o preço de lançamento por pessoa durante 12 meses, contados do primeiro pagamento.
 
-Assinar durante o teste começa a cobrança na hora; os dias que faltavam não somam.
+Assinar ou pagar durante o teste vale na hora; os dias que faltavam não somam.
 
 **Ao passar para o Grátis**, o que a organização já criou continua guardado e aberto para consulta, mas só o primeiro molde pode ser alterado. Os recursos dos planos pagos ficam bloqueados. **Baixar os seus moldes em DXF e PDF continua liberado.** Se precisar de outros arquivos, peça por contato@sartelia.com, sem custo.
 
 ## 5. Cobrança e renovação
 
-As regras de pagamento valem para quem contrata um plano pago.
+As regras de pagamento valem para quem contrata um plano pago. O pagamento é feito pelo Stripe: no cartão, mensal ou anual, ou no **Pix, só no anual e quando essa opção aparecer na tela**.
 
-- O pagamento é feito pelo Stripe, no cartão, e **a assinatura renova automaticamente** a cada mês ou ano, até você cancelar.
+### No cartão
+
+- **A assinatura renova automaticamente** a cada mês ou ano, até você cancelar.
 - **O valor acompanha a equipe.** Quem entra, sai ou muda de papel altera o valor, proporcional aos dias. No mensal, a diferença entra na próxima fatura. No anual, quem entra é cobrado na hora, e quem sai gera crédito para as próximas faturas. **Ao assinar, você autoriza essas cobranças no cartão cadastrado.** O crédito que sobrar quando a assinatura terminar é devolvido, se você pedir.
 - **Troca de plano:** a tela mostra o valor antes de você confirmar. Se o novo plano for mais barato, a diferença vira crédito nas próximas faturas.
 - **Pagamento recusado:** avisamos o dono e mantemos o plano por até 15 dias. Depois, a organização passa ao plano Grátis. O Stripe pode tentar de novo cobrar a fatura em aberto; se o pagamento entrar, o plano volta. Para não haver nova tentativa, cancele a assinatura.
-- **Reajuste:** o preço da sua assinatura pode ser corrigido no máximo uma vez a cada 12 meses, pela variação do IPCA. Avisamos com pelo menos 30 dias de antecedência, e o novo valor só vale na renovação seguinte. Você pode cancelar antes. Um aumento acima do índice só vale se você aceitar.
+
+### No Pix
+
+- É um pagamento único, que vale **12 meses** e **não renova sozinho**. O plano começa quando o Stripe confirma o pagamento. Gerar o código e não pagar não muda nada.
+- **Vencimento:** avisamos o dono dentro do aplicativo 30, 7 e 1 dia antes. Sem novo pagamento, a organização passa ao plano Grátis no dia seguinte ao fim.
+- **Renovar:** dá para pagar a partir de 60 dias antes do fim, no mesmo plano. Os 12 meses novos somam ao que falta.
+- **Equipe:** o pagamento cobre os assentos contratados. Para ter mais gente ou passar alguém para um papel mais caro, o dono paga antes a diferença dos dias que faltam, pelo valor mostrado na tela. Quem sai deixa o lugar livre para outra pessoa, sem devolução.
+- **Troca de plano ou de forma de pagamento:** o cartão só abre depois que o ano pago no Pix termina, e o Pix, depois que a assinatura no cartão termina. Para trocar de plano antes, fale com o suporte.
+- **Contestação:** se o Pix for contestado no banco e o valor voltar para quem pagou, o plano termina.
+
+### Nos dois
+
+- **Reajuste:** o preço pode ser corrigido no máximo uma vez a cada 12 meses, pela variação do IPCA. Avisamos com pelo menos 30 dias de antecedência, e o novo valor só vale na renovação seguinte. Você pode cancelar antes. Um aumento acima do índice só vale se você aceitar.
 
 A nota fiscal sai com os dados que você informar.
 
 ## 6. Cancelamento e devolução
 
-- O dono cancela na área de assinatura, sem multa. O plano vale até o fim do período já pago.
+- **No cartão:** o dono cancela na área de assinatura, sem multa. O plano vale até o fim do período já pago.
+- **No Pix:** não há o que cancelar. Basta não pagar de novo, e o plano vale até o fim do ano pago.
 - No mensal, se alguém entrou na equipe depois do último pagamento, os dias dessa pessoa ainda são cobrados no fim do período. A tela mostra o valor.
 - **Arrependimento:** você pode desistir em até **7 dias** de cada contratação, sem explicar o motivo, seja consumidor ou empresa. Escreva para contato@sartelia.com ou fale pelo suporte do aplicativo dizendo que quer desistir. Confirmamos o pedido, encerramos o plano e pedimos ao Stripe a devolução de tudo o que você pagou nessa contratação, com a correção que a lei exigir. **Cancelar só pelo portal de pagamento não devolve o valor:** ele encerra a assinatura no fim do período. A renovação automática não é uma contratação nova.
-- **Anual cancelado no meio:** você escolhe. Pode usar até o fim do ano pago, sem devolução, ou encerrar na hora e receber de volta o que pagou menos os meses já começados, contados pelo preço mensal sem o desconto do anual. Peça por contato@sartelia.com.
+- **Anual cancelado no meio:** você escolhe. Pode usar até o fim do ano pago, sem devolução, ou encerrar na hora e receber de volta o que pagou menos os meses já começados, contados pelo preço mensal sem o desconto do anual. Vale para o cartão e para o Pix. Peça por contato@sartelia.com.
+- **Como a devolução chega:** no cartão ou na conta que fez o Pix. O Stripe só devolve um Pix até 90 dias depois do pagamento; passado esse prazo, devolvemos por transferência para uma conta de quem contratou.
 - Se nós encerrarmos o serviço sem culpa sua, devolvemos o valor dos dias não usados.
 
 Nada aqui reduz os direitos que o Código de Defesa do Consumidor garante a quem é consumidor.
@@ -128,7 +144,7 @@ Podemos mudar ou retirar recursos. Se retirarmos algo essencial de um plano pago
 
 ## 14. Suspensão e encerramento
 
-- Você pode encerrar a conta quando quiser, em **Minha conta** ou escrevendo para contato@sartelia.com. Em Minha conta, você tem 7 dias para desistir. Com assinatura ativa, cancele antes. Se você é o único dono e há mais gente na equipe, passe a posse ou retire as pessoas antes. Se você é a única pessoa, a organização é apagada junto.
+- Você pode encerrar a conta quando quiser, em **Minha conta** ou escrevendo para contato@sartelia.com. Em Minha conta, você tem 7 dias para desistir. Com assinatura no cartão ativa, cancele antes. Com um ano pago no Pix, você pode excluir, mas o plano acaba junto: se quiser a devolução da seção 6, peça antes. Se você é o único dono e há mais gente na equipe, passe a posse ou retire as pessoas antes. Se você é a única pessoa, a organização é apagada junto.
 - Podemos suspender uma conta que viole estes Termos ou ponha o serviço em risco. Sempre que possível, avisamos antes e damos prazo para corrigir.
 - **Baixe os seus arquivos antes da exclusão.** Se precisar de ajuda, peça por contato@sartelia.com antes de pedir a exclusão: enviamos sem custo, mesmo no plano Grátis. Depois da exclusão, não há como recuperar.
 - Excluímos os dados em até 30 dias depois do seu pedido, menos o que a Política de Privacidade diz que fica guardado.
@@ -168,7 +184,7 @@ Esta seção vale como o acordo de tratamento de dados entre a organização (**
 
 ## 17. Mudanças nestes Termos
 
-Mudanças importantes serão avisadas no aplicativo ou por e-mail com pelo menos 30 dias de antecedência. Quando a versão nova passar a valer, pediremos o seu aceite no próximo acesso. Se você não concordar, escreva para contato@sartelia.com: cancelamos a assinatura, devolvemos os dias pagos e não usados e enviamos os arquivos da organização.
+Mudanças importantes serão avisadas no aplicativo ou por e-mail com pelo menos 30 dias de antecedência. Quando a versão nova passar a valer, pediremos o seu aceite no próximo acesso. Se você não concordar, escreva para contato@sartelia.com: encerramos o plano, devolvemos os dias pagos e não usados e enviamos os arquivos da organização.
 
 ## 18. Lei e foro
 
@@ -177,7 +193,7 @@ Valem as leis do Brasil. Para empresas e profissionais que não sejam consumidor
 Antes de um processo, escreva para contato@sartelia.com: tentaremos resolver.
 `;
 
-export const PRIVACIDADE: string = `**Vale a partir de:** 01/01/2027 · **Versão:** 2
+export const PRIVACIDADE: string = `**Vale a partir de:** 02/01/2027 · **Versão:** 3
 
 A Sartelia é um software para confecções: molde, prova virtual em 3D, encaixe, coleção e produção. Esta política explica quais dados pessoais usamos, para quê, com quem dividimos e como você pede acesso, correção ou exclusão.
 
@@ -215,7 +231,7 @@ Se uma confecção cadastrou os seus dados, fale primeiro com ela. Se escrever p
 | Motivo do cancelamento, se você informar no Stripe | Melhorar o serviço | Legítimo interesse (IX) |
 | Código de indicação e quem indicou quem. Quem indicou vê só parte do e-mail da pessoa indicada | Programa de indicação, quando estiver ativo | Legítimo interesse (IX) |
 
-**O número do cartão não passa pela Sartelia.** O pagamento é feito na página do Stripe. Para o Stripe enviamos o e-mail do dono da organização e um código interno; os dados do cartão você informa diretamente a ele.
+**O número do cartão não passa pela Sartelia.** O pagamento é feito na página do Stripe. Para o Stripe enviamos o e-mail do dono da organização e um código interno; os dados do cartão você informa diretamente a ele. No Pix, você paga pelo aplicativo do seu banco, e o Stripe recebe os dados de quem pagou. Na Sartelia ficam só o valor, a data e o código do pagamento.
 
 ### Dados que tratamos para a confecção
 
@@ -353,7 +369,8 @@ Peça em **Minha conta**, na parte **Excluir a conta**. A exclusão fica marcada
 - **O que apagamos:** o seu login, o seu perfil, as suas notificações e as suas conversas com o suporte.
 - **Se você é a única pessoa da organização:** ela e os arquivos dela são apagados junto.
 - **Se você é o único dono e há mais gente na equipe:** antes, passe a posse para outra pessoa ou retire as pessoas da equipe.
-- **Se há assinatura ativa:** ela precisa ser cancelada antes.
+- **Se há assinatura ativa no cartão:** ela precisa ser cancelada antes.
+- **Se há um ano pago no Pix:** você pode excluir, mas o plano acaba junto. Para pedir a devolução prevista nos [Termos de Uso](/termos), escreva antes de excluir.
 - **Se a organização continua:** o que você criou nela fica com ela, sem o seu nome como autor.
 - **O que fica guardado, pelos prazos da seção 9:** o código de controle do teste grátis, a prova do aceite com o seu e-mail, o registro de acesso, os registros de cobrança e o registro das ações da nossa administração.
 

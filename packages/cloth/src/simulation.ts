@@ -1,4 +1,5 @@
 import type { Seam } from "@alinhavo/geometry";
+import { createAirSolver, type Air } from "./air";
 import { MAX_OVERESTIMATE, TRUSTED_CLEARANCE_MM, newContact, queryContact, type Collider, type Vec3 } from "./collider";
 import { bendingRigidity, stretchCompliance, type Fabric } from "./fabrics";
 import { FIRM_STRETCH, firmBendFactor, firmEdgeKey, firmStretchLimits, type FirmEdge } from "./firm-edges";
@@ -93,8 +94,10 @@ export type Simulation = {
    * Avança `dt` segundos (padrão: um quadro de 1/60 s). `onSubstep` é chamado
    * antes de cada subpasso, com o tempo simulado: é onde o corpo em movimento
    * troca o colisor (`setColliders`).
+   * `air`: o ar nesse passo (`air.ts`), perguntado a cada subpasso. Vale só para
+   * esta chamada, sem ficar guardado; sem ele, a conta é a de sempre, número a número.
    */
-  step(dt?: number, onSubstep?: (time: number) => void): void;
+  step(dt?: number, onSubstep?: (time: number) => void, air?: Air): void;
   /**
    * Troca os obstáculos (o corpo em movimento). `movedMm`: quanto, no máximo,
    * a superfície deles andou desde a troca anterior. A folga guardada de cada
@@ -262,13 +265,23 @@ export function createSimulation(pieces: SimPiece[], options: SimulationOptions)
     seamStart.push(distanceToBlend(x, a, b0, b1, w1));
   }
 
+  // --- Ar ------------------------------------------------------------------
+  const outward = Int8Array.from(pieces.flatMap(({ mesh }) => Array.from(outwardSigns(mesh))));
+  /** Montado no primeiro passo com ar: em pé ele não existe. */
+  let blow: ReturnType<typeof createAirSolver> | null = null;
+  const airSolver = () => {
+    const density = pieces.flatMap(({ mesh, fabric: own }) => Array.from(mesh.restArea, () => (own ?? fabric).density * 1e-6));
+    const triangleMass = pieces.flatMap(({ mesh }) => Array.from(mesh.restArea)).map((area, t) => area * density[t]!);
+    return createAirSolver({ triangles: Uint32Array.from(triangles), triangleMass: Float64Array.from(triangleMass), triangleDensity: Float64Array.from(density), signs: outward });
+  };
+
   // --- Camadas -------------------------------------------------------------
   const layers = createLayerSolver({
     x,
     triangles,
     vertexLayer,
     thickness,
-    signs: Int8Array.from(pieces.flatMap(({ mesh }) => Array.from(outwardSigns(mesh)))),
+    signs: outward,
   });
 
   let time = 0;
@@ -659,9 +672,10 @@ export function createSimulation(pieces: SimPiece[], options: SimulationOptions)
   };
   const solver = createSolver(options.solver ?? "xpbd", { stretchEdges, x, rho: options.solverRho });
 
-  function substep(h: number) {
+  function substep(h: number, air?: Air) {
     const h2 = h * h;
     const gh = sewn ? h : 0; // sem gravidade durante a fase de costura
+    if (air) (blow ??= airSolver())(x, v, invMass, air(time), h);
     for (let i = 0; i < n; i++) {
       if (invMass[i] === 0) continue;
       const g = i * 3;
@@ -712,7 +726,7 @@ export function createSimulation(pieces: SimPiece[], options: SimulationOptions)
     get time() {
       return time;
     },
-    step(dt = 1 / 60, onSubstep) {
+    step(dt = 1 / 60, onSubstep, air) {
       if (!(dt > MIN_DT)) return;
       if (!sewn && (time >= sewingTime || gapNow() <= 1)) sewn = true;
       if (!closed && gapNow() <= 1) closed = true;
@@ -720,7 +734,7 @@ export function createSimulation(pieces: SimPiece[], options: SimulationOptions)
       if (layers.hasLayers) layers.refresh();
       for (let s = 0; s < substeps; s++) {
         onSubstep?.(time);
-        substep(h);
+        substep(h, air);
       }
     },
     setColliders(next, movedMm) {

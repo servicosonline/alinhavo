@@ -31,6 +31,8 @@ export type Deps = {
   dispatchSecret: string;
   claim(limit: number): Promise<SeatClaim[]>;
   finish(orgId: string, ok: boolean): Promise<void>;
+  /** Avisos de vencimento do ano pago no Pix (remind_pix_due): quantos saíram. */
+  remind(): Promise<number>;
   subscription(id: string): Promise<StripeSubscription>;
   /** POST na assinatura; devolve como ela ficou. */
   update(id: string, params: Record<string, FormValue>): Promise<StripeSubscription>;
@@ -119,5 +121,12 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     else falhas++;
     await deps.finish(c.org_id, ok);
   }
-  return json(200, { certas, falhas });
+  let avisos = 0;
+  try {
+    avisos = await deps.remind();
+  } catch (e) {
+    // A cobrança dos assentos não depende dos avisos; o próximo minuto tenta de novo.
+    deps.log(`[assentos] avisos do Pix falharam: ${e instanceof Error ? e.message : "erro"}`);
+  }
+  return json(200, { certas, falhas, avisos });
 }

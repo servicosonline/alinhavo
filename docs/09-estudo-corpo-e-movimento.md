@@ -113,6 +113,20 @@ Plano original:
 - Converter os clipes escolhidos (caminhada, corrida, dança, aceno, sentar, agachar, deitar) para o nosso esqueleto, fora do app, e trocar os quadros-chave escritos à mão do M1.
 - Os clipes vão embutidos e nunca para baixar. A origem e o número de cada clipe ficam registrados.
 
+### O ar no tecido (01/01/2027)
+
+Antes só havia o `damping`: um freio igual para todo tecido e em toda direção. Agora, **só durante os movimentos**, cada triângulo sente o ar pela normal dele (`packages/cloth/src/air.ts`): ½ · densidade do ar · C · v², dividido pela gramatura. Fórmula de livro, código nosso, sem dado nem código de terceiros.
+
+- **Ar de frente** no andar e no correr, na velocidade do pé de apoio como ela toca: no corpo M, 0,65 m/s no andar e 2,9 m/s no correr. O correr toca em cerca do dobro da velocidade da pessoa gravada, e a força vai com o quadrado: o vento dele é cerca de **quatro vezes** o daquela corrida. O andar é lento (uma pessoa anda a uns 1,3 m/s), então o vento nele é fraco.
+- **Estimativas, de olho:** C = 1 e 35% do ar de frente do lado de trás do corpo.
+- **Estável:** cada triângulo perde uma fração da velocidade em relação ao ar que nunca chega a 1; a energia em relação a um ar uniforme nunca cresce, com qualquer passo (`air.test.ts`).
+- **Entra e sai em 0,5 s**, e fica constante nas duas passadas que o looping mistura. Diferença da roupa entre elas na saia ampla, média e maior ponto: viscose de 12,7 e 48 mm para 10,7 e 37; jeans de 3,2 e 39 para 5,2 e 33 (a média do jeans aumentou 2 mm).
+- **Efeito na barra, na média do movimento (corpo realista, duas partidas):** saia ampla andando, viscose 5 a 6 mm para trás e jeans 1 a 2; correndo, 9 a 10 e 5 a 6.
+- **O `damping` continua 1.** Num pano pendurado balançando, a amplitude no 4º segundo (de 164 mm no 1º): viscose, 39 só com o `damping`, 33 só com o ar e 12 com os dois; jeans, 36, 65 e 22. Os dois se somam mesmo. Na saia ampla andando, tirar o `damping` mudou pouco (vaivém da barra de 196 para 205 mm), então ele ficou.
+- **Preparo do movimento** (processador, corpo realista M, rodadas alternadas, média de três pares; só a proporção entre linhas diferentes vale, porque a máquina variava): saia de viscose andando de 15,2 para 17,8 s (+17%); calça correndo de 9,7 para 10,6 s (+10%). Nos sete movimentos com vários tamanhos, de +3% a +10%.
+- **Queda da calça e da saia, clipe inteiro, pelo meio do quadril (mm, sem → com ar):** calça P correndo 53 → 58; calça plus correndo 33 → 63; calça plus deitando 61 → 56; calça plus no fim do sentar 40 → 37; saia de malha plus dançando 103 → 112. A queda varia com o instante em que o movimento começa, mas **na média ela piora com o ar**: calça plus correndo, em quatro partidas, 33, 33, 27 e 36 sem ar (média 32) e 63, 41, 20 e 45 com (média 42); calça P correndo, em três, de 50 para 56; saia de malha plus dançando, de cerca de 105 para 111. O pior caso novo, os 63 mm da calça plus, passa de 50 mm no clipe inteiro. Os testes não o veem porque só olham os primeiros 2 a 2,5 s; nenhum limite deles mudou.
+- **Já era assim, com e sem ar:** a saia de jeans de teste no plus cai ao sentar (470 mm sem ar, 600 com), e a saia de viscose de teste não para na cintura do manequim nem em pé. O ar é medido no corpo realista.
+
 ## Recomendação
 
 Começar pelo **M1**: ele entrega o play com os sete movimentos no manequim de hoje e monta o caminho (preparar e tocar, colisor que se move, clipes) que o M2 e o M3 só trocam por dentro. O M2 é o maior pedaço e merece uma fase própria, numa sessão separada.
