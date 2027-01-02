@@ -355,6 +355,15 @@ update private.ai_connector_keys set revoked_at = now() where name = 'producao';
 3. Na Vercel, `AI_CONNECTOR_KEY` com a chave criada acima e `NEXT_PUBLIC_SITE_URL` com o endereço do app (é ele que vai nos metadados). Sem a chave, as telas não falam do conector e a rota responde 503.
 4. O dono liga em Configurações → Geral. O endereço para colar na IA aparece ali.
 
+**Quando a lista do que a IA pode consultar muda** (versão nova em `private.ai_permissions`): todas as IAs já ligadas param na hora, e cada pessoa autoriza de novo, uma vez. Não há nada para revogar à mão.
+
+- **Na primeira vez, qualquer ordem é segura.** Juntar um PR na `main` dispara a migração e a Vercel ao mesmo tempo, sem ordem garantida.
+- **Migração antes do app:** até o app novo entrar, nenhuma IA lê nada. O app antigo responde que o conector está fora do ar e a tela antiga não grava o aceite: quem autorizar nesse intervalo autoriza outra vez depois.
+- **App antes da migração:** a tela de permissão diz para tentar em alguns minutos e não permite nada, e as IAs já ligadas seguem como antes até a migração entrar.
+- **Nas próximas vezes,** a versão nova da lista vai num PR só dela, junto e aplicado antes do PR da consulta nova. Senão a consulta poderia ficar no ar por alguns minutos com a lista antiga.
+- O `supabase db push` recusa uma migração com data anterior à última aplicada. Com outra branch aberta que tenha migração mais antiga, junte a mais antiga primeiro.
+- Confira com uma IA de verdade: a que já estava ligada responde que é preciso autorizar de novo; depois de Desligar em Minha conta e conectar outra vez, a lista aparece e a consulta volta.
+
 Para **fechar o conector para todos**, além de revogar a chave, tire `AI_CONNECTOR_KEY` da Vercel e publique de novo: a rota passa a responder 503. Só com a chave revogada, a IA fica pedindo login sem parar.
 
 Se o app parar depois da migração, desligue a conferência. As políticas `ia_*` continuam valendo:
