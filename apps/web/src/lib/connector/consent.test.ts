@@ -212,6 +212,6 @@ it("a versão da lista acompanha o que a IA alcança", async () => {
     versoes: [[1, "4e335ea835a9"]],
     tools: ["atrasos", "situacao_da_op", "avaliar_pedido", "historia_da_peca", "o_que_comprar"],
     funcoes: ["org_plan_status", "ai_tool_start"],
-    tabelas: [28, "bc94b291ea7f"],
+    tabelas: [27, "a29679bcfd32"],
   });
 });

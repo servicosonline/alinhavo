@@ -166,7 +166,7 @@ Mesmo assim, o sistema não consegue provar que foi uma pessoa que disse "sim" n
 Migração `20261224110000_trava_login_de_ia.sql`, ainda **sem publicar**. Ficou mais forte que os itens 1 a 3:
 
 - O login de IA só vale se o pedido trouxer também **uma chave que só o nosso servidor tem**. Pela API do banco, o que a IA guarda não abre nada sozinho, então ela não contorna a prévia, o limite e os filtros do conector. Conferido também na API de verdade (abaixo).
-- Leitura só das tabelas liberadas; gravação direta, arquivos e superadmin, nunca. Facções, remessas e aprovações ficam fechadas até existirem funções que devolvam só o que pode.
+- Leitura só das tabelas liberadas; gravação direta, arquivos e superadmin, nunca. Facções, remessas e aprovações ficam fechadas até existirem funções que devolvam só o que pode. Os pagamentos às facções tinham ficado liberados, sem nenhuma consulta que os usasse; a migração `20270102110000_ia_sem_pagamentos_das_faccoes.sql` (02/01/2027, sem publicar) os fecha também.
 - Uma tabela nova sem a trava faz o teste falhar.
 
 **Item 4** (custo-minuto e resultados) fica para o conector filtrar, que é o único caminho, quando essas consultas entrarem.
