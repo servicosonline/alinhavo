@@ -110,7 +110,7 @@ const inLine = <T>(fn: () => Promise<T>): Promise<T> => {
 /** O login que a pessoa deu a uma IA: a marca `client_id` no token e a chave do conector no pedido. */
 export type AiLogin = { clientId: string; key: string };
 
-export async function answerRest(db: PGlite, user: User, call: { method: string; url: string; body: unknown; accept: string; prefer: string }, ai?: AiLogin): Promise<Answer> {
+export async function answerRest(db: PGlite, user: User | null, call: { method: string; url: string; body: unknown; accept: string; prefer: string }, ai?: AiLogin): Promise<Answer> {
   const url = new URL(call.url);
   const path = url.pathname.replace(/^\/rest\/v1\//, "");
   const p = url.searchParams;
@@ -121,7 +121,7 @@ export async function answerRest(db: PGlite, user: User, call: { method: string;
       as(db, user, async (q) => {
         const set = (name: string, value: string) => q.query("select set_config($1, $2, false)", [name, value]);
         if (ai) {
-          await set("request.jwt.claims", JSON.stringify({ sub: user.id, email: user.email, role: "authenticated", client_id: ai.clientId }));
+          await set("request.jwt.claims", JSON.stringify({ sub: user!.id, email: user!.email, role: "authenticated", client_id: ai.clientId }));
           await set("request.headers", JSON.stringify({ "x-conector-chave": ai.key }));
           await set("request.path", `/${path}`);
           await set("request.method", call.method);
@@ -189,8 +189,8 @@ export async function answerRest(db: PGlite, user: User, call: { method: string;
   }
 }
 
-/** O cliente do Supabase da pessoa, com os pedidos em `calls`. `fail` responde com erro a esses alvos (tabela ou rpc). */
-export function restClient(db: PGlite, user: User, calls: RestCall[] = [], fail: ReadonlySet<string> = new Set(), ai?: AiLogin) {
+/** O cliente do Supabase da pessoa (`null` = visitante, sem login), com os pedidos em `calls`. `fail` responde com erro a esses alvos (tabela ou rpc). */
+export function restClient(db: PGlite, user: User | null, calls: RestCall[] = [], fail: ReadonlySet<string> = new Set(), ai?: AiLogin) {
   const client = createClient<Database>("http://banco.test", "sb_publishable_teste", {
     auth: { persistSession: false, autoRefreshToken: false },
     global: {
@@ -210,6 +210,6 @@ export function restClient(db: PGlite, user: User, calls: RestCall[] = [], fail:
       },
     },
   });
-  client.auth.getClaims = (async () => ({ data: { claims: { sub: user.id, email: user.email } }, error: null })) as never;
+  client.auth.getClaims = (async () => ({ data: { claims: { sub: user?.id, email: user?.email } }, error: null })) as never;
   return client;
 }

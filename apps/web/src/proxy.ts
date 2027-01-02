@@ -1,8 +1,10 @@
 import type { NextRequest } from "next/server";
+import { blogProxy, isBlogPath } from "@/lib/blog/proxy";
 import { updateSession } from "@/lib/supabase/proxy";
 
 export async function proxy(request: NextRequest) {
-  return updateSession(request);
+  // O blog é público e não usa sessão: ali o proxy só decide o status e o cabeçalho dos buscadores.
+  return isBlogPath(request.nextUrl.pathname) ? blogProxy(request) : updateSession(request);
 }
 
 export const config = {

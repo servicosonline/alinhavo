@@ -18,10 +18,14 @@ const nextConfig: NextConfig = {
         { key: "X-Content-Type-Options", value: "nosniff" },
         { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
         { key: "X-Frame-Options", value: "SAMEORIGIN" },
-        // Fora dos buscadores, inclusive imagens e PDFs (lib/search-engines.ts).
-        ...(SEARCH_ENGINES_ALLOWED ? [] : [{ key: "X-Robots-Tag", value: "noindex, nofollow" }]),
       ],
     },
+    // Fora dos buscadores, inclusive imagens e PDFs (lib/search-engines.ts). Só a lista do blog e a página de cada
+    // artigo ficam de fora: quem decide o cabeçalho delas é o proxy.ts, pela chave de cada artigo. Os arquivos e as
+    // imagens do blog continuam aqui.
+    ...(SEARCH_ENGINES_ALLOWED
+      ? []
+      : [{ source: "/((?!blog(?:/[a-z0-9-]+)?$).*)", headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }] }]),
     {
       source: "/oauth/consent",
       headers: [
