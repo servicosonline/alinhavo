@@ -209,9 +209,9 @@ it("a versão da lista acompanha o que a IA alcança", async () => {
   const funcoes = (await db.query<{ f: string[] }>("select private.ai_functions() as f")).rows[0]!.f;
   const resumo = (x: string) => createHash("sha256").update(x).digest("hex").slice(0, 12);
   expect({ versoes: lista.map((l) => [l.version, resumo(l.t)]), tools, funcoes, tabelas: [tabelas.length, resumo(tabelas.join())] }).toEqual({
-    versoes: [[1, "4e335ea835a9"]],
-    tools: ["atrasos", "situacao_da_op", "avaliar_pedido", "historia_da_peca", "o_que_comprar"],
-    funcoes: ["org_plan_status", "ai_tool_start"],
+    versoes: [[1, "4e335ea835a9"], [2, "43810a63bb09"]],
+    tools: ["atrasos", "situacao_da_op", "avaliar_pedido", "historia_da_peca", "o_que_comprar", "simular_custo"],
+    funcoes: ["org_plan_status", "ai_tool_start", "ai_piece_cost_inputs"],
     tabelas: [27, "a29679bcfd32"],
   });
 });

@@ -166,7 +166,7 @@ Mesmo assim, o sistema não consegue provar que foi uma pessoa que disse "sim" n
 Migração `20261224110000_trava_login_de_ia.sql`, ainda **sem publicar**. Ficou mais forte que os itens 1 a 3:
 
 - O login de IA só vale se o pedido trouxer também **uma chave que só o nosso servidor tem**. Pela API do banco, o que a IA guarda não abre nada sozinho, então ela não contorna a prévia, o limite e os filtros do conector. Conferido também na API de verdade (abaixo).
-- Leitura só das tabelas liberadas; gravação direta, arquivos e superadmin, nunca. Facções, remessas e aprovações ficam fechadas até existirem funções que devolvam só o que pode. Os pagamentos às facções tinham ficado liberados, sem nenhuma consulta que os usasse; a migração `20270102110000_ia_sem_pagamentos_das_faccoes.sql` (02/01/2027, sem publicar) os fecha também.
+- Leitura só das tabelas liberadas; gravação direta, arquivos e superadmin, nunca. Facções, remessas e aprovações ficam fechadas até existirem funções que devolvam só o que pode. Os pagamentos às facções tinham ficado liberados, sem nenhuma consulta que os usasse; a migração `20270102110000_ia_sem_pagamentos_das_faccoes.sql` (02/01/2027) os fecha também.
 - Uma tabela nova sem a trava faz o teste falhar.
 
 **Item 4** (custo-minuto e resultados) fica para o conector filtrar, que é o único caminho, quando essas consultas entrarem.
@@ -217,6 +217,18 @@ O Supabase não mostra a tela de permissão a quem já permitiu. Com as consulta
 - **A IA explica o que fazer:** abrir Minha conta, Desligar, conectar de novo e Permitir. Não pede login sozinha, porque ela renovaria o acesso velho e voltaria ao mesmo ponto sem avisar a pessoa. Em Minha conta, a IA parada aparece marcada.
 - **A tela sempre aparece:** antes de abrir o pedido, a permissão velha é desfeita no Supabase.
 - **Falta conferir com o Supabase e o Claude de verdade:** desfazer a permissão pela tela, a mensagem na conversa e a reconexão no site e no celular.
+
+### E se o preço mudar (02/01/2027, sem publicar)
+
+Consulta `simular_custo`, só leitura: o custo da peça com outro preço de tecido, consumo, perda, costura ou aviamento. Nada é gravado.
+
+- **A conta é a da aba Materiais** (`productPieceCost`), chamada duas vezes: com o cadastro e com as mudanças. Um teste confere que o custo de hoje é o da tela em cada origem do consumo.
+- **Custo incompleto é piso:** "pelo menos R$ X" e o que falta, sem margem nem "dentro do teto". Se a simulação preenche um preço que faltava, a resposta não chama isso de aumento; mudança que a conta não consegue usar é dita.
+- **A resposta avisa** que impostos, frete e despesas de venda não entram, e não diz se vale a pena.
+- **Só quem tem "Ver valores"**, conferido no banco por uma porta própria que devolve os valores de um produto. As funções de valores do app continuam fechadas para a IA: abri-las daria também remessas, Resultados e a organização inteira.
+- **A lista da permissão mudou** (versão 2, com preços e custos): quem já ligou uma IA autoriza de novo.
+- **Fica de fora:** preço por quilo, lavanderia, aviamento que não está no produto, outros tamanhos além do base e produto comprado pronto.
+- **Falta conferir** com o Supabase e um Claude de verdade.
 
 ## Como construir
 

@@ -678,7 +678,7 @@ export function PatternEditor({ initialDocument, title, subtitle, headerNote, re
     // ferramentas, trilho de ícones à esquerda, o papel no centro e o painel de propriedades à direita.
     <div className="overflow-hidden rounded-2xl border border-tinta/10 bg-white shadow-[0_24px_50px_-36px_rgb(29_27_24/0.45)]" data-editor>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-tinta/10 px-4 py-3">
-        <BrandSymbol className="hidden size-7 shrink-0 sm:block" />
+        <BrandSymbol small className="hidden size-7 shrink-0 sm:block" />
         <div className="min-w-0 flex-1">
           {trail && <div className="truncate text-xs text-tinta-suave">{trail}</div>}
           <h1 className="flex min-w-0 items-baseline gap-2">

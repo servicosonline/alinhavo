@@ -5,7 +5,8 @@ import sharp from "sharp";
 
 const SIZE = 1024;
 const ROOM = 800; // altura e largura máximas do desenho
-const IMAGES = { modelista: "modelista", confeccao: "alfaiate", estilista: "tesourinha" };
+// A tesourinha não entra: ela é o logo, que já aparece na página de pagamento.
+const IMAGES = { modelista: "modelista", confeccao: "alfaiate", estilista: "gato" };
 const out = "apps/web/public/stripe";
 
 mkdirSync(out, { recursive: true });

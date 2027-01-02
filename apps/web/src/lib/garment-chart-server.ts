@@ -1,28 +1,12 @@
 import "server-only";
-import { migratePattern, validatePattern, type PatternDocument } from "@alinhavo/geometry";
+import type { PatternDocument } from "@alinhavo/geometry";
 import { garmentChartOf, readPilotMeasurements, type GarmentChart } from "@alinhavo/export/tech-pack";
 import { otherBlockDocument } from "@/lib/pattern-blocks";
+import { readPatternDocument } from "@/lib/pattern-document";
 import type { createClient } from "@/lib/supabase/server";
 
 type Supabase = Awaited<ReturnType<typeof createClient>>;
 const num = (v: number | string | null) => (v === null || v === "" ? null : Number(v));
-
-/** A versão atual do molde, lida e validada (null sem versão ou ilegível); `failed` = a leitura falhou. */
-export async function readPatternDocument(
-  supabase: Supabase,
-  pattern: { id: string; current_version: number },
-): Promise<{ doc: PatternDocument | null; failed: boolean }> {
-  if (pattern.current_version < 1) return { doc: null, failed: false };
-  const { data, error } = await supabase
-    .from("pattern_versions")
-    .select("document")
-    .eq("pattern_id", pattern.id)
-    .eq("number", pattern.current_version)
-    .maybeSingle();
-  if (error) return { doc: null, failed: true };
-  const doc = migratePattern(data?.document);
-  return { doc: doc && validatePattern(doc).length === 0 ? doc : null, failed: false };
-}
 
 /**
  * A tabela da peça pronta pela versão atual do molde (e do outro bloco), como a próxima ficha vai gravar.

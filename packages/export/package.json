@@ -18,7 +18,8 @@
     "./subcontract-pdf": "./src/subcontract-pdf.ts",
     "./marker-dxf": "./src/marker-dxf.ts",
     "./marker-plt": "./src/marker-plt.ts",
-    "./scan-sheet-pdf": "./src/scan-sheet-pdf.ts"
+    "./scan-sheet-pdf": "./src/scan-sheet-pdf.ts",
+    "./brand-paths": "./src/brand-paths.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",

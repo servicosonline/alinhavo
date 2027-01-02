@@ -1,3 +1,4 @@
+import { drawBrandLogo } from "./brand-pdf";
 import { PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib";
 import { brDayOf } from "./dates";
 import { winAnsiSafe } from "./tech-pack-pdf";
@@ -66,6 +67,8 @@ export function noPilotWarning(product: Pick<CutOrderInput["product"], "sealedAt
 }
 
 const INK = rgb(0.11, 0.11, 0.09);
+/** Altura do logo no alto da folha, em pontos. */
+const LOGO_H = 22;
 const SOFT = rgb(0.36, 0.34, 0.31);
 const RULE = rgb(0.84, 0.81, 0.76);
 const CARD_BG = rgb(0.985, 0.98, 0.968);
@@ -279,7 +282,9 @@ export async function exportCutOrderPdf(input: CutOrderInput): Promise<Uint8Arra
   const usableW = PAGE.w - 2 * MARGIN;
 
   // Cabeçalho
-  drawLine(ctx, "SARTELIA · ORDEM DE CORTE E MAPA DE VARIANTES", { size: 8, bold: true, color: SOFT });
+  drawBrandLogo(page, MARGIN, ctx.y, LOGO_H);
+  ctx.y -= LOGO_H + 8;
+  drawLine(ctx, "ORDEM DE CORTE E MAPA DE VARIANTES", { size: 8, bold: true, color: SOFT });
   const title = `${input.product.reference ? `${input.product.reference} · ` : ""}${input.product.name}`;
   drawLine(ctx, title, { size: 16, bold: true });
 

@@ -126,17 +126,18 @@ describe("login comum do app", () => {
 
 it("lista nova: todos param com o token ainda no prazo, aceitar a antiga não serve, e a nova volta", async () => {
   expect(await caminhos(dono)).toEqual(VALE);
+  const agora = (await db.query<{ v: number }>("select max(version) as v from private.ai_permissions")).rows[0]!.v;
   await novaLista();
   expect(await caminhos(dono)).toEqual(VELHA);
   expect(await caminhos(modelista)).toEqual(VELHA);
-  expect(await codigo(as(db, dono, () => db.query("select public.accept_ai_permission($1, 1)", [CLAUDE])))).toBe("22023");
+  expect(await codigo(as(db, dono, () => db.query("select public.accept_ai_permission($1, $2)", [CLAUDE, agora])))).toBe("22023");
   const { rows } = await as(db, dono, (q) => q.query("select * from public.ai_permission()"));
-  expect(rows).toEqual([{ version: 2, can_see: ["Lista maior"], cannot: ["Gravar"] }]);
+  expect(rows).toEqual([{ version: agora + 1, can_see: ["Lista maior"], cannot: ["Gravar"] }]);
   await aceitarIA(db, dono, CLAUDE);
   expect(await caminhos(dono)).toEqual(VALE);
   // O aceite antigo fica guardado: é a prova do que a pessoa leu.
   const aceites = await db.query("select version from private.ai_permission_accepts where user_id = $1 and client_id = $2 order by 1", [dono.id, CLAUDE]);
-  expect(aceites.rows).toEqual([{ version: 1 }, { version: 2 }]);
+  expect(aceites.rows).toEqual([{ version: agora }, { version: agora + 1 }]);
 });
 
 it("conta apagada leva os aceites", async () => {

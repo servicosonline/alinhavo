@@ -1,3 +1,5 @@
+import { BIRD, STITCH, STITCH_WIDTH, SYMBOL_BOX } from "@alinhavo/export/brand-paths";
+
 /*
  * Desenhos da página inicial, no traço da marca (marca/README.md, seção 7): objetos do ateliê
  * em vez de foto de banco. Só cores da caixa de costura (papel, tinta, linha, giz, fita).
@@ -230,41 +232,12 @@ export function RiscoEncaixe({ className = "" }: { className?: string }) {
   );
 }
 
-/**
- * O símbolo partido nas duas partes do molde, para o carregamento juntar.
- */
-export function SimboloEmPartes({ className = "" }: { className?: string }) {
+/** O símbolo no carregamento: o alinhavo se costura e a tesourinha pousa nele. */
+export function SimboloPousando({ className = "" }: { className?: string }) {
   return (
-    <svg viewBox="0 0 100 100" className={className} aria-hidden="true">
-      <defs>
-        <mask id="corte-loader" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">
-          <rect width="100" height="100" fill="#fff" />
-          <path d="M38 0 C36 34 66 52 62 100" fill="none" stroke="#000" strokeWidth="8" />
-          <path d="M46.6 42.4 L40.3 49.5 L49.9 50.1 Z M51.6 39.4 L61.2 40.0 L54.9 47.1 Z" fill="#000" />
-        </mask>
-        <clipPath id="lado-esq">
-          <path d="M0 0 L38 0 C36 34 66 52 62 100 L0 100 Z" />
-        </clipPath>
-        <clipPath id="lado-dir">
-          <path d="M38 0 L100 0 L100 100 L62 100 C66 52 36 34 38 0 Z" />
-        </clipPath>
-      </defs>
-      <g className="lp-loader-esq" clipPath="url(#lado-esq)">
-        <rect x="6" y="6" width="88" height="88" rx="22" fill="var(--tinta)" mask="url(#corte-loader)" />
-      </g>
-      <g className="lp-loader-dir" clipPath="url(#lado-dir)">
-        <rect x="6" y="6" width="88" height="88" rx="22" fill="var(--tinta)" mask="url(#corte-loader)" />
-      </g>
-      <path
-        className="lp-loader-ponto"
-        d="M39.04 14.38 C43.32 35.54 58.43 52.25 61.73 80.27"
-        pathLength={100}
-        fill="none"
-        stroke="var(--linha)"
-        strokeWidth="4.4"
-        strokeLinecap="round"
-        strokeDasharray="9.52 8.57"
-      />
+    <svg viewBox={SYMBOL_BOX} className={className} aria-hidden="true">
+      <path className="lp-loader-ave" d={BIRD} fill="var(--tinta)" />
+      <path className="lp-loader-ponto" d={STITCH} fill="none" stroke="var(--linha)" strokeWidth={STITCH_WIDTH} strokeLinecap="round" />
     </svg>
   );
 }

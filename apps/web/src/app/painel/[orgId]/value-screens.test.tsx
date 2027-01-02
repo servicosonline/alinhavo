@@ -38,11 +38,15 @@ const { default: ColecoesPage } = await import("./colecoes/page");
 const { default: ColecaoPage } = await import("./colecoes/[collectionId]/page");
 const { default: EncaixePage } = await import("./produtos/[productId]/encaixe/page");
 const { default: ResultadosPage } = await import("./resultados/page");
+const { default: OrgPage } = await import("./page");
+const { default: OrgLayout } = await import("./layout");
 const { default: ConfiguracoesPage } = await import("./configuracoes/page");
 const { createFabric, updateFabric } = await import("./tecidos/actions");
 const { createCollection, createProduct, updateCollection } = await import("./colecoes/actions");
 const { saveRoiSettings } = await import("./resultados/actions");
-const { updateOrgMinuteCost } = await import("./configuracoes/actions");
+const { saveMemberAccess, updateOrgMinuteCost } = await import("./configuracoes/actions");
+const { createInvite } = await import("./actions");
+const { accessToSend } = await import("@/lib/member-access");
 const { generateTechPack } = await import("./produtos/actions");
 const { HIDDEN_VALUE, noAccessText } = await import("@/lib/member-access");
 const { readCollectionValues, readFabricPrices } = await import("@/lib/product-values");
@@ -112,7 +116,7 @@ const one = async (sql: string, p: unknown[]) => (await db.query<Record<string, 
 const VALUE_FIELDS = /name="(price|pricePerKg|target_price|cost_ceiling|price_per_meter|hour_rate|goal|minuteCost)"/;
 
 describe("as telas", () => {
-  it.each(NAMES)("%s: sem o acesso, nenhum valor sai do servidor nem é pedido", async (name) => {
+  it.each(NAMES.filter((n) => n !== "resultados"))("%s: sem o acesso, nenhum valor sai do servidor nem é pedido", async (name) => {
     enter(s.stylist);
     const h = await SCREENS[name]();
     expect(leaks(h)).toEqual([]);
@@ -139,15 +143,31 @@ describe("as telas", () => {
     expect(text(await SCREENS.dossie())).toContain("alvo R$ 299,91");
   });
 
-  it("Resultados sem o acesso mostra metros e pilotos, sem a economia", async () => {
+  it("Resultados sem o acesso não abre pelo endereço: nenhum número, e nada além do acesso é lido", async () => {
     enter(s.stylist);
-    const t = text(await SCREENS.resultados());
-    expect(t).toContain("Pilotos evitados");
-    expect(t).toContain("26,4 m");
-    expect(t).toContain("1,05 m");
-    expect(t).not.toContain("Retorno");
-    expect(t).not.toContain("Meta do mês");
-    expect(t).not.toContain("foram pelo preço de antes");
+    const h = await SCREENS.resultados();
+    expect(text(h)).toContain("Resultados não está no seu acesso");
+    expect(text(h)).not.toMatch(/Pilotos|Economia|Aproveitamento|R\$/);
+    expect(leaks(h)).toEqual([]);
+    expect([...new Set(asked())].sort()).toEqual(["org_members", "orgs"]);
+  });
+
+  it("Resultados: se a leitura do acesso falha, a tela diz que falhou, não que falta o acesso", async () => {
+    enter(s.owner, ["org_members"]);
+    await expect(SCREENS.resultados()).rejects.toThrow(/falhou/);
+  });
+
+  it("menu e Início: Resultados só para quem vê valores", async () => {
+    for (const [user, sees] of [[s.owner, true], [s.stylist, false]] as const) {
+      enter(user);
+      const home = await html(OrgPage, { orgId: s.orgId });
+      const bar = await html(OrgLayout, { orgId: s.orgId });
+      for (const h of [home, bar]) {
+        expect(h).toContain(`/painel/${s.orgId}/faccoes"`);
+        expect(h.includes(`/painel/${s.orgId}/resultados"`)).toBe(sees);
+      }
+      expect(text(home).includes("quanto você deve")).toBe(sees);
+    }
   });
 
   it("lista de coleções: não mostra nem pede valor", async () => {
@@ -277,5 +297,42 @@ describe("o que se grava", () => {
     enter(s.owner);
     expect(await updateOrgMinuteCost(s.orgId, undefined, form({ minuteCost: "0,83" }))).toMatchObject({ ok: expect.any(String) });
     expect(await saved()).toEqual({ minute_cost_cents: CENTS.minute });
+  });
+});
+
+describe("Ver valores no convite e em Acessos", () => {
+  const field = (h: string) => [...h.matchAll(/name="access" value="([^"]*)"/g)].map((m) => m[1]!.replace(/&quot;/g, '"'));
+  const saved = () => one("select access from public.org_members where org_id = $1 and user_id = $2", [s.orgId, s.stylist.id]);
+
+  it("a tela mostra a opção com o aviso e manda a chave sempre", async () => {
+    const team = await html(ConfiguracoesPage, { orgId: s.orgId }, { aba: "equipe" });
+    expect(field(team)).toContain('{"valores":false}');
+    expect(text(team)).toContain("sem valores");
+    expect(text(team)).toContain("um preço escrito ali não é escondido");
+    const invite = await html(ConfiguracoesPage, { orgId: s.orgId }, { aba: "convidar" });
+    expect(field(invite)).toEqual(['{"valores":true}']);
+  });
+
+  it("ligar e desligar valem de verdade", async () => {
+    const save = (valores: boolean) =>
+      saveMemberAccess(s.orgId, s.stylist.id, undefined, form({ role: "estilista", access: JSON.stringify(accessToSend("estilista", { valores })) }));
+    expect(await save(true)).toMatchObject({ ok: expect.any(String) });
+    expect(await saved()).toEqual({ access: {} });
+    enter(s.stylist);
+    expect(text(await SCREENS.resultados())).toContain("Como era antes");
+    enter(s.owner);
+    expect(await save(false)).toMatchObject({ ok: expect.any(String) });
+    expect(await saved()).toEqual({ access: { valores: false } });
+    enter(s.stylist);
+    expect(text(await SCREENS.resultados())).toContain("Resultados não está no seu acesso");
+  });
+
+  it("convite de Só leitura: sem valores no começo, com eles se o dono marcar", async () => {
+    for (const valores of [false, true]) {
+      const email = `leitura-${valores}@teste.com`;
+      const r = await createInvite(s.orgId, undefined, form({ email, role: "leitura", access: JSON.stringify(accessToSend("leitura", { valores })) }));
+      expect(r).toMatchObject({ ok: expect.any(String) });
+      expect(await one("select access from public.invites where email = $1", [email])).toEqual({ access: valores ? { valores: true } : {} });
+    }
   });
 });

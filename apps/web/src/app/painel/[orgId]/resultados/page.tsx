@@ -2,12 +2,12 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { Suspense } from "react";
-import { Loading, NotConfigured, PageHeader } from "@/components/page-shell";
+import { EmptyState, Loading, NotConfigured, PageHeader } from "@/components/page-shell";
 import { ui } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { isUuid } from "@/lib/ids";
 import { formatMoney } from "@/lib/money";
-import { canSeeValues, HIDDEN_VALUE } from "@/lib/member-access";
+import { canSeeValues, noAccessText } from "@/lib/member-access";
 import { getMember } from "@/lib/org-access";
 import { readFabricPrices } from "@/lib/product-values";
 import { planName } from "@/lib/account";
@@ -36,19 +36,31 @@ const MONTHS = 6;
 /**
  * Resultados da organização: como era antes (os números da equipe), os pilotos cortados por mês e o que o
  * app mediu (ajustes na Prova, aprovações, o tecido cortado nas OPs). A economia é sempre estimativa.
+ * Só para quem tem "Ver valores": sem ele a aba some do menu, e pelo endereço nada é lido.
  */
 async function Resultados({ params }: { params: PageProps<"/painel/[orgId]/resultados">["params"] }) {
   const { orgId } = await params;
   if (!isUuid(orgId)) notFound();
   const user = await requireUser(`/painel/${orgId}/resultados`);
   const supabase = await createClient();
+  const [orgRes, member] = await Promise.all([supabase.from("orgs").select("name").eq("id", orgId).maybeSingle(), getMember(supabase, orgId, user.id)]);
+  if (!orgRes.data) notFound();
+  // Sem o papel não dá para dizer que falta o acesso: a leitura falhou.
+  if (!member) throw new Error("Resultados: a leitura do acesso falhou.");
+  if (!canSeeValues(member))
+    return (
+      <EmptyState icon="resultados" title="Resultados não está no seu acesso">
+        <p>{noAccessText("valores")}</p>
+        <Link href={`/painel/${orgId}`} className={`mt-3 inline-block ${ui.link}`}>
+          Voltar ao início
+        </Link>
+      </EmptyState>
+    );
   const months = lastMonths(MONTHS, monthKey());
   const since = `${months[months.length - 1]}T00:00:00-03:00`;
 
-  const [orgRes, member, setRes, monthRes, verRes, apRes, mkRes, opRes, planRes, teamRes] = await Promise.all([
-    supabase.from("orgs").select("name").eq("id", orgId).maybeSingle(),
-    getMember(supabase, orgId, user.id),
-    // Sem as colunas em reais: elas vêm da função do banco, só para quem tem "Ver valores".
+  const [setRes, monthRes, verRes, apRes, mkRes, opRes, planRes, teamRes, moneyRes] = await Promise.all([
+    // Sem as colunas em reais: elas vêm da função do banco.
     supabase.from("roi_settings").select("pilots_per_month, fabric_per_pilot_mm, hours_per_pilot, monthly_fabric_mm, efficiency_pct").eq("org_id", orgId).maybeSingle(),
     supabase.from("roi_months").select("month, pilots_cut").eq("org_id", orgId).gte("month", months[months.length - 1]!),
     supabase.from("pattern_versions").select("created_at").eq("org_id", orgId).eq("origin", "prova").gte("created_at", since),
@@ -70,27 +82,23 @@ async function Resultados({ params }: { params: PageProps<"/painel/[orgId]/resul
       .or(`updated_at.gte.${since},stage.eq.corte`),
     supabase.rpc("org_plan_status", { p_org_id: orgId }),
     supabase.from("org_members").select("role").eq("org_id", orgId),
+    supabase.rpc("roi_values", { p_org_id: orgId }),
   ]);
   // Mensalidade de hoje (plano que vale e equipe atual): descontada de todos os meses só quando é cobrada; estimativa.
   const fee = roiFee(planRes.data?.[0] ?? null, (teamRes.data ?? []).map((m) => m.role));
-  if (!orgRes.data) notFound();
-  const canEdit = member?.role === "owner" || member?.role === "admin";
-  const seeValues = canSeeValues(member);
+  const canEdit = member.role === "owner" || member.role === "admin";
   if (setRes.error) throw new Error("Resultados: a leitura de Como era antes falhou.");
   const s = setRes.data;
-  // Os valores em reais; sem o acesso, nem são lidos.
-  const moneyRes = seeValues ? await supabase.rpc("roi_values", { p_org_id: orgId }) : null;
-  const money = moneyRes?.data?.[0] ?? null;
-  if (moneyRes && (moneyRes.error || (s && !money))) throw new Error("Resultados: a leitura dos valores falhou.");
+  const money = moneyRes.data?.[0] ?? null;
+  if (moneyRes.error || (s && !money)) throw new Error("Resultados: a leitura dos valores falhou.");
   const fabricIds = (opRes.data ?? []).flatMap((o) => [o.products?.fabric_id, o.markers?.fabric_id]).filter((id): id is string => !!id);
-  const prices = seeValues ? await readFabricPrices(supabase, orgId, [...new Set(fabricIds)]) : new Map<string, { price_cents: number | null }>();
+  const prices = await readFabricPrices(supabase, orgId, [...new Set(fabricIds)]);
   if (prices === "falhou") throw new Error("Resultados: a leitura dos preços falhou.");
   const priceOf = (id: string | null | undefined) => (id ? (prices.get(id)?.price_cents ?? null) : null);
   const baseline: RoiBaseline | null = s
     ? {
         pilotsPerMonth: s.pilots_per_month,
         fabricPerPilotMm: s.fabric_per_pilot_mm,
-        // Sem o acesso os três ficam zerados: a tela só usa metros, horas e pilotos, nunca os reais da conta.
         pricePerMeterCents: money?.price_per_meter_cents ?? 0,
         hoursPerPilot: Number(s.hours_per_pilot),
         hourRateCents: money?.hour_rate_cents ?? 0,
@@ -191,7 +199,7 @@ async function Resultados({ params }: { params: PageProps<"/painel/[orgId]/resul
         <div className="min-w-0 space-y-6">
           <section aria-labelledby="este-mes" className="rounded-2xl bg-tinta p-6 text-papel sm:p-8">
             <h2 id="este-mes" className="font-mono text-[11px] tracking-[0.14em] text-papel/60 uppercase">
-              {baseline && (now.roi?.empty || !seeValues) ? "Economia estimada" : "Economia líquida estimada"} em {monthLabel(now.month)}
+              {baseline && now.roi?.empty ? "Economia estimada" : "Economia líquida estimada"} em {monthLabel(now.month)}
             </h2>
             {!baseline ? (
               <p className="mt-4 font-display text-2xl leading-snug font-semibold">
@@ -212,74 +220,58 @@ async function Resultados({ params }: { params: PageProps<"/painel/[orgId]/resul
                     "O dono ou um admin informa os pilotos do mês. Com eles, ou com uma OP cortada com o risco do encaixe, a Sartelia calcula a economia."
                   )}
                 </p>
-                <Forecast forecast={forecast} oldPrice={baseline.pricePerMeterCents} seeValues={seeValues} />
-                {seeValues ? (
-                  <>
-                    <dl className="mt-5 grid grid-cols-2 gap-4 rounded-xl bg-papel/5 p-4 text-sm" data-mensalidade>
-                      <div>
-                        <dt className="text-xs text-papel/60">{lastWithData ? `Economia em ${monthLabel(lastWithData.month)}` : "Meses anteriores"}</dt>
-                        <dd className="font-mono text-papel">{lastWithData ? money0(lastWithData.roi!.netCents) : "sem dados ainda"}</dd>
-                      </div>
-                      <div>
-                        <dt className="text-xs text-papel/60">Mensalidade</dt>
-                        <dd className="font-mono text-papel">{feeShown(now.roi!)}</dd>
-                      </div>
-                    </dl>
-                    <p className="mt-2 text-xs text-papel/60">{feeNote}</p>
-                  </>
-                ) : (
-                  <p className="mt-5 text-sm text-papel/70" data-value-hidden>
-                    Economia e mensalidade: {HIDDEN_VALUE.toLowerCase()}.
-                  </p>
-                )}
+                <Forecast forecast={forecast} oldPrice={baseline.pricePerMeterCents} />
+                <dl className="mt-5 grid grid-cols-2 gap-4 rounded-xl bg-papel/5 p-4 text-sm" data-mensalidade>
+                  <div>
+                    <dt className="text-xs text-papel/60">{lastWithData ? `Economia em ${monthLabel(lastWithData.month)}` : "Meses anteriores"}</dt>
+                    <dd className="font-mono text-papel">{lastWithData ? money0(lastWithData.roi!.netCents) : "sem dados ainda"}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-papel/60">Mensalidade</dt>
+                    <dd className="font-mono text-papel">{feeShown(now.roi!)}</dd>
+                  </div>
+                </dl>
+                <p className="mt-2 text-xs text-papel/60">{feeNote}</p>
               </div>
             ) : (
               <>
-                {seeValues ? (
-                  <>
-                    <p className="mt-3 font-display text-[clamp(2.4rem,7vw,4rem)] leading-none font-semibold tracking-tight text-fita tabular-nums" data-economia>
-                      {money0(now.roi!.netCents)}
-                    </p>
-                    <p className="mt-2 text-sm text-papel/70">
-                      {now.roi!.feeDeducted ? "no mês, já tirada a mensalidade" : "no mês"}
-                      {yearProjection !== null && (
-                        <>
-                          {" "}
-                          · projeção de <b className="font-mono text-papel">{money0(yearProjection)}</b> em 12 meses
-                        </>
-                      )}
-                    </p>
-                    <dl className="mt-5 grid grid-cols-3 gap-4 rounded-xl bg-papel/5 p-4 text-sm" data-mensalidade>
-                      <div>
-                        <dt className="text-xs text-papel/60">Economia bruta</dt>
-                        <dd className="font-mono text-papel">{money0(now.roi!.totalCents)}</dd>
-                      </div>
-                      <div>
-                        <dt className="text-xs text-papel/60">Mensalidade</dt>
-                        <dd className="font-mono text-papel">{feeShown(now.roi!)}</dd>
-                      </div>
-                      <div>
-                        <dt className="text-xs text-papel/60">Retorno</dt>
-                        <dd className="font-mono text-papel">{now.roi!.paybackMultiple === null ? "—" : `${br(now.roi!.paybackMultiple)}× a mensalidade`}</dd>
-                      </div>
-                    </dl>
-                    <p className="mt-2 text-xs text-papel/60">{feeNote}</p>
-                    {now.roi!.goalProgress !== null && (
-                      <div className="mt-6 space-y-1.5">
-                        <div className="flex justify-between text-sm text-papel/80">
-                          <span>Meta do mês: {money0(baseline.goalMonthlyCents!)}</span>
-                          <span className="font-mono">{Math.round(now.roi!.goalProgress * 100)}%</span>
-                        </div>
-                        <div className="h-2 overflow-hidden rounded-full bg-papel/15" aria-hidden="true">
-                          <div className="h-full rounded-full bg-fita" style={{ width: `${Math.min(100, now.roi!.goalProgress * 100)}%` }} />
-                        </div>
-                      </div>
-                    )}
-                  </>
-                ) : (
-                  <p className="mt-3 font-display text-2xl leading-snug font-semibold" data-value-hidden>
-                    {HIDDEN_VALUE}.
-                  </p>
+                <p className="mt-3 font-display text-[clamp(2.4rem,7vw,4rem)] leading-none font-semibold tracking-tight text-fita tabular-nums" data-economia>
+                  {money0(now.roi!.netCents)}
+                </p>
+                <p className="mt-2 text-sm text-papel/70">
+                  {now.roi!.feeDeducted ? "no mês, já tirada a mensalidade" : "no mês"}
+                  {yearProjection !== null && (
+                    <>
+                      {" "}
+                      · projeção de <b className="font-mono text-papel">{money0(yearProjection)}</b> em 12 meses
+                    </>
+                  )}
+                </p>
+                <dl className="mt-5 grid grid-cols-3 gap-4 rounded-xl bg-papel/5 p-4 text-sm" data-mensalidade>
+                  <div>
+                    <dt className="text-xs text-papel/60">Economia bruta</dt>
+                    <dd className="font-mono text-papel">{money0(now.roi!.totalCents)}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-papel/60">Mensalidade</dt>
+                    <dd className="font-mono text-papel">{feeShown(now.roi!)}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-papel/60">Retorno</dt>
+                    <dd className="font-mono text-papel">{now.roi!.paybackMultiple === null ? "—" : `${br(now.roi!.paybackMultiple)}× a mensalidade`}</dd>
+                  </div>
+                </dl>
+                <p className="mt-2 text-xs text-papel/60">{feeNote}</p>
+                {now.roi!.goalProgress !== null && (
+                  <div className="mt-6 space-y-1.5">
+                    <div className="flex justify-between text-sm text-papel/80">
+                      <span>Meta do mês: {money0(baseline.goalMonthlyCents!)}</span>
+                      <span className="font-mono">{Math.round(now.roi!.goalProgress * 100)}%</span>
+                    </div>
+                    <div className="h-2 overflow-hidden rounded-full bg-papel/15" aria-hidden="true">
+                      <div className="h-full rounded-full bg-fita" style={{ width: `${Math.min(100, now.roi!.goalProgress * 100)}%` }} />
+                    </div>
+                  </div>
                 )}
                 <dl className="mt-6 grid grid-cols-2 gap-x-4 gap-y-4 border-t border-papel/15 pt-5 sm:grid-cols-4">
                   <div>
@@ -299,7 +291,7 @@ async function Resultados({ params }: { params: PageProps<"/painel/[orgId]/resul
                     <dd className="font-display text-2xl font-semibold">{br(now.roi!.nestingFabricMm / 1000)} m</dd>
                   </div>
                 </dl>
-                <Forecast forecast={forecast} oldPrice={baseline.pricePerMeterCents} seeValues={seeValues} />
+                <Forecast forecast={forecast} oldPrice={baseline.pricePerMeterCents} />
                 {now.pilotsCut === null && <p className="mt-4 text-sm text-papel/70">Informe os pilotos cortados neste mês para contar a economia dos pilotos.</p>}
               </>
             )}
@@ -351,7 +343,7 @@ async function Resultados({ params }: { params: PageProps<"/painel/[orgId]/resul
                               <span className="font-mono">{br(o.efficiency * 100)}%</span>
                               <span className="block text-xs text-tinta-suave">risco nº {o.markerNumber}</span>
                             </td>
-                            <SavingCell saving={baseline ? orderSaving(o, baseline) : null} seeValues={seeValues} />
+                            <SavingCell saving={baseline ? orderSaving(o, baseline) : null} />
                           </>
                         )}
                       </tr>
@@ -362,7 +354,7 @@ async function Resultados({ params }: { params: PageProps<"/painel/[orgId]/resul
             )}
             <p className="text-xs text-tinta-suave">
               {baseline?.efficiencyPct
-                ? `Comparado com os ${br(baseline.efficiencyPct)}% de antes. Cada OP vale pelo preço do tecido do risco, o mesmo do encaixe; tecido sem preço vai pelo preço de antes${seeValues ? ` (${formatMoney(baseline.pricePerMeterCents)})` : ""}.${seeValues && now.oldPriceFabricMm > 0 ? ` Neste mês, ${br(now.oldPriceFabricMm / 1000)} m de ${br(now.cutFabricMm / 1000)} m foram pelo preço de antes.` : ""} Número negativo é OP que gastou mais que antes: ela desconta das outras do mês, e o mês nunca fica abaixo de zero. Risco salvo sem OP e OP cancelada não entram.`
+                ? `Comparado com os ${br(baseline.efficiencyPct)}% de antes. Cada OP vale pelo preço do tecido do risco, o mesmo do encaixe; tecido sem preço vai pelo preço de antes (${formatMoney(baseline.pricePerMeterCents)}).${now.oldPriceFabricMm > 0 ? ` Neste mês, ${br(now.oldPriceFabricMm / 1000)} m de ${br(now.cutFabricMm / 1000)} m foram pelo preço de antes.` : ""} Número negativo é OP que gastou mais que antes: ela desconta das outras do mês, e o mês nunca fica abaixo de zero. Risco salvo sem OP e OP cancelada não entram.`
                 : "Informe o aproveitamento do risco em “Como era antes” para calcular o tecido poupado."}
             </p>
           </section>
@@ -405,12 +397,8 @@ async function Resultados({ params }: { params: PageProps<"/painel/[orgId]/resul
                           "—"
                         ) : r.roi.empty ? (
                           <span className="text-tinta-suave">sem dados</span>
-                        ) : seeValues ? (
-                          money0(r.roi.netCents)
                         ) : (
-                          <span className="text-tinta-suave" title={HIDDEN_VALUE}>
-                            oculto
-                          </span>
+                          money0(r.roi.netCents)
                         )}
                       </td>
                     </tr>
@@ -443,7 +431,7 @@ async function Resultados({ params }: { params: PageProps<"/painel/[orgId]/resul
               Como era antes da Sartelia
             </h2>
             <p className="text-sm text-tinta-suave">Os números de um mês normal antes de usar a Sartelia. Servem de base para a comparação. O tecido da produção por mês só entra na economia prevista de quem ainda não usa a Ordem de Produção.</p>
-            <BaselineForm orgId={orgId} v={values} readOnly={!canEdit} canSeeValues={seeValues} />
+            <BaselineForm orgId={orgId} v={values} readOnly={!canEdit} />
             {!canEdit && <p className={ui.muted}>Só dono e admin mudam estes números.</p>}
           </section>
         </div>
@@ -453,15 +441,8 @@ async function Resultados({ params }: { params: PageProps<"/painel/[orgId]/resul
 }
 
 /** Tecido poupado de uma OP: metros, reais e o preço que valeu ("× R$ 42,00/m, preço do tecido"). */
-function SavingCell({ saving, seeValues }: { saving: ReturnType<typeof orderSaving>; seeValues: boolean }) {
+function SavingCell({ saving }: { saving: ReturnType<typeof orderSaving> }) {
   if (!saving) return <td className="py-2.5 font-mono">—</td>;
-  if (!seeValues)
-    return (
-      <td className="py-2.5">
-        <span className="font-mono">{br(saving.savedMm / 1000, 2)} m</span>
-        <span className="block text-xs text-tinta-suave">{HIDDEN_VALUE}</span>
-      </td>
-    );
   return (
     <td className="py-2.5" data-preco={saving.priceSource}>
       <span className="font-mono">
@@ -475,20 +456,19 @@ function SavingCell({ saving, seeValues }: { saving: ReturnType<typeof orderSavi
 }
 
 /** O que ainda não foi cortado: à parte, fora do total, da meta e da projeção (Fase 13.11). */
-function Forecast({ forecast, oldPrice, seeValues }: { forecast: RoiForecast | null; oldPrice: number; seeValues: boolean }) {
+function Forecast({ forecast, oldPrice }: { forecast: RoiForecast | null; oldPrice: number }) {
   if (!forecast) return null;
   const n = forecast.count;
   return (
     <div className="mt-5 rounded-xl border border-dashed border-papel/25 p-4 text-sm" data-economia-prevista>
       <p className="text-xs text-papel/60">Economia prevista, ainda não cortada</p>
       <p className="font-mono text-papel">
-        {seeValues && `${money0(forecast.cents)} · `}
-        {br(forecast.fabricMm / 1000)} m de tecido
+        {money0(forecast.cents)} · {br(forecast.fabricMm / 1000)} m de tecido
       </p>
       <p className="mt-1 text-xs text-papel/60">
         {forecast.basis === "ops"
           ? `Se ${n === 1 ? "a OP que está" : `as ${n} OPs que estão`} no corte ${n === 1 ? "sair" : "saírem"} com o risco escolhido, cada uma pelo preço do seu tecido. `
-          : `Se todo o tecido de um mês sair com o aproveitamento ${n === 1 ? "do risco salvo" : `dos riscos salvos de ${n} produtos`} neste mês, pelo preço de antes${seeValues ? ` (${formatMoney(oldPrice)}/m)` : ""}. `}
+          : `Se todo o tecido de um mês sair com o aproveitamento ${n === 1 ? "do risco salvo" : `dos riscos salvos de ${n} produtos`} neste mês, pelo preço de antes (${formatMoney(oldPrice)}/m). `}
         Não entra no total.
       </p>
     </div>

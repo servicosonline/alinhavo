@@ -5,7 +5,7 @@ import { ActionForm } from "@/components/action-form";
 import { SubmitButton } from "@/components/submit-button";
 import { ROLE_LABEL, ui } from "@/components/ui";
 import type { SubscriptionStatus } from "@/lib/account";
-import { accessKeysFor, accessSummary, type AccessDiff } from "@/lib/member-access";
+import { accessKeysFor, accessSummary, accessToSend, type AccessDiff } from "@/lib/member-access";
 import type { Billing, PlanId } from "@/lib/plans";
 import { inviteQuote, rolePriceCents, type TeamRole } from "@/lib/invite-price";
 import { formatMoney } from "@/lib/money";
@@ -90,11 +90,11 @@ export function InviteForm({
           </div>
         </div>
 
-        <input type="hidden" name="access" value={JSON.stringify(access)} />
+        <input type="hidden" name="access" value={JSON.stringify(accessToSend(role, access))} />
         <details className="group rounded-lg border border-tinta/10 px-4 py-3" data-invite-access>
           <summary className="flex cursor-pointer list-none items-start justify-between gap-3 text-sm [&::-webkit-details-marker]:hidden">
             <span>
-              <span className="font-medium">O que esta pessoa pode fazer</span>
+              <span className="font-medium">O que esta pessoa pode fazer e ver</span>
               <span className="block text-xs text-tinta-suave" data-access-summary>
                 {role === "admin" ? "Tudo, inclusive cuidar da equipe" : accessSummary(role, access, accessKeysFor(plan))}
               </span>

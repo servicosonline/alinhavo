@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { activeModule } from "./modules";
+import { activeModule, MODULES, modulesFor } from "./modules";
 
 const org = "00000000-0000-4000-8000-000000000001";
+
+describe("modulesFor", () => {
+  it("Resultados só aparece para quem vê valores; o resto fica", () => {
+    expect(modulesFor(true)).toEqual(MODULES);
+    expect(MODULES.map((m) => m.slug).filter((slug) => !modulesFor(false).some((m) => m.slug === slug))).toEqual(["resultados"]);
+  });
+});
 
 describe("activeModule", () => {
   it("acha o módulo pela primeira parte da rota", () => {
