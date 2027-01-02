@@ -166,7 +166,7 @@ Mesmo assim, o sistema não consegue provar que foi uma pessoa que disse "sim" n
 Migração `20261224110000_trava_login_de_ia.sql`, ainda **sem publicar**. Ficou mais forte que os itens 1 a 3:
 
 - O login de IA só vale se o pedido trouxer também **uma chave que só o nosso servidor tem**. Pela API do banco, o que a IA guarda não abre nada sozinho, então ela não contorna a prévia, o limite e os filtros do conector. Conferido também na API de verdade (abaixo).
-- Leitura só das tabelas liberadas; gravação direta, arquivos e superadmin, nunca. Facções, remessas e aprovações ficam fechadas até existirem funções que devolvam só o que pode. Os pagamentos às facções tinham ficado liberados, sem nenhuma consulta que os usasse; a migração `20270102110000_ia_sem_pagamentos_das_faccoes.sql` (02/01/2027) os fecha também.
+- Leitura só das tabelas liberadas; gravação direta, arquivos e superadmin, nunca. Facções, remessas e aprovações ficam fechadas; só sai o que uma função própria devolve (a das remessas abertas é `ai_contractor_lots`, de 02/01/2027). Os pagamentos às facções tinham ficado liberados, sem nenhuma consulta que os usasse; a migração `20270102110000_ia_sem_pagamentos_das_faccoes.sql` (02/01/2027) os fecha também.
 - Uma tabela nova sem a trava faz o teste falhar.
 
 **Item 4** (custo-minuto e resultados) fica para o conector filtrar, que é o único caminho, quando essas consultas entrarem.
@@ -174,7 +174,7 @@ Migração `20261224110000_trava_login_de_ia.sql`, ainda **sem publicar**. Ficou
 **Parte 2, o conector** (migração `20261224120000_conector_de_ia.sql`, também sem publicar):
 
 - Tela de permissão, lista de aplicativos ligados em Minha conta (com Desligar) e o botão do dono em Configurações.
-- Duas consultas: **Atrasos** e **Situação da OP**, com as mesmas contas das telas. As remessas às facções ainda não entram, e a resposta avisa.
+- Duas consultas: **Atrasos** e **Situação da OP**, com as mesmas contas das telas. As remessas às facções não entram nelas; a resposta aponta para a consulta própria (`remessas_da_faccao`).
 - Limite de 30 pedidos por minuto e 500 em 24 horas por pessoa, e registro de quem consultou o quê.
 
 **Testado com um Claude de verdade** (28/12/2026, pelo Paulo, com o Claude Code 2.1.358 no próprio computador e o app em `localhost`, ligado ao `alinhavo-testes`): permissão, Atrasos e Situação da OP iguais às telas; pedido para mudar a entrega recusado; depois de Desligar em Minha conta, a consulta seguinte já pediu novo login. O código de cliente foi cadastrado à mão e passado no comando (`--client-id`, `--callback-port`).
@@ -228,6 +228,19 @@ Consulta `simular_custo`, só leitura: o custo da peça com outro preço de teci
 - **Só quem tem "Ver valores"**, conferido no banco por uma porta própria que devolve os valores de um produto. As funções de valores do app continuam fechadas para a IA: abri-las daria também remessas, Resultados e a organização inteira.
 - **A lista da permissão mudou** (versão 2, com preços e custos): quem já ligou uma IA autoriza de novo.
 - **Fica de fora:** preço por quilo, lavanderia, aviamento que não está no produto, outros tamanhos além do base e produto comprado pronto.
+- **Falta conferir** com o Supabase e um Claude de verdade.
+
+### O que cobrar da facção (02/01/2027, sem publicar)
+
+Consulta `remessas_da_faccao`, só leitura: a pessoa pede "escreve uma mensagem cobrando a Maria", a ferramenta dá as remessas, as peças e os dias de atraso, a IA escreve e a pessoa confere e envia. **O conector não envia nada.**
+
+- **As contas são as da tela de Facções** (`lotState`, `contractorSummaries`), no dia de Brasília. Um teste compara os números no banco.
+- **Conferido e informado separados.** O que a facção informou pelo link e ninguém conferiu só diminui o que se cobra, nunca aumenta. Se ela informou que devolveu tudo, a resposta manda conferir antes de cobrar. Peça que não chegou à facção não é cobrada.
+- **Não é atraso:** remessa que vence hoje ou sem data combinada. Sem atraso, a resposta não sugere cobrança.
+- **Nome:** igual ao cadastrado vale e avisa das parecidas; se servir para mais de uma, pergunta. Sem nome, resume todas, a mais atrasada primeiro.
+- **Quem pode:** os mesmos que veem as remessas na tela, menos Só leitura. Por uma porta própria no banco; as três tabelas de facção continuam fechadas para a IA.
+- **A lista da permissão mudou** (versão 3, com o nome das facções e as remessas): quem já ligou uma IA autoriza de novo.
+- **Fica de fora:** contato, valores, saldo, pagamentos, remessas encerradas e o envio da mensagem.
 - **Falta conferir** com o Supabase e um Claude de verdade.
 
 ## Como construir

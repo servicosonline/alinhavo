@@ -130,10 +130,10 @@ describe("a porta de entrada", () => {
     expect((await pedir(deps(banco({ org_members: { data: null, error: { code: "57014" } } }).db), "tools/list")).status).toBe(503);
   });
 
-  it("mostra só as seis consultas, marcadas como leitura", async () => {
+  it("mostra só as sete consultas, marcadas como leitura", async () => {
     const texto = await (await pedir(deps(banco({ org_members: membro }).db), "tools/list")).text();
-    expect([...texto.matchAll(/"name":"(\w+)"/g)].map((m) => m[1])).toEqual(["atrasos", "situacao_da_op", "avaliar_pedido", "historia_da_peca", "o_que_comprar", "simular_custo"]);
-    expect(texto.match(/"readOnlyHint":true/g)).toHaveLength(6);
+    expect([...texto.matchAll(/"name":"(\w+)"/g)].map((m) => m[1])).toEqual(["atrasos", "situacao_da_op", "avaliar_pedido", "historia_da_peca", "o_que_comprar", "simular_custo", "remessas_da_faccao"]);
+    expect(texto.match(/"readOnlyHint":true/g)).toHaveLength(7);
   });
 
   it("abre o pedido no banco antes de ler, e a recusa dele chega à pessoa", async () => {

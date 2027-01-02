@@ -509,6 +509,33 @@ type FabricRow = {
   FabricEncaixeColumns &
   Timestamps;
 export type TrimUnit = "un" | "par" | "m" | "cm";
+/** Uma remessa aberta para o conector de IA: sem valor, contato nem observação. `declared_*` e `received_*` são da facção. */
+export type AiContractorLot = {
+  contractor_id: string;
+  /** O número do romaneio, que se repete entre produtos. */
+  number: number;
+  product_name: string;
+  product_reference: string | null;
+  order_number: number | null;
+  colorway_name: string | null;
+  status: SubcontractLotStatus;
+  sent_on: string;
+  due_on: string | null;
+  sent_quantities: Json;
+  received_quantities: Json | null;
+  returned_first_qty: number;
+  returned_second_qty: number;
+  lost_qty: number;
+  returned_by_size: Json | null;
+  declared_first_qty: number | null;
+  declared_second_qty: number | null;
+  declared_lost_qty: number | null;
+  declared_by_size: Json | null;
+  declared_at: string | null;
+  return_checked_at: string | null;
+};
+/** O que `ai_contractor_lots` devolve: todas as facções e só as remessas abertas. */
+export type AiContractorLots = { contractors: { id: string; name: string; active: boolean }[]; lots: AiContractorLot[] };
 /** O que `ai_piece_cost_inputs` devolve: null = não cadastrado. */
 export type AiPieceCostInputs = {
   fabric_id: string | null;
@@ -1787,6 +1814,8 @@ export type Database = {
       my_outdated_ai_apps: { Args: Record<string, never>; Returns: { client_id: string; live: boolean }[] };
       /** Os valores de um produto para o conector de IA; sem o produto, só confere o acesso. O app não chama. */
       ai_piece_cost_inputs: { Args: { p_org_id: string; p_product_id?: string }; Returns: AiPieceCostInputs | null };
+      /** As facções e as remessas abertas para o conector de IA. O app não chama. */
+      ai_contractor_lots: { Args: { p_org_id: string }; Returns: AiContractorLots };
       org_plan_status: {
         Args: { p_org_id: string };
         Returns: { plan_id: string; status: SubscriptionStatus; trial_ends_at: string | null; days_left: number | null; seats: number; payment_due_at: string | null; billing: "mensal" | "anual" | null; paid_until: string | null }[];
