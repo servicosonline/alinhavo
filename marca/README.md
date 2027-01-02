@@ -1,10 +1,12 @@
-# Sartelia · Manual de marca (v2, 22/12/2026)
+# Sartelia · Manual de marca (v3, 02/01/2027)
 
 > **Prove antes de cortar.**
 
 As imagens estão em `imagens/` (15 pranchas, 1600 × 1000), os logos em `logo/` e o manual visual em `manual.html` (abre com dois cliques). Para gerar as imagens de novo depois de mexer no HTML: `bash gerar-imagens.sh`.
 
-**O que mudou na v2:** o nome, de Alinhavo para Sartelia (motivo e etapas em `../docs/23-plano-troca-de-nome.md`). Símbolo, cores, fontes e voz são os mesmos da v1 (14/11/2026).
+**O que mudou na v3 (decisão do Paulo, 02/01/2027):** o logo, das duas partes do molde para a tesourinha pousada no alinhavo, com o nome em curvas; e a Fraunces dos títulos, da versão macia para a de contraste alto e pontas secas, a mesma do logo. Cores, voz e personagens são os mesmos.
+
+**O que mudou na v2 (22/12/2026):** o nome, de Alinhavo para Sartelia (motivo e etapas em `../docs/23-plano-troca-de-nome.md`).
 
 Esta identidade parte da semente que já estava no app (papel, tinta, linha vermelha, Fraunces e o mote "Prove antes de cortar") e transforma isso num sistema completo.
 
@@ -45,7 +47,7 @@ Perfis tirados de `docs/02-produto-alinhavo.md` e da estratégia comercial do pa
 O que muda em marca B2B em 2026 e como a Sartelia responde:
 - **Cansaço do genérico e da estética de IA** → materiais reais do ofício (papel de molde, giz, linha) e voz de oficina.
 - **Marca como sistema** → as cores e fontes deste manual são os tokens do app (`apps/web/src/app/globals.css`).
-- **Tipografia como identidade** → uma serifa macia (Fraunces) num setor de visual técnico.
+- **Tipografia como identidade** → uma serifa de contraste alto (Fraunces) num setor de visual técnico.
 - **Cor de marca separada da cor funcional** → o mapa de pressão (azul → vermelho) é só da Prova.
 - **Ativos distintivos e prova** → o alinhavo e o pique sempre iguais; preço aberto e número medido.
 
@@ -53,9 +55,9 @@ O que muda em marca B2B em 2026 e como a Sartelia responde:
 
 ## 4. Logotipo
 
-**Símbolo.** Uma peça cortada em duas partes do molde por uma costura curva (a cava). No meio, o **alinhavo** vermelho, o ponto provisório que une as partes para provar antes da costura definitiva. Dos dois lados, **dois piques** que casam, como no molde de verdade; juntos lembram um brilho, o momento em que a peça fecha.
+**Símbolo.** A **tesourinha**, a ave brasileira que ganhou o nome pela cauda, que abre e fecha como tesoura. Ela pousa no **alinhavo** vermelho, o ponto provisório que une as partes para provar antes da costura definitiva: prova antes, corta depois. O desenho usa só retas em dois ângulos (50° e 80°), horizontais e círculos, e cada pena é cortada no ângulo da outra (`logo/sartelia-construcao.svg`).
 
-**Nome.** Sartelia: *sarto* (alfaiate, em italiano) + ateliê. No logo, "sartelia" em minúsculas, Fraunces 600 com SOFT 100 e espaçamento −0,035em.
+**Nome.** Sartelia: *sarto* (alfaiate, em italiano) + ateliê. No logo, "sartelia" em minúsculas, Fraunces 600 com SOFT 0 e opsz 72, já em curvas: nunca redigitar com a fonte.
 
 **No texto.** Com maiúscula e no feminino: "a Sartelia". Pronúncia: sar-te-LI-a. O "alinhavo", em minúsculas, continua sendo o ponto de costura e o tracejado vermelho, nunca o produto.
 
@@ -63,10 +65,14 @@ O que muda em marca B2B em 2026 e como a Sartelia responde:
 
 **Regras**
 - Respiro mínimo: a altura do "a" em volta de todo o logo.
-- Tamanho mínimo: 96 px (25 mm) de largura no horizontal; símbolo a partir de 16 px. Abaixo de 24 px, o símbolo vai sem os piques.
+- Tamanho mínimo: 96 px (25 mm) de largura no horizontal; símbolo a partir de 16 px. Abaixo de 32 px, o símbolo vai na versão pequena: sem asa nem olho, com dois pontos mais grossos.
+- A ave olha sempre para a esquerda e nunca sai do alinhavo. A linha só deixa de ser vermelha sobre o vermelho e na versão de 1 cor.
+- O logo e a personagem tesourinha (seção 10) não ficam lado a lado.
 - Não esticar, girar, trocar cores, trocar a fonte, pôr sombra, contorno ou degradê, nem aplicar sobre foto sem chapa de cor.
 
-**Arquivos:** `logo/sartelia-simbolo.svg` e `.png`, `logo/sartelia-horizontal.svg` e `.png`.
+**Arquivos** (em `logo/`, todos `sartelia-*.svg`; os principais também em `.png`): `horizontal`, `-negativo`, `-vermelho` e `-1cor`; `vertical` e `-negativo`; `simbolo`, `-negativo`, `-1cor`, `-pequeno` e `-pequeno-negativo`; `app` e `app-pequeno` (ícones); `construcao`.
+
+**Mudou o logo?** O desenho mora em `logo/gerar.py`. Na raiz: `python marca/logo/gerar.py && node marca/logo/gerar.mjs && bash marca/pwa/gerar.sh`. Isso refaz os arquivos acima, o logo do app e dos PDFs (`packages/export/src/brand-paths.ts`), os ícones, o logo dos e-mails e o do Stripe. Faltam à mão: os caminhos em `manual.html`, `compartilhar/cartoes.html` e `landing/telas.html`, as fotos do app (`landing/`) e o painel do Stripe (`../docs/07-deploy.md`).
 
 ## 5. Cores: a caixa de costura
 
@@ -90,11 +96,11 @@ Contraste (WCAG): Linha sobre Papel 4,6:1 e Giz sobre Papel 5,9:1, ambos AA para
 
 | Função | Fonte | Uso |
 |---|---|---|
-| Títulos | **Fraunces** (SOFT 100, pesos 420–600) | títulos, frases de campanha, números grandes |
+| Títulos | **Fraunces** (SOFT 0, opsz 72, pesos 420–600) | títulos, frases de campanha, números grandes |
 | Texto e interface | **Geist** (400, 500, 600) | botões, menus, parágrafos |
 | Medidas | **Geist Mono** | cm, tamanhos, versões, rótulos técnicos |
 
-Escala: H1 56 · H2 36 · H3 26 · texto 18/1,5 · apoio 14 · rótulo 13 mono em maiúsculas. As três fontes são gratuitas (Google Fonts, licença OFL) e já estão no app.
+Escala: H1 56 · H2 36 · H3 26 · texto 18/1,5 · apoio 14 · rótulo 13 mono em maiúsculas. No código: `font-variation-settings: "SOFT" 0, "opsz" 72, "WONK" 0` (classe `font-display`). O Stripe não oferece a Fraunces: lá o texto sai em Inter e a Fraunces entra pela imagem do logo. Nos e-mails, o logo é imagem e os títulos usam Georgia, que todo leitor de e-mail tem. As três fontes são gratuitas (Google Fonts, licença OFL) e já estão no app.
 
 ## 7. Grafismos e ícones
 
@@ -125,6 +131,7 @@ Escala: H1 56 · H2 36 · H3 26 · texto 18/1,5 · apoio 14 · rótulo 13 mono e
 - **Produto:** barra com o logo, trilha "Coleção › Produto › Molde v4", ação principal em Tinta ("Provar"), mensagens de erro com o número que falta.
 - **Site:** herói "Prove antes de cortar." com o CTA em Linha ("Começar grátis") e "Ver o preço" ao lado, porque preço aberto é argumento.
 - **Compartilhamento:** os cartões de link (1200 × 630) do site e do link de aprovação ficam em `compartilhar/cartoes.html`; `bash compartilhar/gerar.sh` grava as imagens no app.
+- **Documentos da produção (PDF):** a Ordem de Corte e o romaneio da facção levam o logo no alto.
 - **Ícone do app, avatar, cartão e etiqueta de brinde (hang tag)** com o alinhavo contornando a borda.
 
 ## 10. Personagens (pranchas 14 e 15)
@@ -149,12 +156,12 @@ Seis personagens em line art, incluídos em 30/12/2026. Complementam "A peça", 
 
 **No app (30/12/2026):** tesourinha nas boas-vindas (a tela fala com a confecção inteira) e na primeira coleção; modelista em "Nenhum molde ainda"; alfaiate em "Nenhuma OP ainda" e "Nenhuma facção cadastrada ainda"; garça no Suporte e na fila de encaixes; gato na página não encontrada. A estilista fica no link de aprovação, só no "aprovado".
 
-**No pagamento (01/01/2027):** no Stripe, cada produto tem um personagem de imagem: modelista no Modelista, alfaiate no Confecção, tesourinha no assento Estilista (a estilista não entra em venda). No app, tesourinha enquanto o pagamento é confirmado e alfaiate no "confirmado"; no superadmin, garça em Notas sem nada a emitir e tesourinha em Notificações e Novidades vazias.
+**No pagamento (01/01/2027):** no Stripe, cada produto tem um personagem de imagem: modelista no Modelista, alfaiate no Confecção, gato no assento Estilista (a tesourinha já é o logo da página; a estilista não entra em venda). No app, tesourinha enquanto o pagamento é confirmado e alfaiate no "confirmado"; no superadmin, garça em Notas sem nada a emitir e tesourinha em Notificações e Novidades vazias.
 
 **Arquivos:** `personagens/*.svg`. Os traços ficam em `personagens/tracos.py`; `bash personagens/gerar.sh` desenha de novo.
 
 ## 11. Antes de usar em público
 
-1. **Registro do nome:** em 22/12/2026 a busca básica do INPI não achou nenhum processo com "sartelia", e `sartelia.com` e `sartelia.com.br` estavam sem registro. Faltam a busca completa e o depósito (classes 9 e 42) com um advogado, a compra dos domínios e a reserva do @. O `sartelia.com` e o `@sartelia` das pranchas ainda não são nossos.
-2. **Vetorizar o nome** (converter o texto em curvas) quando o logo for para gráfica ou bordado; hoje o SVG horizontal usa a fonte Fraunces.
+1. **Registro do nome:** em 22/12/2026 a busca básica do INPI não achou nenhum processo com "sartelia". Faltam a busca completa, o depósito (classes 9 e 42) e a reserva do @. Os domínios `sartelia.com` e `sartelia.com.br` já são nossos; o `@sartelia` das pranchas ainda não.
+2. **Busca do símbolo no INPI:** antes do depósito, procurar também marcas com ave parecida nas classes 9 e 42.
 3. **Validar com o ICP:** mostrar as pranchas 10 e 11 a uma modelista e a uma confecção nas mesmas entrevistas de preço.

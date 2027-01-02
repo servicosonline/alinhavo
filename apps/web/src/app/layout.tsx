@@ -13,7 +13,7 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
-// SOFT e WONK: o logo e os títulos usam a Fraunces macia (SOFT 100), ver marca/README.md.
+// Os títulos usam a Fraunces do logo (SOFT 0, opsz 72, em globals.css), ver marca/README.md.
 const fraunces = Fraunces({
   variable: "--font-fraunces",
   subsets: ["latin"],

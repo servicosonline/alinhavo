@@ -153,7 +153,7 @@ async function Aprovacao({ params }: { params: PageProps<"/aprovar/[token]">["pa
       </div>
 
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-tinta/10 pt-6 text-sm text-tinta-suave">
-        <BrandSymbol className="size-5" />
+        <BrandSymbol small className="size-5" />
         Prova feita na Sartelia: molde, prova 3D e encaixe no navegador.
         <Link href="/" className={ui.link}>
           Conhecer

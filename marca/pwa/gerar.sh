@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Gera os ícones do app instalável (apps/web/public/pwa) a partir de apps/web/src/app/icon.svg
-# (Chrome headless, sem servidor). Rode de novo se o ícone do site mudar.
+# Gera os ícones do app instalável (apps/web/public/pwa) a partir de marca/logo/sartelia-app.svg
+# (Chrome headless, sem servidor). Rode de novo se o logo mudar.
 cd "$(dirname "$0")"
 CHROME="/c/Program Files/Google/Chrome/Application/chrome.exe"
 OUT="../../apps/web/public/pwa"

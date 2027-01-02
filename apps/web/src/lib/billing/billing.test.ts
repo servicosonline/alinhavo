@@ -1,13 +1,13 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import * as edge from "../../../../../supabase/functions/stripe-webhook/handler";
 import { teamMonthlyCents, type TeamRole } from "../invite-price";
 import { ANNUAL_MONTHS, FOUNDER, PLANS, founderPlan, planById } from "../plans";
 import { parseBillingDetails } from "./details";
 import { PAYMENT_IN_FLIGHT, openCheckout, type CheckoutStore } from "./open-checkout";
 import { PLAN_PRODUCT, STYLIST_PRODUCT, paidPlans, quoteFor, type Quote } from "./quote";
-import { STRIPE_VERSION, StripeError, checkoutParams, encodeForm, stripeApi, stripeMode, type CheckoutSession, type StripeApi } from "./stripe";
+import { STRIPE_VERSION, StripeError, checkoutLogo, checkoutParams, encodeForm, stripeApi, stripeMode, type CheckoutSession, type StripeApi } from "./stripe";
 
 const ORG = "8a0c7c38-2b0e-4d36-9a52-6a1c2f3e4b5d";
 const EQUIPE: TeamRole[] = ["owner", "modelista", "estilista", "leitura"];
@@ -151,6 +151,35 @@ describe("pedido ao Stripe", () => {
     expect(pedidos).toEqual(["checkout/sessions", "products", "products", "products", "checkout/sessions"]);
     const nega = (async () => Response.json({ error: { type: "invalid_request_error", message: "segredo" } }, { status: 401 })) as unknown as typeof fetch;
     await expect(stripeApi("sk_test_x", nega).createCheckout(input)).rejects.toThrow(/^Stripe 401 invalid_request_error$/);
+  });
+
+  it("logo e ícone vão pelo endereço do site, só em https, e existem em public dentro do limite do Stripe", () => {
+    expect(checkoutLogo("http://localhost:3000")).toEqual({});
+    const logo = checkoutLogo("https://site") as Record<"logo" | "icon", { type: string; url: string }>;
+    for (const { type, url } of [logo.logo, logo.icon]) {
+      expect(type).toBe("url");
+      const png = readFileSync(join(import.meta.dirname, "../../../public", url.replace("https://site", "")));
+      expect(png.subarray(1, 4).toString()).toBe("PNG");
+      expect(png.length).toBeLessThan(512_000);
+    }
+  });
+
+  it("logo que o Stripe não busca não impede o pagamento: repete sem ele", async () => {
+    vi.resetModules();
+    vi.doMock("../site-url", () => ({ siteUrl: "https://site" }));
+    const { stripeApi: comSite } = await import("./stripe");
+    const corpos: string[] = [];
+    const falso = (async (_: string, init: RequestInit) => {
+      corpos.push(decodeURIComponent(String(init.body)));
+      return corpos.length === 1
+        ? Response.json({ error: { code: "url_invalid", param: "branding_settings[logo][url]" } }, { status: 400 })
+        : Response.json({ id: "cs_1" });
+    }) as unknown as typeof fetch;
+    expect(await comSite("sk_test_x", falso).createCheckout(input)).toMatchObject({ id: "cs_1" });
+    expect(corpos[0]).toContain("branding_settings[logo][url]=https://site/stripe/logo.png");
+    expect(corpos[1]).not.toContain("[logo]");
+    expect(corpos[1]).toContain("branding_settings[font_family]=inter");
+    vi.doUnmock("../site-url");
   });
 
   it("cada produto do catálogo tem a imagem do personagem em public, em PNG", () => {
