@@ -5,7 +5,7 @@ import Link from "next/link";
 import { canonical } from "@/lib/canonical";
 import { siteUrl } from "@/lib/site-url";
 import { homeStructuredData } from "@/lib/structured-data";
-import { Carretel, FichaPronta, FitaMetrica, Manequim, ManequimGiro, RiscoEncaixe, RoloDesenrolando, RoloTecido, SimboloEmPartes, Tesoura } from "@/components/landing/art";
+import { Carretel, FichaPronta, FitaMetrica, Manequim, ManequimGiro, RiscoEncaixe, RoloDesenrolando, RoloTecido, SimboloPousando, Tesoura } from "@/components/landing/art";
 import { InstallApp } from "@/components/install-app";
 import { CompanyLine } from "@/components/company-line";
 import { LegalLinks } from "@/components/legal/legal-links";
@@ -147,7 +147,7 @@ function Carregando() {
     <>
       <script dangerouslySetInnerHTML={{ __html: INTRO }} />
       <div className="lp-loader" aria-hidden="true">
-        <SimboloEmPartes className="lp-loader-simbolo" />
+        <SimboloPousando className="lp-loader-simbolo" />
         <p className="font-mono text-[12px] tracking-[0.14em] text-tinta-suave uppercase">Costurando as partes…</p>
         <div className="lp-loader-fita" />
         <p className="lp-loader-cm font-mono text-[13px]" />

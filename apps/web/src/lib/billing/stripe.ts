@@ -58,9 +58,9 @@ export type CheckoutSession = {
 };
 
 /**
- * A marca na página de pagamento (marca/README.md): fundo em Papel, botão em Tinta. O Stripe só aceita as fontes
- * da lista dele; a Inter é a mais perto da Geist. Logo e ícone vêm da conta do Stripe (docs/07), que é também
- * o único lugar que muda o portal, os e-mails, os recibos e as faturas: a API não deixa.
+ * A marca na página de pagamento (marca/README.md): logo com o nome na Fraunces, fundo em Papel, botão em Tinta. O
+ * Stripe só aceita as fontes da lista dele, sem a Fraunces; no texto, a Inter é a mais perto da Geist. O portal, os
+ * e-mails, os recibos e as faturas só mudam no painel do Stripe (docs/07): a API não deixa.
  */
 export const CHECKOUT_BRAND = {
   display_name: "Sartelia",
@@ -69,6 +69,12 @@ export const CHECKOUT_BRAND = {
   border_style: "rounded",
   font_family: "inter",
 } as const;
+
+/** Logo e ícone (marca/logo/gerar.mjs). O Stripe busca pelo endereço: no computador de quem programa não alcança. */
+export function checkoutLogo(site: string): Record<string, Param> {
+  if (!site.startsWith("https://")) return {};
+  return { logo: { type: "url", url: `${site}/stripe/logo.png` }, icon: { type: "url", url: `${site}/stripe/icone.png` } };
+}
 
 export type CheckoutInput = {
   orgId: string;
@@ -252,7 +258,18 @@ export function stripeApi(key: string, doFetch: typeof fetch = fetch): StripeApi
 
   const session = (id: string) => `checkout/sessions/${encodeURIComponent(id)}`;
   return {
-    createCheckout: (input) => withCatalog("checkout/sessions", checkoutParams(input)),
+    createCheckout: async (input) => {
+      const params = checkoutParams(input);
+      const logo = checkoutLogo(siteUrl);
+      if (!("logo" in logo)) return withCatalog("checkout/sessions", params);
+      try {
+        return await withCatalog("checkout/sessions", { ...params, branding_settings: { ...CHECKOUT_BRAND, ...logo } });
+      } catch (e) {
+        // Imagem que o Stripe não conseguiu buscar não pode impedir o pagamento.
+        if (!(e instanceof StripeError) || !e.param.startsWith("branding_settings")) throw e;
+        return withCatalog("checkout/sessions", params);
+      }
+    },
     getSubscription: (id) => call("GET", `subscriptions/${encodeURIComponent(id)}`),
     previewChange: (id, items, prorationDate) =>
       withCatalog("invoices/create_preview", {

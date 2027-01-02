@@ -8,6 +8,7 @@ import { pieceHistory } from "./history-read";
 import { shoppingList } from "./purchase-read";
 import { challenge, CONNECTOR_PRODUCT, OUTDATED, outdatedText } from "./info";
 import { assessRequest, DbFailure, late, memberships, order, type ConnectorDb } from "./read";
+import { simulateCost } from "./simulate-read";
 import { ToolError, type Membership } from "./tools";
 
 export const INSTRUCTIONS = `Consultas à ${CONNECTOR_PRODUCT}, o sistema da confecção, com o acesso da pessoa que entrou. Só leitura: nada aqui muda o sistema.
@@ -102,6 +103,34 @@ export function connectorServer(db: ConnectorDb, members: Membership[] | null, o
       annotations: READ_ONLY,
     },
     (args) => answer("o_que_comprar", () => shoppingList(db, list, args, origin)),
+  );
+  server.registerTool(
+    "simular_custo",
+    {
+      title: "E se o preço mudar?",
+      description:
+        "Simula o custo da peça de um produto com outro preço de tecido, consumo, perda, costura ou aviamento, e compara com o custo de hoje, o teto de custo e o preço-alvo. Não grava nada. Só para quem vê valores na Sartelia. Impostos, frete e despesas de venda não entram.",
+      inputSchema: z.object({
+        produto: z.string().min(1).max(160).describe("Nome ou referência do produto, no singular e sem a cor"),
+        preco_tecido: z.number().min(0).max(100_000).optional().describe("Preço novo do METRO do tecido, em reais. Se a pessoa disse o preço do quilo, não converta: pergunte o do metro"),
+        consumo_m: z.number().positive().max(100).optional().describe("Consumo novo de tecido, em metros por peça, sem contar a perda"),
+        perda_pct: z.number().min(0).max(50).optional().describe("Perda de corte nova, em % do tecido"),
+        costura: z.number().min(0).max(100_000).optional().describe("Valor novo da costura ou facção, em reais por peça"),
+        aviamentos: z
+          .array(
+            z.object({
+              nome: z.string().min(1).max(120).describe("Nome do aviamento já cadastrado no produto"),
+              preco: z.number().min(0).max(100_000).optional().describe("Preço novo por unidade, em reais"),
+              quantidade: z.number().positive().max(99_999).optional().describe("Quantidade nova por peça"),
+            }),
+          )
+          .max(20)
+          .optional(),
+        organizacao,
+      }),
+      annotations: READ_ONLY,
+    },
+    (args) => answer("simular_custo", () => simulateCost(db, list, args, origin)),
   );
   return server;
 }

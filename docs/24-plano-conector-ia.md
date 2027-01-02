@@ -218,6 +218,18 @@ O Supabase não mostra a tela de permissão a quem já permitiu. Com as consulta
 - **A tela sempre aparece:** antes de abrir o pedido, a permissão velha é desfeita no Supabase.
 - **Falta conferir com o Supabase e o Claude de verdade:** desfazer a permissão pela tela, a mensagem na conversa e a reconexão no site e no celular.
 
+### E se o preço mudar (02/01/2027, sem publicar)
+
+Consulta `simular_custo`, só leitura: o custo da peça com outro preço de tecido, consumo, perda, costura ou aviamento. Nada é gravado.
+
+- **A conta é a da aba Materiais** (`productPieceCost`), chamada duas vezes: com o cadastro e com as mudanças. Um teste confere que o custo de hoje é o da tela em cada origem do consumo.
+- **Custo incompleto é piso:** "pelo menos R$ X" e o que falta, sem margem nem "dentro do teto". Se a simulação preenche um preço que faltava, a resposta não chama isso de aumento; mudança que a conta não consegue usar é dita.
+- **A resposta avisa** que impostos, frete e despesas de venda não entram, e não diz se vale a pena.
+- **Só quem tem "Ver valores"**, conferido no banco por uma porta própria que devolve os valores de um produto. As funções de valores do app continuam fechadas para a IA: abri-las daria também remessas, Resultados e a organização inteira.
+- **A lista da permissão mudou** (versão 2, com preços e custos): quem já ligou uma IA autoriza de novo.
+- **Fica de fora:** preço por quilo, lavanderia, aviamento que não está no produto, outros tamanhos além do base e produto comprado pronto.
+- **Falta conferir** com o Supabase e um Claude de verdade.
+
 ## Como construir
 
 - **Onde:** uma rota no próprio app (`/api/mcp`, na Vercel). O guia do Supabase usa Edge Function, mas as regras de custo, atraso e medida já moram em `apps/web/src/lib` e `packages/geometry`.

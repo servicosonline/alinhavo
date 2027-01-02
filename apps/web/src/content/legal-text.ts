@@ -193,7 +193,7 @@ Valem as leis do Brasil. Para empresas e profissionais que não sejam consumidor
 Antes de um processo, escreva para contato@sartelia.com: tentaremos resolver.
 `;
 
-export const PRIVACIDADE: string = `**Vale a partir de:** 03/01/2027 · **Versão:** 4
+export const PRIVACIDADE: string = `**Vale a partir de:** 04/01/2027 · **Versão:** 5
 
 A Sartelia é um software para confecções: molde, prova virtual em 3D, encaixe, coleção e produção. Esta política explica quais dados pessoais usamos, para quê, com quem dividimos e como você pede acesso, correção ou exclusão.
 
@@ -277,6 +277,7 @@ Os cálculos do molde, do encaixe, da leitura da foto de um molde de papel e da 
 Se o dono da organização ligar o conector e você autorizar, a IA que você já usa, como o Claude, consulta dados da confecção em seu nome. Ela só vê o que você já pode ver e não muda nada.
 
 - **O que ela consulta:** dados do trabalho, como ordens de produção, produtos, moldes, riscos, provas das peças, cores, tecidos, aviamentos, coleções e prazos. A lista completa aparece na tela de permissão, antes de você autorizar. Se ela mudar, a IA para de consultar até você ler e autorizar de novo.
+- **Preços e custos:** se você tem o acesso "Ver valores", ela também pode consultar preços de tecidos e aviamentos, costura, lavanderia, custo-minuto, teto de custo e preço-alvo dos produtos, para simular quanto uma peça custaria. A simulação não muda nada na Sartelia. Quem não tem esse acesso não recebe esses valores pelo conector.
 - **Os dados do seu login:** a IA também pode receber o seu e-mail e, se você entrou com o Google, o nome e o endereço da foto que vieram dele.
 - **O que ela não recebe por essas consultas:** a sua senha, os campos de contato e documento das facções e a cobrança da assinatura.
 - **Cuidado com os nomes:** o que a equipe escreve em nomes de produtos, coleções, cores, tecidos e aviamentos e nos títulos do cronograma pode ir junto. Não escreva dados pessoais nesses campos.
