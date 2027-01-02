@@ -139,5 +139,5 @@ it("as funções de valores do app continuam vazias para a IA, e a lista de agor
     await db.query("select set_config('request.headers', '', false)");
   });
   const { rows } = await db.query<{ version: number; fala: boolean }>("select version, array_to_string(can_see, ' ') ~ 'Preços e custos' as fala from private.ai_permissions order by version");
-  expect(rows).toEqual([{ version: 1, fala: false }, { version: 2, fala: true }]);
+  expect(rows).toEqual([{ version: 1, fala: false }, { version: 2, fala: true }, { version: 3, fala: true }]);
 });
