@@ -14,7 +14,7 @@ import { DecalLayer } from "./decal-layer";
 import { grainGridTexture } from "./grain-texture";
 import { Dust } from "./dust";
 import { jpegBlob, recordFrames } from "./promo-video";
-import { ArtPainter, bodyMesh, disposeMesh, garmentGroups, garmentMesh, liftGarment, paintGarment, seatMesh, setGarmentQuality, Stage } from "./stage";
+import { ArtPainter, bodyMesh, bodyPositions, moveBody, disposeMesh, garmentGroups, garmentMesh, liftGarment, paintGarment, seatMesh, setGarmentQuality, Stage } from "./stage";
 
 /**
  * Cena 3D da Prova de um tamanho: corpo, roupa, bordas clicáveis e capturas.
@@ -201,7 +201,6 @@ export class ProvaScene {
   playMotion(m: { garment: Float32Array; body: Float32Array; frames: number; fps: number; seat: Seat | null; look?: HeadLook }) {
     this.stopMotion();
     if (m.frames < 1 || !this.garment) return;
-    const bodyPos = this.body?.geometry.getAttribute("position") as THREE.BufferAttribute | undefined;
     this.motion = {
       ...m,
       start: performance.now(),
@@ -209,7 +208,7 @@ export class ProvaScene {
       last: -1,
       blendGarment: new Float32Array(m.garment.length / m.frames),
       blendBody: new Float32Array(m.body.length / m.frames),
-      restBody: bodyPos ? Float32Array.from(bodyPos.array as Float32Array) : null,
+      restBody: this.body ? bodyPositions(this.body) : null,
       restGarment: this.raw ? Float32Array.from(this.raw) : null,
     };
     this.showSeat(m.seat);
@@ -224,7 +223,6 @@ export class ProvaScene {
   previewMotion(garment: Float32Array, body: Float32Array, seat?: Seat | null) {
     if (!this.garment) return;
     if (!this.motion) {
-      const bodyPos = this.body?.geometry.getAttribute("position") as THREE.BufferAttribute | undefined;
       this.motion = {
         garment: new Float32Array(0),
         body: new Float32Array(0),
@@ -235,7 +233,7 @@ export class ProvaScene {
         last: -1,
         blendGarment: new Float32Array(0),
         blendBody: new Float32Array(0),
-        restBody: bodyPos ? Float32Array.from(bodyPos.array as Float32Array) : null,
+        restBody: this.body ? bodyPositions(this.body) : null,
         restGarment: this.raw ? Float32Array.from(this.raw) : null,
       };
     }
@@ -288,13 +286,7 @@ export class ProvaScene {
 
   /** Novas posições do corpo, mesma topologia (o movimento). */
   private setBodyPositions(positions: Float32Array) {
-    const attr = this.body?.geometry.getAttribute("position") as THREE.BufferAttribute | undefined;
-    if (!this.body || !attr || attr.array.length !== positions.length) return;
-    this.stage.touch();
-    (attr.array as Float32Array).set(positions);
-    attr.needsUpdate = true;
-    this.body.geometry.computeVertexNormals();
-    this.body.geometry.computeBoundingSphere();
+    if (this.body && moveBody(this.body, positions)) this.stage.touch();
   }
 
   /**
