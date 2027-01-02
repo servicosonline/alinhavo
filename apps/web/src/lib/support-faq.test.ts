@@ -23,6 +23,8 @@ describe("perguntas frequentes", () => {
     expect(searchFaq("ajuste modelista aviso")[0]!.q).toMatch(/responde os ajustes/);
     expect(searchFaq("conferir resolveu")[0]!.q).toMatch(/ajuste resolveu/);
     expect(searchFaq("pedir prova 3d")[0]!.q).toMatch(/pela Prova 3D/);
+    expect(searchFaq("hoje pendencia")[0]!.q).toMatch(/lista Hoje/);
+    expect(searchFaq("paguei faccao")[0]!.q).toMatch(/paguei à facção/);
   });
 
   it("todas as palavras precisam combinar", () => {

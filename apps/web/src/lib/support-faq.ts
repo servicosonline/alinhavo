@@ -132,6 +132,11 @@ export const SUPPORT_FAQ: FaqItem[] = [
     tags: "pedir pedido estilista modelista prova 3d ajuste borda manequim",
   },
   {
+    q: "O que é a lista Hoje, no Início?",
+    a: "É o que espera o dono ou o admin: retorno de facção a conferir, remessas e OPs atrasadas, resposta da cliente, metros de rolo a confirmar, prazos de produto e de cronograma vencidos e quanto você deve às facções. Cada linha tem um botão que leva à tela onde se resolve, e some quando a pendência acaba. Se algo não carregar, a lista avisa. Os outros papéis não veem essa lista.",
+    tags: "hoje inicio pendencia pendencias atrasado atraso dono admin resumo dia",
+  },
+  {
     q: "Como crio uma ordem de produção (OP)?",
     a: "Em Produção, clique em Nova OP e escolha o produto, a cor, a grade e a entrega. O app sugere o risco e mostra na hora as folhas, os metros, a sobra, se o tecido dos rolos livres dá e o custo da peça. Se nenhum risco serve, ele diz por quê e leva ao encaixe. Para fazer igual a uma anterior, abra a OP e clique em Repetir OP.",
     tags: "nova op ordem produção criar repetir grade risco folhas metros tecido falta rolo",
@@ -155,6 +160,11 @@ export const SUPPORT_FAQ: FaqItem[] = [
     q: "Como emito o Romaneio de Facção e confiro o retorno de 1ª e 2ª escolha?",
     a: "Na página do produto, aba Produção, em Romaneio de Facção (Remessa e Retorno), cadastre a facção, o valor por peça e a grade enviada. Baixe o PDF para assinar na entrega e, quando o lote voltar, preencha 1ª escolha, 2ª escolha e extravio de cada tamanho para calcular o líquido a pagar. Para ver e informar o valor por peça é preciso o acesso Ver valores; sem ele, a remessa sai com o valor \"a combinar\" e quem vê valores é avisado para informar (botão Informar valor, na OP ou na aba Produção). Se a remessa saiu de uma ordem de produção, dá para fazer tudo na própria OP, em Produção: Avisar no WhatsApp, Conferir e Baixar Romaneio. Se a facção confirmou pelo link que recebeu menos peças, a diferença aparece como não chegou, por tamanho, e não conta como peça com ela.",
     tags: "romaneio facção remessa retorno lote primeira segunda escolha perda extravio pdf costura tamanho falta não chegou recebido",
+  },
+  {
+    q: "Como registro o que paguei à facção?",
+    a: "Confira primeiro o retorno da remessa. Depois, na OP ou na página da facção, clique em Registrar pagamento e informe o valor e a data. Pela OP, o pagamento já fica ligado à remessa, e a tela mostra quanto ela vale, o que já foi pago e o saldo total da facção, o mesmo de Facções e do Início. É só um controle: a Sartelia não faz o pagamento. É preciso o acesso Pagamentos às facções.",
+    tags: "pagar pagamento paguei faccao saldo devo divida registrar remessa op pix",
   },
   {
     q: "Como acompanho a peça que vai para a lavanderia?",
