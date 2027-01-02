@@ -38,6 +38,8 @@ const { default: ColecoesPage } = await import("./colecoes/page");
 const { default: ColecaoPage } = await import("./colecoes/[collectionId]/page");
 const { default: EncaixePage } = await import("./produtos/[productId]/encaixe/page");
 const { default: ResultadosPage } = await import("./resultados/page");
+const { default: OrgPage } = await import("./page");
+const { default: OrgLayout } = await import("./layout");
 const { default: ConfiguracoesPage } = await import("./configuracoes/page");
 const { createFabric, updateFabric } = await import("./tecidos/actions");
 const { createCollection, createProduct, updateCollection } = await import("./colecoes/actions");
@@ -112,7 +114,7 @@ const one = async (sql: string, p: unknown[]) => (await db.query<Record<string, 
 const VALUE_FIELDS = /name="(price|pricePerKg|target_price|cost_ceiling|price_per_meter|hour_rate|goal|minuteCost)"/;
 
 describe("as telas", () => {
-  it.each(NAMES)("%s: sem o acesso, nenhum valor sai do servidor nem é pedido", async (name) => {
+  it.each(NAMES.filter((n) => n !== "resultados"))("%s: sem o acesso, nenhum valor sai do servidor nem é pedido", async (name) => {
     enter(s.stylist);
     const h = await SCREENS[name]();
     expect(leaks(h)).toEqual([]);
@@ -139,15 +141,31 @@ describe("as telas", () => {
     expect(text(await SCREENS.dossie())).toContain("alvo R$ 299,91");
   });
 
-  it("Resultados sem o acesso mostra metros e pilotos, sem a economia", async () => {
+  it("Resultados sem o acesso não abre pelo endereço: nenhum número, e nada além do acesso é lido", async () => {
     enter(s.stylist);
-    const t = text(await SCREENS.resultados());
-    expect(t).toContain("Pilotos evitados");
-    expect(t).toContain("26,4 m");
-    expect(t).toContain("1,05 m");
-    expect(t).not.toContain("Retorno");
-    expect(t).not.toContain("Meta do mês");
-    expect(t).not.toContain("foram pelo preço de antes");
+    const h = await SCREENS.resultados();
+    expect(text(h)).toContain("Resultados não está no seu acesso");
+    expect(text(h)).not.toMatch(/Pilotos|Economia|Aproveitamento|R\$/);
+    expect(leaks(h)).toEqual([]);
+    expect([...new Set(asked())].sort()).toEqual(["org_members", "orgs"]);
+  });
+
+  it("Resultados: se a leitura do acesso falha, a tela diz que falhou, não que falta o acesso", async () => {
+    enter(s.owner, ["org_members"]);
+    await expect(SCREENS.resultados()).rejects.toThrow(/falhou/);
+  });
+
+  it("menu e Início: Resultados só para quem vê valores", async () => {
+    for (const [user, sees] of [[s.owner, true], [s.stylist, false]] as const) {
+      enter(user);
+      const home = await html(OrgPage, { orgId: s.orgId });
+      const bar = await html(OrgLayout, { orgId: s.orgId });
+      for (const h of [home, bar]) {
+        expect(h).toContain(`/painel/${s.orgId}/faccoes"`);
+        expect(h.includes(`/painel/${s.orgId}/resultados"`)).toBe(sees);
+      }
+      expect(text(home).includes("quanto você deve")).toBe(sees);
+    }
   });
 
   it("lista de coleções: não mostra nem pede valor", async () => {
